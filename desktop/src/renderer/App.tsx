@@ -9,6 +9,7 @@ import type {
   VoiceState,
 } from '../shared/rpc';
 import { VoiceController } from './voice/voiceController';
+import { pttShortcutLabel } from '../shared/platform';
 import type { VoiceControllerCallbacks } from './voice/voiceController';
 
 interface TimelineEntry {
@@ -467,6 +468,7 @@ export default function App() {
   }
 
   const latestFrameUrl = latestFramePath ? frameUrls[latestFramePath] : undefined;
+  const pttShortcut = pttShortcutLabel(window.dive.platform);
 
   return (
     <div className="app-shell">
@@ -507,7 +509,7 @@ export default function App() {
               <button
                 className={`mic-button ${voiceState !== 'idle' ? `voice-${voiceState}` : ''}`}
                 type="button"
-                title="Hold to talk (Ctrl+Shift+Space)"
+                title={pttShortcut ? `Hold to talk (${pttShortcut})` : 'Hold to talk'}
                 disabled={!sidecarAlive || isRunning || submitting || voiceState === 'processing'}
                 onPointerDown={handleMicPointerDown}
                 onPointerUp={handleMicPointerUp}

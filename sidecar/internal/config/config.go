@@ -7,9 +7,10 @@ import (
 )
 
 const (
-	Version              = "0.1.0-phase3b"
+	Version              = "0.1.0-phase3c"
 	Mode                 = "mock"
 	ModeOpenAICompatible = "openai-compatible"
+	STTModeLocalWhisper  = "local-whisper"
 	BridgeAuto           = "auto"
 	BridgeMock           = "mock"
 	BridgeWindows        = "windows"

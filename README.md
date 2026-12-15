@@ -67,11 +67,18 @@ Voice input is a separate path: the UI shell captures 16 kHz mono PCM16
 frames (an AudioWorklet in Electron, the `record` plugin in Flutter), streams
 them to the Go sidecar
 (`voice.start` / `voice.pcm` / `voice.stop` / `voice.cancel`), and the sidecar
-trims silence with an energy VAD, encodes a WAV, and sends it to an
-OpenAI-compatible speech-to-text endpoint. The resulting transcript is emitted
-back to the UI and submitted as task text; the planning model only receives
-text and screenshots. On Windows a global keyboard hook provides hold-to-talk
-(`Ctrl+Shift+Space`) and double-`Esc` emergency stop.
+trims silence with an energy VAD, encodes a WAV, and transcribes it. The
+built-in `local-whisper` provider manages a local `whisper-server` child
+process (pinned whisper.cpp release on Windows, source build via cmake on
+Linux/macOS); an external `openai-compatible` STT endpoint is still available.
+The resulting transcript is emitted back to the UI and submitted as task text;
+the planning model only receives text and screenshots. On Windows a global
+keyboard hook provides hold-to-talk (`Ctrl+Shift+Space`) and double-`Esc`
+emergency stop.
+
+Platform-specific code lives behind adapters (`internal/desktop/windows`,
+`voice/ptt_windows.go`, Electron `platform.ts`), while the harness, voice
+session, STT client, VAD, UI, and RPC layers are platform-neutral.
 
 ## What works today
 
@@ -93,11 +100,15 @@ text and screenshots. On Windows a global keyboard hook provides hold-to-talk
   the same features. It passes its unit tests and a test against the real
   sidecar, but has not been checked in a running window yet.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
-  pluggable STT (`mock` or `openai-compatible`), transcript auto-submit,
-  global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
+  pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
+  auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
+- **Local whisper.cpp STT** — sidecar-managed `whisper-server` child process
+  with background model loading, health checks, startup timeout, stderr error
+  reporting and clean shutdown; cross-platform fetch script with pinned
+  versions and SHA256 verification.
 
-Next: overlay/tray/settings/history, a bundled local whisper.cpp runtime,
-Windows installer packaging, and evaluation with local models.
+Next: overlay/tray/settings/history, Windows installer packaging, real model
+evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 

@@ -129,6 +129,7 @@ export interface SidecarStatus {
 }
 
 export interface DiveApi {
+  readonly platform: string;
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
   submitTask(text: string): Promise<SubmitResult>;
