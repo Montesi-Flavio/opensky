@@ -275,7 +275,7 @@ func TestLoopPlanAndMarkEvents(t *testing.T) {
 		t.Fatalf("missing mark event: %+v", events)
 	}
 	markEvent := events[markIdx]
-	if markEvent.FrameID != "f_1" || markEvent.X != 250 || markEvent.Y != 300 || markEvent.Label != "target" {
+	if markEvent.FrameID != "f_1" || markEvent.X == nil || *markEvent.X != 250 || markEvent.Y == nil || *markEvent.Y != 300 || markEvent.Label != "target" {
 		t.Fatalf("unexpected mark event: %+v", markEvent)
 	}
 }
@@ -323,5 +323,34 @@ func TestLoopContextCompaction(t *testing.T) {
 	lastImages := imageParts(finalMessages)
 	if len(lastImages) != 1 || lastImages[0].FrameID != "f_2" {
 		t.Fatalf("final request images = %+v, want only f_2", lastImages)
+	}
+}
+
+func TestLoopMarkEventKeepsZeroCoordinates(t *testing.T) {
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "mark", Input: json.RawMessage(`{"x":0,"y":0,"label":"corner"}`)},
+		{Name: "done", Input: json.RawMessage(`{"summary":"done"}`)},
+	}}
+	loop := newLoopWithOptions(t, scripted, desktop.NewMockBridge())
+
+	_, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "mark the corner"})
+	markIdx := findEventIndex(events, func(ev Event) bool { return ev.Type == EventMark })
+	if markIdx < 0 {
+		t.Fatalf("missing mark event: %+v", events)
+	}
+	raw, err := json.Marshal(events[markIdx])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		X *int `json:"x"`
+		Y *int `json:"y"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.X == nil || decoded.Y == nil || *decoded.X != 0 || *decoded.Y != 0 {
+		t.Fatalf("mark event at (0, 0) lost its coordinates: %s", raw)
 	}
 }
