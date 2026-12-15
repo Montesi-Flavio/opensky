@@ -482,3 +482,42 @@ func TestNewValidationAndOptionalAuth(t *testing.T) {
 		t.Fatalf("expected no Authorization header, got %q", authHeader)
 	}
 }
+
+func TestStreamEndedBeforeCompletion(t *testing.T) {
+	req := model.ModelRequest{Messages: []model.Message{model.TextMessage(model.RoleUser, "hi")}}
+	stream := func(t *testing.T, contentType, body string) (model.ModelResponse, error) {
+		t.Helper()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", contentType)
+			_, _ = io.WriteString(w, body)
+		}))
+		defer server.Close()
+		return newTestClient(t, server.URL, "").Stream(context.Background(), req, nil)
+	}
+	chunk := `data: {"choices":[{"index":0,"delta":{"content":"I will click"},"finish_reason":null}]}` + "\n\n"
+	t.Run("cut off mid-reply is an error", func(t *testing.T) {
+		_, err := stream(t, "text/event-stream", chunk)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("200 with a JSON body instead of events is an error", func(t *testing.T) {
+		_, err := stream(t, "application/json", `{"error":{"message":"invalid api key"}}`)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("finish_reason without [DONE] is complete", func(t *testing.T) {
+		body := chunk + `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"
+		resp, err := stream(t, "text/event-stream", body)
+		if err != nil || resp.Text != "I will click" || resp.FinishReason != "stop" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+	t.Run("[DONE] without finish_reason is complete", func(t *testing.T) {
+		resp, err := stream(t, "text/event-stream", chunk+"data: [DONE]\n\n")
+		if err != nil || resp.Text != "I will click" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+}

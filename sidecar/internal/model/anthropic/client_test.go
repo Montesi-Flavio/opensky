@@ -391,3 +391,44 @@ func TestCheckModelsAndFallbackProbe(t *testing.T) {
 		}
 	})
 }
+
+func TestStreamEndedBeforeCompletion(t *testing.T) {
+	req := model.ModelRequest{Messages: []model.Message{model.TextMessage(model.RoleUser, "hi")}}
+	stream := func(t *testing.T, contentType, body string) (model.ModelResponse, error) {
+		t.Helper()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", contentType)
+			_, _ = io.WriteString(w, body)
+		}))
+		defer server.Close()
+		client, _ := New(Config{BaseURL: server.URL, Model: "m"})
+		return client.Stream(context.Background(), req, nil)
+	}
+	text := `data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}` + "\n\n" +
+		`data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"I will click"}}` + "\n\n"
+	t.Run("cut off mid-reply is an error", func(t *testing.T) {
+		_, err := stream(t, "text/event-stream", text)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("200 with a JSON body instead of events is an error", func(t *testing.T) {
+		_, err := stream(t, "application/json", `{"type":"error","error":{"type":"authentication_error","message":"bad key"}}`)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("stop_reason without message_stop is complete", func(t *testing.T) {
+		body := text + `data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}` + "\n\n"
+		resp, err := stream(t, "text/event-stream", body)
+		if err != nil || resp.Text != "I will click" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+	t.Run("message_stop without stop_reason is complete", func(t *testing.T) {
+		resp, err := stream(t, "text/event-stream", text+`data: {"type":"message_stop"}`+"\n\n")
+		if err != nil || resp.Text != "I will click" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+}

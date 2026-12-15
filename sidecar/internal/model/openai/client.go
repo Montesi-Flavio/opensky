@@ -208,6 +208,7 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 	builders := make(map[int]*toolCallBuilder)
 	var order []int
 	finishReason := ""
+	sawDone := false
 
 	for scanner.Scan() {
 		if err := ctx.Err(); err != nil {
@@ -222,6 +223,7 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 			continue
 		}
 		if payload == "[DONE]" {
+			sawDone = true
 			break
 		}
 
@@ -285,6 +287,12 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ModelResponse{}, err
+	}
+	// A reply that ends with neither a finish_reason nor [DONE] was cut off
+	// (or was not an event stream at all). Report it instead of returning
+	// partial text, which the agent loop would treat as a finished answer.
+	if !sawDone && finishReason == "" {
+		return model.ModelResponse{}, errors.New("openai: stream ended before completion (no finish_reason or [DONE])")
 	}
 
 	calls := make([]model.ToolCall, 0, len(order))
