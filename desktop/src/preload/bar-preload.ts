@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from '../shared/ipc';
 import type { BarState, BarWindowApi, ConsoleSection } from '../shared/bar';
 import type {
+  ConfirmResult,
   PingResult,
   PttEvent,
   StopResult,
@@ -17,6 +18,8 @@ const diveApi = {
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
+  confirm: (requestId: string, allow: boolean) =>
+    ipcRenderer.invoke(IPC.CONFIRM, requestId, allow) as Promise<ConfirmResult>,
   voiceStart: (sampleRate: number, channels: number, format: 'pcm16') =>
     ipcRenderer.invoke(IPC.VOICE_START, sampleRate, channels, format) as Promise<VoiceStartResult>,
   voicePcm: (sessionId: string, seq: number, pcmBase64: string) =>

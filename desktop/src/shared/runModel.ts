@@ -262,6 +262,59 @@ export function describeToolCall(
   }
 }
 
+export function describeApprovalAction(name: string, input: unknown): string {
+  const tool = (name || 'tool').trim().toLowerCase();
+  const record = recordOf(input);
+  switch (tool) {
+    case 'observe':
+      return 'Look at the screen';
+    case 'observe_region':
+      return 'Look closer';
+    case 'click': {
+      const button = (asString(record?.button) ?? 'left').trim().toLowerCase();
+      const count = asNumber(record?.count) ?? 1;
+      if (count === 2) return 'Double-click';
+      if (button === 'right') return 'Right-click';
+      if (button === 'middle') return 'Middle-click';
+      return 'Click';
+    }
+    case 'type': {
+      const text = compactText(asString(record?.text) ?? '');
+      return text ? `Type "${text}"` : 'Type';
+    }
+    case 'press': {
+      const keys = asStringArray(record?.keys)
+        .slice(0, 4)
+        .map(normalizeKey);
+      return keys.length > 0 ? `Press ${keys.join('+')}` : 'Press keys';
+    }
+    case 'scroll': {
+      const direction = compactText(asString(record?.direction) ?? '', 16).toLowerCase();
+      return direction ? `Scroll ${direction}` : 'Scroll';
+    }
+    case 'drag':
+      return 'Drag';
+    case 'open_url':
+      return `Open ${displayUrl(asString(record?.url))}`;
+    case 'open_app':
+      return `Open ${displayPath(asString(record?.path))}`;
+    case 'wait_for_change':
+      return 'Wait for the screen to change';
+    case 'plan':
+      return 'Update the plan';
+    case 'mark': {
+      const label = compactText(asString(record?.label) ?? '', 32);
+      return label ? `Mark "${label}"` : 'Mark the screen';
+    }
+    case 'done':
+      return 'Finish';
+    case 'fail':
+      return 'Report a problem';
+    default:
+      return `Run ${name || 'tool'}`;
+  }
+}
+
 function eventTime(record: RunEventRecord): number | undefined {
   const timestamp = record.event.timestamp;
   if (timestamp) {

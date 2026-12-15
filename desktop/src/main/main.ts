@@ -24,8 +24,8 @@ import {
 } from './settings';
 import { IPC } from '../shared/ipc';
 import type { AppSettings, SettingsSnapshot } from '../shared/settings';
-import type { BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
-import { describeToolCall } from '../shared/runModel';
+import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
+import { describeApprovalAction, describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
 import type {
   ConfirmResult,
@@ -52,7 +52,7 @@ const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewin
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;
 const BAR_MIN_HEIGHT = 64;
-const BAR_MAX_HEIGHT = 220;
+const BAR_MAX_HEIGHT = 260;
 const BAR_RESULT_HOLD_MS = 6000;
 
 interface RuntimeState {
@@ -63,6 +63,7 @@ interface RuntimeState {
   currentStep?: string;
   approvalPending: number;
   approvalName?: string;
+  approval?: BarApproval;
   error?: string;
   sidecarAlive: boolean;
   sidecarMessage?: string;
@@ -115,7 +116,6 @@ let barClickThrough = false;
 let barSuppressedForAction = false;
 let barSuppressedWasVisible = false;
 let barSuppressTimer: NodeJS.Timeout | null = null;
-let consoleRevealedForApproval = false;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -197,6 +197,7 @@ function buildBarState(): BarState {
       durationMs: runtime.result?.durationMs,
       approvalPending: runtime.approvalPending,
       approvalName: runtime.approvalName,
+      approval: runtime.approval,
       error: runtime.error,
       summary: runtime.result?.message,
     },
@@ -446,16 +447,6 @@ function maybeSuppressBarForAction(event: RunEvent): void {
   }, 6000);
 }
 
-function hideConsoleAfterApproval(): void {
-  consoleRevealedForApproval = false;
-  mainWindow?.flashFrame(false);
-  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-    mainWindow.hide();
-    showBarInactive();
-  } else {
-    showBarInactive();
-  }
-}
 
 async function queryActiveWindow(): Promise<DesktopWindowInfo | null> {
   if (!client || !runtime.sidecarAlive) {
@@ -660,7 +651,6 @@ function showMainWindow(section?: ConsoleSection): void {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
-    consoleRevealedForApproval = false;
     hideBarWindow();
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
@@ -759,27 +749,37 @@ function sendEvent(event: RunEvent): void {
       restoreBarAfterSuppressedAction();
       sendBarState();
       break;
-    case 'approval_request':
+    case 'approval_request': {
       runtime.approvalPending += 1;
       runtime.approvalName = event.name;
       runtime.currentStep = 'Waiting for your approval…';
-      consoleRevealedForApproval = true;
-      hideBarWindow();
+      runtime.approval = {
+        requestId: event.requestId?.trim() || `approval-${Date.now()}`,
+        toolCallId: event.toolCallId,
+        name: event.name || 'action',
+        action: describeApprovalAction(event.name ?? '', event.input),
+        input: event.input,
+        reason: event.reason,
+        requestedAt: Date.now(),
+      };
+      // An approval pauses before execution; bring the Bar back even if the
+      // upcoming action had temporarily suppressed it.
+      restoreBarAfterSuppressedAction();
       sendBarState();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        // Show without stealing focus from the target application; flash taskbar.
-        mainWindow.showInactive();
-        mainWindow.flashFrame(true);
+      if (!consoleIsVisible()) {
+        showBarInactive();
       }
       break;
+    }
     case 'approval_resolved':
       runtime.approvalPending = Math.max(0, runtime.approvalPending - 1);
+      if (event.requestId && runtime.approval?.requestId === event.requestId) {
+        runtime.approval = undefined;
+      }
       if (runtime.approvalPending === 0) {
         runtime.approvalName = undefined;
+        runtime.approval = undefined;
         mainWindow?.flashFrame(false);
-        if (consoleRevealedForApproval) {
-          hideConsoleAfterApproval();
-        }
       }
       sendBarState();
       break;
@@ -799,14 +799,12 @@ function sendEvent(event: RunEvent): void {
       runtime.error = kind === 'error' ? message : undefined;
       runtime.approvalPending = 0;
       runtime.approvalName = undefined;
+      runtime.approval = undefined;
       runtime.currentStep = undefined;
       if (kind !== 'error') {
         scheduleResultClear();
       }
       mainWindow?.flashFrame(false);
-      if (consoleRevealedForApproval) {
-        hideConsoleAfterApproval();
-      }
       sendBarState();
       updateTrayMenu();
       break;
@@ -941,6 +939,7 @@ function registerIpc(): void {
       runtime.currentStep = 'Planning next step…';
       runtime.approvalPending = 0;
       runtime.approvalName = undefined;
+      runtime.approval = undefined;
       if (!isTaskActive()) {
         runtime.taskState = 'planning';
       }
@@ -968,7 +967,6 @@ function registerIpc(): void {
         // Best-effort; the sidecar will surface an active-window error if needed.
       }
     }
-    consoleRevealedForApproval = false;
     if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
       mainWindow.flashFrame(false);
       mainWindow.hide();
@@ -1238,7 +1236,6 @@ function resetRuntimeState(message?: string): void {
   clearBarSuppressTimer();
   barSuppressedForAction = false;
   barSuppressedWasVisible = false;
-  consoleRevealedForApproval = false;
   runtime.voiceState = 'idle';
   runtime.transcript = undefined;
   runtime.voiceError = undefined;
@@ -1246,6 +1243,7 @@ function resetRuntimeState(message?: string): void {
   runtime.currentStep = undefined;
   runtime.approvalPending = 0;
   runtime.approvalName = undefined;
+  runtime.approval = undefined;
   runtime.error = undefined;
   runtime.taskStartedAt = undefined;
   runtime.result = undefined;

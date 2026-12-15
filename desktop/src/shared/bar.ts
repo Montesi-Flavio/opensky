@@ -21,6 +21,16 @@ export interface BarResult {
   durationMs?: number;
 }
 
+export interface BarApproval {
+  requestId: string;
+  toolCallId?: string;
+  name: string;
+  action: string;
+  input?: unknown;
+  reason?: string;
+  requestedAt: number;
+}
+
 export interface BarState {
   phase: BarPhase;
   sidecarAlive: boolean;
@@ -37,6 +47,7 @@ export interface BarState {
     durationMs?: number;
     approvalPending: number;
     approvalName?: string;
+    approval?: BarApproval;
     error?: string;
     summary?: string;
   };

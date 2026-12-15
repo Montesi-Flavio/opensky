@@ -105,6 +105,7 @@ export default function BarApp() {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [confirmingApproval, setConfirmingApproval] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
@@ -295,6 +296,14 @@ export default function BarApp() {
     };
   }, [phase]);
 
+  const approvalRequestId = state?.task.approval?.requestId ?? null;
+  useEffect(() => {
+    setConfirmingApproval(false);
+    if (approvalRequestId) {
+      setLocalError(null);
+    }
+  }, [approvalRequestId]);
+
   useEffect(() => {
     if (!state) {
       return;
@@ -428,13 +437,34 @@ export default function BarApp() {
     }
   }
 
+  async function handleApproval(allow: boolean) {
+    const approval = stateRef.current?.task.approval;
+    if (!approval || confirmingApproval) {
+      return;
+    }
+    setConfirmingApproval(true);
+    setLocalError(null);
+    try {
+      await window.dive.confirm(approval.requestId, allow);
+    } catch (error) {
+      setConfirmingApproval(false);
+      setLocalError(errorMessage(error));
+    }
+  }
+
   function openConsole(section: ConsoleSection) {
     window.diveBar.openConsole(section);
   }
 
   const composerVisible = phase === 'idle' || phase === 'listening' || phase === 'transcribing';
-  const busyVisible = phase === 'working' || phase === 'reviewing';
+  const workingVisible = phase === 'working';
+  const reviewingVisible = phase === 'reviewing';
   const resultVisible = phase === 'done' || phase === 'stopped' || phase === 'error';
+  const approval = state?.task.approval ?? null;
+  const approvalAction =
+    approval?.action || state?.task.approvalName || 'this action';
+  const approvalReason =
+    approval?.reason || 'Confirm this side-effect action before it runs.';
   const identityBits = [state?.identity.model, state?.identity.policy].filter(
     (value): value is string => Boolean(value),
   );
@@ -570,17 +600,13 @@ export default function BarApp() {
           </div>
         )}
 
-        {busyVisible && (
+        {workingVisible && (
           <div className="bar-status-row">
             <span className={`bar-dot dot-${phase}`} />
             <span className="bar-status-text">
-              {phase === 'reviewing'
-                ? `Waiting for your approval${state?.task.approvalName ? ` · ${state.task.approvalName}` : ''}`
-                : `Working${state?.task.currentStep ? ` · ${state.task.currentStep}` : '…'}`}
+              {`Working${state?.task.currentStep ? ` · ${state.task.currentStep}` : '…'}`}
             </span>
-            {phase === 'working' && (
-              <span className="bar-elapsed">{formatElapsed(elapsedMs)}</span>
-            )}
+            <span className="bar-elapsed">{formatElapsed(elapsedMs)}</span>
             <button
               type="button"
               className="bar-link"
@@ -600,6 +626,41 @@ export default function BarApp() {
               <StopIcon />
               <span>Stop</span>
             </button>
+          </div>
+        )}
+
+        {reviewingVisible && (
+          <div className="bar-review">
+            <div className="bar-review-head">
+              <span className="bar-dot dot-reviewing" />
+              <span className="bar-review-title">Review required · {approvalAction}</span>
+              <button
+                type="button"
+                className="bar-link"
+                onClick={() => openConsole('task')}
+              >
+                Details
+              </button>
+            </div>
+            <div className="bar-review-reason">{approvalReason}</div>
+            <div className="bar-review-actions">
+              <button
+                type="button"
+                className="bar-review-deny"
+                disabled={confirmingApproval}
+                onClick={() => void handleApproval(false)}
+              >
+                Deny
+              </button>
+              <button
+                type="button"
+                className="bar-review-allow"
+                disabled={confirmingApproval}
+                onClick={() => void handleApproval(true)}
+              >
+                {confirmingApproval ? 'Confirming…' : 'Allow'}
+              </button>
+            </div>
           </div>
         )}
 

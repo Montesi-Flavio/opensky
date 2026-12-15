@@ -100,9 +100,10 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   floating Dive Bar (typing, push-to-talk, run state, stop, result summary;
   click-through while working and excluded from screen captures),
-  on-demand Console (timeline, latest-frame preview, plan panel, review
-  approval cards), native focus release back to the target window and
-  approval flow that hands focus back before the task resumes.
+  on-demand Console (readable steps, latest-frame preview, plan panel,
+  fallback approval cards), inline Dive Bar approvals (Allow/Deny with a
+  readable action summary, no forced Console popup) and native focus release
+  back to the target window before the task resumes.
 - **Dive Bar, Console and settings** — single-instance lock, close-to-tray
   with tray menu (Show Dive Bar / Open Console / Stop / Quit), persistent
   `settings.json` with sidecar restart, env-override visibility, auto-submit
@@ -122,9 +123,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: inline approvals in the Bar, desktop overlay and Confirm Pill, Windows
-installer packaging, real-model evaluation, and native Linux/macOS desktop
-bridges and push-to-talk hooks.
+Next: desktop overlay and Confirm Pill, Windows installer packaging,
+real-model evaluation, and native Linux/macOS desktop bridges and
+push-to-talk hooks.
 
 ## Repository layout
 

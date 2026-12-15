@@ -442,3 +442,80 @@ body {
     opacity: 0.4;
   }
 }
+
+.bar-review {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 40px;
+}
+
+.bar-review-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.bar-review-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bar-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-review-reason {
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bar-muted);
+  overflow-wrap: anywhere;
+}
+
+.bar-review-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-left: 16px;
+}
+
+.bar-review-deny,
+.bar-review-allow {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bar-review-deny {
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.1);
+  color: #fecaca;
+}
+
+.bar-review-deny:hover:not(:disabled) {
+  background: rgba(248, 113, 113, 0.18);
+}
+
+.bar-review-allow {
+  border: none;
+  background: linear-gradient(145deg, #fbbf24, #f59e0b);
+  color: #3b2503;
+}
+
+.bar-review-allow:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.bar-review-deny:disabled,
+.bar-review-allow:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
