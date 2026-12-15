@@ -174,3 +174,53 @@ func TestEstimateTokens(t *testing.T) {
 		t.Fatal("image token cost not included")
 	}
 }
+
+func compactedSummaryText(messages []model.Message) string {
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Type == "text" && strings.HasPrefix(part.Text, compactedHistoryPrefix) {
+				return part.Text
+			}
+		}
+	}
+	return ""
+}
+
+// The loop projects the already-compacted messages again on later iterations.
+// The second summary must keep what the first one recorded, including failures.
+func TestProjectContextSecondCompactionKeepsEarlierSummary(t *testing.T) {
+	cfg := ContextConfig{MaxTokens: 150, KeepRecentUnits: 1}
+	first, compacted, _, _ := projectContext(buildHistory(6, 1, false), cfg)
+	if !compacted {
+		t.Fatal("expected the first compaction")
+	}
+	firstSummary := compactedSummaryText(first)
+	if !strings.Contains(firstSummary, "5 earlier tool rounds") || !strings.Contains(firstSummary, "boom failure details") {
+		t.Fatalf("unexpected first summary: %q", firstSummary)
+	}
+
+	ok := true
+	next := append([]model.Message(nil), first...)
+	next = append(next,
+		model.Message{Role: model.RoleAssistant, Parts: []model.ContentPart{{
+			Type: "tool_call", ToolCallID: "call_7", Name: "click", Input: json.RawMessage(`{"x":70,"y":70}`)}}},
+		model.Message{Role: model.RoleTool, Parts: []model.ContentPart{{
+			Type: "tool_result", ToolCallID: "call_7", Name: "click", OK: &ok, Output: "result 7"}}},
+		model.Message{Role: model.RoleUser, Parts: []model.ContentPart{{Type: "text", Text: "Current observation: frame f_7"}}},
+	)
+	second, compacted, _, _ := projectContext(next, cfg)
+	if !compacted {
+		t.Fatal("expected the second compaction")
+	}
+	summary := compactedSummaryText(second)
+	if !strings.Contains(summary, "boom failure details") {
+		t.Fatalf("second summary lost the earlier failure: %q", summary)
+	}
+	if !strings.Contains(summary, "6 earlier tool rounds") {
+		t.Fatalf("second summary should cover 6 rounds: %q", summary)
+	}
+	if strings.Count(summary, compactedHistoryPrefix) != 1 {
+		t.Fatalf("summary should not nest the earlier header: %q", summary)
+	}
+	checkToolPairing(t, second)
+}
