@@ -383,6 +383,24 @@ export default function SettingsView({
                 Effective values after environment overrides. Secrets stay in environment variables.
               </div>
             </section>
+            <section className="settings-card">
+              <div className="settings-card-title">Setup guide</div>
+              <div className="settings-field-hint">
+                Re-run the model, environment, voice and safety walkthrough. Finishing returns to
+                the Dive Bar.
+              </div>
+              <div className="settings-check-row">
+                <button
+                  type="button"
+                  className="small-button"
+                  data-action="open-onboarding"
+                  disabled={running || voiceBusy}
+                  onClick={() => window.dive.openOnboarding()}
+                >
+                  Open setup guide
+                </button>
+              </div>
+            </section>
           </div>
         )}
 

@@ -145,7 +145,8 @@ jobs:
             dist/renderer/index.html \
             dist/renderer/bar.html \
             dist/renderer/overlay.html \
-            dist/renderer/pill.html; do
+            dist/renderer/pill.html \
+            dist/renderer/onboarding.html; do
             test -s "$file" || { echo "missing or empty build output: $file"; exit 1; }
           done
       - uses: actions/upload-artifact@v4
@@ -195,7 +196,8 @@ jobs:
             'desktop/dist/renderer/index.html',
             'desktop/dist/renderer/bar.html',
             'desktop/dist/renderer/overlay.html',
-            'desktop/dist/renderer/pill.html'
+            'desktop/dist/renderer/pill.html',
+            'desktop/dist/renderer/onboarding.html'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
@@ -234,7 +236,15 @@ jobs:
           path: sidecar/bin/whisper
           key: whisper-win32-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
       - name: Fetch whisper.cpp runtime
-        run: node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
+        shell: pwsh
+        run: |
+          $output = & node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base 2>&1 | Out-String
+          Write-Output $output
+          if ($LASTEXITCODE -ne 0) {
+            $escaped = ($output -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A')
+            Write-Output "::error title=Fetch whisper failed::$escaped"
+            exit 1
+          }
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci

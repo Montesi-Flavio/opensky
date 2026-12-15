@@ -69,10 +69,12 @@ type Service struct {
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
 
-	mu       sync.Mutex
-	active   *activeTask
-	nextTask int
-	wg       sync.WaitGroup
+	mu          sync.Mutex
+	active      *activeTask
+	preview     *activeTask
+	nextTask    int
+	nextPreview int
+	wg          sync.WaitGroup
 }
 
 func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.Journal) *Service {
@@ -186,7 +188,7 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	}
 
 	s.mu.Lock()
-	if s.active != nil {
+	if s.active != nil || s.preview != nil {
 		s.mu.Unlock()
 		return SubmitResult{}, &Error{Code: CodeTaskBusy, Message: "a task is already running"}
 	}

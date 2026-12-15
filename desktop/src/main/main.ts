@@ -37,6 +37,10 @@ import type {
   ConfigView,
   ModelCheckResult,
   PingResult,
+  PreviewCancelResult,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  PreviewStartResult,
   PttEvent,
   RunEvent,
   RunGetResult,
@@ -78,6 +82,9 @@ interface RuntimeState {
 
 let mainWindow: BrowserWindow | null = null;
 let barWindow: BrowserWindow | null = null;
+let onboardingWindow: BrowserWindow | null = null;
+let onboardingFirstRun = false;
+let onboardingCompleted = false;
 let tray: Tray | null = null;
 let client: SidecarClient | null = null;
 let dataDir = '';
@@ -127,6 +134,11 @@ const toolOverlayMarks = new Map<string, string>();
 const overlayClearTimers = new Map<string, NodeJS.Timeout>();
 let confirmPillManager: ConfirmPillManager | null = null;
 const confirmRequests = new Map<string, Promise<ConfirmResult>>();
+let previewSource: 'onboarding' | null = null;
+let previewWindowInfo: DesktopWindowInfo | null = null;
+let previewOverlayMarkId: string | null = null;
+let activeDryRunPreviewId: string | null = null;
+let previewEpoch = 0;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -630,6 +642,136 @@ function scheduleOverlayClearForTool(event: RunEvent): void {
   overlayClearTimers.set(key, timer);
 }
 
+function clearPreviewOverlay(): void {
+  if (previewOverlayMarkId) {
+    overlayManager?.clearMark(previewOverlayMarkId);
+    previewOverlayMarkId = null;
+  }
+}
+
+function showPreviewOverlayForToolCall(event: RunEvent): void {
+  if (!overlayManager || !previewWindowInfo?.rect) {
+    return;
+  }
+  const name = event.name?.trim().toLowerCase();
+  if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
+    return;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const action = describeApprovalAction(name, event.input);
+  const label = `Would ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  const markId = `preview:${event.toolCallId?.trim() || ++overlayMarkCounter}`;
+  const base = {
+    id: markId,
+    kind: name as 'click' | 'scroll' | 'drag',
+    label,
+    tone: 'review' as const,
+    ttlMs: 15000,
+  };
+  clearPreviewOverlay();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return;
+    }
+    const point = normalizedPointToDip(previewWindowInfo, x, y);
+    if (!point) {
+      return;
+    }
+    overlayManager.showMark({ ...base, screenX: point.x, screenY: point.y });
+  } else {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return;
+    }
+    const start = normalizedPointToDip(previewWindowInfo, fromX, fromY);
+    const end = normalizedPointToDip(previewWindowInfo, toX, toY);
+    if (!start || !end) {
+      return;
+    }
+    overlayManager.showMark({
+      ...base,
+      screenX: start.x,
+      screenY: start.y,
+      toScreenX: end.x,
+      toScreenY: end.y,
+    });
+  }
+  previewOverlayMarkId = markId;
+}
+
+function sendPreviewEvent(payload: PreviewEventPayload): void {
+  mainWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  if (payload.event.type === 'tool_call' && payload.event.planned) {
+    showPreviewOverlayForToolCall(payload.event);
+  }
+}
+
+function revealOnboardingWindow(): void {
+  const window = onboardingWindow;
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+  // Windows foreground-lock can ignore a plain show()/focus() after another
+  // window became active during the preview; a brief topmost toggle restores
+  // focus reliably.
+  window.setAlwaysOnTop(true);
+  window.show();
+  window.moveTop();
+  window.focus();
+  window.setAlwaysOnTop(false);
+  window.focus();
+}
+
+function restoreOnboardingAfterPreview(): void {
+  if (previewSource !== 'onboarding') {
+    return;
+  }
+  previewSource = null;
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  revealOnboardingWindow();
+}
+
+function handlePreviewEnd(payload: PreviewEndPayload): void {
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  mainWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  if (onboardingWindow && !onboardingWindow.isDestroyed() && !onboardingWindow.isVisible()) {
+    revealOnboardingWindow();
+  }
+}
+
+function cancelPreviewFromClosedOnboarding(): void {
+  const previewID = activeDryRunPreviewId;
+  const wasOnboarding = previewSource === 'onboarding';
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  if (wasOnboarding && previewID && client) {
+    void client.request<PreviewCancelResult>('preview.cancel', { previewId: previewID }).catch(() => undefined);
+  }
+}
+
 function showOverlayForMarkEvent(event: RunEvent): void {
   if (!overlayManager || !activeWindowInfo?.rect) {
     return;
@@ -932,6 +1074,15 @@ function sendStatus(status: SidecarStatus): void {
     clearOverlayMarks(true);
     confirmPillManager?.hide();
     confirmRequests.clear();
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      handlePreviewEnd({
+        previewId: activeDryRunPreviewId ?? '',
+        dryRun: true,
+        plannedCount: 0,
+        error: status.message || 'Runtime went offline during the dry run.',
+        finishReason: 'error',
+      });
+    }
   }
   mainWindow?.webContents.send(IPC.STATUS, status);
   updateTrayMenu();
@@ -1077,6 +1228,7 @@ function sendEvent(event: RunEvent): void {
 function sendVoiceEvent(event: VoiceEvent): void {
   barWindow?.webContents.send(IPC.VOICE_EVENT, event);
   mainWindow?.webContents.send(IPC.VOICE_EVENT, event);
+  onboardingWindow?.webContents.send(IPC.VOICE_EVENT, event);
   if (event.type === 'voice_state') {
     if (event.state === 'listening') {
       setVoiceAwake(true);
@@ -1109,6 +1261,10 @@ function sendPttEvent(event: PttEvent): void {
   if (event.action === 'stop') {
     setVoiceAwake(false);
   }
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.webContents.send(IPC.PTT_EVENT, event);
+    return;
+  }
   if (consoleIsVisible()) {
     return;
   }
@@ -1118,10 +1274,24 @@ function sendPttEvent(event: PttEvent): void {
   barWindow?.webContents.send(IPC.PTT_EVENT, event);
 }
 
+function isAudioCaptureWindow(webContents: Electron.WebContents | null): boolean {
+  if (!webContents) {
+    return false;
+  }
+  if (barWindow && !barWindow.isDestroyed() && webContents === barWindow.webContents) {
+    return true;
+  }
+  return Boolean(
+    onboardingWindow &&
+      !onboardingWindow.isDestroyed() &&
+      webContents === onboardingWindow.webContents,
+  );
+}
+
 function configureMediaPermissions(): void {
   const mediaSession = session.defaultSession;
   mediaSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    if (permission !== 'media' || !barWindow || barWindow.isDestroyed() || webContents !== barWindow.webContents) {
+    if (permission !== 'media' || !isAudioCaptureWindow(webContents)) {
       callback(false);
       return;
     }
@@ -1129,12 +1299,7 @@ function configureMediaPermissions(): void {
     callback(mediaTypes.every((type) => type === 'audio'));
   });
   mediaSession.setPermissionCheckHandler((webContents, permission) => {
-    return (
-      permission === 'media' &&
-      barWindow !== null &&
-      !barWindow.isDestroyed() &&
-      webContents === barWindow.webContents
-    );
+    return permission === 'media' && isAudioCaptureWindow(webContents);
   });
 }
 
@@ -1189,6 +1354,15 @@ function registerIpc(): void {
       applyContentProtection(contentProtectionEnabled());
       const snapshot = settingsSnapshot();
       sendProgress('ready');
+      if (
+        onboardingWindow &&
+        !onboardingWindow.isDestroyed() &&
+        next.onboardingComplete
+      ) {
+        setTimeout(() => {
+          finishOnboarding();
+        }, 150);
+      }
       return snapshot;
     } catch (error) {
       sendProgress('error', error instanceof Error ? error.message : String(error));
@@ -1322,6 +1496,70 @@ function registerIpc(): void {
   });
   ipcMain.on(IPC.BAR_HIDE, () => hideBarWindow());
   ipcMain.on(IPC.BAR_FOCUS, () => showBarFocus());
+  ipcMain.on(IPC.ONBOARDING_OPEN, () => {
+    void openOnboardingFromSettings();
+  });
+  ipcMain.handle(IPC.PREVIEW_START, async (event, text: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('text is required');
+    }
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      throw new Error('A dry run is already running');
+    }
+    const activeClient = requireClient();
+    const fromOnboarding = Boolean(
+      onboardingWindow &&
+        !onboardingWindow.isDestroyed() &&
+        event.sender === onboardingWindow.webContents,
+    );
+    const epoch = previewEpoch;
+    if (fromOnboarding) {
+      previewSource = 'onboarding';
+      onboardingWindow?.hide();
+      await sleep(300);
+      const deadline = Date.now() + 1500;
+      let candidate: DesktopWindowInfo | null = null;
+      while (Date.now() < deadline) {
+        const window = await queryActiveWindow();
+        if (
+          window &&
+          window.id &&
+          window.id.trim() !== '' &&
+          window.title !== 'iCode Dive Setup' &&
+          window.title !== 'iCode Dive'
+        ) {
+          candidate = window;
+          break;
+        }
+        await sleep(120);
+      }
+      previewWindowInfo = candidate;
+      clearPreviewOverlay();
+    }
+    try {
+      const result = await activeClient.request<PreviewStartResult>('preview.start', {
+        text: text.trim(),
+      });
+      if (epoch === previewEpoch) {
+        activeDryRunPreviewId = result.previewId;
+      }
+      return result;
+    } catch (error) {
+      if (fromOnboarding && previewSource === 'onboarding') {
+        restoreOnboardingAfterPreview();
+      }
+      throw error;
+    }
+  });
+  ipcMain.handle(IPC.PREVIEW_CANCEL, async (_event, previewId: unknown) => {
+    if (typeof previewId !== 'string' || !previewId.trim()) {
+      throw new Error('previewId is required');
+    }
+    const result = await requireClient().request<PreviewCancelResult>('preview.cancel', {
+      previewId: previewId.trim(),
+    });
+    return result;
+  });
   ipcMain.on(IPC.BAR_OPEN_CONSOLE, (_event, section: ConsoleSection) => {
     if (section === 'task' || section === 'history' || section === 'settings') {
       showMainWindow(section);
@@ -1522,6 +1760,8 @@ function createClient(args: string[]): void {
   newClient.on('status', sendStatus);
   newClient.on('voice', sendVoiceEvent);
   newClient.on('ptt', sendPttEvent);
+  newClient.on('previewEvent', sendPreviewEvent);
+  newClient.on('previewEnd', handlePreviewEnd);
   client = newClient;
   newClient.start();
 }
@@ -1698,6 +1938,16 @@ async function shutdownAndQuit(): Promise<void> {
     active.removeAllListeners();
     await active.shutdown(2000);
   }
+  onboardingCompleted = true;
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.destroy();
+    onboardingWindow = null;
+  }
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
   clearOverlayMarks(true);
   overlayManager?.dispose();
   overlayManager = null;
@@ -1711,11 +1961,121 @@ async function shutdownAndQuit(): Promise<void> {
   app.quit();
 }
 
+function shouldShowOnboarding(): boolean {
+  if (process.env.ICODE_DIVE_SMOKE === '1' || process.env.ICODE_DIVE_SKIP_ONBOARDING === '1') {
+    return false;
+  }
+  return currentSettings?.onboardingComplete !== true;
+}
+
+function startDesktopUi(): void {
+  createTray();
+  showBarFocus();
+  startActiveWindowPolling();
+  try {
+    if (!globalShortcut.isRegistered('Control+Alt+Space')) {
+      globalShortcut.register('Control+Alt+Space', () => {
+        if (!consoleIsVisible()) {
+          showBarFocus();
+        }
+      });
+    }
+  } catch {
+    // Global shortcut is optional; tray and PTT remain available.
+  }
+}
+
+async function createOnboardingWindow(firstRun: boolean): Promise<void> {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.show();
+    onboardingWindow.focus();
+    return;
+  }
+  onboardingFirstRun = firstRun;
+  onboardingCompleted = false;
+  const iconPath = resolveIconPath();
+  const window = new BrowserWindow({
+    width: 520,
+    height: 600,
+    center: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'iCode Dive Setup',
+    backgroundColor: '#0b1220',
+    ...(iconPath ? { icon: iconPath } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+    },
+  });
+  onboardingWindow = window;
+  window.setMenuBarVisibility(false);
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.on('closed', () => {
+    if (onboardingWindow === window) {
+      onboardingWindow = null;
+    }
+    cancelPreviewFromClosedOnboarding();
+    if (quitting || onboardingCompleted) {
+      return;
+    }
+    if (onboardingFirstRun) {
+      onboardingFirstRun = false;
+      void shutdownAndQuit();
+    } else if (!consoleIsVisible()) {
+      showBarFocus();
+    }
+  });
+  await window.loadFile(path.join(__dirname, '../renderer/onboarding.html'));
+  if (!window.isDestroyed()) {
+    window.show();
+    window.focus();
+  }
+}
+
+function finishOnboarding(): void {
+  const window = onboardingWindow;
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+  const wasFirstRun = onboardingFirstRun;
+  onboardingCompleted = true;
+  onboardingFirstRun = false;
+  onboardingWindow = null;
+  window.close();
+  if (wasFirstRun || !consoleIsVisible()) {
+    startDesktopUi();
+  } else {
+    createTray();
+  }
+}
+
+async function openOnboardingFromSettings(): Promise<void> {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.show();
+    onboardingWindow.focus();
+    return;
+  }
+  hideBarWindow();
+  await createOnboardingWindow(false);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (consoleIsVisible()) {
+    if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+      onboardingWindow.show();
+      onboardingWindow.focus();
+    } else if (consoleIsVisible()) {
       mainWindow?.focus();
     } else {
       showBarFocus();
@@ -1743,7 +2103,6 @@ if (!app.requestSingleInstanceLock()) {
       htmlPath: path.join(__dirname, '../renderer/pill.html'),
       contentProtection: contentProtectionEnabled(),
     });
-    createTray();
     startSidecar();
     await createWindow();
     try {
@@ -1751,16 +2110,10 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       // Dive Bar is optional; the app remains usable without it.
     }
-    showBarFocus();
-    startActiveWindowPolling();
-    try {
-      globalShortcut.register('Control+Alt+Space', () => {
-        if (!consoleIsVisible()) {
-          showBarFocus();
-        }
-      });
-    } catch {
-      // Global shortcut is optional; tray and PTT remain available.
+    if (shouldShowOnboarding()) {
+      await createOnboardingWindow(true);
+    } else {
+      startDesktopUi();
     }
 
     const handleDisplayChange = () => {
@@ -1773,7 +2126,10 @@ if (!app.requestSingleInstanceLock()) {
     screen.on('display-removed', handleDisplayChange);
 
     app.on('activate', () => {
-      if (consoleIsVisible()) {
+      if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+        onboardingWindow.show();
+        onboardingWindow.focus();
+      } else if (consoleIsVisible()) {
         mainWindow?.focus();
       } else {
         showBarFocus();

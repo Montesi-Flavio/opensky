@@ -108,6 +108,8 @@ function prepareStage() {
   requireFile(path.join(whisperDir, binaryEntry));
   requireFile(path.join(whisperDir, modelEntry));
 
+  requireFile(path.join(desktopDir, 'dist', 'renderer', 'onboarding.html'), 'Run the desktop build before packaging.');
+
   const licensePath = path.join(rootDir, 'LICENSE');
   const noticesPath = path.join(rootDir, 'THIRD_PARTY_NOTICES.md');
   const iconSource = path.join(rootDir, 'assets', 'logo', 'opensky-icon.png');

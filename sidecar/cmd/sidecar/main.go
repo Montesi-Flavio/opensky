@@ -557,6 +557,41 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return result, nil
 	})
 
+	srv.Handle("preview.start", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			Text string `json:"text"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StartPreview(p.Text,
+			func(previewID string, ev agent.Event) error {
+				return srv.Notify("preview.event", service.PreviewEvent{PreviewID: previewID, Event: ev})
+			},
+			func(end service.PreviewEnd) {
+				_ = srv.Notify("preview.end", end)
+			},
+		)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("preview.cancel", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			PreviewID string `json:"previewId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.CancelPreview(p.PreviewID)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
 	srv.Handle("task.submit", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
 		var p struct {
 			Text string `json:"text"`

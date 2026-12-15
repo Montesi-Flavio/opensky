@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { RunEvent } from '../shared/rpc';
 import { buildEventsJsonl, buildTaskLog } from '../shared/taskLog';
-import { buildRunProgress } from '../shared/runModel';
+import { buildRunProgress, describePlannedTool } from '../shared/runModel';
 import type { RunStep, StepFrame } from '../shared/runModel';
 import EventBody from './EventBody';
 import RunSteps from './RunSteps';
@@ -36,6 +36,74 @@ interface TaskDetailProps {
   error?: string | null;
   emptyStepsText?: string;
   autoScrollRaw?: boolean;
+  canReplay?: boolean;
+}
+
+interface ReplayTarget {
+  x: number;
+  y: number;
+  toX?: number;
+  toY?: number;
+  label: string;
+}
+
+interface FrameContainRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+function parseInputRecord(input: unknown): Record<string, unknown> | null {
+  if (input === undefined || input === null) {
+    return null;
+  }
+  if (typeof input === 'string') {
+    try {
+      const parsed: unknown = JSON.parse(input);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return typeof input === 'object' && !Array.isArray(input)
+    ? (input as Record<string, unknown>)
+    : null;
+}
+
+function replayTargetForStep(step: RunStep | null): ReplayTarget | null {
+  if (!step) {
+    return null;
+  }
+  const name = step.toolName.trim().toLowerCase();
+  if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
+    return null;
+  }
+  const input = parseInputRecord(step.input);
+  if (!input) {
+    return null;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const label = describePlannedTool(name, step.input);
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return null;
+    }
+    return { x, y, label };
+  }
+  const fromX = num(input.from_x);
+  const fromY = num(input.from_y);
+  const toX = num(input.to_x);
+  const toY = num(input.to_y);
+  if (fromX === null || fromY === null || toX === null || toY === null) {
+    return null;
+  }
+  return { x: fromX, y: fromY, toX, toY, label };
 }
 
 function previewFrameForStep(
@@ -84,6 +152,7 @@ export default function TaskDetail({
   error,
   emptyStepsText = 'Submit a task to see readable steps.',
   autoScrollRaw = false,
+  canReplay = false,
 }: TaskDetailProps) {
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [pinnedFramePath, setPinnedFramePath] = useState<string | null>(null);
@@ -94,8 +163,16 @@ export default function TaskDetail({
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [jsonlState, setJsonlState] = useState<'idle' | 'copied' | 'error'>('idle');
   const [actionError, setActionError] = useState<string | null>(null);
+  const [replayActive, setReplayActive] = useState(false);
+  const [replayPaused, setReplayPaused] = useState(false);
+  const [replayDone, setReplayDone] = useState(false);
+  const [replayIndex, setReplayIndex] = useState(0);
+  const [replayFrameRect, setReplayFrameRect] = useState<FrameContainRect | null>(null);
+  const [frameImageTick, setFrameImageTick] = useState(0);
 
   const followStepRef = useRef(true);
+  const previewBoxRef = useRef<HTMLDivElement | null>(null);
+  const previewImgRef = useRef<HTMLImageElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const jsonlTimerRef = useRef<number | null>(null);
   const rawListRef = useRef<HTMLDivElement | null>(null);
@@ -111,6 +188,12 @@ export default function TaskDetail({
     setCopyState('idle');
     setJsonlState('idle');
     setActionError(null);
+    setReplayActive(false);
+    setReplayPaused(false);
+    setReplayDone(false);
+    setReplayIndex(0);
+    setReplayFrameRect(null);
+    setFrameImageTick(0);
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
@@ -202,8 +285,115 @@ export default function TaskDetail({
     rawListRef.current.scrollTop = rawListRef.current.scrollHeight;
   }, [autoScrollRaw, rawEventsOpen, events.length]);
 
+  const replayTarget = replayActive ? replayTargetForStep(selectedStep) : null;
+
+  useEffect(() => {
+    if (!replayActive || !previewFrameUrl) {
+      setReplayFrameRect(null);
+      return;
+    }
+    const box = previewBoxRef.current;
+    const image = previewImgRef.current;
+    if (!box || !image || !image.naturalWidth || !image.naturalHeight) {
+      setReplayFrameRect(null);
+      return;
+    }
+    const update = () => {
+      const boxWidth = box.clientWidth;
+      const boxHeight = box.clientHeight;
+      if (boxWidth <= 0 || boxHeight <= 0) {
+        setReplayFrameRect(null);
+        return;
+      }
+      const scale = Math.min(
+        boxWidth / image.naturalWidth,
+        boxHeight / image.naturalHeight,
+      );
+      const width = image.naturalWidth * scale;
+      const height = image.naturalHeight * scale;
+      const next = {
+        left: (boxWidth - width) / 2,
+        top: (boxHeight - height) / 2,
+        width,
+        height,
+      };
+      setReplayFrameRect((previous) => {
+        if (
+          previous &&
+          Math.abs(previous.left - next.left) < 0.5 &&
+          Math.abs(previous.top - next.top) < 0.5 &&
+          Math.abs(previous.width - next.width) < 0.5 &&
+          Math.abs(previous.height - next.height) < 0.5
+        ) {
+          return previous;
+        }
+        return next;
+      });
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [replayActive, previewFrameUrl, previewFrame?.path, frameImageTick]);
+
+  useEffect(() => {
+    if (!replayActive || replayPaused || replayDone) {
+      return;
+    }
+    const steps = progress.steps;
+    if (steps.length === 0) {
+      setReplayDone(true);
+      return;
+    }
+    const step = steps[Math.min(replayIndex, steps.length - 1)];
+    if (step && selectedStepId !== step.id) {
+      clearFollow();
+      setPinnedFramePath(null);
+      setSelectedStepId(step.id);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (replayIndex + 1 >= steps.length) {
+        setReplayDone(true);
+      } else {
+        setReplayIndex((value) => value + 1);
+      }
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    replayActive,
+    replayPaused,
+    replayDone,
+    replayIndex,
+    progress.steps,
+    selectedStepId,
+  ]);
+
   function clearFollow() {
     followStepRef.current = false;
+  }
+
+  function handleStartReplay() {
+    const steps = progress.steps;
+    if (steps.length === 0 || !canReplay) {
+      return;
+    }
+    clearFollow();
+    setReplayActive(true);
+    setReplayPaused(false);
+    setReplayDone(false);
+    setReplayIndex(0);
+    setPinnedFramePath(null);
+    if (steps[0]) {
+      setSelectedStepId(steps[0].id);
+    }
+  }
+
+  function handleStopReplay() {
+    setReplayActive(false);
+    setReplayPaused(false);
+    setReplayDone(false);
+    setReplayIndex(0);
   }
 
   function handleSelectStep(stepId: string) {
@@ -340,6 +530,16 @@ export default function TaskDetail({
           </div>
         </div>
         <div className="task-actions">
+          {canReplay && progress.steps.length > 0 && !replayActive && (
+            <button
+              type="button"
+              className="small-button"
+              data-action="replay-dry-run"
+              onClick={handleStartReplay}
+            >
+              Replay dry-run
+            </button>
+          )}
           <button
             type="button"
             className="small-button"
@@ -370,6 +570,37 @@ export default function TaskDetail({
       )}
       {liveNotice}
       {approvals}
+
+      {replayActive && (
+        <section className={`replay-banner ${replayDone ? 'done' : ''}`} data-replay-banner>
+          <span className="replay-badge">Dry-run replay</span>
+          <span className="replay-copy">
+            {replayDone
+              ? `Replayed ${progress.steps.length} ${progress.steps.length === 1 ? 'step' : 'steps'}. Nothing was clicked or typed.`
+              : `Step ${Math.min(replayIndex + 1, progress.steps.length)} of ${progress.steps.length} · No actions are executed`}
+          </span>
+          <div className="replay-actions">
+            {!replayDone && (
+              <button
+                type="button"
+                className="small-button"
+                data-action="replay-pause"
+                onClick={() => setReplayPaused((value) => !value)}
+              >
+                {replayPaused ? 'Resume' : 'Pause'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="small-button"
+              data-action="replay-stop"
+              onClick={handleStopReplay}
+            >
+              {replayDone ? 'Close' : 'Stop'}
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="task-grid">
         <div className="task-main-column">
@@ -469,9 +700,14 @@ export default function TaskDetail({
               <span>Step frame</span>
               <span className="panel-count">{previewCount}</span>
             </div>
-            <div className="frame-preview">
+            <div className="frame-preview" ref={previewBoxRef}>
               {previewFrameUrl ? (
-                <img src={previewFrameUrl} alt="selected step observation frame" />
+                <img
+                  ref={previewImgRef}
+                  src={previewFrameUrl}
+                  alt="selected step observation frame"
+                  onLoad={() => setFrameImageTick((value) => value + 1)}
+                />
               ) : (
                 <div className="empty-state">
                   {previewFrame
@@ -483,6 +719,43 @@ export default function TaskDetail({
                       : 'No observation frame yet.'}
                 </div>
               )}
+              {replayTarget && replayFrameRect && (() => {
+                const targetX =
+                  replayFrameRect.left + (replayTarget.x / 1000) * replayFrameRect.width;
+                const targetY =
+                  replayFrameRect.top + (replayTarget.y / 1000) * replayFrameRect.height;
+                const endX =
+                  replayTarget.toX !== undefined
+                    ? replayFrameRect.left + (replayTarget.toX / 1000) * replayFrameRect.width
+                    : null;
+                const endY =
+                  replayTarget.toY !== undefined
+                    ? replayFrameRect.top + (replayTarget.toY / 1000) * replayFrameRect.height
+                    : null;
+                return (
+                  <div className="replay-target-layer" aria-hidden="true">
+                    <span
+                      className="replay-target-ring"
+                      style={{ left: `${targetX}px`, top: `${targetY}px` }}
+                    />
+                    {endX !== null && endY !== null && (
+                      <span
+                        className="replay-target-ring replay-target-end"
+                        style={{ left: `${endX}px`, top: `${endY}px` }}
+                      />
+                    )}
+                    <span
+                      className="replay-target-label"
+                      style={{
+                        left: `${Math.max(8, Math.min(targetX + 12, (replayFrameRect.left + replayFrameRect.width) - 120))}px`,
+                        top: `${Math.max(8, targetY + 12)}px`,
+                      }}
+                    >
+                      {replayTarget.label}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
             {progress.frames.length > 0 && (
               <div className="frame-strip">
