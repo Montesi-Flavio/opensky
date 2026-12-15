@@ -180,6 +180,7 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const hasLiveRef = useRef(false);
   const liveSavedRunIdRef = useRef<string | null>(null);
+  const sidecarPidRef = useRef<number | null>(null);
 
   const isRunning =
     RUNNING_STATES.has(taskState) || (activeTaskId !== null && taskState === 'idle');
@@ -355,6 +356,18 @@ export default function App() {
     };
 
     const applyStatus = (status: SidecarStatus) => {
+      // Task ids start again at task_1 in a new engine process, so the previous
+      // process's live events would be shown under the next task.
+      if (status.alive && status.pid) {
+        if (sidecarPidRef.current !== null && sidecarPidRef.current !== status.pid) {
+          setTimeline([]);
+          setTaskPrompt('');
+          setActiveTaskId(null);
+          setApprovals({});
+          setTaskState('idle');
+        }
+        sidecarPidRef.current = status.pid;
+      }
       setSidecarAlive(status.alive);
       setSidecarMessage(
         status.alive
