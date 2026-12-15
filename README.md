@@ -172,6 +172,27 @@ npm run build
 npm start
 ```
 
+### CI
+
+`.github/workflows/ci.yml` runs on pushes to `master`, pull requests and manual
+dispatches (and can be called by a future release workflow):
+
+- **Sidecar** — Linux runs `go mod tidy -diff`, `gofmt`, `go vet`, `go test -race ./...`,
+  `go build ./cmd/...` and cross-platform `go vet` for Windows, macOS and Linux
+  arm64; Windows runs `go vet`, `go test` and `go build`; macOS runs both x64
+  and arm64 with `-race`.
+- **Desktop build** — Linux runs `npm ci`, `npm run typecheck` and `npm run build`
+  and uploads the renderer/main output; a Windows job does the same, compiles
+  `icode-dive-sidecar.exe` via `npm run build:sidecar`, verifies the full bundle
+  and uploads it as an artifact.
+- **CI gate** — aggregates the required jobs so branch protection only needs
+  one required status check.
+
+Dependabot checks npm (`desktop`), Go (`sidecar`) and GitHub Actions weekly.
+The Windows desktop E2E suites currently live outside the repository and need
+an interactive desktop, so they are not part of CI yet; installer packaging and
+release jobs will be added with Phase 3C-3.
+
 Model configuration (two generic streaming protocols):
 
 ```bash

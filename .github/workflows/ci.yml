@@ -1,0 +1,239 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  # Release builds will call this workflow so the tagged commit is verified by
+  # exactly the same jobs as a normal CI run.
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build; defaults to the caller's ref
+        required: false
+        type: string
+
+concurrency:
+  group: ci-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  sidecar-linux:
+    name: Sidecar (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          # No third-party Go modules yet (no go.sum), so module caching has
+          # nothing to restore.
+          cache: false
+      - name: Module tidiness
+        run: go mod tidy -diff
+      - name: Format check
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "gofmt required for:"
+            echo "$files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./cmd/...
+      - name: Cross-platform vet
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+          GOOS=darwin GOARCH=amd64 go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+          GOOS=linux GOARCH=arm64 go vet ./...
+
+  sidecar-windows:
+    name: Sidecar (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - run: go vet ./...
+      # No -race here: the race detector needs cgo and a C toolchain on
+      # Windows; Linux and macOS run the race build.
+      - run: go test ./...
+      - run: go build ./cmd/...
+
+  sidecar-macos:
+    name: Sidecar (macOS ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./cmd/...
+
+  desktop:
+    name: Desktop build (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      # Typecheck and bundling do not launch Electron; skip the ~100 MB binary
+      # download during dependency installation.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Verify build output
+        run: |
+          for file in \
+            dist/main/main.js \
+            dist/preload/preload.js \
+            dist/preload/bar-preload.js \
+            dist/preload/overlay-preload.js \
+            dist/preload/pill-preload.js \
+            dist/renderer/index.html \
+            dist/renderer/bar.html \
+            dist/renderer/overlay.html \
+            dist/renderer/pill.html; do
+            test -s "$file" || { echo "missing or empty build output: $file"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-dist
+          path: desktop/dist
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Windows bundle
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Typecheck, build and compile sidecar
+        working-directory: desktop
+        run: |
+          npm run typecheck
+          npm run build
+          npm run build:sidecar
+      - name: Verify Windows bundle
+        shell: pwsh
+        run: |
+          $required = @(
+            'sidecar/bin/icode-dive-sidecar.exe',
+            'desktop/dist/main/main.js',
+            'desktop/dist/preload/preload.js',
+            'desktop/dist/preload/bar-preload.js',
+            'desktop/dist/preload/overlay-preload.js',
+            'desktop/dist/preload/pill-preload.js',
+            'desktop/dist/renderer/index.html',
+            'desktop/dist/renderer/bar.html',
+            'desktop/dist/renderer/overlay.html',
+            'desktop/dist/renderer/pill.html'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "missing or empty build output: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-bundle
+          path: |
+            sidecar/bin/icode-dive-sidecar.exe
+            desktop/dist
+          if-no-files-found: error
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - sidecar-linux
+      - sidecar-windows
+      - sidecar-macos
+      - desktop
+      - desktop-windows
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required jobs succeeded
+        run: |
+          results=(
+            "${{ needs.sidecar-linux.result }}"
+            "${{ needs.sidecar-windows.result }}"
+            "${{ needs.sidecar-macos.result }}"
+            "${{ needs.desktop.result }}"
+            "${{ needs.desktop-windows.result }}"
+          )
+          for result in "${results[@]}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::required job did not succeed: $result"
+              exit 1
+            fi
+          done
