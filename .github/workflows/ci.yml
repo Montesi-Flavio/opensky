@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
           # No third-party Go modules yet (no go.sum), so module caching has
@@ -74,7 +74,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
           cache: false
@@ -103,7 +103,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.ref }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
           cache: false
@@ -169,7 +169,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
           cache: false
@@ -224,7 +224,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: desktop/package-lock.json
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
           cache: false
