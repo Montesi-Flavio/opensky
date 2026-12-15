@@ -217,16 +217,16 @@ class Panel extends StatelessWidget {
                     letterSpacing: 0.72,
                   ),
                 ),
-                const Spacer(),
-                if (count != null)
-                  Flexible(
-                    child: Text(
-                      count!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: mono(color: DiveColors.muted),
-                    ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    count ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: mono(color: DiveColors.muted),
                   ),
+                ),
               ],
             ),
           ),
