@@ -1,0 +1,116 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build and publish (for example v0.1.0-phase3c)
+        required: true
+        type: string
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and verify Windows installer
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+    # Signing secrets (WINDOWS_CSC_*) reach the package job through the
+    # reusable workflow; without inherit release builds would silently publish
+    # unsigned artifacts even when signing is configured.
+    secrets: inherit
+    with:
+      ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+  publish:
+    name: Publish GitHub Release
+    runs-on: ubuntu-22.04
+    needs: build
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Resolve the release tag
+        id: release
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+          PUSHED_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = workflow_dispatch ]; then
+            tag="$DISPATCH_TAG"
+          else
+            tag="$PUSHED_TAG"
+          fi
+          case "$tag" in
+            v*) ;;
+            *) echo "::error::release tag must start with v, got: $tag"; exit 1 ;;
+          esac
+          git rev-parse -q --verify "refs/tags/$tag" >/dev/null ||
+            { echo "::error::tag does not exist in this checkout: $tag"; exit 1; }
+          version=$(node -p "require('./desktop/package.json').version")
+          if [ "$tag" != "v$version" ]; then
+            echo "::error::tag $tag does not match desktop/package.json version $version"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-installer
+          path: release-assets/windows
+
+      - name: Publish Windows installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' assets < <(
+            find release-assets/windows -type f \
+              \( -name '*.exe' -o -name '*.blockmap' -o -name 'smoke-bar.png' \) \
+              -print0 | sort -z
+          )
+          if [ "${#assets[@]}" -eq 0 ]; then
+            echo "::error::no installer artifacts were produced"
+            exit 1
+          fi
+          if [ "$(find release-assets/windows -type f -name '*setup*.exe' | wc -l)" -eq 0 ]; then
+            echo "::error::expected NSIS installer is missing"
+            exit 1
+          fi
+
+          prerelease=false
+          case "$TAG" in
+            *-*) prerelease=true ;;
+          esac
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" --clobber "${assets[@]}"
+          else
+            if [ "$prerelease" = "true" ]; then
+              gh release create "$TAG" --verify-tag --draft --prerelease \
+                --title "iCode Dive $TAG" --generate-notes
+            else
+              gh release create "$TAG" --verify-tag --draft \
+                --title "iCode Dive $TAG" --generate-notes
+            fi
+            gh release upload "$TAG" --clobber "${assets[@]}"
+            gh release edit "$TAG" --draft=false
+          fi

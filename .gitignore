@@ -7,5 +7,6 @@ desktop/node_modules/
 desktop/dist/
 desktop/out/
 desktop/release/
+desktop/build/
 *.exe
 .env.local

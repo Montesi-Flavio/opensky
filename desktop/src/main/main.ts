@@ -1619,6 +1619,65 @@ async function restartSidecar(nextSettings: AppSettings): Promise<void> {
   await refreshSidecarConfig();
 }
 
+async function runSmokeTest(): Promise<void> {
+  const screenshotPath = (process.env.ICODE_DIVE_SMOKE_SCREENSHOT ?? '').trim();
+  let failure: unknown = null;
+  try {
+    await waitForSidecarPing(15_000);
+    if (!barWindow || barWindow.isDestroyed()) {
+      throw new Error('Dive Bar window was not created');
+    }
+    const snapshot = settingsSnapshot();
+    if (!snapshot.whisper.available) {
+      throw new Error('bundled whisper.cpp assets were not found');
+    }
+    const deadline = Date.now() + 5000;
+    let rendered = false;
+    while (Date.now() < deadline) {
+      try {
+        rendered = await barWindow.webContents.executeJavaScript(
+          "Boolean(document.querySelector('.bar-card'))",
+        );
+      } catch {
+        rendered = false;
+      }
+      if (rendered) {
+        break;
+      }
+      await sleep(100);
+    }
+    if (!rendered) {
+      throw new Error('Dive Bar UI did not render');
+    }
+    if (screenshotPath) {
+      await sleep(150);
+      const image = await barWindow.webContents.capturePage();
+      const png = image.toPNG();
+      if (png.length === 0) {
+        throw new Error('Dive Bar screenshot was empty');
+      }
+      fs.mkdirSync(path.dirname(screenshotPath), { recursive: true });
+      fs.writeFileSync(screenshotPath, png);
+    }
+  } catch (error) {
+    failure = error;
+    console.error(
+      `ICODE_DIVE_SMOKE_FAILED: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!failure) {
+    console.log('ICODE_DIVE_SMOKE_OK');
+  }
+  try {
+    await shutdownAndQuit();
+  } catch {
+    // Best-effort cleanup before exiting the smoke run.
+  }
+  if (failure) {
+    app.exit(1);
+  }
+}
+
 async function shutdownAndQuit(): Promise<void> {
   if (quitting) {
     return;
@@ -1720,6 +1779,10 @@ if (!app.requestSingleInstanceLock()) {
         showBarFocus();
       }
     });
+
+    if (process.env.ICODE_DIVE_SMOKE === '1') {
+      void runSmokeTest();
+    }
   });
 }
 

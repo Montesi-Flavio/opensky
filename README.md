@@ -15,8 +15,9 @@ agent-native CLI.
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
 input, managed local whisper.cpp speech-to-text, floating Dive Bar, on-demand
-Console (settings and run history), Dive Overlay, target-anchored Confirm Pill
-and tray are in place. There is no installable release yet.
+Console workspace, Dive Overlay, target-anchored Confirm Pill, tray and Windows
+x64 NSIS installer packaging are in place. There is no signed public release
+yet.
 
 ## Why OpenSky?
 
@@ -140,16 +141,23 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   with background model loading, health checks, startup timeout, stderr error
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
+- **Windows packaging** — electron-builder NSIS installer for Windows x64
+  bundles the Go sidecar, whisper.cpp runtime + base model, app icon, `LICENSE`
+  and `THIRD_PARTY_NOTICES.md`. `ICODE_DIVE_SMOKE=1` runs a packaged smoke
+  (sidecar ping, bundled whisper discovery, Dive Bar render and screenshot)
+  before the installer artifact is uploaded by CI. Unsigned builds are
+  produced by default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable
+  signing and Authenticode verification.
 
-Next: onboarding, dry-run/replay and advanced interaction polish, Windows
-installer packaging, real-model evaluation, and native Linux/macOS desktop
-bridges and push-to-talk hooks.
+Next: onboarding, dry-run/replay and advanced interaction polish, signed public
+release and update metadata, real-model evaluation, and native Linux/macOS
+desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 
 ```text
 sidecar/     Go runtime, Windows bridge, tools, policy, eval and fixture app
-desktop/     Electron + React + TypeScript UI shell
+desktop/     Electron + React + TypeScript UI shell and electron-builder packaging
 tests/tasks/ Fixed evaluation task definitions
 assets/      Logo and branding assets
 ```
@@ -170,6 +178,14 @@ npm install
 npm run typecheck
 npm run build
 npm start
+
+# Windows x64 NSIS installer + packaged smoke (requires Go on PATH and whisper assets)
+node ../sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
+npm run package -- --platform win --arch x64
+# Outputs: release/iCode-Dive-<version>-win-x64-setup.exe, release/smoke-bar.png
+# From WSL without Windows Go, cross-build the sidecar first and add --skip-build:
+#   GOOS=windows GOARCH=amd64 go build -o sidecar/bin/icode-dive-sidecar.exe ./cmd/sidecar
+#   npm run package -- --platform win --arch x64 --skip-build
 ```
 
 ### CI
@@ -185,13 +201,22 @@ dispatches (and can be called by a future release workflow):
   and uploads the renderer/main output; a Windows job does the same, compiles
   `icode-dive-sidecar.exe` via `npm run build:sidecar`, verifies the full bundle
   and uploads it as an artifact.
+- **Windows installer** — fetches/caches the pinned whisper.cpp base model and
+  binaries, builds the NSIS installer via `npm run package`, runs the packaged
+  smoke and uploads `windows-installer` (setup exe, blockmap, smoke screenshot).
+  If `WINDOWS_CSC_LINK` is configured, the installer is signed and verified with
+  Authenticode.
 - **CI gate** — aggregates the required jobs so branch protection only needs
   one required status check.
 
+`.github/workflows/release.yml` runs for `v*` tags or manual dispatch of an
+existing tag: it checks that the tag matches `desktop/package.json`, calls
+`ci.yml` via `workflow_call`, downloads the installer artifact and publishes a
+GitHub Release (marked prerelease for hyphenated versions).
+
 Dependabot checks npm (`desktop`), Go (`sidecar`) and GitHub Actions weekly.
 The Windows desktop E2E suites currently live outside the repository and need
-an interactive desktop, so they are not part of CI yet; installer packaging and
-release jobs will be added with Phase 3C-3.
+an interactive desktop, so they are not part of CI yet.
 
 Model configuration (two generic streaming protocols):
 

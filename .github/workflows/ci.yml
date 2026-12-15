@@ -210,6 +210,85 @@ jobs:
             desktop/dist
           if-no-files-found: error
 
+  package-windows:
+    name: Windows installer (NSIS)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    needs: [desktop-windows]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v4
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-win32-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        run: node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package NSIS installer
+        working-directory: desktop
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:CSC_LINK)) { Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue }
+          if ([string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) { Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue }
+          npm run package -- --platform win --arch x64
+          if ("$env:CSC_LINK" -ne "") {
+            $installers = Get-ChildItem release/*setup*.exe
+            if ($installers.Count -eq 0) { throw "no installer was produced" }
+            foreach ($installer in $installers) {
+              $status = (Get-AuthenticodeSignature $installer).Status
+              if ($status -ne "Valid") { throw "$($installer.Name) is not validly signed: $status" }
+            }
+          }
+      - name: Verify packaged outputs
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $required = @(
+            'release/win-unpacked/iCode Dive.exe',
+            'release/win-unpacked/resources/sidecar/icode-dive-sidecar.exe',
+            'release/win-unpacked/resources/whisper/manifest.json',
+            'release/win-unpacked/resources/whisper/win32-x64/whisper-server.exe',
+            'release/win-unpacked/resources/whisper/models/ggml-base-q5_1.bin',
+            'release/win-unpacked/resources/LICENSE',
+            'release/win-unpacked/resources/THIRD_PARTY_NOTICES.md',
+            'release/win-unpacked/resources/icon.png',
+            'release/smoke-bar.png'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "missing or empty packaged output: $file"
+            }
+          }
+          if ((Get-ChildItem release -Filter '*setup*.exe').Count -eq 0) {
+            throw 'NSIS installer missing'
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: |
+            desktop/release/*setup*.exe
+            desktop/release/*.blockmap
+            desktop/release/smoke-bar.png
+          if-no-files-found: error
+          retention-days: 14
+
   ci-gate:
     name: CI gate
     if: always()
@@ -219,6 +298,7 @@ jobs:
       - sidecar-macos
       - desktop
       - desktop-windows
+      - package-windows
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -230,6 +310,7 @@ jobs:
             "${{ needs.sidecar-macos.result }}"
             "${{ needs.desktop.result }}"
             "${{ needs.desktop-windows.result }}"
+            "${{ needs.package-windows.result }}"
           )
           for result in "${results[@]}"; do
             if [ "$result" != "success" ]; then
