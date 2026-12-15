@@ -15,8 +15,8 @@ agent-native CLI.
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
 input, managed local whisper.cpp speech-to-text, floating Dive Bar, on-demand
-Console (settings and run history) and tray are in place. There is no
-installable release yet.
+Console (settings and run history), Dive Overlay, target-anchored Confirm Pill
+and tray are in place. There is no installable release yet.
 
 ## Why OpenSky?
 
@@ -45,7 +45,7 @@ Screen + voice/text
         ▼
 Electron UI shell  ── React renderer: Dive Bar (floating command/status),
         │             on-demand Console (timeline, frame preview, approvals,
-        │             history, settings), tray
+        │             history, settings), Dive Overlay, Confirm Pill, tray
         │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
 Go sidecar
@@ -102,8 +102,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   click-through while working and excluded from screen captures),
   on-demand Console (readable steps, latest-frame preview, plan panel,
   fallback approval cards), inline Dive Bar approvals (Allow/Deny with a
-  readable action summary, no forced Console popup) and native focus release
-  back to the target window before the task resumes.
+  readable action summary, no forced Console popup), a target-anchored Confirm
+  Pill and native focus release back to the target window before the task
+  resumes.
 - **Dive Bar, Console and settings** — single-instance lock, close-to-tray
   with tray menu (Show Dive Bar / Open Console / Stop / Quit), persistent
   `settings.json` with sidecar restart, env-override visibility, auto-submit
@@ -119,6 +120,12 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   target rings, drag lines and model `mark` labels for the action being
   performed; it never takes focus, is excluded from screen capture, and hides
   while Console is open.
+- **Confirm Pill** — approvals for coordinate-bearing actions appear next to
+  the target (below it, or above when space is tight) with a countdown ring,
+  hover-to-pause, Deny/Allow buttons, `Return`/`Esc` when focused, automatic
+  denial on timeout and focus release back to the target; actions without a
+  target anchor stay in the Dive Bar approval card. The Pill is excluded from
+  screen capture and hides while Console is open.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -127,8 +134,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: target-anchored Confirm Pill, Windows installer packaging, real-model
-evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
+Next: Console/Settings information architecture and onboarding polish, Windows
+installer packaging, real-model evaluation, and native Linux/macOS desktop
+bridges and push-to-talk hooks.
 
 ## Repository layout
 
