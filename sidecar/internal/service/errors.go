@@ -5,6 +5,8 @@ const (
 	CodeTaskNotFound     = "task_not_found"
 	CodeInvalidParams    = "invalid_params"
 	CodeApprovalNotFound = "approval_not_found"
+	CodeVoiceBusy        = "voice_busy"
+	CodeVoiceNotFound    = "voice_not_found"
 )
 
 type Error struct {

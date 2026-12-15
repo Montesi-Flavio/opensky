@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, powerSaveBlocker, session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SidecarClient } from './sidecar';
@@ -7,10 +7,15 @@ import type {
   ConfirmResult,
   ConfigView,
   PingResult,
+  PttEvent,
   RunEvent,
   SidecarStatus,
   StopResult,
   SubmitResult,
+  VoiceCancelResult,
+  VoiceEvent,
+  VoiceStartResult,
+  VoiceStopResult,
 } from '../shared/rpc';
 
 let mainWindow: BrowserWindow | null = null;
@@ -18,6 +23,9 @@ let client: SidecarClient | null = null;
 let dataDir = '';
 let quitting = false;
 let lastStatus: SidecarStatus = { alive: false, message: 'starting sidecar…' };
+let powerBlockerId: number | null = null;
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 function resolveSidecarBinary(): string {
   if (process.env.ICODE_DIVE_SIDECAR) {
@@ -32,11 +40,62 @@ function resolveSidecarBinary(): string {
 
 function sendStatus(status: SidecarStatus): void {
   lastStatus = status;
+  if (!status.alive) {
+    setVoiceAwake(false);
+  }
   mainWindow?.webContents.send(IPC.STATUS, status);
 }
 
 function sendEvent(event: RunEvent): void {
   mainWindow?.webContents.send(IPC.EVENT, event);
+}
+
+function setVoiceAwake(active: boolean): void {
+  if (active) {
+    if (powerBlockerId === null) {
+      powerBlockerId = powerSaveBlocker.start('prevent-app-suspension');
+    }
+    return;
+  }
+  if (powerBlockerId !== null) {
+    if (powerSaveBlocker.isStarted(powerBlockerId)) {
+      powerSaveBlocker.stop(powerBlockerId);
+    }
+    powerBlockerId = null;
+  }
+}
+
+function sendVoiceEvent(event: VoiceEvent): void {
+  if (event.type === 'voice_state') {
+    if (event.state === 'listening') {
+      setVoiceAwake(true);
+    } else if (event.state === 'idle') {
+      setVoiceAwake(false);
+    }
+  }
+  mainWindow?.webContents.send(IPC.VOICE_EVENT, event);
+}
+
+function sendPttEvent(event: PttEvent): void {
+  if (event.action === 'stop') {
+    setVoiceAwake(false);
+  }
+  mainWindow?.webContents.send(IPC.PTT_EVENT, event);
+}
+
+function configureMediaPermissions(): void {
+  const mediaSession = session.defaultSession;
+  mediaSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    if (permission !== 'media' || !mainWindow || webContents !== mainWindow.webContents) {
+      callback(false);
+      return;
+    }
+    const mediaTypes = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
+    callback(mediaTypes.every((type) => type === 'audio'));
+  });
+  mediaSession.setPermissionCheckHandler((webContents, permission) => {
+    return permission === 'media' && mainWindow !== null && webContents === mainWindow.webContents;
+  });
 }
 
 function isInsideDir(targetPath: string, baseDir: string): boolean {
@@ -66,6 +125,27 @@ function registerIpc(): void {
     requireClient().request<ConfirmResult>('confirm.response', { requestId, allow }),
   );
   ipcMain.handle(IPC.STATUS_GET, () => lastStatus);
+  ipcMain.handle(IPC.VOICE_START, (_event, sampleRate: number, channels: number, format: 'pcm16') =>
+    requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format }),
+  );
+  ipcMain.handle(IPC.VOICE_PCM, (_event, sessionId: string, seq: number, pcmBase64: string) => {
+    if (typeof sessionId !== 'string' || !sessionId || typeof pcmBase64 !== 'string') {
+      throw new Error('invalid voice.pcm parameters');
+    }
+    if (pcmBase64.length > 2_000_000) {
+      throw new Error('voice frame is too large');
+    }
+    requireClient().notify('voice.pcm', { sessionId, seq, pcm: pcmBase64 });
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.VOICE_STOP, (_event, sessionId: string) =>
+    requireClient().request<VoiceStopResult>('voice.stop', { sessionId }),
+  );
+  ipcMain.handle(IPC.VOICE_CANCEL, (_event, sessionId: string) =>
+    requireClient().request<VoiceCancelResult>('voice.cancel', {
+      sessionId: typeof sessionId === 'string' ? sessionId : '',
+    }),
+  );
   ipcMain.handle(IPC.FRAME_DATA_URL, async (_event, framePath: string) => {
     if (!framePath || !dataDir || !isInsideDir(framePath, dataDir)) {
       return null;
@@ -94,6 +174,7 @@ async function createWindow(): Promise<void> {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: false,
     },
   });
   mainWindow = window;
@@ -118,6 +199,7 @@ async function shutdownAndQuit(): Promise<void> {
   quitting = true;
   const active = client;
   client = null;
+  setVoiceAwake(false);
   if (active) {
     await active.shutdown(2000);
   }
@@ -137,6 +219,10 @@ app.whenReady().then(async () => {
     '--bridge',
     process.env.ICODE_DIVE_BRIDGE || 'auto',
   ];
+  if (process.platform === 'win32' && process.env.ICODE_DIVE_PTT !== 'off') {
+    args.push('--ptt');
+  }
+  configureMediaPermissions();
   client = new SidecarClient(
     binaryPath,
     args,
@@ -144,6 +230,8 @@ app.whenReady().then(async () => {
   );
   client.on('event', sendEvent);
   client.on('status', sendStatus);
+  client.on('voice', sendVoiceEvent);
+  client.on('ptt', sendPttEvent);
   registerIpc();
   client.start();
 

@@ -12,9 +12,9 @@ computer-use runtime that turns a spoken or typed goal into completed desktop
 actions — on Windows first, with local models, explicit permissions and an
 agent-native CLI.
 
-**Status:** early development — Phase 3A. The Go sidecar runtime, Windows
-desktop bridge, evaluation harness, and Electron UI shell are in place. There
-is no installable release yet.
+**Status:** early development — Phase 3B. The Go sidecar runtime, Windows
+desktop bridge, evaluation harness, Electron UI shell, and push-to-talk voice
+input are in place. There is no installable release yet.
 
 ## Why OpenSky?
 
@@ -59,6 +59,15 @@ Each loop step observes the active window, compares a small thumbnail against
 the previous frame to detect change, keeps only the latest frame in model
 context, and reports every decision and action as a structured event.
 
+Voice input is a separate path: the Electron renderer captures 16 kHz mono
+PCM16 frames with an AudioWorklet, streams them to the Go sidecar
+(`voice.start` / `voice.pcm` / `voice.stop` / `voice.cancel`), and the sidecar
+trims silence with an energy VAD, encodes a WAV, and sends it to an
+OpenAI-compatible speech-to-text endpoint. The resulting transcript is emitted
+back to the UI and submitted as task text; the planning model only receives
+text and screenshots. On Windows a global keyboard hook provides hold-to-talk
+(`Ctrl+Shift+Space`) and double-`Esc` emergency stop.
+
 ## What works today
 
 - **Go sidecar runtime** — plan/act/observe loop, structured events, tool
@@ -75,9 +84,12 @@ context, and reports every decision and action as a structured event.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   command bar, live timeline, latest-frame preview, plan panel, review
   approval cards and stop button.
+- **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
+  pluggable STT (`mock` or `openai-compatible`), transcript auto-submit,
+  global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
 
-Next: push-to-talk voice input, overlay/tray/settings/history, Windows
-installer packaging, and evaluation with local models.
+Next: overlay/tray/settings/history, a bundled local whisper.cpp runtime,
+Windows installer packaging, and evaluation with local models.
 
 ## Repository layout
 
@@ -104,6 +116,16 @@ npm install
 npm run typecheck
 npm run build
 npm start
+```
+
+Optional local voice transcription (for example a local whisper.cpp or
+faster-whisper server exposing `/v1/audio/transcriptions`):
+
+```bash
+ICODE_DIVE_STT_PROVIDER=openai-compatible
+ICODE_DIVE_STT_BASE_URL=http://127.0.0.1:8080/v1
+ICODE_DIVE_STT_MODEL=whisper-large-v3-turbo
+# optional: ICODE_DIVE_STT_API_KEY (read from the environment only)
 ```
 
 ## Non-goals

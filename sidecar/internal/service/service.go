@@ -15,6 +15,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/voice"
 )
 
 type PingResult struct {
@@ -47,6 +48,7 @@ type Service struct {
 	bridge      desktop.Bridge
 	journal     store.Journal
 	approver    *approvalBroker
+	voice       *voiceManager
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -94,7 +96,7 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 	)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
-	return &Service{
+	svc := &Service{
 		cfg:         cfg,
 		modelClient: m,
 		registry:    registry,
@@ -104,6 +106,8 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 		baseCtx:     baseCtx,
 		baseCancel:  baseCancel,
 	}
+	svc.voice = newVoiceManager(cfg, baseCtx)
+	return svc
 }
 
 func (s *Service) Ping() PingResult {
@@ -250,6 +254,9 @@ func (s *Service) Shutdown(timeout time.Duration) error {
 	done := make(chan struct{})
 	go func() {
 		s.wg.Wait()
+		if s.voice != nil {
+			s.voice.Wait()
+		}
 		close(done)
 	}()
 	select {
@@ -266,4 +273,32 @@ func (s *Service) clearActive(active *activeTask) {
 		s.active = nil
 	}
 	s.mu.Unlock()
+}
+
+func (s *Service) SetVoiceTranscriber(t voice.Transcriber) {
+	if s.voice != nil {
+		s.voice.SetTranscriber(t)
+	}
+}
+
+func (s *Service) SetVoiceSink(sink func(voice.Event) error) {
+	if s.voice != nil {
+		s.voice.SetSink(sink)
+	}
+}
+
+func (s *Service) StartVoice(sampleRate, channels int, format string) (VoiceStartResult, error) {
+	return s.voice.Start(sampleRate, channels, format)
+}
+
+func (s *Service) AppendVoicePCM(sessionID string, pcm []byte) error {
+	return s.voice.AppendPCM(sessionID, pcm)
+}
+
+func (s *Service) StopVoice(sessionID string) (VoiceStopResult, error) {
+	return s.voice.Stop(sessionID)
+}
+
+func (s *Service) CancelVoice(sessionID string) (VoiceCancelResult, error) {
+	return s.voice.Cancel(sessionID)
 }

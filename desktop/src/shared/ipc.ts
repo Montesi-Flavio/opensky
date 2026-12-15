@@ -8,4 +8,10 @@ export const IPC = {
   EVENT: 'dive:event',
   STATUS: 'dive:status',
   STATUS_GET: 'dive:status-get',
+  VOICE_START: 'dive:voice-start',
+  VOICE_PCM: 'dive:voice-pcm',
+  VOICE_STOP: 'dive:voice-stop',
+  VOICE_CANCEL: 'dive:voice-cancel',
+  VOICE_EVENT: 'dive:voice-event',
+  PTT_EVENT: 'dive:ptt-event',
 } as const;

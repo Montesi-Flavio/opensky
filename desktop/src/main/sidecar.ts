@@ -2,7 +2,7 @@ import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { RunEvent, SidecarStatus } from '../shared/rpc';
+import type { PttEvent, RunEvent, SidecarStatus, VoiceEvent } from '../shared/rpc';
 
 interface PendingRequest {
   resolve: (value: unknown) => void;
@@ -92,6 +92,18 @@ export class SidecarClient extends EventEmitter {
     });
   }
 
+  notify(method: string, params?: unknown): void {
+    if (!this.child || !this.child.stdin.writable) {
+      throw new Error('sidecar is not running');
+    }
+    const line = `${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`;
+    this.child.stdin.write(line, (error) => {
+      if (error) {
+        this.logStream?.write(`[notify error] ${error.message}\n`);
+      }
+    });
+  }
+
   async shutdown(timeoutMs = 2000): Promise<void> {
     const child = this.child;
     if (!child) {
@@ -156,6 +168,14 @@ export class SidecarClient extends EventEmitter {
 
     if (message.method === 'event' && message.params) {
       this.emit('event', message.params as RunEvent);
+      return;
+    }
+    if (message.method === 'voice.event' && message.params) {
+      this.emit('voice', message.params as VoiceEvent);
+      return;
+    }
+    if (message.method === 'ptt.event' && message.params) {
+      this.emit('ptt', message.params as PttEvent);
       return;
     }
 

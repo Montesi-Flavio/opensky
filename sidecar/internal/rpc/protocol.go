@@ -19,6 +19,8 @@ const (
 	CodeTaskBusy         = -32001
 	CodeTaskNotFound     = -32002
 	CodeApprovalNotFound = -32003
+	CodeVoiceBusy        = -32004
+	CodeVoiceNotFound    = -32005
 )
 
 type Request struct {

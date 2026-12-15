@@ -9,6 +9,11 @@ import type {
   SidecarStatus,
   StopResult,
   SubmitResult,
+  VoiceEvent,
+  VoiceStartResult,
+  VoiceStopResult,
+  VoiceCancelResult,
+  PttEvent,
 } from '../shared/rpc';
 
 const api: DiveApi = {
@@ -21,6 +26,24 @@ const api: DiveApi = {
   getFrameDataUrl: (framePath: string) =>
     ipcRenderer.invoke(IPC.FRAME_DATA_URL, framePath) as Promise<string | null>,
   getStatus: () => ipcRenderer.invoke(IPC.STATUS_GET) as Promise<SidecarStatus>,
+  voiceStart: (sampleRate: number, channels: number, format: 'pcm16') =>
+    ipcRenderer.invoke(IPC.VOICE_START, sampleRate, channels, format) as Promise<VoiceStartResult>,
+  voicePcm: (sessionId: string, seq: number, pcmBase64: string) =>
+    ipcRenderer.invoke(IPC.VOICE_PCM, sessionId, seq, pcmBase64) as Promise<{ ok: boolean }>,
+  voiceStop: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.VOICE_STOP, sessionId) as Promise<VoiceStopResult>,
+  voiceCancel: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.VOICE_CANCEL, sessionId) as Promise<VoiceCancelResult>,
+  onVoiceEvent: (listener: (event: VoiceEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, voiceEvent: VoiceEvent) => listener(voiceEvent);
+    ipcRenderer.on(IPC.VOICE_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.VOICE_EVENT, handler);
+  },
+  onPttEvent: (listener: (event: PttEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, pttEvent: PttEvent) => listener(pttEvent);
+    ipcRenderer.on(IPC.PTT_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.PTT_EVENT, handler);
+  },
   onEvent: (listener: (event: RunEvent) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, event: RunEvent) => listener(event);
     ipcRenderer.on(IPC.EVENT, handler);

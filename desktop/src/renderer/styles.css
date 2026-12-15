@@ -112,6 +112,25 @@ body {
   color: var(--muted);
 }
 
+.voice-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  border: 1px solid rgba(94, 234, 212, 0.4);
+  background: rgba(18, 30, 52, 0.8);
+  color: var(--accent);
+  white-space: nowrap;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.voice-pill.voice-processing {
+  color: var(--amber);
+  border-color: rgba(251, 191, 36, 0.45);
+}
+
 .status-pill.state-planning,
 .status-pill.state-executing {
   color: var(--accent);
@@ -213,6 +232,7 @@ body {
   opacity: 0.55;
 }
 
+.mic-button,
 .primary-button,
 .stop-button {
   border: none;
@@ -231,17 +251,42 @@ body {
   background: linear-gradient(135deg, var(--accent), #7dd3fc);
 }
 
+.mic-button {
+  color: #cfe0f7;
+  background: #0f1e35;
+  border: 1px solid #2c4166;
+}
+
+.mic-button:hover:not(:disabled) {
+  border-color: var(--accent-strong);
+}
+
+.mic-button.voice-listening {
+  color: #fecaca;
+  background: #3f1d24;
+  border-color: #f87171;
+  box-shadow: 0 0 0 3px rgba(248, 113, 113, 0.12);
+}
+
+.mic-button.voice-processing {
+  color: #fde68a;
+  background: #3a2c0f;
+  border-color: var(--amber);
+}
+
 .stop-button {
   color: #fee2e2;
   background: #3f1d24;
   border: 1px solid #7f1d1d;
 }
 
+.mic-button:hover:not(:disabled),
 .primary-button:hover:not(:disabled),
 .stop-button:hover:not(:disabled) {
   transform: translateY(-1px);
 }
 
+.mic-button:disabled,
 .primary-button:disabled,
 .stop-button:disabled {
   opacity: 0.4;

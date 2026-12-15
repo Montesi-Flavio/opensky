@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -24,6 +25,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
 	"github.com/icodehq/icode-dive/sidecar/internal/service"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
+	"github.com/icodehq/icode-dive/sidecar/internal/voice"
 )
 
 const shutdownTimeout = 2 * time.Second
@@ -41,6 +43,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock or openai-compatible")
 	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
+	sttProvider := fs.String("stt-provider", envOrDefault("ICODE_DIVE_STT_PROVIDER", defaults.STTProvider), "speech-to-text provider: mock or openai-compatible")
+	sttBaseURL := fs.String("stt-base-url", envOrDefault("ICODE_DIVE_STT_BASE_URL", ""), "OpenAI-compatible STT base URL, e.g. http://127.0.0.1:8080/v1")
+	sttModelName := fs.String("stt-model", envOrDefault("ICODE_DIVE_STT_MODEL", ""), "speech-to-text model name")
+	sttLanguage := fs.String("stt-language", envOrDefault("ICODE_DIVE_STT_LANGUAGE", ""), "optional STT language code, e.g. zh or en")
+	sttTimeout := fs.Duration("stt-timeout", defaults.STTTimeout, "maximum time to wait for speech-to-text transcription")
+	voiceMaxDuration := fs.Duration("voice-max-duration", defaults.VoiceMaxDuration, "maximum voice recording duration")
+	pttEnabled := fs.Bool("ptt", false, "enable the Windows global push-to-talk keyboard hook")
 	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, or windows")
 	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", defaults.DataDir), "data directory for runs and frames")
 	policyFlag := fs.String("policy", envOrDefault("ICODE_DIVE_POLICY", defaults.Policy), "policy mode: dry-run, review, or auto")
@@ -63,6 +72,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "policy limits must not be negative")
 		return 2
 	}
+	if *sttTimeout < 0 || *voiceMaxDuration < 0 {
+		fmt.Fprintln(stderr, "voice limits must not be negative")
+		return 2
+	}
 
 	cfg := defaults
 	cfg.Policy = string(policyMode)
@@ -71,6 +84,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.MinActionInterval = *minActionInterval
 	cfg.ApprovalTimeout = *approvalTimeout
 	cfg.ContextTokens = *contextTokens
+	cfg.STTLanguage = strings.TrimSpace(*sttLanguage)
+	cfg.STTTimeout = *sttTimeout
+	cfg.VoiceMaxDuration = *voiceMaxDuration
 	if *maxSteps > 0 {
 		cfg.MaxSteps = *maxSteps
 	}
@@ -101,6 +117,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	cfg, activeSTT, err := resolveSTTConfig(
+		*sttProvider,
+		*sttBaseURL,
+		*sttModelName,
+		os.Getenv("ICODE_DIVE_STT_API_KEY"),
+		cfg,
+	)
+	if err != nil {
+		fmt.Fprintf(stderr, "stt config error: %v\n", err)
+		return 2
+	}
+
 	var journal store.Journal
 	if *journalPath != "" {
 		fileJournal, err := store.NewFileJournal(*journalPath)
@@ -113,10 +141,26 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	svc := service.New(cfg, activeModel, activeBridge, journal)
+	svc.SetVoiceTranscriber(activeSTT)
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+
+	if *pttEnabled {
+		stopPTT, pttErr := voice.StartPTT(ctx, func(ev voice.PTTEvent) {
+			if ev.Action == voice.ActionStop {
+				_, _ = svc.CancelVoice("")
+				_, _ = svc.Stop("")
+			}
+			_ = srv.Notify("ptt.event", ev)
+		})
+		if pttErr != nil {
+			fmt.Fprintf(stderr, "ptt disabled: %v\n", pttErr)
+		} else {
+			defer stopPTT()
+		}
+	}
 
 	serveErrCh := make(chan error, 1)
 	go func() {
@@ -257,8 +301,56 @@ func resolveModelConfig(provider, baseURL, modelName, apiKey string, base config
 	}
 }
 
+func resolveSTTConfig(
+	provider, baseURL, modelName, apiKey string,
+	base config.Config,
+) (config.Config, voice.Transcriber, error) {
+	cfg := base
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	baseURL = strings.TrimSpace(baseURL)
+	modelName = strings.TrimSpace(modelName)
+
+	switch provider {
+	case config.Mode:
+		if modelName == "" {
+			modelName = "mock-stt"
+		}
+		cfg.STTProvider = config.Mode
+		cfg.STTModel = modelName
+		cfg.STTBaseURL = baseURL
+		return cfg, voice.MockTranscriber{}, nil
+
+	case config.ModeOpenAICompatible:
+		if baseURL == "" {
+			return cfg, nil, errors.New("openai-compatible stt provider requires --stt-base-url or ICODE_DIVE_STT_BASE_URL")
+		}
+		if modelName == "" {
+			return cfg, nil, errors.New("openai-compatible stt provider requires --stt-model or ICODE_DIVE_STT_MODEL")
+		}
+		client, err := voice.NewOpenAIClient(voice.OpenAIConfig{
+			BaseURL:  baseURL,
+			APIKey:   apiKey,
+			Model:    modelName,
+			Language: cfg.STTLanguage,
+		})
+		if err != nil {
+			return cfg, nil, err
+		}
+		cfg.STTProvider = config.ModeOpenAICompatible
+		cfg.STTModel = modelName
+		cfg.STTBaseURL = baseURL
+		return cfg, client, nil
+
+	default:
+		return cfg, nil, fmt.Errorf("unknown stt provider %q (want %q or %q)", provider, config.Mode, config.ModeOpenAICompatible)
+	}
+}
+
 func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server {
 	srv := rpc.NewServer(in, out)
+	svc.SetVoiceSink(func(ev voice.Event) error {
+		return srv.Notify("voice.event", ev)
+	})
 
 	srv.Handle("ping", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.Ping(), nil
@@ -292,6 +384,72 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 			return nil, err
 		}
 		result, err := svc.Stop(p.TaskID)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("voice.start", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SampleRate int    `json:"sampleRate"`
+			Channels   int    `json:"channels"`
+			Format     string `json:"format"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StartVoice(p.SampleRate, p.Channels, p.Format)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("voice.pcm", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+			Seq       int    `json:"seq"`
+			PCM       string `json:"pcm"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.SessionID) == "" {
+			return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "sessionId is required"}
+		}
+		raw, err := base64.StdEncoding.DecodeString(p.PCM)
+		if err != nil {
+			return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "pcm must be base64"}
+		}
+		if err := svc.AppendVoicePCM(p.SessionID, raw); err != nil {
+			return nil, toRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	})
+
+	srv.Handle("voice.stop", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StopVoice(p.SessionID)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("voice.cancel", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.CancelVoice(p.SessionID)
 		if err != nil {
 			return nil, toRPCError(err)
 		}
@@ -335,6 +493,10 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeInvalidParams, Message: svcErr.Message, Data: data}
 		case service.CodeApprovalNotFound:
 			return &rpc.Error{Code: rpc.CodeApprovalNotFound, Message: svcErr.Message, Data: data}
+		case service.CodeVoiceBusy:
+			return &rpc.Error{Code: rpc.CodeVoiceBusy, Message: svcErr.Message, Data: data}
+		case service.CodeVoiceNotFound:
+			return &rpc.Error{Code: rpc.CodeVoiceNotFound, Message: svcErr.Message, Data: data}
 		}
 	}
 	return &rpc.Error{

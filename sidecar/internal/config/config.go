@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Version              = "0.1.0-phase3a"
+	Version              = "0.1.0-phase3b"
 	Mode                 = "mock"
 	ModeOpenAICompatible = "openai-compatible"
 	BridgeAuto           = "auto"
@@ -29,6 +29,13 @@ type Config struct {
 	Bridge   string `json:"bridge,omitempty"`
 	Policy   string `json:"policy"`
 	MaxSteps int    `json:"-"`
+
+	STTProvider      string        `json:"sttProvider,omitempty"`
+	STTModel         string        `json:"sttModel,omitempty"`
+	STTBaseURL       string        `json:"sttBaseUrl,omitempty"`
+	STTLanguage      string        `json:"-"`
+	STTTimeout       time.Duration `json:"-"`
+	VoiceMaxDuration time.Duration `json:"-"`
 
 	MaxDuration       time.Duration `json:"-"`
 	MaxActions        int           `json:"-"`
@@ -52,6 +59,10 @@ func Default() Config {
 		MinActionInterval: 250 * time.Millisecond,
 		ApprovalTimeout:   5 * time.Minute,
 		ContextTokens:     32000,
+		STTProvider:       Mode,
+		STTModel:          "mock-stt",
+		STTTimeout:        15 * time.Second,
+		VoiceMaxDuration:  60 * time.Second,
 		DataDir:           DefaultDataDir(),
 	}
 }

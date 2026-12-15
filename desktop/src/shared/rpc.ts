@@ -66,6 +66,42 @@ export interface ConfigView {
   baseUrl?: string;
   bridge?: string;
   policy?: string;
+  sttProvider?: string;
+  sttModel?: string;
+  sttBaseUrl?: string;
+}
+
+export type VoiceState = 'idle' | 'listening' | 'processing';
+
+export interface VoiceEvent {
+  type: 'voice_state' | 'voice_transcript' | 'voice_error' | string;
+  sessionId?: string;
+  state?: VoiceState;
+  text?: string;
+  final?: boolean;
+  durationMs?: number;
+  processingMs?: number;
+  code?: string;
+  message?: string;
+}
+
+export interface PttEvent {
+  action: 'pressed' | 'released' | 'stop' | string;
+  at?: number;
+}
+
+export interface VoiceStartResult {
+  sessionId: string;
+  state: VoiceState;
+}
+
+export interface VoiceStopResult {
+  ok: boolean;
+  sessionId?: string;
+}
+
+export interface VoiceCancelResult {
+  ok: boolean;
 }
 
 export interface PingResult {
@@ -102,4 +138,10 @@ export interface DiveApi {
   onEvent(listener: (event: RunEvent) => void): () => void;
   getStatus(): Promise<SidecarStatus>;
   onStatus(listener: (status: SidecarStatus) => void): () => void;
+  voiceStart(sampleRate: number, channels: number, format: 'pcm16'): Promise<VoiceStartResult>;
+  voicePcm(sessionId: string, seq: number, pcmBase64: string): Promise<{ ok: boolean }>;
+  voiceStop(sessionId: string): Promise<VoiceStopResult>;
+  voiceCancel(sessionId: string): Promise<VoiceCancelResult>;
+  onVoiceEvent(listener: (event: VoiceEvent) => void): () => void;
+  onPttEvent(listener: (event: PttEvent) => void): () => void;
 }
