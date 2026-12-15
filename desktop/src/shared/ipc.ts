@@ -11,6 +11,7 @@ export const IPC = {
   OPEN_DATA_FOLDER: 'dive:open-data-folder',
   COPY_TEXT: 'dive:copy-text',
   SETTINGS_SAVE_PROGRESS: 'dive:settings-save-progress',
+  ONBOARDING_OPEN: 'dive:onboarding-open',
   BAR_STATE: 'dive:bar-state',
   BAR_STATE_GET: 'dive:bar-state-get',
   BAR_FOCUS_INPUT: 'dive:bar-focus-input',

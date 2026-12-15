@@ -20,6 +20,7 @@ export interface AppSettings {
   autoSubmitVoice: boolean;
   pttEnabled: boolean;
   contentProtection: boolean;
+  onboardingComplete: boolean;
 }
 
 export type SettingsSaveStage = 'saving' | 'restarting' | 'ready' | 'error';
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   autoSubmitVoice: true,
   pttEnabled: true,
   contentProtection: true,
+  onboardingComplete: false,
 };
 
 const MODEL_PROVIDERS = new Set<ModelProvider>(['mock', 'openai-compatible', 'anthropic-compatible']);
@@ -117,6 +119,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     autoSubmitVoice: asBoolean(input.autoSubmitVoice, DEFAULT_SETTINGS.autoSubmitVoice),
     pttEnabled: asBoolean(input.pttEnabled, DEFAULT_SETTINGS.pttEnabled),
     contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
+    onboardingComplete: asBoolean(input.onboardingComplete, DEFAULT_SETTINGS.onboardingComplete),
   };
 }
 
