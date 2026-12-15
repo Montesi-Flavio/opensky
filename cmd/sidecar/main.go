@@ -27,7 +27,7 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("icode-dive-sidecar", flag.ContinueOnError)
+	fs := flag.NewFlagSet("sidecar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
 	maxSteps := fs.Int("max-steps", 8, "maximum model iterations per task")
