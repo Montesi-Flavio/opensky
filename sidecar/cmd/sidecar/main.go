@@ -497,6 +497,42 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return svc.CheckModel(ctx), nil
 	})
 
+	srv.Handle("runs.list", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			Limit int `json:"limit"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.ListRuns(p.Limit)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("runs.get", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			RunID string `json:"runId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.GetRun(p.RunID)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("runs.clear", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
+		result, err := svc.ClearRuns()
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
 	srv.Handle("task.submit", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
 		var p struct {
 			Text string `json:"text"`
@@ -634,6 +670,8 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeVoiceBusy, Message: svcErr.Message, Data: data}
 		case service.CodeVoiceNotFound:
 			return &rpc.Error{Code: rpc.CodeVoiceNotFound, Message: svcErr.Message, Data: data}
+		case service.CodeRunNotFound:
+			return &rpc.Error{Code: rpc.CodeRunNotFound, Message: svcErr.Message, Data: data}
 		}
 	}
 	return &rpc.Error{

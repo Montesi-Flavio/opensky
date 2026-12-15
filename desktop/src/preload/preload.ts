@@ -7,6 +7,9 @@ import type {
   ModelCheckResult,
   PingResult,
   RunEvent,
+  RunGetResult,
+  RunListResult,
+  RunsClearResult,
   SidecarStatus,
   StopResult,
   SubmitResult,
@@ -16,12 +19,19 @@ import type {
   VoiceCancelResult,
   PttEvent,
 } from '../shared/rpc';
+import type { AppSettings, SettingsSnapshot } from '../shared/settings';
 
 const api: DiveApi = {
   platform: process.platform,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
   checkModel: () => ipcRenderer.invoke(IPC.MODEL_CHECK) as Promise<ModelCheckResult>,
+  getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
+  saveSettings: (settings: AppSettings) =>
+    ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings) as Promise<SettingsSnapshot>,
+  listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
+  getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
+  clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
   confirm: (requestId: string, allow: boolean) =>

@@ -3,9 +3,9 @@ package desktop
 import "image"
 
 const (
-	ThumbnailWidth         = 32
-	ThumbnailHeight        = 18
-	DefaultPixelThreshold  = 12
+	ThumbnailWidth         = 64
+	ThumbnailHeight        = 36
+	DefaultPixelThreshold  = 8
 	DefaultChangeThreshold = 0.001
 )
 

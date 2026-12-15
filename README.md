@@ -14,8 +14,8 @@ agent-native CLI.
 
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
-input, and managed local whisper.cpp speech-to-text are in place. There is no
-installable release yet.
+input, managed local whisper.cpp speech-to-text, tray/HUD, persistent settings
+and run history are in place. There is no installable release yet.
 
 ## Why OpenSky?
 
@@ -42,7 +42,8 @@ Electron is a pure UI shell. All logic lives in a single Go sidecar process.
 Screen + voice/text
         │
         ▼
-Electron UI shell  ── React renderer, timeline, frame preview, approvals, stop
+Electron UI shell  ── React renderer, timeline, frame preview, approvals, stop,
+        │             tray, floating voice HUD, settings, run history
         │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
 Go sidecar
@@ -54,7 +55,7 @@ Go sidecar
   │                      done, fail
   ├─ policy & approvals  dry-run / review / auto, per-action limits, timeouts
   ├─ desktop bridge      Windows GDI capture, DWM bounds, SendInput, DPI mapping
-  └─ run storage         per-run journal.jsonl and JPEG frame store
+  └─ run storage         per-run run.json metadata, journal.jsonl and JPEG frames
 ```
 
 Each loop step observes the active window, compares a small thumbnail against
@@ -97,6 +98,13 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   command bar, live timeline, latest-frame preview, plan panel, review
   approval cards and stop button.
+- **Tray, HUD and settings** — single-instance lock, close-to-tray with tray
+  menu (Show / Stop / Quit), floating always-on-top voice HUD, persistent
+  `settings.json` with sidecar restart, env-override visibility, auto-submit
+  toggle, PTT toggle and model checks.
+- **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
+  `runs.clear` RPCs and a History modal with timeline replay and frame
+  preview.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -105,8 +113,8 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: overlay/tray/settings/history, Windows installer packaging, real model
-evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
+Next: Windows installer packaging, real-model evaluation, and native
+Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 
@@ -157,6 +165,7 @@ ICODE_DIVE_MAX_TOKENS=8192
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
+- The **Settings** modal persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** modal replays past runs from the sidecar data directory.
 
 Local voice transcription with the managed whisper.cpp provider:
 

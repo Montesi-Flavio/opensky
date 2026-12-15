@@ -12,6 +12,10 @@ import type {
 import { VoiceController } from './voice/voiceController';
 import { pttShortcutLabel } from '../shared/platform';
 import type { VoiceControllerCallbacks } from './voice/voiceController';
+import type { SettingsSnapshot } from '../shared/settings';
+import EventBody from './EventBody';
+import HistoryModal from './HistoryModal';
+import SettingsModal from './SettingsModal';
 
 interface TimelineEntry {
   id: number;
@@ -44,89 +48,6 @@ function modelCheckLabel(result: ModelCheckResult): string {
   return parts.join(' · ');
 }
 
-function compactJson(value: unknown): string {
-  if (value === undefined) {
-    return '';
-  }
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return String(value);
-  }
-}
-
-function EventBody({ event }: { event: RunEvent }) {
-  switch (event.type) {
-    case 'state':
-      return <span className="ev-text">state → {event.state}</span>;
-    case 'tool_call':
-      return (
-        <span className="ev-text">
-          <span className="ev-tool-name">{event.name}</span>
-          <span className="ev-mono">{compactJson(event.input)}</span>
-        </span>
-      );
-    case 'tool_result':
-      return (
-        <span className="ev-text">
-          <span className={event.ok ? 'ev-ok' : 'ev-fail'}>{event.ok ? 'ok' : 'failed'}</span>
-          <span>{event.text || event.error || ''}</span>
-        </span>
-      );
-    case 'frame':
-      return (
-        <span className="ev-text">
-          frame <span className="ev-mono">{event.frameId}</span>
-          {event.width && event.height ? ` · ${event.width}×${event.height}` : ''}
-        </span>
-      );
-    case 'approval_request':
-      return (
-        <span className="ev-text">
-          approval requested · <span className="ev-tool-name">{event.name}</span>
-          {event.reason ? ` · ${event.reason}` : ''}
-        </span>
-      );
-    case 'approval_resolved':
-      return (
-        <span className="ev-text">
-          approval {event.allowed ? 'allowed' : 'denied'}
-          {event.reason ? ` · ${event.reason}` : ''}
-        </span>
-      );
-    case 'plan_updated':
-      return <span className="ev-text">plan updated · {event.items?.length ?? 0} items</span>;
-    case 'mark':
-      return (
-        <span className="ev-text">
-          mark ({event.x}, {event.y}){event.label ? ` · ${event.label}` : ''}
-        </span>
-      );
-    case 'guard':
-      return (
-        <span className="ev-text">
-          guard · {event.reason} {event.text ? `· ${event.text}` : ''}
-        </span>
-      );
-    case 'context_compacted':
-      return (
-        <span className="ev-text">
-          context compacted · dropped {event.droppedMessages ?? 0} · ~{event.estimatedTokens ?? 0} tokens
-        </span>
-      );
-    case 'run_end':
-      return (
-        <span className="ev-text">
-          finished · <span className="ev-mono">{event.finishReason}</span>
-          {event.summary ? ` · ${event.summary}` : ''}
-          {event.error ? ` · ${event.error}` : ''}
-        </span>
-      );
-    default:
-      return <span className="ev-text">{compactJson(event)}</span>;
-  }
-}
-
 export default function App() {
   const [sidecarAlive, setSidecarAlive] = useState(false);
   const [sidecarMessage, setSidecarMessage] = useState('starting sidecar…');
@@ -146,6 +67,9 @@ export default function App() {
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [modelCheck, setModelCheck] = useState<ModelCheckResult | null>(null);
   const [checkingModel, setCheckingModel] = useState(false);
+  const [settingsSnapshot, setSettingsSnapshot] = useState<SettingsSnapshot | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const nextEntryId = useRef(1);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
   const voiceRef = useRef<VoiceController | null>(null);
@@ -160,11 +84,14 @@ export default function App() {
   const taskBusyRef = useRef(false);
   const sidecarAliveRef = useRef(false);
   const micHeldRef = useRef(false);
+  const commandInputRef = useRef<HTMLInputElement | null>(null);
+  const autoSubmitVoiceRef = useRef(true);
 
   const isRunning =
     RUNNING_STATES.includes(taskState) || (activeTaskId !== null && taskState === 'idle');
   isRunningRef.current = isRunning;
   sidecarAliveRef.current = sidecarAlive;
+  autoSubmitVoiceRef.current = settingsSnapshot?.effective.autoSubmitVoice ?? true;
   const pendingApprovals = useMemo(() => Object.values(approvals), [approvals]);
 
   function loadFrame(framePath: string) {
@@ -180,6 +107,24 @@ export default function App() {
       })
       .catch(() => {
         // Leave preview empty if the frame cannot be read.
+      });
+  }
+
+  function refreshConfig() {
+    window.dive
+      .getConfig()
+      .then((value) => setConfig(value))
+      .catch(() => {
+        // Sidecar may be restarting.
+      });
+  }
+
+  function refreshSettings() {
+    window.dive
+      .getSettings()
+      .then((value) => setSettingsSnapshot(value))
+      .catch(() => {
+        // Settings are optional until the main process is ready.
       });
   }
 
@@ -256,6 +201,9 @@ export default function App() {
             : 'connected'
           : (status.message ?? 'sidecar disconnected'),
       );
+      if (status.alive) {
+        refreshConfig();
+      }
     };
     const offStatus = window.dive.onStatus((status: SidecarStatus) => {
       if (mounted) {
@@ -293,6 +241,16 @@ export default function App() {
       })
       .catch(() => {
         // Sidecar may still be starting.
+      });
+    window.dive
+      .getSettings()
+      .then((value) => {
+        if (mounted) {
+          setSettingsSnapshot(value);
+        }
+      })
+      .catch(() => {
+        // Settings are optional until the main process is ready.
       });
 
     return () => {
@@ -416,6 +374,10 @@ export default function App() {
       }
       setInput(trimmed);
       setError(null);
+      if (!autoSubmitVoiceRef.current) {
+        commandInputRef.current?.focus();
+        return;
+      }
       if (taskBusyRef.current || isRunningRef.current || submittingRef.current) {
         setError('A task is already running; the transcript is in the command bar.');
         return;
@@ -503,6 +465,32 @@ export default function App() {
     }
   }
 
+  async function openSettings() {
+    setSettingsOpen(true);
+    try {
+      setSettingsSnapshot(await window.dive.getSettings());
+    } catch {
+      // keep previous snapshot
+    }
+  }
+
+  function handleSettingsSaved(snapshot: SettingsSnapshot) {
+    setSettingsSnapshot(snapshot);
+    setSettingsOpen(false);
+    setError(null);
+    setTimeline([]);
+    setPlan([]);
+    setApprovals({});
+    setLatestFramePath(null);
+    setFrameMeta(null);
+    setFrameUrls({});
+    setTaskState('idle');
+    setActiveTaskId(null);
+    setModelCheck(null);
+    taskBusyRef.current = false;
+    refreshConfig();
+  }
+
   const latestFrameUrl = latestFramePath ? frameUrls[latestFramePath] : undefined;
   const pttShortcut = pttShortcutLabel(window.dive.platform);
 
@@ -517,6 +505,12 @@ export default function App() {
           </div>
         </div>
         <div className="topbar-right">
+          <button type="button" className="small-button" onClick={() => setHistoryOpen(true)}>
+            History
+          </button>
+          <button type="button" className="small-button" onClick={() => void openSettings()}>
+            Settings
+          </button>
           {voiceState !== 'idle' && (
             <span className={`voice-pill voice-${voiceState}`}>
               {voiceState === 'processing' ? 'transcribing' : 'listening'}
@@ -535,6 +529,7 @@ export default function App() {
           <form className="command-card" onSubmit={handleSubmit}>
             <div className="command-row">
               <input
+                ref={commandInputRef}
                 className="command-input"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
@@ -726,6 +721,17 @@ export default function App() {
           </section>
         </aside>
       </main>
+      <SettingsModal
+        open={settingsOpen}
+        snapshot={settingsSnapshot}
+        platform={window.dive.platform}
+        sidecarAlive={sidecarAlive}
+        running={isRunning}
+        voiceBusy={voiceState !== 'idle'}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={handleSettingsSaved}
+      />
+      <HistoryModal open={historyOpen} onClose={() => setHistoryOpen(false)} />
     </div>
   );
 }

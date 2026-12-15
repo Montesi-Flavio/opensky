@@ -2,7 +2,10 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -33,6 +36,19 @@ type StopResult struct {
 }
 
 type ConfirmResult struct {
+	OK bool `json:"ok"`
+}
+
+type RunListResult struct {
+	Runs []store.RunMeta `json:"runs"`
+}
+
+type RunGetResult struct {
+	Meta   store.RunMeta     `json:"meta"`
+	Events []json.RawMessage `json:"events"`
+}
+
+type RunsClearResult struct {
 	OK bool `json:"ok"`
 }
 
@@ -173,6 +189,20 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		s.mu.Unlock()
 		return SubmitResult{}, fmt.Errorf("create run journal: %w", err)
 	}
+	meta := store.RunMeta{
+		RunID:     runID,
+		TaskID:    taskID,
+		Text:      text,
+		StartedAt: time.Now().UTC(),
+		Policy:    s.cfg.Policy,
+		Mode:      s.cfg.Mode,
+		Model:     s.cfg.Model,
+	}
+	if err := store.WriteRunMeta(runDir, meta); err != nil {
+		_ = runJournal.Close()
+		s.mu.Unlock()
+		return SubmitResult{}, fmt.Errorf("write run metadata: %w", err)
+	}
 	var taskJournal store.Journal = runJournal
 	if s.journal != nil {
 		taskJournal = store.NewMultiJournal(runJournal, s.journal)
@@ -220,6 +250,13 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	wrapped := func(ev agent.Event) error {
 		if ev.Type == agent.EventRunEnd {
 			s.clearActive(active)
+			finishedAt := time.Now().UTC()
+			meta.FinishedAt = &finishedAt
+			meta.FinishReason = string(ev.FinishReason)
+			meta.Summary = ev.Summary
+			meta.Error = ev.Error
+			meta.Iterations = ev.Iterations
+			_ = store.WriteRunMeta(runDir, meta)
 		}
 		if sink != nil {
 			return sink(ev)
@@ -233,6 +270,14 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		defer s.approver.ClearTask(taskID)
 		defer runJournal.Close()
 		_ = loop.Run(ctx, agent.Task{ID: taskID, Text: text}, wrapped)
+		if meta.FinishedAt == nil {
+			finishedAt := time.Now().UTC()
+			meta.FinishedAt = &finishedAt
+			if meta.FinishReason == "" {
+				meta.FinishReason = "error"
+			}
+			_ = store.WriteRunMeta(runDir, meta)
+		}
 		s.clearActive(active)
 	}()
 
@@ -272,6 +317,41 @@ func (s *Service) Stop(taskID string) (StopResult, error) {
 
 	cancel()
 	return StopResult{OK: true}, nil
+}
+
+func (s *Service) ListRuns(limit int) (RunListResult, error) {
+	runs, err := store.ListRuns(filepath.Join(s.cfg.DataDir, "runs"), limit)
+	if err != nil {
+		return RunListResult{}, fmt.Errorf("list runs: %w", err)
+	}
+	return RunListResult{Runs: runs}, nil
+}
+
+func (s *Service) GetRun(runID string) (RunGetResult, error) {
+	runID = strings.TrimSpace(runID)
+	if !store.ValidRunID(runID) {
+		return RunGetResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
+	}
+	runDir := filepath.Join(s.cfg.DataDir, "runs", runID)
+	meta, err := store.ReadRunMeta(runDir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
+		}
+		return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
+	}
+	events, err := store.ReadRunEvents(runDir)
+	if err != nil {
+		return RunGetResult{}, fmt.Errorf("read run events: %w", err)
+	}
+	return RunGetResult{Meta: meta, Events: events}, nil
+}
+
+func (s *Service) ClearRuns() (RunsClearResult, error) {
+	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs")); err != nil {
+		return RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
+	}
+	return RunsClearResult{OK: true}, nil
 }
 
 func (s *Service) Shutdown(timeout time.Duration) error {
