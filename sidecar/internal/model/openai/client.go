@@ -269,8 +269,9 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 				if delta.ID != "" {
 					builder.id = delta.ID
 				}
-				if delta.Function.Name != "" {
-					builder.name.WriteString(delta.Function.Name)
+				// Some compatible servers resend the whole name on every delta.
+				if name := delta.Function.Name; name != "" && name != builder.name.String() {
+					builder.name.WriteString(name)
 				}
 				if delta.Function.Arguments != "" {
 					builder.args.WriteString(delta.Function.Arguments)
