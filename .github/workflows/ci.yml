@@ -149,7 +149,7 @@ jobs:
             dist/renderer/onboarding.html; do
             test -s "$file" || { echo "missing or empty build output: $file"; exit 1; }
           done
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: desktop-dist
           path: desktop/dist
@@ -204,7 +204,7 @@ jobs:
               throw "missing or empty build output: $file"
             }
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-bundle
           path: |
@@ -289,7 +289,7 @@ jobs:
           if ((Get-ChildItem release -Filter '*setup*.exe').Count -eq 0) {
             throw 'NSIS installer missing'
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: |
