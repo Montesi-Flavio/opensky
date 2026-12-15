@@ -1,0 +1,192 @@
+:root {
+  --overlay-action: #7dd3fc;
+  --overlay-note: #5eead4;
+  --overlay-review: #fbbf24;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+
+.overlay-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.overlay-mark {
+  position: absolute;
+  width: 0;
+  height: 0;
+  color: var(--overlay-action);
+  pointer-events: none;
+  animation: overlay-in 140ms ease-out;
+}
+
+.overlay-mark.tone-note,
+.overlay-drag.tone-note {
+  color: var(--overlay-note);
+}
+
+.overlay-mark.tone-review,
+.overlay-drag.tone-review {
+  color: var(--overlay-review);
+}
+
+.overlay-ring {
+  position: absolute;
+  left: -19px;
+  top: -19px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  opacity: 0;
+  animation: overlay-ring 1.25s ease-out infinite;
+}
+
+.overlay-ring.secondary {
+  animation-delay: 0.42s;
+}
+
+.overlay-core {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow:
+    0 0 0 2px rgba(8, 15, 28, 0.55),
+    0 0 12px currentColor;
+}
+
+.overlay-label {
+  position: absolute;
+  left: 18px;
+  top: -28px;
+  max-width: 280px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(8, 15, 28, 0.92);
+  color: #e8eef8;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+}
+
+.overlay-mark.flip-left .overlay-label {
+  left: auto;
+  right: 18px;
+}
+
+.overlay-mark.below .overlay-label {
+  top: 16px;
+}
+
+.overlay-drag {
+  position: absolute;
+  inset: 0;
+  color: var(--overlay-action);
+  pointer-events: none;
+  animation: overlay-in 140ms ease-out;
+}
+
+.overlay-drag-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.overlay-drag-line {
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-dasharray: 7 5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px currentColor);
+}
+
+.overlay-drag-dot {
+  fill: currentColor;
+  stroke: rgba(8, 15, 28, 0.65);
+  stroke-width: 2;
+}
+
+.overlay-drag-label {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 12px));
+}
+
+.overlay-drag-label .overlay-label {
+  position: static;
+  display: inline-block;
+}
+
+.overlay-mark.leaving,
+.overlay-drag.leaving {
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.overlay-mark.leaving .overlay-ring,
+.overlay-drag.leaving .overlay-ring {
+  animation: none;
+}
+
+@keyframes overlay-ring {
+  0% {
+    transform: scale(0.45);
+    opacity: 0.85;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-mark,
+  .overlay-drag,
+  .overlay-ring {
+    animation: none;
+  }
+  .overlay-ring {
+    opacity: 0.75;
+  }
+  .overlay-mark.leaving,
+  .overlay-drag.leaving {
+    transition: none;
+  }
+}

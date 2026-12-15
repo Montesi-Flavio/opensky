@@ -15,6 +15,8 @@ import path from 'node:path';
 import { SidecarClient } from './sidecar';
 import { resolveSidecarBinary, resolveWhisperPaths } from './platform';
 import { loadDevEnv } from './env';
+import { OverlayManager } from './overlay';
+import { ConfirmPillManager, type ConfirmPillAnchor } from './confirmPill';
 import {
   buildSettingsSnapshot,
   buildSidecarArgs,
@@ -27,6 +29,7 @@ import type { AppSettings, SettingsSnapshot } from '../shared/settings';
 import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
 import { describeApprovalAction, describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
+import { CONFIRM_PILL_DEFAULT_MS } from '../shared/pill';
 import type {
   ConfirmResult,
   ConfigView,
@@ -87,8 +90,8 @@ let sidecarConfig: ConfigView | null = null;
 let configRefreshPending = false;
 
 interface DesktopRect {
-  x: number;
-  y: number;
+  x?: number;
+  y?: number;
   width: number;
   height: number;
 }
@@ -116,8 +119,18 @@ let barClickThrough = false;
 let barSuppressedForAction = false;
 let barSuppressedWasVisible = false;
 let barSuppressTimer: NodeJS.Timeout | null = null;
+let overlayManager: OverlayManager | null = null;
+let overlayMarkCounter = 0;
+const toolOverlayMarks = new Map<string, string>();
+const overlayClearTimers = new Map<string, NodeJS.Timeout>();
+let confirmPillManager: ConfirmPillManager | null = null;
+const confirmRequests = new Map<string, Promise<ConfirmResult>>();
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+function contentProtectionEnabled(): boolean {
+  return process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION !== '1';
+}
 
 function pathOptions() {
   return {
@@ -337,6 +350,56 @@ function restoreBarAfterSuppressedAction(): void {
   }
 }
 
+function confirmPillCountdownMs(): number {
+  const raw = process.env.ICODE_DIVE_CONFIRM_TIMEOUT_MS;
+  const parsed = raw ? Number(raw) : NaN;
+  if (Number.isFinite(parsed) && parsed > 0) {
+    return Math.min(Math.max(Math.round(parsed), 1000), 300_000);
+  }
+  return CONFIRM_PILL_DEFAULT_MS;
+}
+
+function approvalAnchorFor(event: RunEvent): ConfirmPillAnchor | null {
+  const windowInfo = activeWindowInfo;
+  if (!windowInfo?.rect) {
+    return null;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return null;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const name = event.name?.trim().toLowerCase();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return null;
+    }
+    return normalizedPointToDip(windowInfo, x, y);
+  }
+  if (name === 'drag') {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return null;
+    }
+    const start = normalizedPointToDip(windowInfo, fromX, fromY);
+    const end = normalizedPointToDip(windowInfo, toX, toY);
+    if (!start || !end) {
+      return null;
+    }
+    return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  }
+  return null;
+}
+
 function normalizedPointToDip(
   windowInfo: DesktopWindowInfo,
   normX: number,
@@ -346,8 +409,10 @@ function normalizedPointToDip(
   if (!rect || !Number.isFinite(normX) || !Number.isFinite(normY)) {
     return null;
   }
-  const physicalX = rect.x + (normX / 1000) * rect.width;
-  const physicalY = rect.y + (normY / 1000) * rect.height;
+  const rectX = rect.x ?? 0;
+  const rectY = rect.y ?? 0;
+  const physicalX = rectX + (normX / 1000) * rect.width;
+  const physicalY = rectY + (normY / 1000) * rect.height;
   if (process.platform === 'win32') {
     try {
       const point = screen.screenToDipPoint({
@@ -448,6 +513,127 @@ function maybeSuppressBarForAction(event: RunEvent): void {
 }
 
 
+function clearOverlayMarks(immediate = false): void {
+  for (const timer of overlayClearTimers.values()) {
+    clearTimeout(timer);
+  }
+  overlayClearTimers.clear();
+  toolOverlayMarks.clear();
+  overlayManager?.clearAll(immediate);
+}
+
+function showOverlayForToolCall(event: RunEvent): void {
+  if (!overlayManager) {
+    return;
+  }
+  const name = event.name?.trim().toLowerCase();
+  if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
+    return;
+  }
+  const windowInfo = activeWindowInfo;
+  if (!windowInfo?.rect) {
+    return;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const toolKey = event.toolCallId?.trim() || `overlay-${++overlayMarkCounter}`;
+  const markId = `tool:${toolKey}`;
+  const label = describeApprovalAction(name, event.input);
+  const kind: 'click' | 'scroll' | 'drag' = name;
+  const base = {
+    id: markId,
+    kind,
+    label,
+    tone: 'action' as const,
+    ttlMs: 15000,
+  };
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return;
+    }
+    const point = normalizedPointToDip(windowInfo, x, y);
+    if (!point) {
+      return;
+    }
+    overlayManager.showMark({ ...base, screenX: point.x, screenY: point.y });
+  } else {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return;
+    }
+    const start = normalizedPointToDip(windowInfo, fromX, fromY);
+    const end = normalizedPointToDip(windowInfo, toX, toY);
+    if (!start || !end) {
+      return;
+    }
+    overlayManager.showMark({
+      ...base,
+      screenX: start.x,
+      screenY: start.y,
+      toScreenX: end.x,
+      toScreenY: end.y,
+    });
+  }
+  toolOverlayMarks.set(toolKey, markId);
+}
+
+function scheduleOverlayClearForTool(event: RunEvent): void {
+  const key = event.toolCallId?.trim();
+  if (!key) {
+    return;
+  }
+  const markId = toolOverlayMarks.get(key);
+  if (!markId) {
+    return;
+  }
+  toolOverlayMarks.delete(key);
+  const existing = overlayClearTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+  }
+  const timer = setTimeout(() => {
+    overlayClearTimers.delete(key);
+    overlayManager?.clearMark(markId);
+  }, 650);
+  overlayClearTimers.set(key, timer);
+}
+
+function showOverlayForMarkEvent(event: RunEvent): void {
+  if (!overlayManager || !activeWindowInfo?.rect) {
+    return;
+  }
+  const x = typeof event.x === 'number' && Number.isFinite(event.x) ? event.x : null;
+  const y = typeof event.y === 'number' && Number.isFinite(event.y) ? event.y : null;
+  if (x === null || y === null) {
+    return;
+  }
+  const point = normalizedPointToDip(activeWindowInfo, x, y);
+  if (!point) {
+    return;
+  }
+  overlayManager.showMark({
+    id: `mark:${++overlayMarkCounter}`,
+    kind: 'mark',
+    screenX: point.x,
+    screenY: point.y,
+    label: event.label?.trim() || 'Mark',
+    tone: 'note',
+    ttlMs: 4000,
+  });
+}
+
 async function queryActiveWindow(): Promise<DesktopWindowInfo | null> {
   if (!client || !runtime.sidecarAlive) {
     return null;
@@ -463,14 +649,20 @@ async function captureActiveWindow(): Promise<void> {
   if (!barWindow || barWindow.isDestroyed() || consoleIsVisible()) {
     return;
   }
-  if (barWindow.isFocused()) {
+  if (barWindow.isFocused() || confirmPillManager?.isFocused()) {
     return;
   }
   const window = await queryActiveWindow();
   if (!window || !window.id || window.id.trim() === '') {
     return;
   }
-  if (barWindow && !barWindow.isDestroyed() && !barWindow.isFocused() && !consoleIsVisible()) {
+  if (
+    barWindow &&
+    !barWindow.isDestroyed() &&
+    !barWindow.isFocused() &&
+    !consoleIsVisible() &&
+    !confirmPillManager?.isFocused()
+  ) {
     previousWindowId = window.id;
     activeWindowInfo = window;
   }
@@ -481,10 +673,16 @@ function startActiveWindowPolling(): void {
     return;
   }
   activeWindowPollTimer = setInterval(() => {
-    if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible() || barWindow.isFocused()) {
+    if (!barWindow || barWindow.isDestroyed() || barWindow.isFocused()) {
+      return;
+    }
+    if (confirmPillManager?.isFocused()) {
       return;
     }
     if (consoleIsVisible() || activeWindowPollInFlight) {
+      return;
+    }
+    if (!barWindow.isVisible() && !isTaskActive()) {
       return;
     }
     activeWindowPollInFlight = true;
@@ -497,7 +695,9 @@ function startActiveWindowPolling(): void {
           barWindow &&
           !barWindow.isDestroyed() &&
           !barWindow.isFocused() &&
-          !consoleIsVisible()
+          !consoleIsVisible() &&
+          !confirmPillManager?.isFocused() &&
+          (barWindow.isVisible() || isTaskActive())
         ) {
           previousWindowId = window.id;
           activeWindowInfo = window;
@@ -613,10 +813,12 @@ async function createBarWindow(): Promise<void> {
     },
   });
   barWindow = bar;
-  try {
-    bar.setContentProtection(true);
-  } catch {
-    // Content protection is best-effort across platforms.
+  if (contentProtectionEnabled()) {
+    try {
+      bar.setContentProtection(true);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
   }
   try {
     bar.setAlwaysOnTop(true, 'screen-saver');
@@ -651,6 +853,8 @@ function showMainWindow(section?: ConsoleSection): void {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
+    confirmPillManager?.hide();
+    overlayManager?.suppress();
     hideBarWindow();
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
@@ -705,6 +909,9 @@ function sendStatus(status: SidecarStatus): void {
   if (!status.alive) {
     setVoiceAwake(false);
     sidecarConfig = null;
+    clearOverlayMarks(true);
+    confirmPillManager?.hide();
+    confirmRequests.clear();
   }
   mainWindow?.webContents.send(IPC.STATUS, status);
   updateTrayMenu();
@@ -742,18 +949,23 @@ function sendEvent(event: RunEvent): void {
         'active',
       );
       maybeSuppressBarForAction(event);
+      showOverlayForToolCall(event);
       sendBarState();
       break;
     case 'tool_result':
       runtime.currentStep = undefined;
       restoreBarAfterSuppressedAction();
+      scheduleOverlayClearForTool(event);
       sendBarState();
+      break;
+    case 'mark':
+      showOverlayForMarkEvent(event);
       break;
     case 'approval_request': {
       runtime.approvalPending += 1;
       runtime.approvalName = event.name;
       runtime.currentStep = 'Waiting for your approval…';
-      runtime.approval = {
+      const approval: BarApproval = {
         requestId: event.requestId?.trim() || `approval-${Date.now()}`,
         toolCallId: event.toolCallId,
         name: event.name || 'action',
@@ -762,27 +974,52 @@ function sendEvent(event: RunEvent): void {
         reason: event.reason,
         requestedAt: Date.now(),
       };
+      runtime.approval = approval;
       // An approval pauses before execution; bring the Bar back even if the
       // upcoming action had temporarily suppressed it.
       restoreBarAfterSuppressedAction();
       sendBarState();
       if (!consoleIsVisible()) {
         showBarInactive();
+        const anchor = approvalAnchorFor(event);
+        if (anchor && confirmPillManager) {
+          confirmPillManager.show({
+            approval: {
+              requestId: approval.requestId,
+              action: approval.action,
+              reason: approval.reason,
+              countdownMs: confirmPillCountdownMs(),
+            },
+            anchor,
+          });
+        } else {
+          confirmPillManager?.hide();
+        }
+      } else {
+        confirmPillManager?.hide();
       }
       break;
     }
-    case 'approval_resolved':
+    case 'approval_resolved': {
+      const resolvedId = event.requestId?.trim();
+      if (resolvedId) {
+        confirmPillManager?.hideForRequest(resolvedId);
+        confirmRequests.delete(resolvedId);
+      }
       runtime.approvalPending = Math.max(0, runtime.approvalPending - 1);
-      if (event.requestId && runtime.approval?.requestId === event.requestId) {
+      if (resolvedId && runtime.approval?.requestId === resolvedId) {
         runtime.approval = undefined;
       }
       if (runtime.approvalPending === 0) {
         runtime.approvalName = undefined;
         runtime.approval = undefined;
+        confirmPillManager?.hide();
+        confirmRequests.clear();
         mainWindow?.flashFrame(false);
       }
       sendBarState();
       break;
+    }
     case 'run_end': {
       const reason = event.finishReason;
       const kind = reason === 'done' ? 'done' : reason === 'stopped' ? 'stopped' : 'error';
@@ -794,6 +1031,9 @@ function sendEvent(event: RunEvent): void {
         kind === 'error' ? event.error || `Task finished: ${reason || 'error'}` : undefined;
       clearResultTimer();
       restoreBarAfterSuppressedAction();
+      clearOverlayMarks();
+      confirmPillManager?.hide();
+      confirmRequests.clear();
       runtime.taskState = kind;
       runtime.result = { kind, message, durationMs };
       runtime.error = kind === 'error' ? message : undefined;
@@ -934,6 +1174,9 @@ function registerIpc(): void {
     const result = await requireClient().request<SubmitResult>('task.submit', { text });
     if (result.accepted) {
       clearResultTimer();
+      clearOverlayMarks();
+      confirmPillManager?.hide();
+      confirmRequests.clear();
       runtime.result = undefined;
       runtime.error = undefined;
       runtime.currentStep = 'Planning next step…';
@@ -957,28 +1200,61 @@ function registerIpc(): void {
   });
   ipcMain.handle(IPC.STOP, () => requireClient().request<StopResult>('stop', {}));
   ipcMain.handle(IPC.CONFIRM, async (_event, requestId: string, allow: boolean) => {
-    // A real click on Console makes it foreground; hand the target window back
-    // before the harness resumes so its active-window check still passes.
-    const target = previousWindowId;
-    if (target) {
-      try {
-        await requireClient().request('window.focus', { windowId: target });
-      } catch {
-        // Best-effort; the sidecar will surface an active-window error if needed.
+    const id = typeof requestId === 'string' ? requestId.trim() : '';
+    if (!id) {
+      throw new Error('requestId is required');
+    }
+    const existing = confirmRequests.get(id);
+    if (existing) {
+      return existing;
+    }
+    const pending = (async (): Promise<ConfirmResult> => {
+      // A real click on Console, Bar, or the Confirm Pill makes it foreground;
+      // hand the target window back before the harness resumes so its
+      // active-window check still passes.
+      const target = previousWindowId;
+      if (target) {
+        try {
+          await requireClient().request('window.focus', { windowId: target });
+        } catch {
+          // Best-effort; the sidecar will surface an active-window error if needed.
+        }
       }
+      confirmPillManager?.hideForRequest(id);
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+        mainWindow.flashFrame(false);
+        mainWindow.hide();
+        showBarInactive();
+      } else if (!consoleIsVisible()) {
+        showBarInactive();
+      }
+      return requireClient().request<ConfirmResult>('confirm.response', {
+        requestId: id,
+        allow: allow === true,
+      });
+    })();
+    confirmRequests.set(id, pending);
+    try {
+      const result = await pending;
+      if (!result.ok && confirmRequests.get(id) === pending) {
+        confirmRequests.delete(id);
+      }
+      return result;
+    } catch (error) {
+      if (confirmRequests.get(id) === pending) {
+        confirmRequests.delete(id);
+      }
+      throw error;
     }
-    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-      mainWindow.flashFrame(false);
-      mainWindow.hide();
-      showBarInactive();
-    } else if (!consoleIsVisible()) {
-      showBarInactive();
-    }
-    return requireClient().request<ConfirmResult>('confirm.response', { requestId, allow });
   });
   ipcMain.handle(IPC.STATUS_GET, () => lastStatus);
   ipcMain.handle(IPC.BAR_STATE_GET, () => buildBarState());
   ipcMain.on(IPC.BAR_RESIZE, (_event, height: number) => resizeBar(height));
+  ipcMain.on(IPC.PILL_RESIZE, (_event, height: number) => {
+    if (typeof height === 'number') {
+      confirmPillManager?.setHeight(height);
+    }
+  });
   ipcMain.on(IPC.BAR_HIDE, () => hideBarWindow());
   ipcMain.on(IPC.BAR_FOCUS, () => showBarFocus());
   ipcMain.on(IPC.BAR_OPEN_CONSOLE, (_event, section: ConsoleSection) => {
@@ -1051,10 +1327,12 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
-  try {
-    window.setContentProtection(true);
-  } catch {
-    // Content protection is best-effort across platforms.
+  if (contentProtectionEnabled()) {
+    try {
+      window.setContentProtection(true);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
   }
   window.on('show', () => {
     if (!quitting) {
@@ -1063,6 +1341,7 @@ async function createWindow(): Promise<void> {
   });
   window.on('hide', () => {
     if (!quitting) {
+      overlayManager?.resume();
       showBarInactive();
     }
   });
@@ -1233,6 +1512,9 @@ async function waitForSidecarPing(timeoutMs = 4000): Promise<void> {
 
 function resetRuntimeState(message?: string): void {
   clearResultTimer();
+  clearOverlayMarks(true);
+  confirmPillManager?.hide();
+  confirmRequests.clear();
   clearBarSuppressTimer();
   barSuppressedForAction = false;
   barSuppressedWasVisible = false;
@@ -1292,6 +1574,12 @@ async function shutdownAndQuit(): Promise<void> {
     active.removeAllListeners();
     await active.shutdown(2000);
   }
+  clearOverlayMarks(true);
+  overlayManager?.dispose();
+  overlayManager = null;
+  confirmRequests.clear();
+  confirmPillManager?.dispose();
+  confirmPillManager = null;
   if (barWindow && !barWindow.isDestroyed()) {
     barWindow.destroy();
     barWindow = null;
@@ -1321,6 +1609,16 @@ if (!app.requestSingleInstanceLock()) {
 
     configureMediaPermissions();
     registerIpc();
+    overlayManager = new OverlayManager({
+      preloadPath: path.join(__dirname, '../preload/overlay-preload.js'),
+      htmlPath: path.join(__dirname, '../renderer/overlay.html'),
+      contentProtection: contentProtectionEnabled(),
+    });
+    confirmPillManager = new ConfirmPillManager({
+      preloadPath: path.join(__dirname, '../preload/pill-preload.js'),
+      htmlPath: path.join(__dirname, '../renderer/pill.html'),
+      contentProtection: contentProtectionEnabled(),
+    });
     createTray();
     startSidecar();
     await createWindow();
@@ -1341,9 +1639,14 @@ if (!app.requestSingleInstanceLock()) {
       // Global shortcut is optional; tray and PTT remain available.
     }
 
-    screen.on('display-metrics-changed', () => clampBarToDisplays());
-    screen.on('display-added', () => clampBarToDisplays());
-    screen.on('display-removed', () => clampBarToDisplays());
+    const handleDisplayChange = () => {
+      clampBarToDisplays();
+      overlayManager?.handleDisplayChange();
+      confirmPillManager?.handleDisplayChange();
+    };
+    screen.on('display-metrics-changed', handleDisplayChange);
+    screen.on('display-added', handleDisplayChange);
+    screen.on('display-removed', handleDisplayChange);
 
     app.on('activate', () => {
       if (consoleIsVisible()) {
