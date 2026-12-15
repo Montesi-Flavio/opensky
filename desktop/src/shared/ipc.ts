@@ -13,6 +13,7 @@ export const IPC = {
   BAR_RESIZE: 'dive:bar-resize',
   BAR_OPEN_CONSOLE: 'dive:bar-open-console',
   BAR_DISMISS_RESULT: 'dive:bar-dismiss-result',
+  BAR_SET_CLICK_THROUGH: 'dive:bar-set-click-through',
   BAR_FOCUS: 'dive:bar-focus',
   BAR_HIDE: 'dive:bar-hide',
   CONSOLE_NAVIGATE: 'dive:console-navigate',

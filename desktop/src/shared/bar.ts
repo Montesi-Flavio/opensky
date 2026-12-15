@@ -57,6 +57,7 @@ export interface BarWindowApi {
   focus(): void;
   openConsole(section: ConsoleSection): void;
   dismissResult(): void;
+  setClickThrough(enabled: boolean): void;
   onState(listener: (state: BarState) => void): () => void;
   onFocusInput(listener: () => void): () => void;
 }

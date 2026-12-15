@@ -84,9 +84,18 @@ let resultTimer: NodeJS.Timeout | null = null;
 let sidecarConfig: ConfigView | null = null;
 let configRefreshPending = false;
 
+interface DesktopRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 interface DesktopWindowInfo {
   id: string;
   title?: string;
+  rect?: DesktopRect;
+  dpiScale?: number;
 }
 
 const runtime: RuntimeState = {
@@ -98,8 +107,14 @@ const runtime: RuntimeState = {
 };
 
 let previousWindowId: string | null = null;
+let activeWindowInfo: DesktopWindowInfo | null = null;
 let activeWindowPollTimer: NodeJS.Timeout | null = null;
 let activeWindowPollInFlight = false;
+let barClickThrough = false;
+let barSuppressedForAction = false;
+let barSuppressedWasVisible = false;
+let barSuppressTimer: NodeJS.Timeout | null = null;
+let consoleRevealedForApproval = false;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -223,7 +238,11 @@ function sendBarState(): void {
   if (!barWindow || barWindow.isDestroyed()) {
     return;
   }
-  barWindow.webContents.send(IPC.BAR_STATE, buildBarState());
+  const state = buildBarState();
+  if (state.phase !== 'working' && barClickThrough) {
+    setBarClickThrough(false);
+  }
+  barWindow.webContents.send(IPC.BAR_STATE, state);
 }
 
 function clearResultTimer(): void {
@@ -300,6 +319,167 @@ function resizeBar(heightRaw: number): void {
   barWindow.setBounds({ x, y, width: bounds.width, height });
 }
 
+function setBarClickThrough(enabled: boolean): void {
+  if (!barWindow || barWindow.isDestroyed()) {
+    barClickThrough = false;
+    return;
+  }
+  if (barClickThrough === enabled) {
+    return;
+  }
+  barClickThrough = enabled;
+  try {
+    barWindow.setIgnoreMouseEvents(enabled, { forward: true });
+  } catch {
+    try {
+      barWindow.setIgnoreMouseEvents(enabled);
+    } catch {
+      // ignore unsupported click-through
+    }
+  }
+}
+
+function clearBarSuppressTimer(): void {
+  if (barSuppressTimer) {
+    clearTimeout(barSuppressTimer);
+    barSuppressTimer = null;
+  }
+}
+
+function restoreBarAfterSuppressedAction(): void {
+  clearBarSuppressTimer();
+  if (!barSuppressedForAction) {
+    return;
+  }
+  barSuppressedForAction = false;
+  const wasVisible = barSuppressedWasVisible;
+  barSuppressedWasVisible = false;
+  if (wasVisible && !consoleIsVisible() && runtime.sidecarAlive) {
+    showBarInactive();
+  }
+}
+
+function normalizedPointToDip(
+  windowInfo: DesktopWindowInfo,
+  normX: number,
+  normY: number,
+): { x: number; y: number } | null {
+  const rect = windowInfo.rect;
+  if (!rect || !Number.isFinite(normX) || !Number.isFinite(normY)) {
+    return null;
+  }
+  const physicalX = rect.x + (normX / 1000) * rect.width;
+  const physicalY = rect.y + (normY / 1000) * rect.height;
+  if (process.platform === 'win32') {
+    try {
+      const point = screen.screenToDipPoint({
+        x: Math.round(physicalX),
+        y: Math.round(physicalY),
+      });
+      return { x: point.x, y: point.y };
+    } catch {
+      // fall through to raw coordinates
+    }
+  }
+  return { x: physicalX, y: physicalY };
+}
+
+function actionTouchesBar(event: RunEvent): boolean {
+  if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible()) {
+    return false;
+  }
+  const windowInfo = activeWindowInfo;
+  if (!windowInfo?.rect) {
+    return false;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return false;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const bounds = barWindow.getBounds();
+  const margin = 8;
+  const barRect = {
+    x: bounds.x - margin,
+    y: bounds.y - margin,
+    width: bounds.width + margin * 2,
+    height: bounds.height + margin * 2,
+  };
+  const pointInBar = (point: { x: number; y: number }): boolean =>
+    point.x >= barRect.x &&
+    point.x <= barRect.x + barRect.width &&
+    point.y >= barRect.y &&
+    point.y <= barRect.y + barRect.height;
+  const name = event.name?.trim().toLowerCase();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return false;
+    }
+    const point = normalizedPointToDip(windowInfo, x, y);
+    return point ? pointInBar(point) : false;
+  }
+  if (name === 'drag') {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return false;
+    }
+    const start = normalizedPointToDip(windowInfo, fromX, fromY);
+    const end = normalizedPointToDip(windowInfo, toX, toY);
+    if (!start || !end) {
+      return false;
+    }
+    const rect = {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      width: Math.abs(start.x - end.x),
+      height: Math.abs(start.y - end.y),
+    };
+    return (
+      rect.x <= barRect.x + barRect.width &&
+      rect.x + rect.width >= barRect.x &&
+      rect.y <= barRect.y + barRect.height &&
+      rect.y + rect.height >= barRect.y
+    );
+  }
+  return false;
+}
+
+function maybeSuppressBarForAction(event: RunEvent): void {
+  if (!actionTouchesBar(event)) {
+    return;
+  }
+  if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible()) {
+    return;
+  }
+  barSuppressedForAction = true;
+  barSuppressedWasVisible = true;
+  hideBarWindow();
+  clearBarSuppressTimer();
+  barSuppressTimer = setTimeout(() => {
+    restoreBarAfterSuppressedAction();
+  }, 6000);
+}
+
+function hideConsoleAfterApproval(): void {
+  consoleRevealedForApproval = false;
+  mainWindow?.flashFrame(false);
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+    mainWindow.hide();
+    showBarInactive();
+  } else {
+    showBarInactive();
+  }
+}
+
 async function queryActiveWindow(): Promise<DesktopWindowInfo | null> {
   if (!client || !runtime.sidecarAlive) {
     return null;
@@ -324,6 +504,7 @@ async function captureActiveWindow(): Promise<void> {
   }
   if (barWindow && !barWindow.isDestroyed() && !barWindow.isFocused() && !consoleIsVisible()) {
     previousWindowId = window.id;
+    activeWindowInfo = window;
   }
 }
 
@@ -351,6 +532,7 @@ function startActiveWindowPolling(): void {
           !consoleIsVisible()
         ) {
           previousWindowId = window.id;
+          activeWindowInfo = window;
         }
       })
       .finally(() => {
@@ -394,6 +576,9 @@ function showBarFocus(): void {
 }
 
 function showBarInactive(): void {
+  if (barSuppressedForAction) {
+    return;
+  }
   if (!barWindow || barWindow.isDestroyed()) {
     return;
   }
@@ -461,6 +646,11 @@ async function createBarWindow(): Promise<void> {
   });
   barWindow = bar;
   try {
+    bar.setContentProtection(true);
+  } catch {
+    // Content protection is best-effort across platforms.
+  }
+  try {
     bar.setAlwaysOnTop(true, 'screen-saver');
   } catch {
     bar.setAlwaysOnTop(true);
@@ -493,6 +683,7 @@ function showMainWindow(section?: ConsoleSection): void {
     if (!mainWindow || mainWindow.isDestroyed()) {
       return;
     }
+    consoleRevealedForApproval = false;
     hideBarWindow();
     if (mainWindow.isMinimized()) {
       mainWindow.restore();
@@ -578,11 +769,16 @@ function sendEvent(event: RunEvent): void {
       break;
     case 'tool_call':
       runtime.lastTool = event.name;
+      maybeSuppressBarForAction(event);
       sendBarState();
+      break;
+    case 'tool_result':
+      restoreBarAfterSuppressedAction();
       break;
     case 'approval_request':
       runtime.approvalPending += 1;
       runtime.approvalName = event.name;
+      consoleRevealedForApproval = true;
       hideBarWindow();
       sendBarState();
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -596,6 +792,9 @@ function sendEvent(event: RunEvent): void {
       if (runtime.approvalPending === 0) {
         runtime.approvalName = undefined;
         mainWindow?.flashFrame(false);
+        if (consoleRevealedForApproval) {
+          hideConsoleAfterApproval();
+        }
       }
       sendBarState();
       break;
@@ -609,6 +808,7 @@ function sendEvent(event: RunEvent): void {
       const message =
         kind === 'error' ? event.error || `Task finished: ${reason || 'error'}` : undefined;
       clearResultTimer();
+      restoreBarAfterSuppressedAction();
       runtime.taskState = kind;
       runtime.result = { kind, message, durationMs };
       runtime.error = kind === 'error' ? message : undefined;
@@ -619,6 +819,9 @@ function sendEvent(event: RunEvent): void {
         scheduleResultClear();
       }
       mainWindow?.flashFrame(false);
+      if (consoleRevealedForApproval) {
+        hideConsoleAfterApproval();
+      }
       sendBarState();
       updateTrayMenu();
       break;
@@ -765,9 +968,27 @@ function registerIpc(): void {
     return result;
   });
   ipcMain.handle(IPC.STOP, () => requireClient().request<StopResult>('stop', {}));
-  ipcMain.handle(IPC.CONFIRM, (_event, requestId: string, allow: boolean) =>
-    requireClient().request<ConfirmResult>('confirm.response', { requestId, allow }),
-  );
+  ipcMain.handle(IPC.CONFIRM, async (_event, requestId: string, allow: boolean) => {
+    // A real click on Console makes it foreground; hand the target window back
+    // before the harness resumes so its active-window check still passes.
+    const target = previousWindowId;
+    if (target) {
+      try {
+        await requireClient().request('window.focus', { windowId: target });
+      } catch {
+        // Best-effort; the sidecar will surface an active-window error if needed.
+      }
+    }
+    consoleRevealedForApproval = false;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.flashFrame(false);
+      mainWindow.hide();
+      showBarInactive();
+    } else if (!consoleIsVisible()) {
+      showBarInactive();
+    }
+    return requireClient().request<ConfirmResult>('confirm.response', { requestId, allow });
+  });
   ipcMain.handle(IPC.STATUS_GET, () => lastStatus);
   ipcMain.handle(IPC.BAR_STATE_GET, () => buildBarState());
   ipcMain.on(IPC.BAR_RESIZE, (_event, height: number) => resizeBar(height));
@@ -779,6 +1000,11 @@ function registerIpc(): void {
     }
   });
   ipcMain.on(IPC.BAR_DISMISS_RESULT, () => dismissResult());
+  ipcMain.on(IPC.BAR_SET_CLICK_THROUGH, (event, enabled: boolean) => {
+    if (barWindow && !barWindow.isDestroyed() && event.sender === barWindow.webContents) {
+      setBarClickThrough(enabled === true);
+    }
+  });
   ipcMain.handle(IPC.VOICE_START, (_event, sampleRate: number, channels: number, format: 'pcm16') =>
     requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format }),
   );
@@ -838,6 +1064,11 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  try {
+    window.setContentProtection(true);
+  } catch {
+    // Content protection is best-effort across platforms.
+  }
   window.on('show', () => {
     if (!quitting) {
       hideBarWindow();
@@ -1015,6 +1246,10 @@ async function waitForSidecarPing(timeoutMs = 4000): Promise<void> {
 
 function resetRuntimeState(message?: string): void {
   clearResultTimer();
+  clearBarSuppressTimer();
+  barSuppressedForAction = false;
+  barSuppressedWasVisible = false;
+  consoleRevealedForApproval = false;
   runtime.voiceState = 'idle';
   runtime.transcript = undefined;
   runtime.voiceError = undefined;
@@ -1056,6 +1291,7 @@ async function shutdownAndQuit(): Promise<void> {
   }
   quitting = true;
   clearResultTimer();
+  clearBarSuppressTimer();
   stopActiveWindowPolling();
   setVoiceAwake(false);
   globalShortcut.unregisterAll();

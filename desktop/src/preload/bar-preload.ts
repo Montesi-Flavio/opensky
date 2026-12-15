@@ -45,6 +45,8 @@ const barApi: BarWindowApi = {
   focus: () => ipcRenderer.send(IPC.BAR_FOCUS),
   openConsole: (section: ConsoleSection) => ipcRenderer.send(IPC.BAR_OPEN_CONSOLE, section),
   dismissResult: () => ipcRenderer.send(IPC.BAR_DISMISS_RESULT),
+  setClickThrough: (enabled: boolean) =>
+    ipcRenderer.send(IPC.BAR_SET_CLICK_THROUGH, enabled),
   onState: (listener: (state: BarState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: BarState) => listener(state);
     ipcRenderer.on(IPC.BAR_STATE, handler);

@@ -267,6 +267,35 @@ export default function BarApp() {
   }, []);
 
   useEffect(() => {
+    if (phase !== 'working') {
+      window.diveBar.setClickThrough(false);
+      return;
+    }
+    let interactive = false;
+    const updateInteractive = (next: boolean) => {
+      if (next === interactive) {
+        return;
+      }
+      interactive = next;
+      window.diveBar.setClickThrough(!next);
+    };
+    const onMouseMove = (event: MouseEvent) => {
+      const target = document.elementFromPoint(event.clientX, event.clientY);
+      const control = target instanceof Element && Boolean(target.closest('[data-bar-control]'));
+      updateInteractive(control);
+    };
+    const onMouseLeave = () => updateInteractive(false);
+    window.diveBar.setClickThrough(true);
+    window.addEventListener('mousemove', onMouseMove, true);
+    document.addEventListener('mouseleave', onMouseLeave);
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove, true);
+      document.removeEventListener('mouseleave', onMouseLeave);
+      window.diveBar.setClickThrough(false);
+    };
+  }, [phase]);
+
+  useEffect(() => {
     if (!state) {
       return;
     }
@@ -552,12 +581,18 @@ export default function BarApp() {
             {phase === 'working' && (
               <span className="bar-elapsed">{formatElapsed(elapsedMs)}</span>
             )}
-            <button type="button" className="bar-link" onClick={() => openConsole('task')}>
+            <button
+              type="button"
+              className="bar-link"
+              data-bar-control="true"
+              onClick={() => openConsole('task')}
+            >
               Details
             </button>
             <button
               type="button"
               className="bar-stop bar-stop-pill"
+              data-bar-control="true"
               title="Stop task"
               aria-label="Stop task"
               onClick={() => void handleStopTask()}
