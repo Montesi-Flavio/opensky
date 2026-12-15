@@ -109,3 +109,21 @@ func TestValidRunID(t *testing.T) {
 		}
 	}
 }
+
+func TestClearRunsSkipsKeptRuns(t *testing.T) {
+	runsDir := t.TempDir()
+	for _, id := range []string{"run_active", "run_done"} {
+		if err := WriteRunMeta(filepath.Join(runsDir, id), RunMeta{RunID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ClearRuns(runsDir, "run_active"); err != nil {
+		t.Fatalf("ClearRuns(): %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runsDir, "run_active", "run.json")); err != nil {
+		t.Fatalf("kept run should remain: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(runsDir, "run_done")); !os.IsNotExist(err) {
+		t.Fatalf("run_done should be removed, err=%v", err)
+	}
+}
