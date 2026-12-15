@@ -98,13 +98,17 @@ func (s *Service) StartPreview(text string, sink func(previewID string, ev agent
 	s.mu.Unlock()
 
 	go func() {
+		cleanupFrames := func() {
+			_ = os.RemoveAll(filepath.Dir(framesDir))
+		}
 		defer s.wg.Done()
 		defer cancel()
-		defer os.RemoveAll(filepath.Dir(framesDir))
+		defer cleanupFrames()
 		defer s.clearPreview(preview)
 
 		ended := false
 		emitEnd := func(end PreviewEnd) {
+			cleanupFrames()
 			ended = true
 			if onEnd != nil {
 				onEnd(end)
