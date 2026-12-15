@@ -14,7 +14,8 @@ agent-native CLI.
 
 **Status:** early development — Phase 3B. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, and push-to-talk voice
-input are in place. There is no installable release yet.
+input are in place. A Flutter port of the UI shell is in progress. There is no
+installable release yet.
 
 ## Why OpenSky?
 
@@ -35,14 +36,17 @@ Our design targets:
 
 ## Architecture
 
-Electron is a pure UI shell. All logic lives in a single Go sidecar process.
+The desktop app is a pure UI shell: Electron today, with a Flutter port in
+progress. All logic lives in a single Go sidecar process, and both shells speak
+the same protocol to it.
 
 ```text
 Screen + voice/text
         │
         ▼
-Electron UI shell  ── React renderer, timeline, frame preview, approvals, stop
-        │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
+UI shell           ── Electron + React, or Flutter: timeline, frame preview,
+        │               approvals, stop
+        │  JSON-RPC 2.0 over NDJSON stdio (shell ↔ sidecar)
         ▼
 Go sidecar
   ├─ harness loop        plan → tool call → policy gate → execute → observe
@@ -59,8 +63,9 @@ Each loop step observes the active window, compares a small thumbnail against
 the previous frame to detect change, keeps only the latest frame in model
 context, and reports every decision and action as a structured event.
 
-Voice input is a separate path: the Electron renderer captures 16 kHz mono
-PCM16 frames with an AudioWorklet, streams them to the Go sidecar
+Voice input is a separate path: the UI shell captures 16 kHz mono PCM16
+frames (an AudioWorklet in Electron, the `record` plugin in Flutter), streams
+them to the Go sidecar
 (`voice.start` / `voice.pcm` / `voice.stop` / `voice.cancel`), and the sidecar
 trims silence with an energy VAD, encodes a WAV, and sends it to an
 OpenAI-compatible speech-to-text endpoint. The resulting transcript is emitted
@@ -84,6 +89,9 @@ text and screenshots. On Windows a global keyboard hook provides hold-to-talk
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   command bar, live timeline, latest-frame preview, plan panel, review
   approval cards and stop button.
+- **Flutter desktop shell (in progress)** — a port of the Electron shell with
+  the same features. It passes its unit tests and a test against the real
+  sidecar, but has not been checked in a running window yet.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock` or `openai-compatible`), transcript auto-submit,
   global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -94,15 +102,17 @@ Windows installer packaging, and evaluation with local models.
 ## Repository layout
 
 ```text
-sidecar/     Go runtime, Windows bridge, tools, policy, eval and fixture app
-desktop/     Electron + React + TypeScript UI shell
-tests/tasks/ Fixed evaluation task definitions
-assets/      Logo and branding assets
+sidecar/         Go runtime, Windows bridge, tools, policy, eval and fixture app
+desktop/         Electron + React + TypeScript UI shell
+desktop_flutter/ Flutter UI shell (port in progress)
+tests/tasks/     Fixed evaluation task definitions
+assets/          Logo and branding assets
 ```
 
 ## Development
 
-Requirements: Go 1.26+, Node.js 24+ (Windows or WSL2 for the Windows target).
+Requirements: Go 1.26+, plus Node.js 24+ for the Electron shell or Flutter
+3.50+ for the Flutter shell (Windows or WSL2 for the Windows target).
 
 ```bash
 # Sidecar tests and cross-build for Windows
@@ -110,13 +120,27 @@ cd sidecar
 go test ./...
 GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar
 
-# Desktop shell
+# Electron shell
 cd ../desktop
 npm install
 npm run typecheck
 npm run build
 npm start
 ```
+
+If `npm start` reports that Electron failed to install, its download step was
+skipped: run `node node_modules/electron/install.js` in `desktop/`.
+
+The Flutter shell also needs Visual Studio's **Desktop development with C++**
+workload and Windows **Developer Mode** (Flutter plugins use symlinks):
+
+```bash
+cd desktop_flutter
+flutter test
+flutter run -d windows
+```
+
+See [desktop_flutter/README.md](desktop_flutter/README.md) for details.
 
 Optional local voice transcription (for example a local whisper.cpp or
 faster-whisper server exposing `/v1/audio/transcriptions`):

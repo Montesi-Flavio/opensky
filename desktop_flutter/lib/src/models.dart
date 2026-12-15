@@ -1,0 +1,187 @@
+// Typed views over the sidecar's JSON-RPC payloads.
+//
+// Mirrors desktop/src/shared/rpc.ts. Event objects keep the raw map so that
+// unknown event types and fields still reach the timeline unchanged.
+
+enum SidecarState {
+  idle,
+  planning,
+  executing,
+  reviewing,
+  done,
+  stopped,
+  error;
+
+  static SidecarState? parse(Object? value) {
+    for (final state in values) {
+      if (state.name == value) {
+        return state;
+      }
+    }
+    return null;
+  }
+}
+
+enum VoiceState {
+  idle,
+  listening,
+  processing;
+
+  static VoiceState? parse(Object? value) {
+    for (final state in values) {
+      if (state.name == value) {
+        return state;
+      }
+    }
+    return null;
+  }
+}
+
+Map<String, dynamic> asJsonMap(Object? value) {
+  if (value is Map<String, dynamic>) {
+    return value;
+  }
+  if (value is Map) {
+    return value.map((key, item) => MapEntry('$key', item));
+  }
+  return const {};
+}
+
+String? _string(Map<String, dynamic> data, String key) {
+  final value = data[key];
+  return value is String ? value : null;
+}
+
+int? _int(Map<String, dynamic> data, String key) {
+  final value = data[key];
+  return value is num ? value.toInt() : null;
+}
+
+class RunEvent {
+  const RunEvent(this.data);
+
+  final Map<String, dynamic> data;
+
+  String get type => _string(data, 'type') ?? '';
+  String? get taskId => _string(data, 'taskId');
+  String? get stateName => _string(data, 'state');
+  SidecarState? get state => SidecarState.parse(data['state']);
+  String? get requestId => _string(data, 'requestId');
+  String? get name => _string(data, 'name');
+  Object? get input => data['input'];
+  bool? get ok => data['ok'] is bool ? data['ok'] as bool : null;
+  bool? get allowed => data['allowed'] is bool ? data['allowed'] as bool : null;
+  String? get reason => _string(data, 'reason');
+  String? get text => _string(data, 'text');
+  String? get error => _string(data, 'error');
+  String? get frameId => _string(data, 'frameId');
+  String? get path => _string(data, 'path');
+  int? get width => _int(data, 'width');
+  int? get height => _int(data, 'height');
+  num? get x => data['x'] is num ? data['x'] as num : null;
+  num? get y => data['y'] is num ? data['y'] as num : null;
+  String? get label => _string(data, 'label');
+  String? get finishReason => _string(data, 'finishReason');
+  String? get summary => _string(data, 'summary');
+  int? get droppedMessages => _int(data, 'droppedMessages');
+  int? get estimatedTokens => _int(data, 'estimatedTokens');
+
+  List<String>? get items {
+    final value = data['items'];
+    if (value is! List) {
+      return null;
+    }
+    return [for (final item in value) '$item'];
+  }
+}
+
+class ConfigView {
+  const ConfigView({
+    required this.version,
+    required this.mode,
+    required this.model,
+    this.baseUrl,
+    this.bridge,
+    this.policy,
+    this.sttProvider,
+    this.sttModel,
+    this.sttBaseUrl,
+  });
+
+  factory ConfigView.fromJson(Map<String, dynamic> json) => ConfigView(
+        version: _string(json, 'version') ?? '',
+        mode: _string(json, 'mode') ?? '',
+        model: _string(json, 'model') ?? '',
+        baseUrl: _string(json, 'baseUrl'),
+        bridge: _string(json, 'bridge'),
+        policy: _string(json, 'policy'),
+        sttProvider: _string(json, 'sttProvider'),
+        sttModel: _string(json, 'sttModel'),
+        sttBaseUrl: _string(json, 'sttBaseUrl'),
+      );
+
+  final String version;
+  final String mode;
+  final String model;
+  final String? baseUrl;
+  final String? bridge;
+  final String? policy;
+  final String? sttProvider;
+  final String? sttModel;
+  final String? sttBaseUrl;
+}
+
+class VoiceEvent {
+  const VoiceEvent(this.data);
+
+  final Map<String, dynamic> data;
+
+  String get type => _string(data, 'type') ?? '';
+  String? get sessionId => _string(data, 'sessionId');
+  VoiceState? get state => VoiceState.parse(data['state']);
+  String? get text => _string(data, 'text');
+  bool get isFinal => data['final'] == true;
+  String? get code => _string(data, 'code');
+  String? get message => _string(data, 'message');
+}
+
+class PttEvent {
+  const PttEvent(this.data);
+
+  final Map<String, dynamic> data;
+
+  /// `pressed`, `released` or `stop`.
+  String get action => _string(data, 'action') ?? '';
+}
+
+class SidecarStatus {
+  const SidecarStatus({required this.alive, this.pid, this.message});
+
+  final bool alive;
+  final int? pid;
+  final String? message;
+}
+
+class SubmitResult {
+  const SubmitResult({required this.taskId, required this.accepted});
+
+  factory SubmitResult.fromJson(Map<String, dynamic> json) => SubmitResult(
+        taskId: _string(json, 'taskId') ?? '',
+        accepted: json['accepted'] == true,
+      );
+
+  final String taskId;
+  final bool accepted;
+}
+
+class VoiceStartResult {
+  const VoiceStartResult({required this.sessionId, required this.state});
+
+  factory VoiceStartResult.fromJson(Map<String, dynamic> json) => VoiceStartResult(
+        sessionId: _string(json, 'sessionId') ?? '',
+        state: VoiceState.parse(json['state']) ?? VoiceState.listening,
+      );
+
+  final String sessionId;
+  final VoiceState state;
+}
