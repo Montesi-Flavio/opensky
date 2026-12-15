@@ -22,6 +22,8 @@ const (
 	dwmwaExtendedFrameBounds = 9
 	srcCopy                  = 0x00CC0020
 	processQueryLimitedInfo  = 0x1000
+	defaultWaitTimeoutMs     = 3000
+	waitPollInterval         = 250 * time.Millisecond
 )
 
 var (
@@ -216,41 +218,68 @@ func (b *Bridge) WaitForChange(ctx context.Context, req desktop.WaitRequest) (de
 		return desktop.ChangeResult{}, err
 	}
 
-	timeoutMs := req.TimeoutMs
-	if timeoutMs <= 0 {
-		timeoutMs = 3000
-	}
-
-	baseline, err := b.Capture(ctx, desktop.CaptureRequest{WindowID: req.WindowID})
+	changed, err := pollForChange(ctx, func(ctx context.Context) (image.Image, error) {
+		capture, err := b.Capture(ctx, desktop.CaptureRequest{WindowID: req.WindowID})
+		if err != nil {
+			return nil, err
+		}
+		return capture.Image, nil
+	}, waitTimeout(req.TimeoutMs), waitPollInterval)
 	if err != nil {
 		return desktop.ChangeResult{}, err
 	}
-	baseThumb := desktop.ThumbnailFromImage(baseline.Image)
+	return desktop.ChangeResult{Changed: changed}, nil
+}
+
+// waitTimeout converts a requested timeout in milliseconds to a duration,
+// falling back to the default when the requested value is non-positive.
+func waitTimeout(timeoutMs int) time.Duration {
+	if timeoutMs <= 0 {
+		return defaultWaitTimeoutMs * time.Millisecond
+	}
+	return time.Duration(timeoutMs) * time.Millisecond
+}
+
+// pollForChange captures a baseline frame via capture, then polls capture
+// every interval (clamped to the remaining time) until a capture's thumbnail
+// differs visibly from the baseline or timeout elapses. It returns true on
+// the first visible change and false when the timeout elapses without one.
+// Capture errors and context cancellation are propagated unchanged.
+func pollForChange(ctx context.Context, capture func(context.Context) (image.Image, error), timeout, interval time.Duration) (bool, error) {
+	if interval <= 0 {
+		interval = waitPollInterval
+	}
+
+	baseline, err := capture(ctx)
+	if err != nil {
+		return false, err
+	}
+	baseThumb := desktop.ThumbnailFromImage(baseline)
 	opts := desktop.DefaultDiffOptions()
 
-	deadline := time.Now().Add(time.Duration(timeoutMs) * time.Millisecond)
+	deadline := time.Now().Add(timeout)
 	for {
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return desktop.ChangeResult{Changed: false}, nil
+			return false, nil
 		}
-		wait := 250 * time.Millisecond
+		wait := interval
 		if remaining < wait {
 			wait = remaining
 		}
 		select {
 		case <-ctx.Done():
-			return desktop.ChangeResult{}, ctx.Err()
+			return false, ctx.Err()
 		case <-time.After(wait):
 		}
 
-		capture, err := b.Capture(ctx, desktop.CaptureRequest{WindowID: req.WindowID})
+		img, err := capture(ctx)
 		if err != nil {
-			return desktop.ChangeResult{}, err
+			return false, err
 		}
-		diff := desktop.CompareThumbnails(baseThumb, desktop.ThumbnailFromImage(capture.Image), opts)
+		diff := desktop.CompareThumbnails(baseThumb, desktop.ThumbnailFromImage(img), opts)
 		if diff.Changed {
-			return desktop.ChangeResult{Changed: true}, nil
+			return true, nil
 		}
 	}
 }
