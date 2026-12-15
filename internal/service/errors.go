@@ -1,0 +1,22 @@
+package service
+
+const (
+	CodeTaskBusy      = "task_busy"
+	CodeTaskNotFound  = "task_not_found"
+	CodeInvalidParams = "invalid_params"
+)
+
+type Error struct {
+	Code    string
+	Message string
+}
+
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	if e.Message == "" {
+		return e.Code
+	}
+	return e.Code + ": " + e.Message
+}
