@@ -149,19 +149,6 @@ export interface RunsClearResult {
   ok: boolean;
 }
 
-export interface HudState {
-  voiceState: VoiceState;
-  transcript?: string;
-  voiceError?: string;
-  taskState: SidecarState | 'idle';
-  lastTool?: string;
-  approvalPending: number;
-  approvalName?: string;
-  error?: string;
-  sidecarAlive: boolean;
-  updatedAt: number;
-}
-
 export interface SubmitResult {
   taskId: string;
   accepted: boolean;
@@ -196,6 +183,7 @@ export interface DiveApi {
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;
   getFrameDataUrl(path: string): Promise<string | null>;
   onEvent(listener: (event: RunEvent) => void): () => void;
+  onConsoleNavigate(listener: (section: 'task' | 'history' | 'settings') => void): () => void;
   getStatus(): Promise<SidecarStatus>;
   onStatus(listener: (status: SidecarStatus) => void): () => void;
   voiceStart(sampleRate: number, channels: number, format: 'pcm16'): Promise<VoiceStartResult>;

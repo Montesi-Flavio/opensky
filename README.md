@@ -14,8 +14,9 @@ agent-native CLI.
 
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
-input, managed local whisper.cpp speech-to-text, tray/HUD, persistent settings
-and run history are in place. There is no installable release yet.
+input, managed local whisper.cpp speech-to-text, floating Dive Bar, on-demand
+Console (settings and run history) and tray are in place. There is no
+installable release yet.
 
 ## Why OpenSky?
 
@@ -42,8 +43,9 @@ Electron is a pure UI shell. All logic lives in a single Go sidecar process.
 Screen + voice/text
         │
         ▼
-Electron UI shell  ── React renderer, timeline, frame preview, approvals, stop,
-        │             tray, floating voice HUD, settings, run history
+Electron UI shell  ── React renderer: Dive Bar (floating command/status),
+        │             on-demand Console (timeline, frame preview, approvals,
+        │             history, settings), tray
         │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
 Go sidecar
@@ -96,10 +98,11 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   tasks covering clicks, typing, lists, scroll, drag, replace, guard and
   failure paths.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
-  command bar, live timeline, latest-frame preview, plan panel, review
-  approval cards and stop button.
-- **Tray, HUD and settings** — single-instance lock, close-to-tray with tray
-  menu (Show / Stop / Quit), floating always-on-top voice HUD, persistent
+  floating Dive Bar (typing, push-to-talk, run state, stop, result summary),
+  on-demand Console (timeline, latest-frame preview, plan panel, review
+  approval cards) and native focus release back to the target window.
+- **Dive Bar, Console and settings** — single-instance lock, close-to-tray
+  with tray menu (Show Dive Bar / Open Console / Stop / Quit), persistent
   `settings.json` with sidecar restart, env-override visibility, auto-submit
   toggle, PTT toggle and model checks.
 - **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
@@ -113,8 +116,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: Windows installer packaging, real-model evaluation, and native
-Linux/macOS desktop bridges and push-to-talk hooks.
+Next: remaining Dive Bar interaction steps (human-readable step stream, inline
+approvals, desktop overlay), Windows installer packaging, real-model
+evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 
@@ -165,7 +169,7 @@ ICODE_DIVE_MAX_TOKENS=8192
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
-- The **Settings** modal persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** modal replays past runs from the sidecar data directory.
+- The **Settings** view in the on-demand Console persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** view replays past runs from the sidecar data directory.
 
 Local voice transcription with the managed whisper.cpp provider:
 

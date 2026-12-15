@@ -62,6 +62,14 @@ const api: DiveApi = {
     ipcRenderer.on(IPC.EVENT, handler);
     return () => ipcRenderer.removeListener(IPC.EVENT, handler);
   },
+  onConsoleNavigate: (listener: (section: 'task' | 'history' | 'settings') => void) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      section: 'task' | 'history' | 'settings',
+    ) => listener(section);
+    ipcRenderer.on(IPC.CONSOLE_NAVIGATE, handler);
+    return () => ipcRenderer.removeListener(IPC.CONSOLE_NAVIGATE, handler);
+  },
   onStatus: (listener: (status: SidecarStatus) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: SidecarStatus) => listener(status);
     ipcRenderer.on(IPC.STATUS, handler);

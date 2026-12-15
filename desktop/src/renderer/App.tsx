@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type {
   ConfigView,
   ModelCheckResult,
   RunEvent,
   SidecarState,
   SidecarStatus,
-  VoiceEvent,
   VoiceState,
 } from '../shared/rpc';
-import { VoiceController } from './voice/voiceController';
-import { pttShortcutLabel } from '../shared/platform';
-import type { VoiceControllerCallbacks } from './voice/voiceController';
 import type { SettingsSnapshot } from '../shared/settings';
 import EventBody from './EventBody';
 import HistoryModal from './HistoryModal';
@@ -61,8 +56,6 @@ export default function App() {
   const [latestFramePath, setLatestFramePath] = useState<string | null>(null);
   const [frameMeta, setFrameMeta] = useState<RunEvent | null>(null);
   const [frameUrls, setFrameUrls] = useState<Record<string, string>>({});
-  const [input, setInput] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
   const [modelCheck, setModelCheck] = useState<ModelCheckResult | null>(null);
@@ -72,26 +65,9 @@ export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const nextEntryId = useRef(1);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
-  const voiceRef = useRef<VoiceController | null>(null);
-  const voiceStartRef = useRef<() => void>(() => undefined);
-  const voiceCallbacksRef = useRef<VoiceControllerCallbacks>({
-    onState: () => undefined,
-    onTranscript: () => undefined,
-    onError: () => undefined,
-  });
-  const isRunningRef = useRef(false);
-  const submittingRef = useRef(false);
-  const taskBusyRef = useRef(false);
-  const sidecarAliveRef = useRef(false);
-  const micHeldRef = useRef(false);
-  const commandInputRef = useRef<HTMLInputElement | null>(null);
-  const autoSubmitVoiceRef = useRef(true);
 
   const isRunning =
     RUNNING_STATES.includes(taskState) || (activeTaskId !== null && taskState === 'idle');
-  isRunningRef.current = isRunning;
-  sidecarAliveRef.current = sidecarAlive;
-  autoSubmitVoiceRef.current = settingsSnapshot?.effective.autoSubmitVoice ?? true;
   const pendingApprovals = useMemo(() => Object.values(approvals), [approvals]);
 
   function loadFrame(framePath: string) {
@@ -165,7 +141,6 @@ export default function App() {
         }
         break;
       case 'run_end':
-        taskBusyRef.current = false;
         setApprovals({});
         setTaskState((previous) => {
           if (event.finishReason === 'done') {
@@ -208,6 +183,31 @@ export default function App() {
     const offStatus = window.dive.onStatus((status: SidecarStatus) => {
       if (mounted) {
         applyStatus(status);
+      }
+    });
+    const offNavigate = window.dive.onConsoleNavigate((section) => {
+      if (!mounted) {
+        return;
+      }
+      if (section === 'settings') {
+        setHistoryOpen(false);
+        setSettingsOpen(true);
+        window.dive
+          .getSettings()
+          .then((value) => {
+            if (mounted) {
+              setSettingsSnapshot(value);
+            }
+          })
+          .catch(() => {
+            // keep previous snapshot
+          });
+      } else if (section === 'history') {
+        setSettingsOpen(false);
+        setHistoryOpen(true);
+      } else {
+        setSettingsOpen(false);
+        setHistoryOpen(false);
       }
     });
     window.dive
@@ -257,181 +257,29 @@ export default function App() {
       mounted = false;
       offEvent();
       offStatus();
+      offNavigate();
     };
   }, []);
 
   useEffect(() => {
-    const controller = new VoiceController({
-      onState: (state) => voiceCallbacksRef.current.onState(state),
-      onTranscript: (text, event) => voiceCallbacksRef.current.onTranscript(text, event),
-      onError: (message, code) => voiceCallbacksRef.current.onError(message, code),
-    });
-    voiceRef.current = controller;
-    const offVoice = window.dive.onVoiceEvent((event) => controller.handleEvent(event));
-    const offPtt = window.dive.onPttEvent((event) => {
-      if (event.action === 'pressed') {
-        voiceStartRef.current();
-      } else if (event.action === 'released') {
-        void controller.stop();
-      } else if (event.action === 'stop') {
-        void controller.cancel();
+    const offVoice = window.dive.onVoiceEvent((event) => {
+      if (event.type === 'voice_state' && event.state) {
+        setVoiceState(event.state);
       }
     });
-    return () => {
-      offVoice();
-      offPtt();
-      controller.dispose();
-      if (voiceRef.current === controller) {
-        voiceRef.current = null;
-      }
-    };
+    return offVoice;
   }, []);
 
   useEffect(() => {
     if (!sidecarAlive) {
-      taskBusyRef.current = false;
       setModelCheck(null);
-      void voiceRef.current?.cancel();
+      setVoiceState('idle');
     }
   }, [sidecarAlive]);
 
   useEffect(() => {
     timelineEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [timeline.length]);
-
-  async function submitTaskText(rawText: string): Promise<boolean> {
-    const text = rawText.trim();
-    if (!text) {
-      return false;
-    }
-    if (isRunningRef.current || submittingRef.current || taskBusyRef.current) {
-      setError('A task is already running');
-      return false;
-    }
-    submittingRef.current = true;
-    taskBusyRef.current = true;
-    setSubmitting(true);
-    setError(null);
-    setTimeline([]);
-    setPlan([]);
-    setApprovals({});
-    setFrameUrls({});
-    setLatestFramePath(null);
-    setFrameMeta(null);
-    setTaskState('idle');
-    setActiveTaskId(null);
-    try {
-      const result = await window.dive.submitTask(text);
-      if (!result.accepted) {
-        taskBusyRef.current = false;
-        setError('task was not accepted');
-        return false;
-      }
-      setActiveTaskId(result.taskId);
-      setInput('');
-      return true;
-    } catch (err) {
-      taskBusyRef.current = false;
-      setError(errorMessage(err));
-      setActiveTaskId(null);
-      setTaskState('idle');
-      return false;
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  }
-
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!input.trim() || isRunning || submitting) {
-      return;
-    }
-    await submitTaskText(input);
-  }
-
-  async function handleVoiceStart() {
-    if (!sidecarAliveRef.current) {
-      setError('Sidecar is not available');
-      return;
-    }
-    if (taskBusyRef.current || isRunningRef.current || submittingRef.current) {
-      setError('A task is already running');
-      return;
-    }
-    setError(null);
-    await voiceRef.current?.start();
-  }
-  voiceStartRef.current = () => {
-    void handleVoiceStart();
-  };
-  voiceCallbacksRef.current = {
-    onState: (state) => setVoiceState(state),
-    onTranscript: (text) => {
-      const trimmed = text.trim();
-      if (!trimmed) {
-        return;
-      }
-      setInput(trimmed);
-      setError(null);
-      if (!autoSubmitVoiceRef.current) {
-        commandInputRef.current?.focus();
-        return;
-      }
-      if (taskBusyRef.current || isRunningRef.current || submittingRef.current) {
-        setError('A task is already running; the transcript is in the command bar.');
-        return;
-      }
-      void submitTaskText(trimmed);
-    },
-    onError: (message) => setError(message),
-  };
-
-  function handleMicPointerDown(e: ReactPointerEvent<HTMLButtonElement>) {
-    if (e.button !== 0 || voiceState !== 'idle') {
-      return;
-    }
-    e.preventDefault();
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // synthetic pointer events may not have an active pointer id
-    }
-    micHeldRef.current = true;
-    voiceStartRef.current();
-  }
-
-  function handleMicPointerUp(e: ReactPointerEvent<HTMLButtonElement>) {
-    try {
-      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      }
-    } catch {
-      // ignore
-    }
-    if (!micHeldRef.current) {
-      return;
-    }
-    micHeldRef.current = false;
-    void voiceRef.current?.stop();
-  }
-
-  function handleMicPointerCancel() {
-    if (!micHeldRef.current) {
-      return;
-    }
-    micHeldRef.current = false;
-    void voiceRef.current?.cancel();
-  }
-
-  async function handleStop() {
-    setError(null);
-    try {
-      await window.dive.stopTask();
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }
 
   async function handleCheckModel() {
     if (!sidecarAlive || checkingModel) {
@@ -487,12 +335,10 @@ export default function App() {
     setTaskState('idle');
     setActiveTaskId(null);
     setModelCheck(null);
-    taskBusyRef.current = false;
     refreshConfig();
   }
 
   const latestFrameUrl = latestFramePath ? frameUrls[latestFramePath] : undefined;
-  const pttShortcut = pttShortcutLabel(window.dive.platform);
 
   return (
     <div className="app-shell">
@@ -526,71 +372,7 @@ export default function App() {
 
       <main className="main-grid">
         <section className="left-column">
-          <form className="command-card" onSubmit={handleSubmit}>
-            <div className="command-row">
-              <input
-                ref={commandInputRef}
-                className="command-input"
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                placeholder="Tell iCode Dive what to do on your desktop…"
-                disabled={!sidecarAlive || isRunning}
-                autoFocus
-              />
-              <button
-                className={`mic-button ${voiceState !== 'idle' ? `voice-${voiceState}` : ''}`}
-                type="button"
-                title={pttShortcut ? `Hold to talk (${pttShortcut})` : 'Hold to talk'}
-                disabled={!sidecarAlive || isRunning || submitting || voiceState === 'processing'}
-                onPointerDown={handleMicPointerDown}
-                onPointerUp={handleMicPointerUp}
-                onPointerCancel={handleMicPointerCancel}
-              >
-                {voiceState === 'processing'
-                  ? 'Transcribing…'
-                  : voiceState === 'listening'
-                    ? '● Listening…'
-                    : 'Hold to talk'}
-              </button>
-              <button
-                className="primary-button"
-                type="submit"
-                disabled={!sidecarAlive || isRunning || submitting || !input.trim()}
-              >
-                {submitting ? 'Sending…' : 'Run'}
-              </button>
-              <button
-                className="stop-button"
-                type="button"
-                onClick={handleStop}
-                disabled={!sidecarAlive || !isRunning}
-              >
-                Stop
-              </button>
-            </div>
-            <div className="command-meta">
-              {config ? (
-                <>
-                  <span>model: {config.model}</span>
-                  <span>mode: {config.mode}</span>
-                  <span>policy: {config.policy ?? 'review'}</span>
-                  <span>bridge: {config.bridge ?? 'auto'}</span>
-                  <span>
-                    stt: {config.sttProvider ?? 'mock'}
-                    {config.sttModel ? ` / ${config.sttModel}` : ''}
-                  </span>
-                </>
-              ) : (
-                <span>waiting for sidecar config…</span>
-              )}
-            </div>
-            {error && <div className="error-banner">{error}</div>}
-            {!sidecarAlive && (
-              <div className="error-banner">
-                {sidecarMessage}. Ensure the sidecar binary exists at sidecar/bin/icode-dive-sidecar.exe.
-              </div>
-            )}
-          </form>
+          {error && <div className="error-banner">{error}</div>}
 
           {pendingApprovals.length > 0 && (
             <section className="approval-stack">

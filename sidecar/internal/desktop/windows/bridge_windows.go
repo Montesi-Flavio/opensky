@@ -31,6 +31,11 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
+	procBringWindowToTop           = user32.NewProc("BringWindowToTop")
+	procShowWindow                 = user32.NewProc("ShowWindow")
+	procAttachThreadInput          = user32.NewProc("AttachThreadInput")
+	procGetCurrentThreadId         = kernel32.NewProc("GetCurrentThreadId")
 	procIsWindowVisible            = user32.NewProc("IsWindowVisible")
 	procIsIconic                   = user32.NewProc("IsIconic")
 	procGetWindowTextLengthW       = user32.NewProc("GetWindowTextLengthW")
@@ -122,6 +127,47 @@ func (b *Bridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
 		return desktop.WindowInfo{}, errors.New("desktop: no active window")
 	}
 	return windowInfoFromHandle(hwnd)
+}
+
+func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	hwnd, err := parseWindowID(windowID)
+	if err != nil {
+		return err
+	}
+	if visible, _, _ := procIsWindowVisible.Call(hwnd); visible == 0 {
+		return errors.New("desktop: target window is not visible")
+	}
+	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
+		procShowWindow.Call(hwnd, 9) // SW_RESTORE
+	}
+	currentThread, _, _ := procGetCurrentThreadId.Call()
+	foreground, _, _ := procGetForegroundWindow.Call()
+	attached := make([]uintptr, 0, 2)
+	attach := func(target uintptr) {
+		if target == 0 {
+			return
+		}
+		thread, _, _ := procGetWindowThreadProcessId.Call(target, 0)
+		if thread == 0 || thread == currentThread {
+			return
+		}
+		if ok, _, _ := procAttachThreadInput.Call(currentThread, thread, 1); ok != 0 {
+			attached = append(attached, thread)
+		}
+	}
+	if foreground != 0 {
+		attach(foreground)
+	}
+	attach(hwnd)
+	procBringWindowToTop.Call(hwnd)
+	procSetForegroundWindow.Call(hwnd)
+	for _, thread := range attached {
+		procAttachThreadInput.Call(currentThread, thread, 0)
+	}
+	return nil
 }
 
 func (b *Bridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {

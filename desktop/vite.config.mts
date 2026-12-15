@@ -14,7 +14,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: path.resolve(rendererRoot, 'index.html'),
-        hud: path.resolve(rendererRoot, 'hud.html'),
+        bar: path.resolve(rendererRoot, 'bar.html'),
       },
     },
   },
