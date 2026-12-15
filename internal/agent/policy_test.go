@@ -28,6 +28,7 @@ func newPolicyTestLoop(
 	t.Helper()
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
+		tools.WaitForChangeTool{},
 		tools.ClickTool{},
 		tools.TypeTool{},
 		tools.PressTool{},

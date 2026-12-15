@@ -110,7 +110,7 @@ func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, 
 		}
 	}
 
-	observedWindow, frame, err := captureFrame(ctx, env)
+	outcome, err := captureFrame(ctx, env)
 	if err != nil {
 		return ToolResult{
 			OK:     true,
@@ -118,12 +118,21 @@ func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, 
 			Window: &window,
 		}
 	}
-	return ToolResult{
+	toolResult := ToolResult{
 		OK:     true,
-		Text:   fmt.Sprintf("%s Observed frame %s.", actionDescription, frame.ID),
-		Frame:  &frame,
-		Window: &observedWindow,
+		Text:   fmt.Sprintf("%s Observed frame %s.", actionDescription, outcome.Frame.ID),
+		Frame:  &outcome.Frame,
+		Window: &outcome.Window,
 	}
+	if outcome.Diff != nil {
+		changed := outcome.Diff.Changed
+		toolResult.Changed = &changed
+		toolResult.ChangeRatio = outcome.Diff.Ratio
+		if !changed {
+			toolResult.Text = fmt.Sprintf("%s Observed frame %s. No visible change detected.", actionDescription, outcome.Frame.ID)
+		}
+	}
+	return toolResult
 }
 
 type ClickTool struct{}

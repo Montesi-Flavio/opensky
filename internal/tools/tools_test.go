@@ -94,20 +94,43 @@ func TestRunStateCopiesObservation(t *testing.T) {
 	state := NewRunState()
 	window := desktop.WindowInfo{ID: "w1", Title: "Window"}
 	frame := desktop.Frame{ID: "f1", WindowID: "w1"}
-	state.SetObservation(&window, &frame)
+	thumb := desktop.Thumbnail{Width: 2, Height: 1, Gray: []byte{10, 20}}
+	diff := desktop.DiffResult{Changed: true, Ratio: 0.5, DirtyRects: []desktop.DirtyRect{{X: 0, Y: 0, Width: 100, Height: 100}}}
+	state.RecordObservation(&window, &frame, &thumb, &diff)
 
 	window.ID = "mutated"
 	frame.ID = "mutated"
+	thumb.Gray[0] = 99
+	diff.DirtyRects[0].X = 999
 
 	gotWindow, gotFrame := state.Observation()
 	if gotWindow == nil || gotWindow.ID != "w1" || gotFrame == nil || gotFrame.ID != "f1" {
 		t.Fatalf("state did not copy inputs: window=%+v frame=%+v", gotWindow, gotFrame)
 	}
+	gotThumb := state.Thumbnail()
+	if gotThumb == nil || gotThumb.Gray[0] != 10 {
+		t.Fatalf("state did not copy thumbnail: %+v", gotThumb)
+	}
+	gotDiff := state.LastDiff()
+	if gotDiff == nil || !gotDiff.Changed || gotDiff.DirtyRects[0].X != 0 {
+		t.Fatalf("state did not copy diff: %+v", gotDiff)
+	}
+	gotThumb.Gray[0] = 55
+	gotDiff.DirtyRects[0].X = 777
+	if state.Thumbnail().Gray[0] != 10 || state.LastDiff().DirtyRects[0].X != 0 {
+		t.Fatal("state returned internal aliases")
+	}
+
 	gotWindow.ID = "changed-again"
 	gotFrame.ID = "changed-again"
 	againWindow, againFrame := state.Observation()
 	if againWindow.ID != "w1" || againFrame.ID != "f1" {
 		t.Fatalf("state returned internal alias: window=%+v frame=%+v", againWindow, againFrame)
+	}
+
+	state.SetObservation(&window, &frame)
+	if state.Thumbnail() != nil || state.LastDiff() != nil {
+		t.Fatal("SetObservation should clear thumbnail and diff")
 	}
 
 	var nilState *RunState
@@ -116,6 +139,9 @@ func TestRunStateCopiesObservation(t *testing.T) {
 		t.Fatalf("nil state returned values: %+v %+v", nilWindow, nilFrame)
 	}
 	nilState.SetObservation(&window, &frame)
+	if nilState.Thumbnail() != nil || nilState.LastDiff() != nil {
+		t.Fatal("nil state should return nil diagnostics")
+	}
 }
 
 func TestDoneToolValidation(t *testing.T) {
@@ -147,6 +173,7 @@ func TestDoneToolValidation(t *testing.T) {
 func TestRegistryDefinitionsOrderAndLookup(t *testing.T) {
 	registry := NewRegistry(
 		ObserveTool{},
+		WaitForChangeTool{},
 		ClickTool{},
 		TypeTool{},
 		PressTool{},
@@ -154,7 +181,7 @@ func TestRegistryDefinitionsOrderAndLookup(t *testing.T) {
 		DoneTool{},
 		FailTool{},
 	)
-	wantNames := []string{"observe", "click", "type", "press", "scroll", "done", "fail"}
+	wantNames := []string{"observe", "wait_for_change", "click", "type", "press", "scroll", "done", "fail"}
 	names := registry.Names()
 	if len(names) != len(wantNames) {
 		t.Fatalf("unexpected names: %v", names)
@@ -243,8 +270,11 @@ func TestTypePressScrollTools(t *testing.T) {
 		if result.Frame == nil || result.Frame.ID != "f_2" {
 			t.Fatalf("unexpected frame: %+v", result.Frame)
 		}
-		if result.Text != "Typed 5 characters. Observed frame f_2." {
+		if result.Text != "Typed 5 characters. Observed frame f_2. No visible change detected." {
 			t.Fatalf("unexpected type text: %q", result.Text)
+		}
+		if result.Changed == nil || *result.Changed {
+			t.Fatalf("expected unchanged diff on mock bridge: %+v", result.Changed)
 		}
 		actions := bridge.Actions()
 		if len(actions) != 1 || actions[0].Type != "type" || actions[0].Text != "héllo" || actions[0].WindowID != "mock-win" {
@@ -261,7 +291,7 @@ func TestTypePressScrollTools(t *testing.T) {
 		if !result.OK {
 			t.Fatalf("press failed: %s", result.Error)
 		}
-		if result.Text != "Pressed ctrl+c. Observed frame f_2." {
+		if result.Text != "Pressed ctrl+c. Observed frame f_2. No visible change detected." {
 			t.Fatalf("unexpected press text: %q", result.Text)
 		}
 		actions := bridge.Actions()
@@ -282,7 +312,7 @@ func TestTypePressScrollTools(t *testing.T) {
 		if !result.OK {
 			t.Fatalf("scroll failed: %s", result.Error)
 		}
-		if result.Text != "Scrolled down by 3 at (250, 750). Observed frame f_2." {
+		if result.Text != "Scrolled down by 3 at (250, 750). Observed frame f_2. No visible change detected." {
 			t.Fatalf("unexpected scroll text: %q", result.Text)
 		}
 		actions := bridge.Actions()

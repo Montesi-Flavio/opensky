@@ -96,3 +96,38 @@ func (j *MemoryJournal) Entries() [][]byte {
 	}
 	return out
 }
+
+// MultiJournal writes each entry to every configured journal.
+type MultiJournal struct {
+	journals []Journal
+}
+
+func NewMultiJournal(journals ...Journal) *MultiJournal {
+	filtered := make([]Journal, 0, len(journals))
+	for _, journal := range journals {
+		if journal != nil {
+			filtered = append(filtered, journal)
+		}
+	}
+	return &MultiJournal{journals: filtered}
+}
+
+func (j *MultiJournal) Append(v any) error {
+	var firstErr error
+	for _, journal := range j.journals {
+		if err := journal.Append(v); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func (j *MultiJournal) Close() error {
+	var firstErr error
+	for _, journal := range j.journals {
+		if err := journal.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}

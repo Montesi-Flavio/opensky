@@ -23,6 +23,8 @@ type Loop struct {
 	maxSteps int
 	policy   *policy.Engine
 	approver ApprovalBroker
+	guard    GuardConfig
+	context  ContextConfig
 }
 
 type LoopOption func(*Loop)
@@ -31,6 +33,18 @@ func WithPolicy(engine *policy.Engine, broker ApprovalBroker) LoopOption {
 	return func(l *Loop) {
 		l.policy = engine
 		l.approver = broker
+	}
+}
+
+func WithGuard(cfg GuardConfig) LoopOption {
+	return func(l *Loop) {
+		l.guard = normalizeGuardConfig(cfg)
+	}
+}
+
+func WithContext(cfg ContextConfig) LoopOption {
+	return func(l *Loop) {
+		l.context = normalizeContextConfig(cfg)
 	}
 }
 
@@ -44,6 +58,8 @@ func NewLoop(m model.Model, registry *tools.Registry, env tools.ToolEnv, journal
 		env:      env,
 		journal:  journal,
 		maxSteps: maxSteps,
+		guard:    normalizeGuardConfig(GuardConfig{}),
+		context:  normalizeContextConfig(ContextConfig{}),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -73,6 +89,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 	}
 
 	messages := []model.Message{model.TextMessage(model.RoleUser, task.Text)}
+	guard := newRunGuard(l.guard)
 
 	if err := emit(Event{Type: EventState, State: StatePlanning}); err != nil {
 		result.FinishReason = FinishError
@@ -97,6 +114,18 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		}
 
 		result.Iterations++
+		if projected, compacted, droppedMessages, estimatedTokens := projectContext(messages, l.context); compacted {
+			messages = projected
+			if err := emit(Event{
+				Type:            EventContextCompacted,
+				DroppedMessages: droppedMessages,
+				EstimatedTokens: estimatedTokens,
+			}); err != nil {
+				result.FinishReason = FinishError
+				result.Error = "event emission failed: " + err.Error()
+				return result
+			}
+		}
 		req := model.ModelRequest{
 			Messages: cloneMessages(messages),
 			Tools:    l.registry.Definitions(),
@@ -156,6 +185,9 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				result.FinishReason = FinishError
 				result.Error = "event emission failed: " + err.Error()
 				return result
+			}
+			if signal := guard.checkBeforeCall(call); signal != nil {
+				return l.finishGuard(emit, result, signal)
 			}
 
 			var (
@@ -262,6 +294,9 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				result.FinishReason = FinishError
 				result.Error = "event emission failed: " + err.Error()
 				return result
+			}
+			if signal := guard.recordOutcome(call, toolResult); signal != nil {
+				return l.finishGuard(emit, result, signal)
 			}
 
 			if toolResult.Terminal {
@@ -386,6 +421,19 @@ func (l *Loop) finishContext(ctx context.Context, emit eventEmitter, result RunR
 		return l.finish(emit, result, StateError, FinishTimeout, "", "task timed out")
 	}
 	return l.finish(emit, result, StateStopped, FinishStopped, "", "")
+}
+
+func (l *Loop) finishGuard(emit eventEmitter, result RunResult, signal *guardSignal) RunResult {
+	if err := emit(Event{
+		Type:   EventGuard,
+		Reason: signal.Reason,
+		Text:   signal.Message,
+	}); err != nil {
+		result.FinishReason = FinishError
+		result.Error = "event emission failed: " + err.Error()
+		return result
+	}
+	return l.finish(emit, result, StateError, FinishGuard, "", signal.Message)
 }
 
 func (l *Loop) executeTool(ctx context.Context, call model.ToolCall) (result tools.ToolResult) {

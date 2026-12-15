@@ -48,6 +48,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	maxActions := fs.Int("max-actions", defaults.MaxActions, "maximum side-effect actions per task")
 	minActionInterval := fs.Duration("min-action-interval", defaults.MinActionInterval, "minimum interval between side-effect actions")
 	approvalTimeout := fs.Duration("approval-timeout", defaults.ApprovalTimeout, "time to wait for approval responses")
+	contextTokens := fs.Int("context-tokens", defaults.ContextTokens, "model context token budget")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -58,7 +59,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "policy config error: %v\n", err)
 		return 2
 	}
-	if *maxDuration < 0 || *maxActions < 0 || *minActionInterval < 0 || *approvalTimeout < 0 {
+	if *maxDuration < 0 || *maxActions < 0 || *minActionInterval < 0 || *approvalTimeout < 0 || *contextTokens < 0 {
 		fmt.Fprintln(stderr, "policy limits must not be negative")
 		return 2
 	}
@@ -69,6 +70,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.MaxActions = *maxActions
 	cfg.MinActionInterval = *minActionInterval
 	cfg.ApprovalTimeout = *approvalTimeout
+	cfg.ContextTokens = *contextTokens
 	if *maxSteps > 0 {
 		cfg.MaxSteps = *maxSteps
 	}

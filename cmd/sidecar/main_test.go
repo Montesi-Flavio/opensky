@@ -895,6 +895,60 @@ func TestSidecarTaskTimeout(t *testing.T) {
 	}
 }
 
+func TestPerRunJournalCreated(t *testing.T) {
+	dataDir := t.TempDir()
+	cfg := config.Default()
+	cfg.DataDir = dataDir
+	h := newHarnessWithConfig(t, cfg, model.NewMockModel(), desktop.NewMockBridge())
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "task.submit",
+		"params":  map[string]any{"text": "journal test"},
+	})
+	gotResp := false
+	var events []agent.Event
+	deadline := time.Now().Add(2 * time.Second)
+	for !gotResp || len(events) == 0 || events[len(events)-1].Type != agent.EventRunEnd {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for task; events=%+v", events)
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "1" || msg.Error != nil {
+				t.Fatalf("unexpected task.submit response: %+v", msg)
+			}
+			gotResp = true
+			continue
+		}
+		events = append(events, decodeEvent(t, msg))
+	}
+
+	matches, err := filepath.Glob(filepath.Join(dataDir, "runs", "*", "journal.jsonl"))
+	if err != nil {
+		t.Fatalf("glob journals: %v", err)
+	}
+	if len(matches) != 1 {
+		t.Fatalf("got %d per-run journals, want 1: %v", len(matches), matches)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatalf("read journal: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != len(events) {
+		t.Fatalf("journal has %d lines, want %d", len(lines), len(events))
+	}
+	var last map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &last); err != nil {
+		t.Fatalf("unmarshal last journal line: %v", err)
+	}
+	if last["type"] != "run_end" || last["finishReason"] != "done" {
+		t.Fatalf("unexpected last journal event: %#v", last)
+	}
+}
+
 func TestResolveModelConfig(t *testing.T) {
 	cfg, m, err := resolveModelConfig("mock", "", "", "", config.Default())
 	if err != nil {

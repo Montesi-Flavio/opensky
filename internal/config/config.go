@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Version              = "0.1.0-phase2a"
+	Version              = "0.1.0-phase2b"
 	Mode                 = "mock"
 	ModeOpenAICompatible = "openai-compatible"
 	BridgeAuto           = "auto"
@@ -34,6 +34,7 @@ type Config struct {
 	MaxActions        int           `json:"-"`
 	MinActionInterval time.Duration `json:"-"`
 	ApprovalTimeout   time.Duration `json:"-"`
+	ContextTokens     int           `json:"-"`
 
 	DataDir string `json:"-"`
 }
@@ -50,6 +51,7 @@ func Default() Config {
 		MaxActions:        50,
 		MinActionInterval: 250 * time.Millisecond,
 		ApprovalTimeout:   5 * time.Minute,
+		ContextTokens:     32000,
 		DataDir:           DefaultDataDir(),
 	}
 }

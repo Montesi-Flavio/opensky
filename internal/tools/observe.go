@@ -12,6 +12,13 @@ import (
 
 type ObserveTool struct{}
 
+type captureOutcome struct {
+	Window desktop.WindowInfo
+	Frame  desktop.Frame
+	Thumb  desktop.Thumbnail
+	Diff   *desktop.DiffResult
+}
+
 func (ObserveTool) Name() string {
 	return "observe"
 }
@@ -33,42 +40,55 @@ func (ObserveTool) Idempotent() bool {
 }
 
 func (ObserveTool) Execute(ctx context.Context, _ model.ToolCall, env ToolEnv) ToolResult {
-	window, frame, err := captureFrame(ctx, env)
+	outcome, err := captureFrame(ctx, env)
 	if err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 
-	title := window.Title
+	title := outcome.Window.Title
 	if title == "" {
-		title = window.ID
+		title = outcome.Window.ID
 	}
-	return ToolResult{
+	result := ToolResult{
 		OK:     true,
-		Text:   fmt.Sprintf("Captured frame %s of window %q (%dx%d).", frame.ID, title, frame.Width, frame.Height),
-		Frame:  &frame,
-		Window: &window,
+		Text:   fmt.Sprintf("Captured frame %s of window %q (%dx%d).", outcome.Frame.ID, title, outcome.Frame.Width, outcome.Frame.Height),
+		Frame:  &outcome.Frame,
+		Window: &outcome.Window,
 	}
+	if outcome.Diff != nil {
+		changed := outcome.Diff.Changed
+		result.Changed = &changed
+		result.ChangeRatio = outcome.Diff.Ratio
+	}
+	return result
 }
 
-func captureFrame(ctx context.Context, env ToolEnv) (desktop.WindowInfo, desktop.Frame, error) {
+func captureDesktop(ctx context.Context, env ToolEnv) (desktop.CaptureResult, desktop.Thumbnail, error) {
 	if err := ctx.Err(); err != nil {
-		return desktop.WindowInfo{}, desktop.Frame{}, err
+		return desktop.CaptureResult{}, desktop.Thumbnail{}, err
 	}
 	if env.Desktop == nil {
-		return desktop.WindowInfo{}, desktop.Frame{}, errors.New("desktop bridge is not configured")
+		return desktop.CaptureResult{}, desktop.Thumbnail{}, errors.New("desktop bridge is not configured")
 	}
+	capture, err := env.Desktop.Capture(ctx, desktop.CaptureRequest{})
+	if err != nil {
+		return desktop.CaptureResult{}, desktop.Thumbnail{}, fmt.Errorf("capture: %w", err)
+	}
+	if capture.Image == nil {
+		return desktop.CaptureResult{}, desktop.Thumbnail{}, errors.New("capture returned no image")
+	}
+	return capture, desktop.ThumbnailFromImage(capture.Image), nil
+}
+
+func saveCapture(
+	env ToolEnv,
+	capture desktop.CaptureResult,
+	thumb desktop.Thumbnail,
+	diff *desktop.DiffResult,
+) (desktop.WindowInfo, desktop.Frame, error) {
 	if env.Frames == nil {
 		return desktop.WindowInfo{}, desktop.Frame{}, errors.New("frame store is not configured")
 	}
-
-	capture, err := env.Desktop.Capture(ctx, desktop.CaptureRequest{})
-	if err != nil {
-		return desktop.WindowInfo{}, desktop.Frame{}, fmt.Errorf("capture: %w", err)
-	}
-	if capture.Image == nil {
-		return desktop.WindowInfo{}, desktop.Frame{}, errors.New("capture returned no image")
-	}
-
 	frame, err := env.Frames.Save(store.FrameMeta{
 		WindowID: capture.Window.ID,
 		Scale:    capture.Window.DPIScale,
@@ -76,10 +96,46 @@ func captureFrame(ctx context.Context, env ToolEnv) (desktop.WindowInfo, desktop
 	if err != nil {
 		return desktop.WindowInfo{}, desktop.Frame{}, fmt.Errorf("save frame: %w", err)
 	}
-
 	window := capture.Window
 	if env.State != nil {
-		env.State.SetObservation(&window, &frame)
+		var diffCopy *desktop.DiffResult
+		if diff != nil {
+			copied := *diff
+			copied.DirtyRects = append([]desktop.DirtyRect(nil), diff.DirtyRects...)
+			diffCopy = &copied
+		}
+		env.State.RecordObservation(&window, &frame, &thumb, diffCopy)
 	}
 	return window, frame, nil
+}
+
+func captureFrame(ctx context.Context, env ToolEnv) (captureOutcome, error) {
+	if env.Frames == nil {
+		return captureOutcome{}, errors.New("frame store is not configured")
+	}
+	capture, thumb, err := captureDesktop(ctx, env)
+	if err != nil {
+		return captureOutcome{}, err
+	}
+
+	var prev *desktop.Thumbnail
+	if env.State != nil {
+		prev = env.State.Thumbnail()
+	}
+	var diff *desktop.DiffResult
+	if prev != nil {
+		result := desktop.CompareThumbnails(*prev, thumb, desktop.DefaultDiffOptions())
+		diff = &result
+	}
+
+	window, frame, err := saveCapture(env, capture, thumb, diff)
+	if err != nil {
+		return captureOutcome{}, err
+	}
+	return captureOutcome{
+		Window: window,
+		Frame:  frame,
+		Thumb:  thumb,
+		Diff:   diff,
+	}, nil
 }

@@ -22,6 +22,8 @@ type ToolResult struct {
 	Error        string
 	Frame        *desktop.Frame
 	Window       *desktop.WindowInfo
+	Changed      *bool
+	ChangeRatio  float64
 	Terminal     bool
 	FinishReason string
 	Summary      string

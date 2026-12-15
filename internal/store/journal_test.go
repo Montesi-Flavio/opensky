@@ -72,3 +72,18 @@ func TestMemoryJournalEntriesAreCopies(t *testing.T) {
 		t.Fatal("Entries returned an alias to internal storage")
 	}
 }
+
+func TestMultiJournalWritesAll(t *testing.T) {
+	first := NewMemoryJournal()
+	second := NewMemoryJournal()
+	multi := NewMultiJournal(first, nil, second)
+	if err := multi.Append(map[string]any{"type": "state"}); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if len(first.Entries()) != 1 || len(second.Entries()) != 1 {
+		t.Fatalf("entries first=%d second=%d, want 1 each", len(first.Entries()), len(second.Entries()))
+	}
+	if err := multi.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}

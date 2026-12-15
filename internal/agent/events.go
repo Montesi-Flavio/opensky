@@ -10,32 +10,36 @@ const (
 	EventRunEnd           = "run_end"
 	EventApprovalRequest  = "approval_request"
 	EventApprovalResolved = "approval_resolved"
+	EventGuard            = "guard"
+	EventContextCompacted = "context_compacted"
 )
 
 // Event is the flattened Phase 0A event envelope. Fields are omitted when not
 // relevant to the event type.
 type Event struct {
-	Type         string          `json:"type"`
-	TaskID       string          `json:"taskId"`
-	State        State           `json:"state,omitempty"`
-	ToolCallID   string          `json:"toolCallId,omitempty"`
-	RequestID    string          `json:"requestId,omitempty"`
-	Name         string          `json:"name,omitempty"`
-	Input        json.RawMessage `json:"input,omitempty"`
-	OK           *bool           `json:"ok,omitempty"`
-	Allowed      *bool           `json:"allowed,omitempty"`
-	Reason       string          `json:"reason,omitempty"`
-	Text         string          `json:"text,omitempty"`
-	Error        string          `json:"error,omitempty"`
-	FrameID      string          `json:"frameId,omitempty"`
-	WindowID     string          `json:"windowId,omitempty"`
-	Path         string          `json:"path,omitempty"`
-	MimeType     string          `json:"mimeType,omitempty"`
-	Width        int             `json:"width,omitempty"`
-	Height       int             `json:"height,omitempty"`
-	Scale        float64         `json:"scale,omitempty"`
-	Hash         string          `json:"hash,omitempty"`
-	FinishReason FinishReason    `json:"finishReason,omitempty"`
-	Iterations   int             `json:"iterations,omitempty"`
-	Summary      string          `json:"summary,omitempty"`
+	Type            string          `json:"type"`
+	TaskID          string          `json:"taskId"`
+	State           State           `json:"state,omitempty"`
+	ToolCallID      string          `json:"toolCallId,omitempty"`
+	RequestID       string          `json:"requestId,omitempty"`
+	Name            string          `json:"name,omitempty"`
+	Input           json.RawMessage `json:"input,omitempty"`
+	OK              *bool           `json:"ok,omitempty"`
+	Allowed         *bool           `json:"allowed,omitempty"`
+	Reason          string          `json:"reason,omitempty"`
+	Text            string          `json:"text,omitempty"`
+	Error           string          `json:"error,omitempty"`
+	FrameID         string          `json:"frameId,omitempty"`
+	WindowID        string          `json:"windowId,omitempty"`
+	Path            string          `json:"path,omitempty"`
+	MimeType        string          `json:"mimeType,omitempty"`
+	Width           int             `json:"width,omitempty"`
+	Height          int             `json:"height,omitempty"`
+	Scale           float64         `json:"scale,omitempty"`
+	Hash            string          `json:"hash,omitempty"`
+	FinishReason    FinishReason    `json:"finishReason,omitempty"`
+	Iterations      int             `json:"iterations,omitempty"`
+	Summary         string          `json:"summary,omitempty"`
+	DroppedMessages int             `json:"droppedMessages,omitempty"`
+	EstimatedTokens int             `json:"estimatedTokens,omitempty"`
 }

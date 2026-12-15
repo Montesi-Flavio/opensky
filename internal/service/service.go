@@ -70,11 +70,15 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 	if cfg.ApprovalTimeout <= 0 {
 		cfg.ApprovalTimeout = 5 * time.Minute
 	}
+	if cfg.ContextTokens <= 0 {
+		cfg.ContextTokens = agent.DefaultContextTokens
+	}
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		cfg.DataDir = config.DefaultDataDir()
 	}
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
+		tools.WaitForChangeTool{},
 		tools.ClickTool{},
 		tools.TypeTool{},
 		tools.PressTool{},
@@ -119,11 +123,21 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 
 	taskID := fmt.Sprintf("task_%d", s.nextTask+1)
 	runID := fmt.Sprintf("%s-%d", taskID, time.Now().UnixMilli())
-	framesDir := filepath.Join(s.cfg.DataDir, "runs", runID, "frames")
+	runDir := filepath.Join(s.cfg.DataDir, "runs", runID)
+	framesDir := filepath.Join(runDir, "frames")
 	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: framesDir})
 	if err != nil {
 		s.mu.Unlock()
 		return SubmitResult{}, fmt.Errorf("create frame store: %w", err)
+	}
+	runJournal, err := store.NewFileJournal(filepath.Join(runDir, "journal.jsonl"))
+	if err != nil {
+		s.mu.Unlock()
+		return SubmitResult{}, fmt.Errorf("create run journal: %w", err)
+	}
+	var taskJournal store.Journal = runJournal
+	if s.journal != nil {
+		taskJournal = store.NewMultiJournal(runJournal, s.journal)
 	}
 
 	s.nextTask++
@@ -155,9 +169,13 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		s.modelClient,
 		s.registry,
 		env,
-		s.journal,
+		taskJournal,
 		s.cfg.MaxSteps,
 		agent.WithPolicy(engine, s.approver),
+		agent.WithContext(agent.ContextConfig{
+			MaxTokens:       s.cfg.ContextTokens,
+			KeepRecentUnits: agent.DefaultKeepRecentUnits,
+		}),
 	)
 	s.mu.Unlock()
 
@@ -175,6 +193,7 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		defer s.wg.Done()
 		defer cancel()
 		defer s.approver.ClearTask(taskID)
+		defer runJournal.Close()
 		_ = loop.Run(ctx, agent.Task{ID: taskID, Text: text}, wrapped)
 		s.clearActive(active)
 	}()
