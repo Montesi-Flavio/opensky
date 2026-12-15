@@ -115,6 +115,10 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with
   status, per-step duration, approval wait time, expandable input/result/raw
   events and step-linked frame previews in both Console and History.
+- **Dive Overlay** — a per-display transparent click-through overlay draws
+  target rings, drag lines and model `mark` labels for the action being
+  performed; it never takes focus, is excluded from screen capture, and hides
+  while Console is open.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -123,9 +127,8 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: desktop overlay and Confirm Pill, Windows installer packaging,
-real-model evaluation, and native Linux/macOS desktop bridges and
-push-to-talk hooks.
+Next: target-anchored Confirm Pill, Windows installer packaging, real-model
+evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 

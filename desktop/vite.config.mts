@@ -15,6 +15,7 @@ export default defineConfig({
       input: {
         main: path.resolve(rendererRoot, 'index.html'),
         bar: path.resolve(rendererRoot, 'bar.html'),
+        overlay: path.resolve(rendererRoot, 'overlay.html'),
       },
     },
   },

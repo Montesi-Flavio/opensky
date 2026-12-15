@@ -18,6 +18,8 @@ export const IPC = {
   BAR_HIDE: 'dive:bar-hide',
   CONSOLE_NAVIGATE: 'dive:console-navigate',
   CONSOLE_TASK: 'dive:console-task',
+  OVERLAY_MARK: 'dive:overlay-mark',
+  OVERLAY_CLEAR: 'dive:overlay-clear',
   TASK_SUBMIT: 'dive:task-submit',
   STOP: 'dive:stop',
   CONFIRM: 'dive:confirm',
