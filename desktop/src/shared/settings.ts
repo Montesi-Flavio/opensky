@@ -19,6 +19,14 @@ export interface AppSettings {
   policy: PolicyMode;
   autoSubmitVoice: boolean;
   pttEnabled: boolean;
+  contentProtection: boolean;
+}
+
+export type SettingsSaveStage = 'saving' | 'restarting' | 'ready' | 'error';
+
+export interface SettingsSaveProgress {
+  stage: SettingsSaveStage;
+  message?: string;
 }
 
 export interface WhisperStatus {
@@ -32,6 +40,7 @@ export interface SettingsSnapshot {
   effective: AppSettings;
   envOverrides: string[];
   whisper: WhisperStatus;
+  dataDir?: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -50,6 +59,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   policy: 'review',
   autoSubmitVoice: true,
   pttEnabled: true,
+  contentProtection: true,
 };
 
 const MODEL_PROVIDERS = new Set<ModelProvider>(['mock', 'openai-compatible', 'anthropic-compatible']);
@@ -106,6 +116,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     policy,
     autoSubmitVoice: asBoolean(input.autoSubmitVoice, DEFAULT_SETTINGS.autoSubmitVoice),
     pttEnabled: asBoolean(input.pttEnabled, DEFAULT_SETTINGS.pttEnabled),
+    contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
   };
 }
 

@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   globalShortcut,
   ipcMain,
   Menu,
@@ -8,6 +9,7 @@ import {
   powerSaveBlocker,
   screen,
   session,
+  shell,
   Tray,
 } from 'electron';
 import fs from 'node:fs';
@@ -25,7 +27,7 @@ import {
   validateRawSettings,
 } from './settings';
 import { IPC } from '../shared/ipc';
-import type { AppSettings, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
 import { describeApprovalAction, describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
@@ -129,7 +131,25 @@ const confirmRequests = new Map<string, Promise<ConfirmResult>>();
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 function contentProtectionEnabled(): boolean {
-  return process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION !== '1';
+  if (process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION === '1') {
+    return false;
+  }
+  return currentSettings ? currentSettings.contentProtection !== false : true;
+}
+
+function applyContentProtection(enabled: boolean): void {
+  for (const window of [mainWindow, barWindow]) {
+    if (!window || window.isDestroyed()) {
+      continue;
+    }
+    try {
+      window.setContentProtection(enabled);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
+  }
+  overlayManager?.setContentProtection(enabled);
+  confirmPillManager?.setContentProtection(enabled);
 }
 
 function pathOptions() {
@@ -1135,7 +1155,10 @@ function requireClient(): SidecarClient {
 }
 
 function settingsSnapshot(): SettingsSnapshot {
-  return buildSettingsSnapshot(currentSettings, process.env, resolveWhisperPaths(pathOptions()));
+  return {
+    ...buildSettingsSnapshot(currentSettings, process.env, resolveWhisperPaths(pathOptions())),
+    dataDir,
+  };
 }
 
 function registerIpc(): void {
@@ -1147,14 +1170,30 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
   ipcMain.handle(IPC.MODEL_CHECK, () => requireClient().request<ModelCheckResult>('model.check'));
   ipcMain.handle(IPC.SETTINGS_GET, () => settingsSnapshot());
-  ipcMain.handle(IPC.SETTINGS_SAVE, async (_event, raw: unknown) => {
+  ipcMain.handle(IPC.SETTINGS_SAVE, async (event, raw: unknown) => {
     const next = validateRawSettings(raw);
     if (isTaskActive() || runtime.voiceState !== 'idle') {
       throw new Error('Cannot change settings while a task or voice session is active');
     }
-    saveSettingsFile(settingsFile, next);
-    await restartSidecar(next);
-    return settingsSnapshot();
+    const sender = event.sender;
+    const sendProgress = (stage: SettingsSaveProgress['stage'], message?: string) => {
+      if (!sender.isDestroyed()) {
+        sender.send(IPC.SETTINGS_SAVE_PROGRESS, { stage, message } satisfies SettingsSaveProgress);
+      }
+    };
+    sendProgress('saving');
+    try {
+      saveSettingsFile(settingsFile, next);
+      sendProgress('restarting');
+      await restartSidecar(next);
+      applyContentProtection(contentProtectionEnabled());
+      const snapshot = settingsSnapshot();
+      sendProgress('ready');
+      return snapshot;
+    } catch (error) {
+      sendProgress('error', error instanceof Error ? error.message : String(error));
+      throw error;
+    }
   });
   ipcMain.handle(IPC.RUNS_LIST, (_event, limit?: number) =>
     requireClient().request<RunListResult>('runs.list', typeof limit === 'number' ? { limit } : {}),
@@ -1163,6 +1202,32 @@ function registerIpc(): void {
     requireClient().request<RunGetResult>('runs.get', { runId }),
   );
   ipcMain.handle(IPC.RUNS_CLEAR, () => requireClient().request<RunsClearResult>('runs.clear'));
+  ipcMain.handle(IPC.RUNS_REVEAL, (_event, runId: unknown) => {
+    if (typeof runId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(runId)) {
+      throw new Error('invalid runId');
+    }
+    const runFile = path.join(dataDir, 'runs', runId, 'run.json');
+    if (!isInsideDir(runFile, dataDir) || !fs.existsSync(runFile)) {
+      throw new Error('Run folder not found');
+    }
+    shell.showItemInFolder(runFile);
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.OPEN_DATA_FOLDER, async () => {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const problem = await shell.openPath(dataDir);
+    if (problem) {
+      throw new Error(problem);
+    }
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.COPY_TEXT, (_event, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 2_000_000) {
+      throw new Error('invalid text');
+    }
+    clipboard.writeText(text);
+    return { ok: true };
+  });
   ipcMain.handle(IPC.TASK_SUBMIT, async (event, text: string) => {
     const fromBar = Boolean(
       barWindow && !barWindow.isDestroyed() && event.sender === barWindow.webContents,

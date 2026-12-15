@@ -20,7 +20,7 @@ import type {
   VoiceCancelResult,
   PttEvent,
 } from '../shared/rpc';
-import type { AppSettings, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 
 const api: DiveApi = {
   platform: process.platform,
@@ -33,6 +33,18 @@ const api: DiveApi = {
   listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
   getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
   clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,
+  revealRun: (runId: string) =>
+    ipcRenderer.invoke(IPC.RUNS_REVEAL, runId) as Promise<{ ok: boolean }>,
+  openDataFolder: () =>
+    ipcRenderer.invoke(IPC.OPEN_DATA_FOLDER) as Promise<{ ok: boolean }>,
+  copyText: (text: string) =>
+    ipcRenderer.invoke(IPC.COPY_TEXT, text) as Promise<{ ok: boolean }>,
+  onSettingsSaveProgress: (listener: (progress: SettingsSaveProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: SettingsSaveProgress) =>
+      listener(progress);
+    ipcRenderer.on(IPC.SETTINGS_SAVE_PROGRESS, handler);
+    return () => ipcRenderer.removeListener(IPC.SETTINGS_SAVE_PROGRESS, handler);
+  },
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
   confirm: (requestId: string, allow: boolean) =>

@@ -96,6 +96,11 @@ export function resolveEffectiveSettings(
     effective.pttEnabled = pttEnv.toLowerCase() !== 'off';
     overrides.push('ICODE_DIVE_PTT');
   }
+  const disableCaptureEnv = envString(env, 'ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
+  if (disableCaptureEnv !== undefined) {
+    effective.contentProtection = disableCaptureEnv !== '1';
+    overrides.push('ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
+  }
 
   if (effective.sttProvider === 'auto') {
     effective.sttProvider = whisper.available ? 'local-whisper' : 'mock';

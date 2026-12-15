@@ -44,8 +44,9 @@ Screen + voice/text
         │
         ▼
 Electron UI shell  ── React renderer: Dive Bar (floating command/status),
-        │             on-demand Console (timeline, frame preview, approvals,
-        │             history, settings), Dive Overlay, Confirm Pill, tray
+        │             on-demand Console workspace (task sidebar, live/history
+        │             detail, frame preview, approvals, grouped settings),
+        │             Dive Overlay, Confirm Pill, tray
         │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
 Go sidecar
@@ -100,22 +101,28 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   floating Dive Bar (typing, push-to-talk, run state, stop, result summary;
   click-through while working and excluded from screen captures),
-  on-demand Console (readable steps, latest-frame preview, plan panel,
-  fallback approval cards), inline Dive Bar approvals (Allow/Deny with a
-  readable action summary, no forced Console popup), a target-anchored Confirm
-  Pill and native focus release back to the target window before the task
-  resumes.
-- **Dive Bar, Console and settings** — single-instance lock, close-to-tray
-  with tray menu (Show Dive Bar / Open Console / Stop / Quit), persistent
-  `settings.json` with sidecar restart, env-override visibility, auto-submit
-  toggle, PTT toggle and model checks.
-- **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
-  `runs.clear` RPCs and a History view with the same readable steps, step-linked
-  frames and collapsible raw events.
+  unified Console workspace with fallback approval cards, inline Dive Bar
+  approvals (Allow/Deny with a readable action summary, no forced Console
+  popup), a target-anchored Confirm Pill and native focus release back to the
+  target window before the task resumes.
+- **Console & History workspace** — sidebar with task search, Today / Yesterday
+  / Earlier grouping, a pinned current task and saved history; shared live and
+  history detail with readable steps, frame strip, plan, Copy log, Copy JSONL,
+  Open run folder and inline Clear history confirmation. Closing Console no
+  longer loses the current workspace, and there are no nested History or
+  Settings modals.
+- **Grouped Settings** — sidebar sections for General, Model & Protocol, Voice,
+  Approval & Safety, Desktop & Bridge, Shortcuts, Privacy & Logs and About;
+  field-level environment-variable locks, dirty-section indicators, inline
+  Check model, Discard/Save with Saving → Restarting runtime → Saved progress,
+  and a live screen-capture protection toggle.
+- **Dive Bar, Console and tray** — single-instance lock, close-to-tray with
+  tray menu (Show Dive Bar / Open Console / Stop / Quit), and persistent
+  `settings.json` with sidecar restart.
 - **Readable task steps** — sidecar events are aggregated into human steps
   (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with
   status, per-step duration, approval wait time, expandable input/result/raw
-  events and step-linked frame previews in both Console and History.
+  events and step-linked frame previews in both live and history views.
 - **Dive Overlay** — a per-display transparent click-through overlay draws
   target rings, drag lines and model `mark` labels for the action being
   performed; it never takes focus, is excluded from screen capture, and hides
@@ -134,7 +141,7 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: Console/Settings information architecture and onboarding polish, Windows
+Next: onboarding, dry-run/replay and advanced interaction polish, Windows
 installer packaging, real-model evaluation, and native Linux/macOS desktop
 bridges and push-to-talk hooks.
 
@@ -186,9 +193,9 @@ ICODE_DIVE_MAX_TOKENS=8192
 
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
-- Dive Bar, Console, Dive Overlay and Confirm Pill are content-protected by default so they stay out of model screenshots and screen capture. For demos over remote desktop or screen sharing, set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` when launching; the default is protected.
+- Dive Bar, Console, Dive Overlay and Confirm Pill are content-protected by default so they stay out of model screenshots and screen capture. Toggle this in **Settings → Privacy & Logs**, or set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` when launching for demos over remote desktop or screen sharing; the default is protected.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
-- The **Settings** view in the on-demand Console persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** view replays past runs from the sidecar data directory.
+- The **Settings** workspace persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence and appear as locked fields. The **Tasks** sidebar lists live and saved runs from the sidecar data directory, with search, date grouping and Clear history.
 
 Local voice transcription with the managed whisper.cpp provider:
 

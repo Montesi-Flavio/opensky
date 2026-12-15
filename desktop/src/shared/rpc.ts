@@ -1,4 +1,4 @@
-import type { AppSettings, SettingsSnapshot } from './settings';
+import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from './settings';
 export interface RpcRequest {
   jsonrpc: '2.0';
   id: number;
@@ -184,6 +184,10 @@ export interface DiveApi {
   listRuns(limit?: number): Promise<RunListResult>;
   getRun(runId: string): Promise<RunGetResult>;
   clearRuns(): Promise<RunsClearResult>;
+  revealRun(runId: string): Promise<{ ok: boolean }>;
+  openDataFolder(): Promise<{ ok: boolean }>;
+  copyText(text: string): Promise<{ ok: boolean }>;
+  onSettingsSaveProgress(listener: (progress: SettingsSaveProgress) => void): () => void;
   submitTask(text: string): Promise<SubmitResult>;
   stopTask(): Promise<StopResult>;
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;
