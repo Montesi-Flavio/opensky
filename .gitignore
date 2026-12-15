@@ -8,3 +8,4 @@ desktop/dist/
 desktop/out/
 desktop/release/
 *.exe
+.env.local

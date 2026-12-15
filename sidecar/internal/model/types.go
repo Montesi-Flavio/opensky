@@ -113,3 +113,21 @@ type ModelResponse struct {
 type Model interface {
 	Stream(ctx context.Context, req ModelRequest, emit func(ModelEvent) error) (ModelResponse, error)
 }
+
+// CheckResult reports a lightweight, provider-neutral model connectivity and
+// capability check. API keys are never included.
+type CheckResult struct {
+	OK        bool   `json:"ok"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model"`
+	BaseURL   string `json:"baseUrl,omitempty"`
+	Available bool   `json:"available"`
+	Vision    *bool  `json:"vision,omitempty"`
+	LatencyMs int64  `json:"latencyMs"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// Checker is optionally implemented by a Model provider.
+type Checker interface {
+	Check(ctx context.Context) CheckResult
+}

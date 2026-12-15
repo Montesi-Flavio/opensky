@@ -132,3 +132,15 @@ func nextToolCallID(messages []Message) string {
 	}
 	return fmt.Sprintf("call_%d", count+1)
 }
+
+func (m *MockModel) Check(ctx context.Context) CheckResult {
+	if err := ctx.Err(); err != nil {
+		return CheckResult{OK: false, Provider: "mock", Available: false, Detail: err.Error()}
+	}
+	return CheckResult{
+		OK:        true,
+		Provider:  "mock",
+		Available: true,
+		Detail:    "mock model",
+	}
+}

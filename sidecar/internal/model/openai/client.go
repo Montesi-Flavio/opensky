@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
@@ -31,10 +32,12 @@ type Config struct {
 }
 
 type Client struct {
-	endpoint   string
-	apiKey     string
-	model      string
-	httpClient *http.Client
+	baseURL        string
+	endpoint       string
+	modelsEndpoint string
+	apiKey         string
+	model          string
+	httpClient     *http.Client
 }
 
 func New(cfg Config) (*Client, error) {
@@ -46,19 +49,28 @@ func New(cfg Config) (*Client, error) {
 	if modelName == "" {
 		return nil, errors.New("openai: model is required")
 	}
-	endpoint := strings.TrimRight(baseURL, "/")
-	if !strings.HasSuffix(endpoint, "/chat/completions") {
-		endpoint += "/chat/completions"
+	base := strings.TrimRight(baseURL, "/")
+	displayBase := base
+	var endpoint, modelsEndpoint string
+	if strings.HasSuffix(base, "/chat/completions") {
+		endpoint = base
+		displayBase = strings.TrimSuffix(base, "/chat/completions")
+		modelsEndpoint = displayBase + "/models"
+	} else {
+		endpoint = base + "/chat/completions"
+		modelsEndpoint = base + "/models"
 	}
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
 		httpClient = &http.Client{}
 	}
 	return &Client{
-		endpoint:   endpoint,
-		apiKey:     strings.TrimSpace(cfg.APIKey),
-		model:      modelName,
-		httpClient: httpClient,
+		baseURL:        displayBase,
+		endpoint:       endpoint,
+		modelsEndpoint: modelsEndpoint,
+		apiKey:         strings.TrimSpace(cfg.APIKey),
+		model:          modelName,
+		httpClient:     httpClient,
 	}, nil
 }
 
@@ -574,4 +586,139 @@ func readErrorDetail(r io.Reader) string {
 		text = text[:2000] + "..."
 	}
 	return text
+}
+
+const checkTimeout = 8 * time.Second
+
+// Check verifies connectivity and, when the provider exposes /models,
+// reports whether the configured model is available and image-capable.
+func (c *Client) Check(ctx context.Context) model.CheckResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	start := time.Now()
+	res := model.CheckResult{
+		Provider: "openai-compatible",
+		Model:    c.model,
+		BaseURL:  c.baseURL,
+	}
+	checkCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(checkCtx, http.MethodGet, c.modelsEndpoint, nil)
+	if err != nil {
+		res.Detail = err.Error()
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	req.Header.Set("Accept", "application/json")
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		res.Detail = fmt.Sprintf("models request failed: %v", err)
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		return c.checkWithChatProbe(checkCtx, start, res)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		res.Detail = fmt.Sprintf("models endpoint returned status %d", resp.StatusCode)
+		if detail := readErrorDetail(resp.Body); detail != "" {
+			res.Detail += ": " + detail
+		}
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		res.Detail = fmt.Sprintf("read models response: %v", err)
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	var parsed struct {
+		Data []struct {
+			ID              string   `json:"id"`
+			InputModalities []string `json:"input_modalities"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		res.Detail = fmt.Sprintf("decode models response: %v", err)
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	res.OK = true
+	for _, entry := range parsed.Data {
+		if entry.ID != c.model {
+			continue
+		}
+		res.Available = true
+		if len(entry.InputModalities) > 0 {
+			vision := false
+			for _, modality := range entry.InputModalities {
+				if strings.EqualFold(modality, "image") {
+					vision = true
+					break
+				}
+			}
+			res.Vision = &vision
+		}
+		break
+	}
+	if !res.Available {
+		res.Detail = fmt.Sprintf("model %q not found in /models response", c.model)
+	}
+	res.LatencyMs = time.Since(start).Milliseconds()
+	return res
+}
+
+func (c *Client) checkWithChatProbe(ctx context.Context, start time.Time, res model.CheckResult) model.CheckResult {
+	payload, err := json.Marshal(map[string]any{
+		"model":      c.model,
+		"messages":   []map[string]string{{"role": "user", "content": "ping"}},
+		"max_tokens": 1,
+		"stream":     false,
+	})
+	if err != nil {
+		res.Detail = err.Error()
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(payload))
+	if err != nil {
+		res.Detail = err.Error()
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		res.Detail = fmt.Sprintf("chat probe failed: %v", err)
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		res.Detail = fmt.Sprintf("chat probe failed with status %d", resp.StatusCode)
+		if detail := readErrorDetail(resp.Body); detail != "" {
+			res.Detail += ": " + detail
+		}
+		res.LatencyMs = time.Since(start).Milliseconds()
+		return res
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	res.OK = true
+	res.Available = true
+	res.Detail = "models endpoint unavailable; verified with minimal chat probe"
+	res.LatencyMs = time.Since(start).Milliseconds()
+	return res
 }

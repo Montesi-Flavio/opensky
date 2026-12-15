@@ -4,6 +4,7 @@ import type {
   ConfirmResult,
   ConfigView,
   DiveApi,
+  ModelCheckResult,
   PingResult,
   RunEvent,
   SidecarStatus,
@@ -20,6 +21,7 @@ const api: DiveApi = {
   platform: process.platform,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
+  checkModel: () => ipcRenderer.invoke(IPC.MODEL_CHECK) as Promise<ModelCheckResult>,
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
   confirm: (requestId: string, allow: boolean) =>
