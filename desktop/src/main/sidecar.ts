@@ -28,6 +28,7 @@ export class SidecarClient extends EventEmitter {
     private readonly binaryPath: string,
     private readonly args: string[],
     private readonly logPath: string,
+    private readonly env: NodeJS.ProcessEnv = process.env,
   ) {
     super();
   }
@@ -45,7 +46,7 @@ export class SidecarClient extends EventEmitter {
       this.child = spawn(this.binaryPath, this.args, {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        env: process.env,
+        env: this.env,
       });
     } catch (error) {
       this.emitStatus({

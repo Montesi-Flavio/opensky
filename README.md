@@ -49,7 +49,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Voice included, locally.** Hold `Ctrl+Shift+Space` to talk. AudioWorklet capture, energy VAD trimming and a managed local `whisper-server` keep speech on your machine; an OpenAI-compatible STT endpoint remains available if you configure one.
 - **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
-- **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are read from environment variables and never exposed through RPC or logs.
+- **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are encrypted with OS secure storage and never exposed through RPC or logs.
 
 ## Product tour
 
@@ -76,7 +76,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <sub>Grouped Settings with environment locks, live screen-capture protection and local-only data storage.</sub>
+  <sub>Grouped Settings with secure API key storage, live screen-capture protection and local-only data storage.</sub>
 </p>
 
 <p align="center">
@@ -95,7 +95,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Dive Overlay** — a per-display transparent click-through overlay draws target rings, drag lines and model `mark` labels. It never takes focus, is excluded from screen capture and hides while Console is open.
 - **Inline approvals** — Allow/Deny with a readable action summary and input preview; no forced Console popup. The target window regains foreground before the task resumes.
 - **Dry-run policy** — `dry-run`, `review` and `auto` modes with per-action limits, rate limits, single-use request IDs and loop guards. Dry-run mode keeps read-only observation working while blocking side-effect execution.
-- **Content protection** — Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default. Toggle in **Settings → Privacy & Logs**, or set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` for remote demos. The Onboarding window is intentionally not protected so setup remains visible over remote desktop.
+- **Content protection** — Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default. Toggle in **Settings → Privacy & Logs**. The Onboarding window is intentionally not protected so setup remains visible over remote desktop.
 
 ### Dry-run preview and history replay
 
@@ -106,12 +106,12 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 ### Console workspace and settings
 
 - **Unified Console** — sidebar with task search, Today / Yesterday / Earlier grouping, a pinned current task and saved history with inline Clear history confirmation. Live and history details share one component: steps, frame strip, plan, notices, Copy log, Copy JSONL and Open run folder.
-- **Eight grouped Settings sections** — General, Model & Protocol, Voice, Approval & Safety, Desktop & Bridge, Shortcuts, Privacy & Logs and About. Field-level environment-variable locks, dirty-section indicators, inline **Check model**, Discard/Save with Saving → Restarting runtime → Saved progress, and a live content-protection toggle.
+- **Eight grouped Settings sections** — General, Model & Protocol, Voice, Approval & Safety, Desktop & Bridge, Shortcuts, Privacy & Logs and About. Encrypted API key status with Change/Remove, dirty-section indicators, inline **Check model**, Discard/Save with Saving → Restarting runtime → Saved progress, and a live content-protection toggle.
 - **Dive Bar, Console and tray** — single-instance lock, close-to-tray with tray menu (Show Dive Bar / Open Console / Stop / Quit), and persistent `settings.json` with sidecar restart. Settings never store secrets.
 
 ### Local and cloud models
 
-- **Generic protocols** — streaming OpenAI-compatible Chat Completions and Anthropic-compatible Messages clients handle text, tool calls and the latest frame as image input. Choose protocol, base URL, model, auth scheme and API-key environment variable; nothing is hardcoded to one vendor.
+- **Generic protocols** — streaming OpenAI-compatible Chat Completions and Anthropic-compatible Messages clients handle text, tool calls and the latest frame as image input. Choose the protocol, base URL, model, API key and Anthropic auth options; nothing is hardcoded to one vendor or provider preset.
 - **Connectivity check** — `model.check` reports availability, known vision capability and latency without exposing credentials.
 - **Stream integrity** — both clients treat a stream that ends without a finish/stop reason or terminator as an error instead of accepting a truncated or empty reply.
 
@@ -129,7 +129,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 ### Onboarding and packaging
 
-- **First-run Onboarding** — a 520×600 setup flow for model connection and check, runtime / screen capture / microphone checks, a push-to-talk test with text-only fallback, approval policy selection, dry-run preview and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → General reopens the guide. Set `ICODE_DIVE_SKIP_ONBOARDING=1` for automated runs.
+- **First-run Onboarding** — a 520×600 setup flow for model connection and check, runtime / screen capture / microphone checks, a push-to-talk test with text-only fallback, approval policy selection, dry-run preview and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → General reopens the guide.
 - **Installer packaging** — electron-builder NSIS installer for Windows x64 bundles the compiled sidecar, whisper.cpp runtime and base model, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md`. A packaged smoke run checks sidecar ping, bundled whisper discovery, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
 
 ## Privacy by default
@@ -143,7 +143,7 @@ iCode Dive has no hosted account service, no analytics SDK and no telemetry endp
 | **External speech-to-text** | Only if you configure `openai-compatible` STT | Recorded speech audio | The STT endpoint you configured |
 | **Asset download** | Only when you run `fetch-whisper.mjs` | Standard HTTPS request for pinned whisper.cpp/model artifacts | GitHub Releases or source hosts |
 
-- API keys stay in environment variables. They are never returned through RPC, rendered in the UI, or written to logs.
+- API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to `settings.json`, returned through RPC, rendered back into the UI, or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.
 - Active-window capture is the default observation boundary; iCode Dive does not stream the whole desktop or microphone continuously.
 - The `mock` model and mock STT provider keep development, onboarding checks and E2E tests fully offline.
 - If privacy behavior ever changes, it will be opt-in, off by default and recorded in the changelog.
@@ -259,31 +259,16 @@ Local E2E probe scripts currently live outside the repository because they need 
 
 ### Model configuration
 
-Two generic streaming protocols; no vendor is hardcoded:
+Configure the planning model in **Onboarding** or **Settings → Model & Protocol**:
 
-```bash
-# OpenAI-compatible Chat Completions (OpenAI, DeepSeek, local vLLM/LM Studio, ...)
-ICODE_DIVE_PROVIDER=openai-compatible
-ICODE_DIVE_BASE_URL=https://api.deepseek.com/v1
-ICODE_DIVE_MODEL=deepseek-flash
-ICODE_DIVE_API_KEY=...
-
-# Anthropic-compatible Messages
-ICODE_DIVE_PROVIDER=anthropic-compatible
-ICODE_DIVE_BASE_URL=https://api.deepseek.com/anthropic
-ICODE_DIVE_MODEL=deepseek-flash[1m]
-ICODE_DIVE_API_KEY=...
-ICODE_DIVE_AUTH_SCHEME=bearer          # or x-api-key (default)
-ICODE_DIVE_ANTHROPIC_VERSION=2023-06-01
-ICODE_DIVE_MAX_TOKENS=8192
-```
-
-- `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
-- For a local OpenAI-compatible server, point `ICODE_DIVE_BASE_URL` at its `/v1` endpoint; use a vision-capable model since the latest active-window frame is sent as image input.
-- For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
-- First-run Onboarding appears for fresh profiles until completed. For automated runs, set `ICODE_DIVE_SKIP_ONBOARDING=1`; packaged smoke bypasses onboarding automatically.
-- **Settings** persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables take precedence and appear as locked fields.
-- **Check model** in Settings or Onboarding calls `model.check` and reports availability, vision capability and latency.
+- **Protocol** — `OpenAI-compatible` (Chat Completions) or `Anthropic-compatible` (Messages). There are no provider presets; enter the endpoint details yourself.
+- **Base URL** — the full API base URL for the selected protocol.
+- **Model** — the model identifier exposed by that endpoint.
+- **API key** — pasted directly into the password field and encrypted with OS secure storage. It is never written to `settings.json`, logs, command-line arguments, or returned back to the renderer. Changing or removing it is done from the same screen.
+- **Anthropic-compatible options** — auth scheme (`x-api-key` or `bearer`) and Anthropic version (`2023-06-01` by default).
+- Local OpenAI-compatible servers (for example Ollama, vLLM or LM Studio) can leave the API key empty; use a vision-capable model since the latest active-window frame is sent as image input.
+- First-run Onboarding appears for fresh profiles until completed. **Check connection** saves the model settings and API key, restarts the sidecar, and calls `model.check` to report availability, vision capability and latency.
+- **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage (`secrets.json` ciphertext), and restarts the sidecar on save.
 
 ### Voice configuration
 
@@ -300,14 +285,7 @@ node sidecar/scripts/fetch-whisper.mjs --model base
 #   --whisper-threads 0 (auto) --stt-language auto|zh|en
 ```
 
-External OpenAI-compatible STT remains available:
-
-```bash
-ICODE_DIVE_STT_PROVIDER=openai-compatible
-ICODE_DIVE_STT_BASE_URL=http://127.0.0.1:8080/v1
-ICODE_DIVE_STT_MODEL=whisper-large-v3-turbo
-# optional: ICODE_DIVE_STT_API_KEY (read from the environment only)
-```
+External OpenAI-compatible speech-to-text can be selected in **Settings → Voice**; enter its base URL and model there. Local whisper.cpp remains the recommended default and works offline once the fetch script has populated `sidecar/bin/whisper`.
 
 ### CI and releases
 
@@ -370,17 +348,13 @@ npm run typecheck
 npm run build
 ```
 
-Model, voice, and capture environment variables used by E2E runs:
+Internal test and packaging switches (not user configuration; model protocol, endpoint, API key and policy are configured in the app UI):
 
 | Variable | Purpose |
 |---|---|
-| `ICODE_DIVE_BRIDGE` | Desktop bridge selection: `windows`, `mock`, or `auto` |
-| `ICODE_DIVE_PROVIDER` / `_BASE_URL` / `_MODEL` / `_API_KEY_ENV` | Model protocol and endpoint selection |
-| `ICODE_DIVE_POLICY` | `review` (default), `auto`, or `dry-run` |
+| `ICODE_DIVE_BRIDGE` | Desktop bridge selection for tests: `windows`, `mock`, or `auto` |
 | `ICODE_DIVE_PTT` | Set `off` to disable the global push-to-talk hook in automated runs |
-| `ICODE_DIVE_STT_PROVIDER` | `mock`, `local-whisper`, or `openai-compatible` |
 | `ICODE_DIVE_SKIP_ONBOARDING=1` | Skip the first-run setup window for fresh profiles |
-| `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` | Temporarily disable capture exclusion for remote demos |
 | `ICODE_DIVE_SMOKE=1` | Run the packaged smoke test at startup |
 | `ICODE_DIVE_CONFIRM_TIMEOUT_MS` | Override Confirm Pill timeout in tests (clamped 1s–5m) |
 

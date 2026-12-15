@@ -181,14 +181,6 @@ export default function ConsoleSidebar({
 
   return (
     <aside className="console-sidebar">
-      <div className="sidebar-brand">
-        <div className="brand-mark">↗</div>
-        <div>
-          <div className="brand-title">iCode Dive</div>
-          <div className="brand-subtitle">computer-use runtime</div>
-        </div>
-      </div>
-
       {view === 'tasks' ? (
         <>
           <div className="sidebar-search">

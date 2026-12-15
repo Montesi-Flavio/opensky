@@ -68,30 +68,12 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
   },
 ];
 
-export const FIELD_ENV: Partial<Record<keyof AppSettings, string>> = {
-  provider: 'ICODE_DIVE_PROVIDER',
-  baseUrl: 'ICODE_DIVE_BASE_URL',
-  model: 'ICODE_DIVE_MODEL',
-  apiKeyEnv: 'ICODE_DIVE_API_KEY_ENV',
-  authScheme: 'ICODE_DIVE_AUTH_SCHEME',
-  anthropicVersion: 'ICODE_DIVE_ANTHROPIC_VERSION',
-  maxTokens: 'ICODE_DIVE_MAX_TOKENS',
-  sttProvider: 'ICODE_DIVE_STT_PROVIDER',
-  sttBaseUrl: 'ICODE_DIVE_STT_BASE_URL',
-  sttModel: 'ICODE_DIVE_STT_MODEL',
-  sttLanguage: 'ICODE_DIVE_STT_LANGUAGE',
-  policy: 'ICODE_DIVE_POLICY',
-  pttEnabled: 'ICODE_DIVE_PTT',
-  contentProtection: 'ICODE_DIVE_DISABLE_CONTENT_PROTECTION',
-};
-
 export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
   general: ['autoSubmitVoice'],
   model: [
     'provider',
     'baseUrl',
     'model',
-    'apiKeyEnv',
     'authScheme',
     'anthropicVersion',
     'maxTokens',
@@ -118,7 +100,3 @@ export function computeDirtyGroups(
   return dirtyGroups;
 }
 
-export function isFieldLocked(field: keyof AppSettings, envOverrides: string[]): boolean {
-  const envVar = FIELD_ENV[field];
-  return Boolean(envVar && envOverrides.includes(envVar));
-}

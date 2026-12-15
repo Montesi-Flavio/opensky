@@ -15,6 +15,7 @@ import {
 import fs from 'node:fs';
 import path from 'node:path';
 import { SidecarClient } from './sidecar';
+import { SecretStore } from './secrets';
 import { resolveSidecarBinary, resolveWhisperPaths } from './platform';
 import { loadDevEnv } from './env';
 import { OverlayManager } from './overlay';
@@ -27,7 +28,7 @@ import {
   validateRawSettings,
 } from './settings';
 import { IPC } from '../shared/ipc';
-import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
 import { describeApprovalAction, describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
@@ -90,6 +91,7 @@ let tray: Tray | null = null;
 let client: SidecarClient | null = null;
 let dataDir = '';
 let settingsFile = '';
+let secretStore: SecretStore | null = null;
 let currentSettings: AppSettings;
 let quitting = false;
 let trayHintShown = false;
@@ -1313,6 +1315,16 @@ function isInsideDir(targetPath: string, baseDir: string): boolean {
   return normalizedTarget === normalizedBase || normalizedTarget.startsWith(normalizedBase + path.sep);
 }
 
+function windowForSender(sender: Electron.WebContents): BrowserWindow | null {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents === sender) {
+    return mainWindow;
+  }
+  if (onboardingWindow && !onboardingWindow.isDestroyed() && onboardingWindow.webContents === sender) {
+    return onboardingWindow;
+  }
+  return null;
+}
+
 function requireClient(): SidecarClient {
   if (!client) {
     throw new Error('sidecar is not available');
@@ -1320,14 +1332,52 @@ function requireClient(): SidecarClient {
   return client;
 }
 
+function requireSecrets(): SecretStore {
+  if (!secretStore) {
+    throw new Error('secure storage is not initialized');
+  }
+  return secretStore;
+}
+
 function settingsSnapshot(): SettingsSnapshot {
   return {
-    ...buildSettingsSnapshot(currentSettings, process.env, resolveWhisperPaths(pathOptions())),
+    ...buildSettingsSnapshot(
+      currentSettings,
+      resolveWhisperPaths(pathOptions()),
+      secretStore?.hasApiKey() ?? false,
+    ),
     dataDir,
   };
 }
 
 function registerIpc(): void {
+  ipcMain.on(IPC.WINDOW_MINIMIZE, (event) => {
+    const window = windowForSender(event.sender);
+    if (window && window.isMinimizable()) {
+      window.minimize();
+    }
+  });
+  ipcMain.on(IPC.WINDOW_TOGGLE_MAXIMIZE, (event) => {
+    const window = windowForSender(event.sender);
+    if (!window || !window.isMaximizable()) {
+      return;
+    }
+    if (window.isMaximized()) {
+      window.unmaximize();
+    } else {
+      window.maximize();
+    }
+  });
+  ipcMain.on(IPC.WINDOW_CLOSE, (event) => {
+    const window = windowForSender(event.sender);
+    if (window) {
+      window.close();
+    }
+  });
+  ipcMain.handle(IPC.WINDOW_IS_MAXIMIZED, (event) => {
+    const window = windowForSender(event.sender);
+    return window ? window.isMaximized() : false;
+  });
   ipcMain.handle(IPC.PING, async () => {
     const result = await requireClient().request<PingResult>('ping');
     void refreshSidecarConfig();
@@ -1336,10 +1386,19 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
   ipcMain.handle(IPC.MODEL_CHECK, () => requireClient().request<ModelCheckResult>('model.check'));
   ipcMain.handle(IPC.SETTINGS_GET, () => settingsSnapshot());
-  ipcMain.handle(IPC.SETTINGS_SAVE, async (event, raw: unknown) => {
+  ipcMain.handle(IPC.SETTINGS_SAVE, async (event, raw: unknown, rawSecret?: unknown) => {
     const next = validateRawSettings(raw);
     if (isTaskActive() || runtime.voiceState !== 'idle') {
       throw new Error('Cannot change settings while a task or voice session is active');
+    }
+    let secretUpdate: SaveSecretUpdate | undefined;
+    if (rawSecret && typeof rawSecret === 'object' && 'apiKey' in rawSecret) {
+      const apiKey = (rawSecret as { apiKey?: unknown }).apiKey;
+      if (apiKey === null) {
+        secretUpdate = { apiKey: null };
+      } else if (typeof apiKey === 'string' && apiKey.trim()) {
+        secretUpdate = { apiKey: apiKey.trim() };
+      }
     }
     const sender = event.sender;
     const sendProgress = (stage: SettingsSaveProgress['stage'], message?: string) => {
@@ -1349,6 +1408,11 @@ function registerIpc(): void {
     };
     sendProgress('saving');
     try {
+      if (secretUpdate?.apiKey === null) {
+        requireSecrets().clearApiKey();
+      } else if (typeof secretUpdate?.apiKey === 'string') {
+        requireSecrets().setApiKey(secretUpdate.apiKey);
+      }
       saveSettingsFile(settingsFile, next);
       sendProgress('restarting');
       await restartSidecar(next);
@@ -1634,9 +1698,13 @@ async function createWindow(): Promise<void> {
     minWidth: 840,
     minHeight: 600,
     show: false,
+    roundedCorners: true,
     backgroundColor: '#0b1220',
     autoHideMenuBar: true,
     title: 'iCode Dive',
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      : { frame: false }),
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
@@ -1647,6 +1715,20 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  if (process.platform !== 'darwin') {
+    window.setAutoHideMenuBar(true);
+    window.setMenuBarVisibility(false);
+  }
+  window.on('maximize', () => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(IPC.WINDOW_MAXIMIZED, true);
+    }
+  });
+  window.on('unmaximize', () => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(IPC.WINDOW_MAXIMIZED, false);
+    }
+  });
   if (contentProtectionEnabled()) {
     try {
       window.setContentProtection(true);
@@ -1766,12 +1848,13 @@ function createTray(): void {
   }
 }
 
-function createClient(args: string[]): void {
+function createClient(args: string[], env: NodeJS.ProcessEnv): void {
   const binaryPath = resolveSidecarBinary(pathOptions());
   const newClient = new SidecarClient(
     binaryPath,
     args,
     path.join(app.getPath('userData'), 'logs', 'sidecar.log'),
+    env,
   );
   newClient.on('event', sendEvent);
   newClient.on('status', sendStatus);
@@ -1792,7 +1875,14 @@ function startSidecar(): void {
     whisperPaths,
     platform: process.platform,
   });
-  createClient(args);
+  const childEnv: NodeJS.ProcessEnv = { ...process.env };
+  const apiKey = secretStore?.getApiKey() ?? null;
+  if (apiKey) {
+    childEnv.ICODE_DIVE_API_KEY = apiKey;
+  } else {
+    delete childEnv.ICODE_DIVE_API_KEY;
+  }
+  createClient(args, childEnv);
 }
 
 async function stopSidecar(): Promise<void> {
@@ -2020,9 +2110,13 @@ async function createOnboardingWindow(firstRun: boolean): Promise<void> {
     maximizable: false,
     fullscreenable: false,
     show: false,
+    roundedCorners: true,
     autoHideMenuBar: true,
     title: 'iCode Dive Setup',
     backgroundColor: '#0b1220',
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } }
+      : { frame: false }),
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
@@ -2106,6 +2200,7 @@ if (!app.requestSingleInstanceLock()) {
     dataDir = path.join(app.getPath('userData'), 'data');
     fs.mkdirSync(dataDir, { recursive: true });
     settingsFile = path.join(app.getPath('userData'), 'settings.json');
+    secretStore = new SecretStore(path.join(app.getPath('userData'), 'secrets.json'));
     currentSettings = loadSettingsFile(settingsFile);
 
     configureMediaPermissions();

@@ -16,6 +16,7 @@ import ConsoleSidebar, {
   type TaskSelection,
 } from './ConsoleSidebar';
 import SettingsView from './SettingsView';
+import TitleBar from './TitleBar';
 import TaskDetail, {
   type TaskDetailEvent,
   type TaskDetailHeader,
@@ -799,8 +800,10 @@ export default function App() {
   }
 
   return (
-    <div className="console-shell">
-      <ConsoleSidebar
+    <div className="app-frame">
+      <TitleBar />
+      <div className="console-shell">
+        <ConsoleSidebar
         view={view}
         activeSettingsGroup={settingsGroup}
         dirtyGroups={dirtySettingsGroups}
@@ -849,7 +852,8 @@ export default function App() {
             {taskView}
           </div>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

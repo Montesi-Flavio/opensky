@@ -13,7 +13,7 @@ import type {
   SettingsSnapshot,
 } from '../shared/settings';
 import { describeApprovalAction } from '../shared/runModel';
-import { FIELD_ENV, isFieldLocked } from './settingsMeta';
+import { modelConnectionError } from '../shared/settings';
 import { VoiceController } from './voice/voiceController';
 
 const STEPS = ['Model', 'Environment', 'Voice', 'Safety', 'Done'];
@@ -78,38 +78,19 @@ function formatCheck(result: ModelCheckResult): string {
   return parts.join(' · ');
 }
 
-function LockIcon() {
-  return (
-    <svg className="onboarding-lock-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="3.5" y="7" width="9" height="6.5" rx="1.6" />
-      <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
-    </svg>
-  );
-}
-
 function Field({
   label,
   hint,
-  envVar,
-  locked,
   children,
 }: {
   label: string;
   hint?: string;
-  envVar?: string;
-  locked?: boolean;
   children: ReactNode;
 }) {
   return (
-    <div className={`onboarding-field ${locked ? 'is-locked' : ''}`}>
+    <div className="onboarding-field">
       <div className="onboarding-field-head">
         <span className="onboarding-field-label">{label}</span>
-        {locked && envVar && (
-          <span className="onboarding-env-lock" title={`Overridden by ${envVar}`}>
-            <LockIcon />
-            Set by environment · <span className="ev-mono">{envVar}</span>
-          </span>
-        )}
       </div>
       {children}
       {hint && <div className="onboarding-hint">{hint}</div>}
@@ -158,6 +139,8 @@ export default function OnboardingApp() {
   const [previewState, setPreviewState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
   const [previewResult, setPreviewResult] = useState<PreviewEndPayload | null>(null);
   const [previewActions, setPreviewActions] = useState<PreviewAction[]>([]);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
 
   const savingRef = useRef(false);
   const stepRef = useRef(step);
@@ -202,7 +185,11 @@ export default function OnboardingApp() {
       .then((value) => {
         if (!mounted) return;
         setSnapshot(value);
-        setForm({ ...value.settings });
+        const initial = { ...value.settings };
+        if (initial.provider === 'mock') {
+          initial.provider = 'openai-compatible';
+        }
+        setForm(initial);
       })
       .catch((err) => {
         if (mounted) setError(errorMessage(err));
@@ -331,12 +318,7 @@ export default function OnboardingApp() {
     );
   }
 
-  const envOverrides = snapshot.envOverrides;
-  const locked = (field: keyof AppSettings) => isFieldLocked(field, envOverrides);
-  const envVar = (field: keyof AppSettings) => FIELD_ENV[field];
-  const valueOf = <K extends keyof AppSettings>(field: K): AppSettings[K] =>
-    locked(field) ? snapshot.effective[field] : form[field];
-  const dirty = JSON.stringify(form) !== JSON.stringify(snapshot.settings);
+  const dirty = JSON.stringify(form) !== JSON.stringify(snapshot.settings) || apiKeyInput.trim() !== '';
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => (previous ? { ...previous, [key]: value } : previous));
@@ -352,15 +334,22 @@ export default function OnboardingApp() {
     return 'Applying settings…';
   }
 
-  async function applySettings(nextForm: AppSettings): Promise<SettingsSnapshot> {
+  async function applySettings(
+    nextForm: AppSettings,
+    secret?: { apiKey: string },
+  ): Promise<SettingsSnapshot> {
     savingRef.current = true;
     setSaving(true);
     setSaveStage('saving');
     setError(null);
     try {
-      const next = await window.dive.saveSettings(nextForm);
+      const next = await window.dive.saveSettings(nextForm, secret);
       setSnapshot(next);
       setForm({ ...next.settings });
+      if (secret?.apiKey) {
+        setApiKeyInput('');
+        setShowApiKey(false);
+      }
       setSaveStage('ready');
       return next;
     } catch (err) {
@@ -390,8 +379,26 @@ export default function OnboardingApp() {
     throw new Error(errorMessage(lastError) || 'runtime did not respond');
   }
 
+  function modelFormError(nextForm: AppSettings, keyInput: string): string | null {
+    if (!nextForm.model.trim()) {
+      return 'Model is required.';
+    }
+    return modelConnectionError(
+      nextForm.provider,
+      nextForm.baseUrl,
+      Boolean(snapshot?.apiKeyConfigured || keyInput.trim()),
+    );
+  }
+
   async function handleCheckConnection(): Promise<void> {
     if (!form || checking || saving) {
+      return;
+    }
+    const key = apiKeyInput.trim();
+    const validationError = modelFormError(form, key);
+    if (validationError) {
+      setCheckResult(null);
+      setCheckError(validationError);
       return;
     }
     setChecking(true);
@@ -399,8 +406,8 @@ export default function OnboardingApp() {
     setCheckError(null);
     setError(null);
     try {
-      if (dirty) {
-        await applySettings(form);
+      if (dirty || key) {
+        await applySettings(form, key ? { apiKey: key } : undefined);
       }
       await waitForRuntime();
       const result = await window.dive.checkModel();
@@ -417,9 +424,15 @@ export default function OnboardingApp() {
       return;
     }
     setError(null);
+    const key = apiKeyInput.trim();
+    const validationError = modelFormError(form, key);
+    if (validationError) {
+      setCheckError(validationError);
+      return;
+    }
     try {
-      if (dirty) {
-        await applySettings(form);
+      if (dirty || key) {
+        await applySettings(form, key ? { apiKey: key } : undefined);
       }
       setStep(1);
     } catch {
@@ -580,8 +593,8 @@ export default function OnboardingApp() {
     }
   }
 
-  const provider = String(valueOf('provider'));
-  const policy = String(valueOf('policy'));
+  const provider = String(form.provider);
+  const policy = String(form.policy);
   const progressPercent = ((step + 1) / STEPS.length) * 100;
   const statusClass = saveStage === 'ready' ? 'ok' : saveStage === 'error' ? 'fail' : '';
   const voiceResultLabel =
@@ -593,7 +606,10 @@ export default function OnboardingApp() {
 
   return (
     <div className="onboarding-shell" data-onboarding-step={step + 1}>
-      <header className="onboarding-header">
+      <header
+        className="onboarding-header"
+        style={window.dive.platform === 'darwin' ? { paddingLeft: 78 } : undefined}
+      >
         <div className="onboarding-brand">
           <div className="onboarding-mark">↗</div>
           <div>
@@ -601,8 +617,29 @@ export default function OnboardingApp() {
             <div className="onboarding-subtitle">{STEPS[step]}</div>
           </div>
         </div>
-        <div className="onboarding-step-count">
-          Step {step + 1} of {STEPS.length}
+        <div className="onboarding-header-actions">
+          <div className="onboarding-step-count">
+            Step {step + 1} of {STEPS.length}
+          </div>
+          {window.dive.platform !== 'darwin' && (
+            <button
+              type="button"
+              className="onboarding-window-close"
+              data-action="close-window"
+              aria-label="Close"
+              title="Close"
+              onClick={() => window.dive.windowControls.close()}
+            >
+              <svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true">
+                <path
+                  d="M2.2 2.2l5.6 5.6M7.8 2.2L2.2 7.8"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
         </div>
       </header>
       <div className="onboarding-progress">
@@ -624,70 +661,69 @@ export default function OnboardingApp() {
             <section className="onboarding-card">
               <div className="onboarding-card-title">Model connection</div>
               <div className="onboarding-form-grid">
-                <Field
-                  label="Protocol"
-                  envVar={envVar('provider')}
-                  locked={locked('provider')}
-                >
+                <Field label="Protocol">
                   <select
                     data-setting="provider"
                     value={provider}
-                    disabled={locked('provider')}
                     onChange={(event) =>
                       update('provider', event.target.value as AppSettings['provider'])
                     }
                   >
-                    <option value="mock">mock (offline demo)</option>
-                    <option value="openai-compatible">openai-compatible</option>
-                    <option value="anthropic-compatible">anthropic-compatible</option>
+                    <option value="openai-compatible">OpenAI-compatible</option>
+                    <option value="anthropic-compatible">Anthropic-compatible</option>
                   </select>
                 </Field>
-                <Field label="Base URL" envVar={envVar('baseUrl')} locked={locked('baseUrl')}>
+                <Field label="Base URL">
                   <input
                     type="text"
                     data-setting="baseUrl"
-                    value={String(valueOf('baseUrl'))}
-                    disabled={locked('baseUrl')}
-                    placeholder="https://api.deepseek.com/v1"
+                    value={String(form.baseUrl)}
+                    placeholder="https://api.example.com/v1"
                     onChange={(event) => update('baseUrl', event.target.value)}
                   />
                 </Field>
-                <Field label="Model" envVar={envVar('model')} locked={locked('model')}>
+                <Field label="Model">
                   <input
                     type="text"
                     data-setting="model"
-                    value={String(valueOf('model'))}
-                    disabled={locked('model')}
-                    placeholder="deepseek-flash"
+                    value={String(form.model)}
+                    placeholder="model-name"
                     onChange={(event) => update('model', event.target.value)}
                   />
                 </Field>
                 <Field
-                  label="API key environment variable"
-                  envVar={envVar('apiKeyEnv')}
-                  locked={locked('apiKeyEnv')}
-                  hint="Enter the variable name, not the key itself. Keys stay in the environment."
+                  label="API key"
+                  hint={
+                    snapshot.apiKeyConfigured
+                      ? 'A key is saved securely on this device. Enter a new key to replace it.'
+                      : 'Stored securely on this device with OS encryption. Never written to settings.json or logs.'
+                  }
                 >
-                  <input
-                    type="text"
-                    data-setting="apiKeyEnv"
-                    value={String(valueOf('apiKeyEnv'))}
-                    disabled={locked('apiKeyEnv')}
-                    placeholder="ICODE_DIVE_API_KEY"
-                    onChange={(event) => update('apiKeyEnv', event.target.value)}
-                  />
+                  <div className="onboarding-secret-row">
+                    <input
+                      type={showApiKey ? 'text' : 'password'}
+                      data-setting="apiKey"
+                      value={apiKeyInput}
+                      autoComplete="off"
+                      placeholder={snapshot.apiKeyConfigured ? '•••••••• saved securely' : 'Paste your API key'}
+                      onChange={(event) => setApiKeyInput(event.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="onboarding-button secondary"
+                      data-action="toggle-api-key"
+                      onClick={() => setShowApiKey((value) => !value)}
+                    >
+                      {showApiKey ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
                 </Field>
                 {provider === 'anthropic-compatible' && (
                   <>
-                    <Field
-                      label="Auth scheme"
-                      envVar={envVar('authScheme')}
-                      locked={locked('authScheme')}
-                    >
+                    <Field label="Auth scheme">
                       <select
                         data-setting="authScheme"
-                        value={String(valueOf('authScheme'))}
-                        disabled={locked('authScheme')}
+                        value={String(form.authScheme)}
                         onChange={(event) =>
                           update('authScheme', event.target.value as AppSettings['authScheme'])
                         }
@@ -696,29 +732,17 @@ export default function OnboardingApp() {
                         <option value="bearer">bearer</option>
                       </select>
                     </Field>
-                    <Field
-                      label="Anthropic version"
-                      envVar={envVar('anthropicVersion')}
-                      locked={locked('anthropicVersion')}
-                    >
+                    <Field label="Anthropic version">
                       <input
                         type="text"
                         data-setting="anthropicVersion"
-                        value={String(valueOf('anthropicVersion'))}
-                        disabled={locked('anthropicVersion')}
+                        value={String(form.anthropicVersion)}
                         onChange={(event) => update('anthropicVersion', event.target.value)}
                       />
                     </Field>
                   </>
                 )}
               </div>
-              {envOverrides.length > 0 && (
-                <div className="onboarding-env-summary">
-                  <LockIcon />
-                  {envOverrides.length} setting{envOverrides.length === 1 ? '' : 's'} locked by
-                  environment variables
-                </div>
-              )}
               <div className="onboarding-inline">
                 <button
                   type="button"
@@ -880,14 +904,12 @@ export default function OnboardingApp() {
               <div className="onboarding-policy-list">
                 {POLICIES.map((option) => {
                   const active = policy === option.id;
-                  const isLocked = locked('policy');
                   return (
                     <button
                       type="button"
                       key={option.id}
                       className={`onboarding-policy ${active ? 'active' : ''}`}
                       data-policy={option.id}
-                      disabled={isLocked}
                       onClick={() => update('policy', option.id)}
                     >
                       <span className="onboarding-policy-radio" aria-hidden="true" />
@@ -899,12 +921,6 @@ export default function OnboardingApp() {
                   );
                 })}
               </div>
-              {locked('policy') && (
-                <div className="onboarding-env-summary">
-                  <LockIcon />
-                  Set by environment · <span className="ev-mono">{envVar('policy')}</span>
-                </div>
-              )}
               <div className="onboarding-hint">
                 Review is recommended for a new install. Side-effect actions will wait for Allow in
                 the Confirm Pill or Dive Bar, and timeout automatically. You can change this later in
@@ -986,7 +1002,7 @@ export default function OnboardingApp() {
                 <div className="onboarding-summary-row">
                   <span className="onboarding-summary-label">Model</span>
                   <span className="onboarding-summary-value ev-mono">
-                    {provider} · {String(valueOf('model') || 'default')}
+                    {provider} · {String(form.model || 'default')}
                   </span>
                 </div>
                 <div className="onboarding-summary-row">
@@ -1028,7 +1044,7 @@ export default function OnboardingApp() {
             Back
           </button>
         ) : (
-          <span className="onboarding-footer-hint">Settings are stored locally · secrets stay in env</span>
+          <span className="onboarding-footer-hint">Settings stay local · API keys encrypted on this device</span>
         )}
 
         <div className="onboarding-footer-actions">

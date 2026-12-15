@@ -8,7 +8,6 @@ export interface AppSettings {
   provider: ModelProvider;
   baseUrl: string;
   model: string;
-  apiKeyEnv: string;
   authScheme: AuthScheme;
   anthropicVersion: string;
   maxTokens: number;
@@ -38,10 +37,14 @@ export interface WhisperStatus {
 
 export interface SettingsSnapshot {
   settings: AppSettings;
-  effective: AppSettings;
-  envOverrides: string[];
   whisper: WhisperStatus;
+  apiKeyConfigured: boolean;
   dataDir?: string;
+}
+
+export interface SaveSecretUpdate {
+  /** A non-empty string replaces the stored key; null removes it. */
+  apiKey?: string | null;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -49,7 +52,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   provider: 'mock',
   baseUrl: '',
   model: '',
-  apiKeyEnv: 'ICODE_DIVE_API_KEY',
   authScheme: 'x-api-key',
   anthropicVersion: '2023-06-01',
   maxTokens: 8192,
@@ -105,7 +107,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
     provider,
     baseUrl: asString(input.baseUrl, DEFAULT_SETTINGS.baseUrl).trim(),
     model: asString(input.model, DEFAULT_SETTINGS.model).trim(),
-    apiKeyEnv: asString(input.apiKeyEnv, DEFAULT_SETTINGS.apiKeyEnv).trim() || DEFAULT_SETTINGS.apiKeyEnv,
     authScheme,
     anthropicVersion:
       asString(input.anthropicVersion, DEFAULT_SETTINGS.anthropicVersion).trim() ||
@@ -136,9 +137,6 @@ export function validateSettings(settings: AppSettings): string | null {
   if (!AUTH_SCHEMES.has(settings.authScheme)) {
     return `unsupported auth scheme: ${settings.authScheme}`;
   }
-  if (!settings.apiKeyEnv.trim()) {
-    return 'apiKeyEnv must not be empty';
-  }
   if (!settings.anthropicVersion.trim()) {
     return 'anthropicVersion must not be empty';
   }
@@ -156,6 +154,56 @@ export function validateSettings(settings: AppSettings): string | null {
     (!settings.sttBaseUrl.trim() || !settings.sttModel.trim())
   ) {
     return 'openai-compatible STT requires base URL and model';
+  }
+  return null;
+}
+
+function isLocalHostname(hostname: string): boolean {
+  const host = hostname.trim().toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === '0.0.0.0';
+}
+
+export function isLocalEndpoint(baseUrl: string): boolean {
+  try {
+    return isLocalHostname(new URL(baseUrl.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Generic protocol/base-URL/key sanity checks used before saving and testing a
+ * model connection. No vendor presets or vendor-specific defaults are applied.
+ */
+export function modelConnectionError(
+  provider: ModelProvider,
+  baseUrl: string,
+  hasApiKey: boolean,
+): string | null {
+  if (provider === 'mock') {
+    return null;
+  }
+  const raw = baseUrl.trim();
+  if (!raw) {
+    return 'Base URL is required.';
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return 'Base URL must be a valid URL.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Base URL must start with http:// or https://.';
+  }
+  if (
+    provider === 'openai-compatible' &&
+    /\/anthropic\/?$/i.test(parsed.pathname.replace(/\/+$/, ''))
+  ) {
+    return 'This Base URL ends with /anthropic. Switch Protocol to Anthropic-compatible, or use the OpenAI-compatible Base URL.';
+  }
+  if (!hasApiKey && !isLocalHostname(parsed.hostname)) {
+    return 'Enter an API key to continue.';
   }
   return null;
 }

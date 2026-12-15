@@ -2733,3 +2733,150 @@ body {
 .settings-link-button:hover {
   color: #a7f3d0;
 }
+
+.settings-secret-status {
+  margin-bottom: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.settings-secret-status[data-api-key-status='configured'] {
+  color: var(--green);
+}
+
+.settings-secret-status[data-api-key-status='missing'] {
+  color: var(--amber);
+}
+
+.settings-secret-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.settings-secret-row input[type='text'],
+.settings-secret-row input[type='password'] {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  height: 34px;
+  border: 1px solid #2c4166;
+  border-radius: 9px;
+  background: #0b1425;
+  color: var(--text);
+  padding: 0 10px;
+  font-family: inherit;
+  font-size: 12px;
+  outline: none;
+}
+
+.settings-secret-row input:focus {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.1);
+}
+
+.settings-secret-row .small-button {
+  flex: none;
+}
+
+/* Frameless window chrome */
+.app-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.app-frame .console-shell {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+.title-bar {
+  flex: none;
+  height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 0 0 14px;
+  background: linear-gradient(180deg, rgba(12, 21, 38, 0.98), rgba(9, 16, 30, 0.98));
+  border-bottom: 1px solid rgba(34, 51, 82, 0.85);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.title-bar.is-mac {
+  padding-left: 78px;
+}
+
+.title-bar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.title-bar-mark {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #052e2b;
+  background: linear-gradient(135deg, var(--accent), #a7f3d0);
+  flex: none;
+}
+
+.title-bar-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #e6edf7;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.title-bar-subtitle {
+  margin-left: 2px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #6f84a3;
+  white-space: nowrap;
+}
+
+.title-bar-spacer {
+  flex: 1;
+  min-width: 12px;
+}
+
+.title-bar-controls {
+  display: flex;
+  align-self: stretch;
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-button {
+  width: 44px;
+  border: none;
+  background: transparent;
+  color: #8ea2c0;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  cursor: pointer;
+}
+
+.title-bar-button:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #e6edf7;
+}
+
+.title-bar-button.close:hover {
+  background: #c42b1c;
+  color: #ffffff;
+}

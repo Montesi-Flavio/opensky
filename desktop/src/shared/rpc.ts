@@ -1,4 +1,4 @@
-import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from './settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from './settings';
 export interface RpcRequest {
   jsonrpc: '2.0';
   id: number;
@@ -190,6 +190,14 @@ export interface PreviewEndPayload {
   cancelled?: boolean;
 }
 
+export interface WindowControlsApi {
+  minimize(): void;
+  toggleMaximize(): void;
+  close(): void;
+  isMaximized(): Promise<boolean>;
+  onMaximizedChange(listener: (maximized: boolean) => void): () => void;
+}
+
 export interface ConsoleTask {
   taskId: string;
   text: string;
@@ -203,11 +211,12 @@ export interface SidecarStatus {
 
 export interface DiveApi {
   readonly platform: string;
+  windowControls: WindowControlsApi;
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
   checkModel(): Promise<ModelCheckResult>;
   getSettings(): Promise<SettingsSnapshot>;
-  saveSettings(settings: AppSettings): Promise<SettingsSnapshot>;
+  saveSettings(settings: AppSettings, secret?: SaveSecretUpdate): Promise<SettingsSnapshot>;
   openOnboarding(): void;
   listRuns(limit?: number): Promise<RunListResult>;
   getRun(runId: string): Promise<RunGetResult>;

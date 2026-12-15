@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ConfigView, ModelCheckResult } from '../shared/rpc';
-import { DEFAULT_SETTINGS } from '../shared/settings';
+import { modelConnectionError } from '../shared/settings';
 import type {
   AppSettings,
   SettingsSaveProgress,
@@ -10,8 +10,6 @@ import type {
 } from '../shared/settings';
 import {
   computeDirtyGroups,
-  FIELD_ENV,
-  isFieldLocked,
   SETTINGS_GROUPS,
   type SettingsGroupId,
 } from './settingsMeta';
@@ -51,38 +49,18 @@ function platformLabel(platform: string): string {
   return platform;
 }
 
-function LockIcon() {
-  return (
-    <svg className="lock-icon" viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="3.5" y="7" width="9" height="6.5" rx="1.6" />
-      <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" />
-    </svg>
-  );
-}
-
 interface SettingsFieldProps {
   label: string;
   field?: keyof AppSettings;
-  locked?: boolean;
-  envVar?: string;
   hint?: string;
   children: ReactNode;
 }
 
-function SettingsField({ label, field, locked, envVar, hint, children }: SettingsFieldProps) {
+function SettingsField({ label, field, hint, children }: SettingsFieldProps) {
   return (
-    <div
-      className={`settings-field ${locked ? 'is-locked' : ''}`}
-      data-field={field}
-    >
+    <div className="settings-field" data-field={field}>
       <div className="settings-field-head">
         <span className="settings-field-label">{label}</span>
-        {locked && envVar && (
-          <span className="env-lock" title={`Overridden by ${envVar}`}>
-            <LockIcon />
-            Set by environment · <span className="ev-mono">{envVar}</span>
-          </span>
-        )}
       </div>
       <div className="settings-control">{children}</div>
       {hint && <div className="settings-field-hint">{hint}</div>}
@@ -95,8 +73,6 @@ function ToggleField({
   hint,
   checked,
   disabled,
-  locked,
-  envVar,
   field,
   onChange,
 }: {
@@ -104,20 +80,17 @@ function ToggleField({
   hint?: string;
   checked: boolean;
   disabled?: boolean;
-  locked?: boolean;
-  envVar?: string;
   field: keyof AppSettings;
   onChange: (checked: boolean) => void;
 }) {
-  const isDisabled = Boolean(disabled || locked);
   return (
-    <div className={`settings-toggle-row ${locked ? 'is-locked' : ''}`} data-field={field}>
+    <div className="settings-toggle-row" data-field={field}>
       <label className="settings-toggle">
         <input
           type="checkbox"
           data-setting={field}
           checked={checked}
-          disabled={isDisabled}
+          disabled={Boolean(disabled)}
           onChange={(event) => onChange(event.target.checked)}
         />
         <span className="settings-toggle-track" aria-hidden="true">
@@ -128,12 +101,6 @@ function ToggleField({
           {hint && <span className="settings-field-hint">{hint}</span>}
         </span>
       </label>
-      {locked && envVar && (
-        <span className="env-lock" title={`Overridden by ${envVar}`}>
-          <LockIcon />
-          Set by environment · <span className="ev-mono">{envVar}</span>
-        </span>
-      )}
     </div>
   );
 }
@@ -166,6 +133,9 @@ export default function SettingsView({
   const [checkError, setCheckError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [showApiKey, setShowApiKey] = useState(false);
+  const [clearApiKey, setClearApiKey] = useState(false);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -173,6 +143,9 @@ export default function SettingsView({
       return;
     }
     setForm({ ...snapshot.settings });
+    setApiKeyInput('');
+    setShowApiKey(false);
+    setClearApiKey(false);
   }, [snapshot]);
 
   useEffect(() => {
@@ -191,10 +164,17 @@ export default function SettingsView({
     return off;
   }, []);
 
-  const dirtyGroupList = useMemo(
-    () => (form && snapshot ? computeDirtyGroups(snapshot.settings, form) : []),
-    [form, snapshot],
-  );
+  const secretDirty = apiKeyInput.trim() !== '' || clearApiKey;
+  const dirtyGroupList = useMemo(() => {
+    if (!form || !snapshot) {
+      return [];
+    }
+    const groups = computeDirtyGroups(snapshot.settings, form);
+    if (secretDirty && !groups.includes('model')) {
+      groups.push('model');
+    }
+    return groups;
+  }, [form, snapshot, secretDirty]);
 
   useEffect(() => {
     onDirtyGroupsChange(dirtyGroupList);
@@ -218,25 +198,9 @@ export default function SettingsView({
   }
 
   const currentForm = form ?? { ...snapshot.settings };
-  const envOverrides = snapshot.envOverrides;
   const whisperAvailable = snapshot.whisper.available;
   const pttSupported = platform === 'win32';
   const dirty = dirtyGroupList.length > 0;
-
-  function isLocked(field: keyof AppSettings): boolean {
-    return isFieldLocked(field, envOverrides);
-  }
-
-  function valueOf<K extends keyof AppSettings>(field: K): AppSettings[K] {
-    if (isLocked(field)) {
-      return snapshot!.effective[field];
-    }
-    return currentForm[field];
-  }
-
-  function envVarOf(field: keyof AppSettings): string | undefined {
-    return FIELD_ENV[field];
-  }
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => ({ ...previous, ...currentForm, [key]: value }));
@@ -248,6 +212,9 @@ export default function SettingsView({
 
   function handleDiscard() {
     setForm({ ...snapshot!.settings });
+    setApiKeyInput('');
+    setShowApiKey(false);
+    setClearApiKey(false);
     setError(null);
     setSaveStage('idle');
     setSaveMessage(undefined);
@@ -265,8 +232,13 @@ export default function SettingsView({
     setSaveMessage(undefined);
     setError(null);
     try {
-      const next = await window.dive.saveSettings(form);
+      const key = apiKeyInput.trim();
+      const secret = clearApiKey ? { apiKey: null } : key ? { apiKey: key } : undefined;
+      const next = await window.dive.saveSettings(form, secret);
       setForm({ ...next.settings });
+      setApiKeyInput('');
+      setShowApiKey(false);
+      setClearApiKey(false);
       setCheckResult(null);
       setCheckError(null);
       setSaveStage('ready');
@@ -281,7 +253,17 @@ export default function SettingsView({
   }
 
   async function handleCheck() {
-    if (!sidecarAlive || checking) {
+    if (!sidecarAlive || checking || !snapshot) {
+      return;
+    }
+    const connectionError = modelConnectionError(
+      snapshot.settings.provider,
+      snapshot.settings.baseUrl,
+      snapshot.apiKeyConfigured,
+    );
+    if (connectionError) {
+      setCheckResult(null);
+      setCheckError(connectionError);
       return;
     }
     setChecking(true);
@@ -335,12 +317,6 @@ export default function SettingsView({
             <h1>{group.label}</h1>
             <p>{group.description}</p>
           </div>
-          {envOverrides.length > 0 && (
-            <span className="settings-env-summary" title={envOverrides.join(', ')}>
-              <LockIcon />
-              {envOverrides.length} env override{envOverrides.length === 1 ? '' : 's'}
-            </span>
-          )}
         </header>
 
         {error && <div className="error-banner">{error}</div>}
@@ -353,9 +329,7 @@ export default function SettingsView({
                 field="autoSubmitVoice"
                 label="Automatically submit voice transcripts"
                 hint="Send a finished voice transcript to the harness as soon as recording stops."
-                checked={Boolean(valueOf('autoSubmitVoice'))}
-                locked={isLocked('autoSubmitVoice')}
-                envVar={envVarOf('autoSubmitVoice')}
+                checked={Boolean(currentForm.autoSubmitVoice)}
                 onChange={(checked) => update('autoSubmitVoice', checked)}
               />
             </section>
@@ -364,23 +338,23 @@ export default function SettingsView({
               <div className="settings-summary-grid">
                 <div>
                   <span className="task-meta-label">Protocol</span>
-                  <span>{snapshot.effective.provider}</span>
+                  <span>{snapshot.settings.provider}</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Model</span>
-                  <span>{snapshot.effective.model || '—'}</span>
+                  <span>{snapshot.settings.model || '—'}</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Policy</span>
-                  <span>{snapshot.effective.policy}</span>
+                  <span>{snapshot.settings.policy}</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Speech-to-text</span>
-                  <span>{snapshot.effective.sttProvider}</span>
+                  <span>{snapshot.settings.sttProvider}</span>
                 </div>
               </div>
               <div className="settings-field-hint">
-                Effective values after environment overrides. Secrets stay in environment variables.
+                Current saved runtime configuration. API keys are stored with OS encryption, never in settings.json.
               </div>
             </section>
             <section className="settings-card">
@@ -409,117 +383,121 @@ export default function SettingsView({
             <section className="settings-card">
               <div className="settings-card-title">Provider</div>
               <div className="settings-form-grid">
-                <SettingsField
-                  label="Protocol"
-                  field="provider"
-                  locked={isLocked('provider')}
-                  envVar={envVarOf('provider')}
-                >
+                <SettingsField label="Protocol" field="provider">
                   <select
                     data-setting="provider"
-                    value={String(valueOf('provider'))}
-                    disabled={isLocked('provider')}
+                    value={currentForm.provider === 'mock' ? '' : String(currentForm.provider)}
                     onChange={(event) =>
                       update('provider', event.target.value as AppSettings['provider'])
                     }
                   >
-                    <option value="mock">mock</option>
-                    <option value="openai-compatible">openai-compatible (Chat Completions)</option>
-                    <option value="anthropic-compatible">
-                      anthropic-compatible (Messages)
-                    </option>
+                    {currentForm.provider === 'mock' && (
+                      <option value="" disabled>
+                        Select protocol
+                      </option>
+                    )}
+                    <option value="openai-compatible">OpenAI-compatible</option>
+                    <option value="anthropic-compatible">Anthropic-compatible</option>
                   </select>
                 </SettingsField>
-                <SettingsField
-                  label="Base URL"
-                  field="baseUrl"
-                  locked={isLocked('baseUrl')}
-                  envVar={envVarOf('baseUrl')}
-                >
+                <SettingsField label="Base URL" field="baseUrl">
                   <input
                     type="text"
                     data-setting="baseUrl"
-                    value={String(valueOf('baseUrl'))}
-                    disabled={isLocked('baseUrl')}
-                    placeholder="https://api.deepseek.com/v1"
+                    value={String(currentForm.baseUrl)}
+                    placeholder="https://api.example.com/v1"
                     onChange={(event) => update('baseUrl', event.target.value)}
                   />
                 </SettingsField>
-                <SettingsField
-                  label="Model"
-                  field="model"
-                  locked={isLocked('model')}
-                  envVar={envVarOf('model')}
-                >
+                <SettingsField label="Model" field="model">
                   <input
                     type="text"
                     data-setting="model"
-                    value={String(valueOf('model'))}
-                    disabled={isLocked('model')}
-                    placeholder="deepseek-flash"
+                    value={String(currentForm.model)}
+                    placeholder="model-name"
                     onChange={(event) => update('model', event.target.value)}
                   />
                 </SettingsField>
                 <SettingsField
-                  label="API key environment variable"
-                  field="apiKeyEnv"
-                  locked={isLocked('apiKeyEnv')}
-                  envVar={envVarOf('apiKeyEnv')}
-                  hint="Only the variable name is stored here. The key itself is read from the environment and never exposed to the UI or logs."
+                  label="API key"
+                  hint="Encrypted with OS secure storage on this device. Never written to settings.json, logs, or shown again."
                 >
-                  <input
-                    type="text"
-                    data-setting="apiKeyEnv"
-                    value={String(valueOf('apiKeyEnv'))}
-                    disabled={isLocked('apiKeyEnv')}
-                    placeholder="ICODE_DIVE_API_KEY"
-                    onChange={(event) => update('apiKeyEnv', event.target.value)}
-                  />
+                  <div className="settings-secret-status" data-api-key-status={clearApiKey ? 'clearing' : snapshot.apiKeyConfigured ? 'configured' : 'missing'}>
+                    {clearApiKey
+                      ? 'Saved key will be removed when you save.'
+                      : snapshot.apiKeyConfigured
+                        ? 'Configured securely'
+                        : 'Not configured'}
+                  </div>
+                  <div className="settings-secret-row">
+                    <input
+                      type={showApiKey ? 'text' : 'password'}
+                      data-setting="apiKey"
+                      value={apiKeyInput}
+                      autoComplete="off"
+                      placeholder={
+                        snapshot.apiKeyConfigured
+                          ? '•••••••• saved securely — enter a new key to replace'
+                          : 'Paste your API key'
+                      }
+                      onChange={(event) => {
+                        setApiKeyInput(event.target.value);
+                        if (event.target.value) setClearApiKey(false);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="small-button"
+                      data-action="toggle-api-key"
+                      onClick={() => setShowApiKey((value) => !value)}
+                    >
+                      {showApiKey ? 'Hide' : 'Show'}
+                    </button>
+                    {snapshot.apiKeyConfigured && !clearApiKey && (
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="clear-api-key"
+                        onClick={() => {
+                          setClearApiKey(true);
+                          setApiKeyInput('');
+                        }}
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 </SettingsField>
-                <SettingsField
-                  label="Auth scheme (Anthropic)"
-                  field="authScheme"
-                  locked={isLocked('authScheme')}
-                  envVar={envVarOf('authScheme')}
-                >
-                  <select
-                    data-setting="authScheme"
-                    value={String(valueOf('authScheme'))}
-                    disabled={isLocked('authScheme')}
-                    onChange={(event) =>
-                      update('authScheme', event.target.value as AppSettings['authScheme'])
-                    }
-                  >
-                    <option value="x-api-key">x-api-key</option>
-                    <option value="bearer">bearer</option>
-                  </select>
-                </SettingsField>
-                <SettingsField
-                  label="Anthropic version"
-                  field="anthropicVersion"
-                  locked={isLocked('anthropicVersion')}
-                  envVar={envVarOf('anthropicVersion')}
-                >
-                  <input
-                    type="text"
-                    data-setting="anthropicVersion"
-                    value={String(valueOf('anthropicVersion'))}
-                    disabled={isLocked('anthropicVersion')}
-                    onChange={(event) => update('anthropicVersion', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField
-                  label="Max output tokens"
-                  field="maxTokens"
-                  locked={isLocked('maxTokens')}
-                  envVar={envVarOf('maxTokens')}
-                >
+                {currentForm.provider === 'anthropic-compatible' && (
+                  <>
+                    <SettingsField label="Auth scheme (Anthropic)" field="authScheme">
+                      <select
+                        data-setting="authScheme"
+                        value={String(currentForm.authScheme)}
+                        onChange={(event) =>
+                          update('authScheme', event.target.value as AppSettings['authScheme'])
+                        }
+                      >
+                        <option value="x-api-key">x-api-key</option>
+                        <option value="bearer">bearer</option>
+                      </select>
+                    </SettingsField>
+                    <SettingsField label="Anthropic version" field="anthropicVersion">
+                      <input
+                        type="text"
+                        data-setting="anthropicVersion"
+                        value={String(currentForm.anthropicVersion)}
+                        onChange={(event) => update('anthropicVersion', event.target.value)}
+                      />
+                    </SettingsField>
+                  </>
+                )}
+                <SettingsField label="Max output tokens" field="maxTokens">
                   <input
                     type="number"
                     min={1}
                     data-setting="maxTokens"
-                    value={Number(valueOf('maxTokens'))}
-                    disabled={isLocked('maxTokens')}
+                    value={Number(currentForm.maxTokens)}
                     onChange={(event) => update('maxTokens', Number(event.target.value))}
                   />
                 </SettingsField>
@@ -565,13 +543,10 @@ export default function SettingsView({
                 <SettingsField
                   label="STT provider"
                   field="sttProvider"
-                  locked={isLocked('sttProvider')}
-                  envVar={envVarOf('sttProvider')}
                 >
                   <select
                     data-setting="sttProvider"
-                    value={String(valueOf('sttProvider'))}
-                    disabled={isLocked('sttProvider')}
+                    value={String(currentForm.sttProvider)}
                     onChange={(event) =>
                       update('sttProvider', event.target.value as AppSettings['sttProvider'])
                     }
@@ -587,15 +562,12 @@ export default function SettingsView({
                 <SettingsField
                   label="Language"
                   field="sttLanguage"
-                  locked={isLocked('sttLanguage')}
-                  envVar={envVarOf('sttLanguage')}
                   hint="auto, zh, en, or another language code supported by the STT model."
                 >
                   <input
                     type="text"
                     data-setting="sttLanguage"
-                    value={String(valueOf('sttLanguage'))}
-                    disabled={isLocked('sttLanguage')}
+                    value={String(currentForm.sttLanguage)}
                     placeholder="auto / zh / en"
                     onChange={(event) => update('sttLanguage', event.target.value)}
                   />
@@ -603,15 +575,12 @@ export default function SettingsView({
                 <SettingsField
                   label="STT base URL"
                   field="sttBaseUrl"
-                  locked={isLocked('sttBaseUrl')}
-                  envVar={envVarOf('sttBaseUrl')}
                   hint="Only used for the openai-compatible STT provider."
                 >
                   <input
                     type="text"
                     data-setting="sttBaseUrl"
-                    value={String(valueOf('sttBaseUrl'))}
-                    disabled={isLocked('sttBaseUrl')}
+                    value={String(currentForm.sttBaseUrl)}
                     placeholder="http://127.0.0.1:8080/v1"
                     onChange={(event) => update('sttBaseUrl', event.target.value)}
                   />
@@ -619,15 +588,12 @@ export default function SettingsView({
                 <SettingsField
                   label="STT model"
                   field="sttModel"
-                  locked={isLocked('sttModel')}
-                  envVar={envVarOf('sttModel')}
                   hint="Only used for the openai-compatible STT provider."
                 >
                   <input
                     type="text"
                     data-setting="sttModel"
-                    value={String(valueOf('sttModel'))}
-                    disabled={isLocked('sttModel')}
+                    value={String(currentForm.sttModel)}
                     placeholder="whisper-large-v3-turbo"
                     onChange={(event) => update('sttModel', event.target.value)}
                   />
@@ -670,13 +636,10 @@ export default function SettingsView({
                 <SettingsField
                   label="Policy mode"
                   field="policy"
-                  locked={isLocked('policy')}
-                  envVar={envVarOf('policy')}
                 >
                   <select
                     data-setting="policy"
-                    value={String(valueOf('policy'))}
-                    disabled={isLocked('policy')}
+                    value={String(currentForm.policy)}
                     onChange={(event) =>
                       update('policy', event.target.value as AppSettings['policy'])
                     }
@@ -690,15 +653,15 @@ export default function SettingsView({
                 </SettingsField>
               </div>
               <div className="policy-explainer">
-                <div className={`policy-option ${valueOf('policy') === 'review' ? 'active' : ''}`}>
+                <div className={`policy-option ${currentForm.policy === 'review' ? 'active' : ''}`}>
                   <strong>review</strong>
                   <span>Every side-effect action waits for Allow in the Confirm Pill or Dive Bar.</span>
                 </div>
-                <div className={`policy-option ${valueOf('policy') === 'auto' ? 'active' : ''}`}>
+                <div className={`policy-option ${currentForm.policy === 'auto' ? 'active' : ''}`}>
                   <strong>auto</strong>
                   <span>Routine actions run; sensitive shortcuts such as Win or Alt+F4 still ask first.</span>
                 </div>
-                <div className={`policy-option ${valueOf('policy') === 'dry-run' ? 'active' : ''}`}>
+                <div className={`policy-option ${currentForm.policy === 'dry-run' ? 'active' : ''}`}>
                   <strong>dry-run</strong>
                   <span>The harness plans and observes, but side-effect actions are always denied.</span>
                 </div>
@@ -737,10 +700,6 @@ export default function SettingsView({
                   <span>{config?.mode ?? '—'}</span>
                 </div>
               </div>
-              <div className="settings-field-hint">
-                The bridge can be overridden at launch with{' '}
-                <span className="ev-mono">ICODE_DIVE_BRIDGE</span> (auto, windows, or mock).
-              </div>
             </section>
           </div>
         )}
@@ -755,12 +714,10 @@ export default function SettingsView({
                 hint={
                   pttSupported
                     ? 'Hold Ctrl+Shift+Space to record from anywhere.'
-                    : 'Global push-to-talk is currently Windows-only.'
+                    : 'Global push-to-talk is available when the desktop bridge supports it.'
                 }
-                checked={Boolean(valueOf('pttEnabled'))}
+                checked={Boolean(currentForm.pttEnabled)}
                 disabled={!pttSupported}
-                locked={isLocked('pttEnabled')}
-                envVar={envVarOf('pttEnabled')}
                 onChange={(checked) => update('pttEnabled', checked)}
               />
             </section>
@@ -795,15 +752,9 @@ export default function SettingsView({
                 field="contentProtection"
                 label="Exclude iCode Dive windows from screen capture"
                 hint="Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and screen-sharing tools. Turn off for demos, recording, or remote troubleshooting."
-                checked={Boolean(valueOf('contentProtection'))}
-                locked={isLocked('contentProtection')}
-                envVar={envVarOf('contentProtection')}
+                checked={Boolean(currentForm.contentProtection)}
                 onChange={(checked) => update('contentProtection', checked)}
               />
-              <div className="settings-field-hint">
-                The environment variable <span className="ev-mono">ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1</span>{' '}
-                also disables capture protection for a single launch.
-              </div>
             </section>
             <section className="settings-card">
               <div className="settings-card-title">Local data</div>
@@ -873,8 +824,8 @@ export default function SettingsView({
                 </div>
               </div>
               <div className="settings-field-hint">
-                Local-first, cross-platform computer-use runtime. Secrets stay in environment
-                variables; settings are stored in userData/settings.json.
+                Local-first, cross-platform computer-use runtime. API keys are encrypted with OS
+                secure storage; settings are stored in userData/settings.json.
               </div>
             </section>
           </div>

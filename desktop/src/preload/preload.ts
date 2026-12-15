@@ -19,21 +19,36 @@ import type {
   VoiceStopResult,
   VoiceCancelResult,
   PttEvent,
+  WindowControlsApi,
   PreviewCancelResult,
   PreviewEndPayload,
   PreviewEventPayload,
   PreviewStartResult,
 } from '../shared/rpc';
-import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+
+const windowControls: WindowControlsApi = {
+  minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
+  toggleMaximize: () => ipcRenderer.send(IPC.WINDOW_TOGGLE_MAXIMIZE),
+  close: () => ipcRenderer.send(IPC.WINDOW_CLOSE),
+  isMaximized: () => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED) as Promise<boolean>,
+  onMaximizedChange: (listener: (maximized: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: boolean) =>
+      listener(Boolean(maximized));
+    ipcRenderer.on(IPC.WINDOW_MAXIMIZED, handler);
+    return () => ipcRenderer.removeListener(IPC.WINDOW_MAXIMIZED, handler);
+  },
+};
 
 const api: DiveApi = {
   platform: process.platform,
+  windowControls,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
   checkModel: () => ipcRenderer.invoke(IPC.MODEL_CHECK) as Promise<ModelCheckResult>,
   getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
-  saveSettings: (settings: AppSettings) =>
-    ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings) as Promise<SettingsSnapshot>,
+  saveSettings: (settings: AppSettings, secret?: SaveSecretUpdate) =>
+    ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings, secret) as Promise<SettingsSnapshot>,
   openOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_OPEN),
   listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
   getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
