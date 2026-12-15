@@ -1,0 +1,506 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
+import type {
+  ConfigView,
+  RunEvent,
+  SidecarState,
+  SidecarStatus,
+} from '../shared/rpc';
+
+interface TimelineEntry {
+  id: number;
+  event: RunEvent;
+  time: string;
+}
+
+const RUNNING_STATES: SidecarState[] = ['planning', 'executing', 'reviewing'];
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+}
+
+function compactJson(value: unknown): string {
+  if (value === undefined) {
+    return '';
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function EventBody({ event }: { event: RunEvent }) {
+  switch (event.type) {
+    case 'state':
+      return <span className="ev-text">state → {event.state}</span>;
+    case 'tool_call':
+      return (
+        <span className="ev-text">
+          <span className="ev-tool-name">{event.name}</span>
+          <span className="ev-mono">{compactJson(event.input)}</span>
+        </span>
+      );
+    case 'tool_result':
+      return (
+        <span className="ev-text">
+          <span className={event.ok ? 'ev-ok' : 'ev-fail'}>{event.ok ? 'ok' : 'failed'}</span>
+          <span>{event.text || event.error || ''}</span>
+        </span>
+      );
+    case 'frame':
+      return (
+        <span className="ev-text">
+          frame <span className="ev-mono">{event.frameId}</span>
+          {event.width && event.height ? ` · ${event.width}×${event.height}` : ''}
+        </span>
+      );
+    case 'approval_request':
+      return (
+        <span className="ev-text">
+          approval requested · <span className="ev-tool-name">{event.name}</span>
+          {event.reason ? ` · ${event.reason}` : ''}
+        </span>
+      );
+    case 'approval_resolved':
+      return (
+        <span className="ev-text">
+          approval {event.allowed ? 'allowed' : 'denied'}
+          {event.reason ? ` · ${event.reason}` : ''}
+        </span>
+      );
+    case 'plan_updated':
+      return <span className="ev-text">plan updated · {event.items?.length ?? 0} items</span>;
+    case 'mark':
+      return (
+        <span className="ev-text">
+          mark ({event.x}, {event.y}){event.label ? ` · ${event.label}` : ''}
+        </span>
+      );
+    case 'guard':
+      return (
+        <span className="ev-text">
+          guard · {event.reason} {event.text ? `· ${event.text}` : ''}
+        </span>
+      );
+    case 'context_compacted':
+      return (
+        <span className="ev-text">
+          context compacted · dropped {event.droppedMessages ?? 0} · ~{event.estimatedTokens ?? 0} tokens
+        </span>
+      );
+    case 'run_end':
+      return (
+        <span className="ev-text">
+          finished · <span className="ev-mono">{event.finishReason}</span>
+          {event.summary ? ` · ${event.summary}` : ''}
+          {event.error ? ` · ${event.error}` : ''}
+        </span>
+      );
+    default:
+      return <span className="ev-text">{compactJson(event)}</span>;
+  }
+}
+
+export default function App() {
+  const [sidecarAlive, setSidecarAlive] = useState(false);
+  const [sidecarMessage, setSidecarMessage] = useState('starting sidecar…');
+  const [config, setConfig] = useState<ConfigView | null>(null);
+  const [taskState, setTaskState] = useState<SidecarState>('idle');
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
+  const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
+  const [plan, setPlan] = useState<string[]>([]);
+  const [approvals, setApprovals] = useState<Record<string, RunEvent>>({});
+  const [confirming, setConfirming] = useState<Record<string, boolean>>({});
+  const [latestFramePath, setLatestFramePath] = useState<string | null>(null);
+  const [frameMeta, setFrameMeta] = useState<RunEvent | null>(null);
+  const [frameUrls, setFrameUrls] = useState<Record<string, string>>({});
+  const [input, setInput] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const nextEntryId = useRef(1);
+  const timelineEndRef = useRef<HTMLDivElement | null>(null);
+
+  const isRunning =
+    RUNNING_STATES.includes(taskState) || (activeTaskId !== null && taskState === 'idle');
+  const pendingApprovals = useMemo(() => Object.values(approvals), [approvals]);
+
+  function loadFrame(framePath: string) {
+    if (frameUrls[framePath]) {
+      return;
+    }
+    window.dive
+      .getFrameDataUrl(framePath)
+      .then((url) => {
+        if (url) {
+          setFrameUrls((previous) => ({ ...previous, [framePath]: url }));
+        }
+      })
+      .catch(() => {
+        // Leave preview empty if the frame cannot be read.
+      });
+  }
+
+  function handleEvent(event: RunEvent) {
+    setTimeline((previous) => [
+      ...previous.slice(-199),
+      { id: nextEntryId.current++, event, time: new Date().toLocaleTimeString() },
+    ]);
+
+    switch (event.type) {
+      case 'state':
+        if (event.state) {
+          setTaskState(event.state);
+        }
+        break;
+      case 'plan_updated':
+        setPlan(event.items ?? []);
+        break;
+      case 'frame':
+        if (event.path) {
+          setLatestFramePath(event.path);
+          setFrameMeta(event);
+          loadFrame(event.path);
+        }
+        break;
+      case 'approval_request':
+        if (event.requestId) {
+          setApprovals((previous) => ({ ...previous, [event.requestId as string]: event }));
+        }
+        break;
+      case 'approval_resolved':
+        if (event.requestId) {
+          setApprovals((previous) => {
+            const next = { ...previous };
+            delete next[event.requestId as string];
+            return next;
+          });
+        }
+        break;
+      case 'run_end':
+        setApprovals({});
+        setTaskState((previous) => {
+          if (event.finishReason === 'done') {
+            return 'done';
+          }
+          if (event.finishReason === 'stopped') {
+            return 'stopped';
+          }
+          if (event.finishReason === 'error' || event.finishReason === 'failed' || event.finishReason === 'guard' || event.finishReason === 'timeout' || event.finishReason === 'max_steps') {
+            return 'error';
+          }
+          return previous;
+        });
+        break;
+      default:
+        break;
+    }
+  }
+
+  useEffect(() => {
+    let mounted = true;
+    const offEvent = window.dive.onEvent((event) => {
+      if (mounted) {
+        handleEvent(event);
+      }
+    });
+    const applyStatus = (status: SidecarStatus) => {
+      setSidecarAlive(status.alive);
+      setSidecarMessage(
+        status.alive
+          ? status.pid
+            ? `connected · pid ${status.pid}`
+            : 'connected'
+          : (status.message ?? 'sidecar disconnected'),
+      );
+    };
+    const offStatus = window.dive.onStatus((status: SidecarStatus) => {
+      if (mounted) {
+        applyStatus(status);
+      }
+    });
+    window.dive
+      .getStatus()
+      .then((status) => {
+        if (mounted) {
+          applyStatus(status);
+        }
+      })
+      .catch(() => {
+        // Live status events still update the indicator.
+      });
+
+    window.dive
+      .ping()
+      .then(() => {
+        if (mounted) {
+          setSidecarAlive(true);
+          setSidecarMessage('connected');
+        }
+      })
+      .catch(() => {
+        // Status comes from the sidecar manager.
+      });
+    window.dive
+      .getConfig()
+      .then((value) => {
+        if (mounted) {
+          setConfig(value);
+        }
+      })
+      .catch(() => {
+        // Sidecar may still be starting.
+      });
+
+    return () => {
+      mounted = false;
+      offEvent();
+      offStatus();
+    };
+  }, []);
+
+  useEffect(() => {
+    timelineEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [timeline.length]);
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || isRunning || submitting) {
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    setTimeline([]);
+    setPlan([]);
+    setApprovals({});
+    setFrameUrls({});
+    setLatestFramePath(null);
+    setFrameMeta(null);
+    setTaskState('idle');
+    setActiveTaskId(null);
+    try {
+      const result = await window.dive.submitTask(text);
+      if (!result.accepted) {
+        setError('task was not accepted');
+      } else {
+        setActiveTaskId(result.taskId);
+        setInput('');
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+      setActiveTaskId(null);
+      setTaskState('idle');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleStop() {
+    setError(null);
+    try {
+      await window.dive.stopTask();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  async function handleConfirm(requestId: string, allow: boolean) {
+    setConfirming((previous) => ({ ...previous, [requestId]: true }));
+    setError(null);
+    try {
+      await window.dive.confirm(requestId, allow);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setConfirming((previous) => {
+        const next = { ...previous };
+        delete next[requestId];
+        return next;
+      });
+    }
+  }
+
+  const latestFrameUrl = latestFramePath ? frameUrls[latestFramePath] : undefined;
+
+  return (
+    <div className="app-shell">
+      <header className="topbar">
+        <div className="brand">
+          <div className="brand-mark">↗</div>
+          <div>
+            <div className="brand-title">iCode Dive</div>
+            <div className="brand-subtitle">computer-use runtime</div>
+          </div>
+        </div>
+        <div className="topbar-right">
+          <span className={`status-pill state-${taskState}`}>{taskState}</span>
+          <span className={`sidecar-pill ${sidecarAlive ? 'alive' : 'dead'}`}>
+            <span className="dot" />
+            {sidecarMessage}
+          </span>
+        </div>
+      </header>
+
+      <main className="main-grid">
+        <section className="left-column">
+          <form className="command-card" onSubmit={handleSubmit}>
+            <div className="command-row">
+              <input
+                className="command-input"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="Tell iCode Dive what to do on your desktop…"
+                disabled={!sidecarAlive || isRunning}
+                autoFocus
+              />
+              <button
+                className="primary-button"
+                type="submit"
+                disabled={!sidecarAlive || isRunning || submitting || !input.trim()}
+              >
+                {submitting ? 'Sending…' : 'Run'}
+              </button>
+              <button
+                className="stop-button"
+                type="button"
+                onClick={handleStop}
+                disabled={!sidecarAlive || !isRunning}
+              >
+                Stop
+              </button>
+            </div>
+            <div className="command-meta">
+              {config ? (
+                <>
+                  <span>model: {config.model}</span>
+                  <span>mode: {config.mode}</span>
+                  <span>policy: {config.policy ?? 'review'}</span>
+                  <span>bridge: {config.bridge ?? 'auto'}</span>
+                </>
+              ) : (
+                <span>waiting for sidecar config…</span>
+              )}
+            </div>
+            {error && <div className="error-banner">{error}</div>}
+            {!sidecarAlive && (
+              <div className="error-banner">
+                {sidecarMessage}. Ensure the sidecar binary exists at sidecar/bin/icode-dive-sidecar.exe.
+              </div>
+            )}
+          </form>
+
+          {pendingApprovals.length > 0 && (
+            <section className="approval-stack">
+              {pendingApprovals.map((approval) => (
+                <div className="approval-card" key={approval.requestId}>
+                  <div className="approval-header">
+                    <span className="approval-badge">Review required</span>
+                    <span className="ev-tool-name">{approval.name}</span>
+                  </div>
+                  {approval.reason && <div className="approval-reason">{approval.reason}</div>}
+                  <pre className="approval-input">{JSON.stringify(approval.input ?? {}, null, 2)}</pre>
+                  <div className="approval-actions">
+                    <button
+                      className="primary-button"
+                      disabled={Boolean(confirming[approval.requestId ?? ''])}
+                      onClick={() => approval.requestId && handleConfirm(approval.requestId, true)}
+                    >
+                      Allow
+                    </button>
+                    <button
+                      className="stop-button"
+                      disabled={Boolean(confirming[approval.requestId ?? ''])}
+                      onClick={() => approval.requestId && handleConfirm(approval.requestId, false)}
+                    >
+                      Deny
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </section>
+          )}
+
+          <section className="panel timeline-panel">
+            <div className="panel-header">
+              <span>Timeline</span>
+              <span className="panel-count">{timeline.length} events</span>
+            </div>
+            <div className="timeline">
+              {timeline.length === 0 && (
+                <div className="empty-state">
+                  Submit a task to watch the harness plan, observe, act, and review.
+                </div>
+              )}
+              {timeline.map((entry) => (
+                <div className={`event-row event-${entry.event.type}`} key={entry.id}>
+                  <div className="event-time">{entry.time}</div>
+                  <div className="event-type">{entry.event.type}</div>
+                  <div className="event-body">
+                    <EventBody event={entry.event} />
+                  </div>
+                </div>
+              ))}
+              <div ref={timelineEndRef} />
+            </div>
+          </section>
+        </section>
+
+        <aside className="right-column">
+          <section className="panel preview-panel">
+            <div className="panel-header">
+              <span>Latest frame</span>
+              <span className="panel-count">
+                {frameMeta?.frameId ? `${frameMeta.frameId} · ${frameMeta.width ?? '?'}×${frameMeta.height ?? '?'}` : 'none'}
+              </span>
+            </div>
+            <div className="frame-preview">
+              {latestFrameUrl ? (
+                <img src={latestFrameUrl} alt="latest observation frame" />
+              ) : (
+                <div className="empty-state">
+                  {latestFramePath ? 'Loading frame…' : 'No observation frame yet.'}
+                </div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel plan-panel">
+            <div className="panel-header">
+              <span>Plan</span>
+              <span className="panel-count">{plan.length} steps</span>
+            </div>
+            {plan.length === 0 ? (
+              <div className="empty-state">The agent has not published a plan.</div>
+            ) : (
+              <ol className="plan-list">
+                {plan.map((item, index) => (
+                  <li key={`${index}-${item}`}>{item}</li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <section className="panel info-panel">
+            <div className="panel-header">
+              <span>Runtime</span>
+            </div>
+            <div className="info-grid">
+              <span>task</span>
+              <span className="ev-mono">{activeTaskId ?? '—'}</span>
+              <span>state</span>
+              <span className="ev-mono">{taskState}</span>
+              <span>sidecar</span>
+              <span className="ev-mono">{sidecarAlive ? 'online' : 'offline'}</span>
+              <span>version</span>
+              <span className="ev-mono">{config?.version ?? '—'}</span>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+  );
+}

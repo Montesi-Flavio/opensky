@@ -9,11 +9,12 @@ OpenSky is the open-source alternative: local-first, cross-platform and safe by 
 
 OpenSky started right after OpenAI Skydive's launch. We are building a
 computer-use runtime that turns a spoken or typed goal into completed desktop
-actions — on Linux, Windows and macOS, with local models, explicit permissions
-and an agent-native CLI/MCP interface.
+actions — on Windows first, with local models, explicit permissions and an
+agent-native CLI.
 
-**Status:** early development — design draft and first prototype in progress.
-There is no installable release yet.
+**Status:** early development — Phase 3A. The Go sidecar runtime, Windows
+desktop bridge, evaluation harness, and Electron UI shell are in place. There
+is no installable release yet.
 
 ## Why OpenSky?
 
@@ -21,50 +22,88 @@ Skydive proved one thing: people want to tell the computer what to do and watch
 it get done. OpenSky is an open-source attempt to make that idea practical.
 Our design targets:
 
-- **Local-first** — local models (Ollama / vLLM / LM Studio) are a primary path,
-  not an afterthought; cloud providers are opt-in.
-- **Cross-platform** — Linux (Wayland/X11), Windows and macOS, without Electron.
-- **Safe by default** — active-window capture, per-app permissions, dry-run,
-  confirmation for sends/deletes/payments, local audit log and a global stop.
-- **Agent-native** — CLI and MCP, so other agents can use the same runtime and
-  safety model.
-- **Measured, not hyped** — we will publish the test setup and raw results
-  behind every performance or success-rate claim.
+- **Local-first** — local models (Ollama / vLLM / LM Studio via an
+  OpenAI-compatible endpoint) are a primary path, not an afterthought; cloud
+  providers are opt-in.
+- **Cross-platform** — Windows first, then Linux and macOS.
+- **Safe by default** — active-window capture, change detection, dry-run,
+  review approval for side-effect actions, loop guards, local audit log and a
+  global stop.
+- **Agent-native** — CLI and a JSON-RPC sidecar that other clients can drive.
+- **Measured, not hyped** — we publish the test setup and raw results behind
+  every performance or success-rate claim.
 
-## What works today
+## Architecture
 
-Nothing yet. This repository currently contains the design draft.
-
-The first prototype will target:
-
-- [ ] active-window capture and input on Linux and Windows
-- [ ] a plan → validate → execute → verify loop
-- [ ] dry-run and a confirmation gate for sensitive actions
-- [ ] one local model provider (Ollama)
-- [ ] local audit log and `Esc` kill switch
-- [ ] CLI: `sky doctor`, `sky run --dry-run`, `sky stop`
-
-macOS, MCP and benchmark results follow once the prototype is reliable.
-
-## How it will work
+Electron is a pure UI shell. All logic lives in a single Go sidecar process.
 
 ```text
 Screen + voice/text
         │
         ▼
-Perception  ── active window → accessibility tree / OCR / vision model
-        │
+Electron UI shell  ── React renderer, timeline, frame preview, approvals, stop
+        │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
-Planner  ◄──►  Fast decider
-        │  one validated command per line
-        ▼
-Safety gate  ── policy → risk score → human confirmation
-        │
-        ▼
-Executor  ── accessibility API / native input events
-        │
-        ▼
-Fresh observation → verify → next step
+Go sidecar
+  ├─ harness loop        plan → tool call → policy gate → execute → observe
+  ├─ model client        mock + OpenAI-compatible streaming Chat Completions
+  ├─ tools               observe, observe_region, wait_for_change, plan, mark,
+  │                      click, type, press, scroll, drag, open_url, open_app,
+  │                      done, fail
+  ├─ policy & approvals  dry-run / review / auto, per-action limits, timeouts
+  ├─ desktop bridge      Windows GDI capture, DWM bounds, SendInput, DPI mapping
+  └─ run storage         per-run journal.jsonl and JPEG frame store
+```
+
+Each loop step observes the active window, compares a small thumbnail against
+the previous frame to detect change, keeps only the latest frame in model
+context, and reports every decision and action as a structured event.
+
+## What works today
+
+- **Go sidecar runtime** — plan/act/observe loop, structured events, tool
+  registry, review approvals with single-use request IDs, dry-run/auto modes,
+  action limits and rate limits, no-change/repeat-call/repeat-click loop
+  guards, context budget and compaction, per-run journals and frames.
+- **Windows desktop bridge** — active-window capture, Per-Monitor DPI aware
+  coordinate mapping, mouse/keyboard/scroll/drag input, URL/app launching.
+- **Model providers** — deterministic mock model and streaming
+  OpenAI-compatible client (text + latest frame as image input).
+- **Evaluation harness** — `dive-eval` plus a Win32 fixture app and 10 fixed
+  tasks covering clicks, typing, lists, scroll, drag, replace, guard and
+  failure paths.
+- **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
+  command bar, live timeline, latest-frame preview, plan panel, review
+  approval cards and stop button.
+
+Next: push-to-talk voice input, overlay/tray/settings/history, Windows
+installer packaging, and evaluation with local models.
+
+## Repository layout
+
+```text
+sidecar/     Go runtime, Windows bridge, tools, policy, eval and fixture app
+desktop/     Electron + React + TypeScript UI shell
+tests/tasks/ Fixed evaluation task definitions
+assets/      Logo and branding assets
+```
+
+## Development
+
+Requirements: Go 1.26+, Node.js 24+ (Windows or WSL2 for the Windows target).
+
+```bash
+# Sidecar tests and cross-build for Windows
+cd sidecar
+go test ./...
+GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar
+
+# Desktop shell
+cd ../desktop
+npm install
+npm run typecheck
+npm run build
+npm start
 ```
 
 ## Non-goals

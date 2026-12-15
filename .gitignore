@@ -1,3 +1,10 @@
 docs/
 prototype/
 assets/logo/preview.*
+
+sidecar/bin/
+desktop/node_modules/
+desktop/dist/
+desktop/out/
+desktop/release/
+*.exe
