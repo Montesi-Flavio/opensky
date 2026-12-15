@@ -54,6 +54,7 @@ type RunsClearResult struct {
 
 type activeTask struct {
 	id     string
+	runID  string
 	cancel context.CancelFunc
 }
 
@@ -236,7 +237,7 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	} else {
 		ctx, cancel = context.WithCancel(s.baseCtx)
 	}
-	active := &activeTask{id: taskID, cancel: cancel}
+	active := &activeTask{id: taskID, runID: runID, cancel: cancel}
 	s.active = active
 	s.wg.Add(1)
 
@@ -366,7 +367,15 @@ func (s *Service) GetRun(runID string) (RunGetResult, error) {
 }
 
 func (s *Service) ClearRuns() (RunsClearResult, error) {
-	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs")); err != nil {
+	// Hold the lock so a task cannot start or finish while history is cleared,
+	// and keep the directory of the run that is still in progress.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var keep []string
+	if s.active != nil {
+		keep = append(keep, s.active.runID)
+	}
+	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs"), keep...); err != nil {
 		return RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
 	}
 	return RunsClearResult{OK: true}, nil
