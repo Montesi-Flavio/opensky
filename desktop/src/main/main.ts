@@ -1419,15 +1419,6 @@ function registerIpc(): void {
       applyContentProtection(contentProtectionEnabled());
       const snapshot = settingsSnapshot();
       sendProgress('ready');
-      if (
-        onboardingWindow &&
-        !onboardingWindow.isDestroyed() &&
-        next.onboardingComplete
-      ) {
-        setTimeout(() => {
-          finishOnboarding();
-        }, 150);
-      }
       return snapshot;
     } catch (error) {
       sendProgress('error', error instanceof Error ? error.message : String(error));
@@ -1579,6 +1570,13 @@ function registerIpc(): void {
   ipcMain.on(IPC.BAR_FOCUS, () => showBarFocus());
   ipcMain.on(IPC.ONBOARDING_OPEN, () => {
     void openOnboardingFromSettings();
+  });
+  // The setup guide saves settings on several steps, and on a re-run those saves
+  // already carry onboardingComplete, so only its Finish button may close it.
+  ipcMain.on(IPC.ONBOARDING_FINISH, (event) => {
+    if (onboardingWindow && !onboardingWindow.isDestroyed() && event.sender === onboardingWindow.webContents) {
+      finishOnboarding();
+    }
   });
   ipcMain.handle(IPC.PREVIEW_START, async (event, text: unknown) => {
     if (typeof text !== 'string' || !text.trim()) {

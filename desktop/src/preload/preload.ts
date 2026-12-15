@@ -50,6 +50,7 @@ const api: DiveApi = {
   saveSettings: (settings: AppSettings, secret?: SaveSecretUpdate) =>
     ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings, secret) as Promise<SettingsSnapshot>,
   openOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_OPEN),
+  finishOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_FINISH),
   listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
   getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
   clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,

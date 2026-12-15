@@ -587,7 +587,7 @@ export default function OnboardingApp() {
     void voiceRef.current?.cancel();
     try {
       await applySettings({ ...form, onboardingComplete: true });
-      // Main closes the onboarding window once the save response is sent.
+      window.dive.finishOnboarding();
     } catch {
       setFinishing(false);
     }

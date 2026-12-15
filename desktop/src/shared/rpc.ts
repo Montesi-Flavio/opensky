@@ -218,6 +218,7 @@ export interface DiveApi {
   getSettings(): Promise<SettingsSnapshot>;
   saveSettings(settings: AppSettings, secret?: SaveSecretUpdate): Promise<SettingsSnapshot>;
   openOnboarding(): void;
+  finishOnboarding(): void;
   listRuns(limit?: number): Promise<RunListResult>;
   getRun(runId: string): Promise<RunGetResult>;
   clearRuns(): Promise<RunsClearResult>;
