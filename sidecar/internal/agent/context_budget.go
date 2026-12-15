@@ -13,6 +13,10 @@ const (
 	DefaultKeepRecentUnits    = 3
 	ImageTokenCost            = 1500
 	defaultCompactionMaxLines = 40
+
+	// compactedHistoryPrefix starts the user message that holds a summary of
+	// compacted tool rounds.
+	compactedHistoryPrefix = "[Compacted history:"
 )
 
 type ContextConfig struct {
@@ -181,7 +185,9 @@ func projectContext(messages []model.Message, cfg ContextConfig) (out []model.Me
 func summarizeUnits(units []messageUnit) string {
 	var lines []string
 	lastFailure := ""
+	rounds := 0
 	for _, unit := range units {
+		unitRounds := 1
 		results := make(map[string]model.ContentPart)
 		calls := make(map[string]bool)
 		for _, msg := range unit.messages {
@@ -220,7 +226,18 @@ func summarizeUnits(units []messageUnit) string {
 					}
 					lines = append(lines, line)
 				case "text":
-					if msg.Role == model.RoleAssistant && strings.TrimSpace(part.Text) != "" {
+					if msg.Role == model.RoleUser && strings.HasPrefix(part.Text, compactedHistoryPrefix) {
+						// A summary from an earlier compaction: carry its lines
+						// forward so failure evidence is not lost on the next pass.
+						carried, carriedRounds := parseCompactedSummary(part.Text)
+						unitRounds = carriedRounds
+						for _, line := range carried {
+							lines = append(lines, line)
+							if strings.Contains(line, " FAILED: ") {
+								lastFailure = line
+							}
+						}
+					} else if msg.Role == model.RoleAssistant && strings.TrimSpace(part.Text) != "" {
 						lines = append(lines, "- assistant: "+truncateRunesText(oneLine(part.Text), 120))
 					}
 				case "tool_result":
@@ -235,6 +252,7 @@ func summarizeUnits(units []messageUnit) string {
 				}
 			}
 		}
+		rounds += unitRounds
 	}
 	if len(lines) == 0 {
 		return ""
@@ -254,7 +272,25 @@ func summarizeUnits(units []messageUnit) string {
 			lines = append(lines, lastFailure)
 		}
 	}
-	return fmt.Sprintf("[Compacted history: %d earlier tool rounds]\n%s", len(units), strings.Join(lines, "\n"))
+	return fmt.Sprintf("%s %d earlier tool rounds]\n%s", compactedHistoryPrefix, rounds, strings.Join(lines, "\n"))
+}
+
+// parseCompactedSummary returns the lines and the number of tool rounds covered
+// by a summary written by summarizeUnits. A summary without a readable round
+// count (such as the "messages omitted" fallback) counts as one round.
+func parseCompactedSummary(text string) (lines []string, rounds int) {
+	header, body, _ := strings.Cut(text, "\n")
+	rounds = 1
+	var n int
+	if _, err := fmt.Sscanf(header, compactedHistoryPrefix+" %d earlier tool rounds]", &n); err == nil && n > 0 {
+		rounds = n
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if strings.TrimSpace(line) != "" {
+			lines = append(lines, line)
+		}
+	}
+	return lines, rounds
 }
 
 func trimMessagesToBudget(messages []model.Message, maxTokens int) ([]model.Message, bool) {
@@ -274,7 +310,7 @@ func trimMessagesToBudget(messages []model.Message, maxTokens int) ([]model.Mess
 				part := &candidate[i].Parts[j]
 				switch part.Type {
 				case "text":
-					if strings.HasPrefix(part.Text, "[Compacted history:") {
+					if strings.HasPrefix(part.Text, compactedHistoryPrefix) {
 						continue // keep the compaction summary intact
 					}
 					if text, changed := truncateRunes(part.Text, limit); changed {
