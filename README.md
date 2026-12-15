@@ -4,9 +4,7 @@
 </h1>
 
 <p align="center">
-  <strong>Open-source, local-first computer-use runtime for Windows.</strong><br/>
-  Turn a spoken or typed goal into desktop actions you can watch, approve, and audit —
-  with local or cloud models, and your own controls out of the model's view.
+  <strong>Open-source alternative to OpenAI Skydive: local-first, cross-platform computer-use runtime (early development).</strong>
 </p>
 
 <p align="center">
@@ -19,7 +17,6 @@
 
 <p align="center">
   <a href="https://icodehq.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
-  <a href="#how-it-compares"><strong>How it compares</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
   <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Build &amp; install</strong></a> &nbsp;·&nbsp;
@@ -27,7 +24,7 @@
 </p>
 
 <p align="center">
-  <sub>Formerly OpenSky · open-source, local-first computer-use runtime for Windows.</sub>
+  <sub>Formerly OpenSky</sub>
 </p>
 
 <p align="center">
@@ -57,26 +54,6 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Windows-first, cross-platform core.** The Windows desktop bridge is native (GDI capture, DWM bounds, `SendInput`, Per-Monitor DPI mapping). The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
 - **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are read from environment variables and never exposed through RPC or logs.
-
-## How it compares
-
-Public information as of **December 16, 2026**; check each project for current details.
-
-| Project | Source / license | Platforms | Models & data path | Control & safety |
-|---|---|---|---|---|
-| **OpenAI Skydive** | Closed source | macOS in the ChatGPT desktop app; Windows planned | Cloud-only GPT-6.1 Terra; streams live desktop video and raw audio tokens to the model | Move the mouse to take over; double-`Esc`, on-screen button or shortcut stop; brief review before some actions; usage via ChatGPT Pro / Business Premium plans |
-| **iCode Dive** | Apache-2.0 | Windows x64 desktop app and NSIS installer; Linux/macOS sidecar builds tested in CI, native bridges planned | Any OpenAI-compatible or Anthropic-compatible endpoint, local or cloud, plus mock; screenshot-per-step active-window capture, latest frame in context | Dry-run / review / auto policies; Confirm Pill and Dive Bar approvals; target Overlay; dry-run preview and replay; loop guards; local audit logs; app UI content protection |
-| **Agent S** | Apache-2.0 | macOS, Windows and Linux (framework and desktop installers) | Ollama, OpenRouter and cloud endpoints; vision/screen-driven agent framework with local VM sandbox options | Action approvals in "This Mac" mode; sandboxed local Linux VM option; research-oriented benchmark work |
-| **UI-TARS Desktop** | Apache-2.0 | Windows, macOS and browser | Open-weight UI-TARS / Seed vision-language models; local and remote computer operators plus SDK | Vision-driven GUI agent and browser operator; repository is a public read-only archive since November 2026 |
-| **Cua** | MIT core; some components FSL-1.1-MIT | Windows, macOS and Linux drivers; local VMs and containers | Bring your own agent and model; drivers, SDKs, CLI/MCP and sandbox runtime | Sandbox-first isolation, Spaces VMs, evaluation and trajectory tooling; not a turnkey assistant |
-
-**Where Skydive is ahead.** Skydive's continuous live video and audio-token streaming to GPT-6.1 Terra is a genuinely faster interaction model: OpenAI reports 17× faster response on Default, 26× on Fastest, and OSWorld 2.1 task times around 2 minutes versus 11 minutes for its previous computer-use stack. iCode Dive currently observes one active-window screenshot per step, has not published an OSWorld 2.1 score, and is Windows-first while Linux and macOS native bridges are still pending.
-
-**Where iCode Dive differs.** Skydive is closed-source, macOS-first, cloud-only, plan-gated and streams the whole desktop to ChatGPT. iCode Dive is Apache-2.0, Windows-first today, points at local models as easily as cloud endpoints, captures only the active window, and puts explicit approvals, target overlays, dry-run preview/replay and local audit logs at the center of the experience.
-
-Other open-source options worth knowing: [Open Interpreter](https://github.com/OpenInterpreter/open-interpreter) (AGPL-3.0, code-execution and GUI hybrid) and accessibility-tree-first Windows agents such as [Windows-Use](https://github.com/Jeomon/Windows-Use) (MIT, UI Automation based) take different trade-offs from iCode Dive's screenshot-based, policy-first runtime.
-
-<sub>Comparison sources: [OpenAI — Meet Skydive](https://openai.com/index/meet-skydive/) · [Agent S](https://github.com/simular-ai/agent-s) · [UI-TARS Desktop](https://github.com/bytedance/UI-TARS-desktop) · [Cua](https://github.com/trycua/cua). Figures are vendor-reported; no benchmark claim is ours until it is measured and published.</sub>
 
 ## Product tour
 

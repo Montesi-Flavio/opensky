@@ -847,7 +847,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">Phase</span>
-                  <span>Phase 3C · pre-1.0</span>
+                  <span>Phase 3C · UI-3</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Repository</span>
@@ -873,8 +873,8 @@ export default function SettingsView({
                 </div>
               </div>
               <div className="settings-field-hint">
-                Open-source, local-first computer-use runtime for Windows. Secrets stay in
-                environment variables; settings are stored in userData/settings.json.
+                Local-first, cross-platform computer-use runtime. Secrets stay in environment
+                variables; settings are stored in userData/settings.json.
               </div>
             </section>
           </div>
