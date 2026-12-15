@@ -83,5 +83,4 @@ Fresh observation → verify → next step
 
 ## License
 
-Intended license: Apache-2.0. A `LICENSE` file will be added before any code is
-published.
+Apache-2.0. See [LICENSE](LICENSE).
