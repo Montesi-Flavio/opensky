@@ -100,6 +100,9 @@ func cloneAction(action Action) Action {
 	if action.Keys != nil {
 		action.Keys = append([]string(nil), action.Keys...)
 	}
+	if action.Args != nil {
+		action.Args = append([]string(nil), action.Args...)
+	}
 	return action
 }
 

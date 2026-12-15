@@ -29,10 +29,16 @@ func newPolicyTestLoop(
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
+		tools.PlanTool{},
+		tools.MarkTool{},
 		tools.ClickTool{},
 		tools.TypeTool{},
 		tools.PressTool{},
 		tools.ScrollTool{},
+		tools.DragTool{},
+		tools.ObserveRegionTool{},
+		tools.OpenURLTool{},
+		tools.OpenAppTool{},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)

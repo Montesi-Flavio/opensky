@@ -23,10 +23,16 @@ func newTestLoop(t *testing.T, m model.Model, bridge desktop.Bridge, journal sto
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
+		tools.PlanTool{},
+		tools.MarkTool{},
 		tools.ClickTool{},
 		tools.TypeTool{},
 		tools.PressTool{},
 		tools.ScrollTool{},
+		tools.DragTool{},
+		tools.ObserveRegionTool{},
+		tools.OpenURLTool{},
+		tools.OpenAppTool{},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)
@@ -269,8 +275,8 @@ func TestLoopToolFailureContinuesToModel(t *testing.T) {
 	if len(requests) != 2 {
 		t.Fatalf("model received %d requests, want 2", len(requests))
 	}
-	if len(requests[0].Tools) != 8 {
-		t.Fatalf("first request had %d tools, want 8", len(requests[0].Tools))
+	if len(requests[0].Tools) != 14 {
+		t.Fatalf("first request had %d tools, want 14", len(requests[0].Tools))
 	}
 	secondMessages := requests[1].Messages
 	if len(secondMessages) != 3 {

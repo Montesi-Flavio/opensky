@@ -295,6 +295,28 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				result.Error = "event emission failed: " + err.Error()
 				return result
 			}
+			if toolResult.PlanItems != nil {
+				items := append([]string(nil), toolResult.PlanItems...)
+				if err := emit(Event{Type: EventPlanUpdated, Items: items}); err != nil {
+					result.FinishReason = FinishError
+					result.Error = "event emission failed: " + err.Error()
+					return result
+				}
+			}
+			if toolResult.Mark != nil {
+				mark := toolResult.Mark
+				if err := emit(Event{
+					Type:    EventMark,
+					FrameID: mark.FrameID,
+					X:       mark.X,
+					Y:       mark.Y,
+					Label:   mark.Label,
+				}); err != nil {
+					result.FinishReason = FinishError
+					result.Error = "event emission failed: " + err.Error()
+					return result
+				}
+			}
 			if signal := guard.recordOutcome(call, toolResult); signal != nil {
 				return l.finishGuard(emit, result, signal)
 			}

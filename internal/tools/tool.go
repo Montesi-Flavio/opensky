@@ -24,6 +24,8 @@ type ToolResult struct {
 	Window       *desktop.WindowInfo
 	Changed      *bool
 	ChangeRatio  float64
+	PlanItems    []string
+	Mark         *MarkSpec
 	Terminal     bool
 	FinishReason string
 	Summary      string

@@ -1,0 +1,10 @@
+{
+  "id": "counter-1",
+  "name": "Increment counter once",
+  "instruction": "In the fixture app, click the Increment button once, then call done with a short summary.",
+  "expect": {
+    "counter": 1,
+    "finish_reason": "done"
+  },
+  "max_iterations": 12
+}

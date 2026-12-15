@@ -6,7 +6,7 @@ const (
 	ThumbnailWidth         = 32
 	ThumbnailHeight        = 18
 	DefaultPixelThreshold  = 12
-	DefaultChangeThreshold = 0.01
+	DefaultChangeThreshold = 0.001
 )
 
 type Thumbnail struct {

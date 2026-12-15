@@ -21,7 +21,7 @@ func TestParseMode(t *testing.T) {
 }
 
 func TestIsSideEffect(t *testing.T) {
-	for _, name := range []string{"observe", "wait_for_change", "mark", "plan", "done", "fail", "ask_user"} {
+	for _, name := range []string{"observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user"} {
 		if IsSideEffect(name) {
 			t.Errorf("tool %q should be read-only", name)
 		}

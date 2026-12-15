@@ -14,6 +14,7 @@ type RunState struct {
 	frame  *desktop.Frame
 	thumb  *desktop.Thumbnail
 	diff   *desktop.DiffResult
+	plan   []string
 }
 
 func NewRunState() *RunState {
@@ -108,4 +109,22 @@ func (s *RunState) LastDiff() *desktop.DiffResult {
 	copied := *s.diff
 	copied.DirtyRects = append([]desktop.DirtyRect(nil), s.diff.DirtyRects...)
 	return &copied
+}
+
+func (s *RunState) SetPlan(items []string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plan = append([]string(nil), items...)
+}
+
+func (s *RunState) Plan() []string {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.plan...)
 }

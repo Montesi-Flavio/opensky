@@ -12,9 +12,9 @@ import (
 )
 
 const (
-	DefaultNoChangeThreshold    = 3
-	DefaultRepeatCallThreshold  = 3
-	DefaultRepeatClickThreshold = 3
+	DefaultNoChangeThreshold    = 4
+	DefaultRepeatCallThreshold  = 4
+	DefaultRepeatClickThreshold = 4
 )
 
 type GuardConfig struct {

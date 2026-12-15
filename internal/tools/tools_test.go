@@ -174,14 +174,24 @@ func TestRegistryDefinitionsOrderAndLookup(t *testing.T) {
 	registry := NewRegistry(
 		ObserveTool{},
 		WaitForChangeTool{},
+		PlanTool{},
+		MarkTool{},
 		ClickTool{},
 		TypeTool{},
 		PressTool{},
 		ScrollTool{},
+		DragTool{},
+		ObserveRegionTool{},
+		OpenURLTool{},
+		OpenAppTool{},
 		DoneTool{},
 		FailTool{},
 	)
-	wantNames := []string{"observe", "wait_for_change", "click", "type", "press", "scroll", "done", "fail"}
+	wantNames := []string{
+		"observe", "wait_for_change", "plan", "mark", "click", "type",
+		"press", "scroll", "drag", "observe_region", "open_url", "open_app",
+		"done", "fail",
+	}
 	names := registry.Names()
 	if len(names) != len(wantNames) {
 		t.Fatalf("unexpected names: %v", names)

@@ -1,0 +1,10 @@
+{
+  "id": "toggle-option",
+  "name": "Enable option checkbox",
+  "instruction": "In the fixture app, click the Enable option checkbox so it becomes checked, then call done with a short summary.",
+  "expect": {
+    "option": true,
+    "finish_reason": "done"
+  },
+  "max_iterations": 12
+}

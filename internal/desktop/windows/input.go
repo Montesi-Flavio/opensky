@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -44,8 +46,10 @@ const (
 )
 
 var (
+	shell32              = syscall.NewLazyDLL("shell32.dll")
 	procSendInput        = user32.NewProc("SendInput")
 	procGetSystemMetrics = user32.NewProc("GetSystemMetrics")
+	procShellExecuteW    = shell32.NewProc("ShellExecuteW")
 )
 
 // Win64 INPUT layout: DWORD type + padding + union (32 bytes) = 40 bytes.
@@ -103,6 +107,21 @@ func executeAction(ctx context.Context, action desktop.Action) (desktop.ActionRe
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "scroll executed"}, nil
+	case "drag":
+		if err := dragAt(ctx, hwnd, action); err != nil {
+			return desktop.ActionResult{}, err
+		}
+		return desktop.ActionResult{OK: true, Message: "drag executed"}, nil
+	case "open_url":
+		if err := shellOpen(action.Text, nil); err != nil {
+			return desktop.ActionResult{}, err
+		}
+		return desktop.ActionResult{OK: true, Message: "url opened"}, nil
+	case "open_app":
+		if err := shellOpen(action.Text, action.Args); err != nil {
+			return desktop.ActionResult{}, err
+		}
+		return desktop.ActionResult{OK: true, Message: "application opened"}, nil
 	default:
 		return desktop.ActionResult{}, fmt.Errorf("desktop: unsupported action type %q", action.Type)
 	}
@@ -345,6 +364,159 @@ func scrollAt(hwnd uintptr, action desktop.Action) error {
 	return sendInputs([]input{
 		mouseEventInput(0, 0, uint32(delta), flag),
 	})
+}
+
+func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
+	startX, startY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
+	if err != nil {
+		return err
+	}
+	endX, endY, err := absolutePointForWindow(hwnd, action.ToNormX, action.ToNormY)
+	if err != nil {
+		return err
+	}
+	button := strings.ToLower(strings.TrimSpace(action.Button))
+	if button == "" {
+		button = "left"
+	}
+	downFlag, upFlag, err := mouseButtonFlags(button)
+	if err != nil {
+		return err
+	}
+	duration := action.DurationMs
+	if duration == 0 {
+		duration = 400
+	}
+	if duration < 50 || duration > 5000 {
+		return fmt.Errorf("desktop: invalid drag duration %d", action.DurationMs)
+	}
+	steps := duration / 30
+	if steps < 8 {
+		steps = 8
+	}
+	if steps > 40 {
+		steps = 40
+	}
+	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(steps)
+	moveTo := func(x, y int) input {
+		return mouseEventInput(int32(x), int32(y), 0, mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk)
+	}
+
+	if err := sendInputs([]input{moveTo(startX, startY)}); err != nil {
+		return err
+	}
+	if err := sendInputs([]input{mouseEventInput(0, 0, 0, downFlag)}); err != nil {
+		return err
+	}
+	buttonDown := true
+	defer func() {
+		if buttonDown {
+			_ = sendInputs([]input{mouseEventInput(0, 0, 0, upFlag)})
+		}
+	}()
+
+	for i := 1; i <= steps; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fraction := float64(i) / float64(steps)
+		x := startX + int(math.Round(float64(endX-startX)*fraction))
+		y := startY + int(math.Round(float64(endY-startY)*fraction))
+		if err := sendInputs([]input{moveTo(x, y)}); err != nil {
+			return err
+		}
+		if i < steps && stepDelay > 0 {
+			timer := time.NewTimer(stepDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+
+	if err := sendInputs([]input{mouseEventInput(0, 0, 0, upFlag)}); err != nil {
+		return err
+	}
+	buttonDown = false
+	return nil
+}
+
+func shellOpen(file string, args []string) error {
+	if strings.TrimSpace(file) == "" {
+		return errors.New("desktop: shell open path is empty")
+	}
+	operation, err := syscall.UTF16PtrFromString("open")
+	if err != nil {
+		return err
+	}
+	filePtr, err := syscall.UTF16PtrFromString(file)
+	if err != nil {
+		return err
+	}
+	var paramsPtr *uint16
+	if len(args) > 0 {
+		quoted := make([]string, len(args))
+		for i, arg := range args {
+			quoted[i] = quoteWindowsArg(arg)
+		}
+		paramsPtr, err = syscall.UTF16PtrFromString(strings.Join(quoted, " "))
+		if err != nil {
+			return err
+		}
+	}
+	var paramsRaw uintptr
+	if paramsPtr != nil {
+		paramsRaw = uintptr(unsafe.Pointer(paramsPtr))
+	}
+	result, _, callErr := procShellExecuteW.Call(
+		0,
+		uintptr(unsafe.Pointer(operation)),
+		uintptr(unsafe.Pointer(filePtr)),
+		paramsRaw,
+		0,
+		1, // SW_SHOWNORMAL
+	)
+	runtime.KeepAlive(operation)
+	runtime.KeepAlive(filePtr)
+	runtime.KeepAlive(paramsPtr)
+	if result <= 32 {
+		if callErr != nil && callErr != syscall.Errno(0) {
+			return fmt.Errorf("desktop: ShellExecuteW: %w", callErr)
+		}
+		return fmt.Errorf("desktop: ShellExecuteW failed with code %d", result)
+	}
+	return nil
+}
+
+func quoteWindowsArg(arg string) string {
+	if arg == "" {
+		return `""`
+	}
+	if !strings.ContainsAny(arg, " \t\n\v\"") {
+		return arg
+	}
+	var b strings.Builder
+	b.WriteByte('"')
+	backslashes := 0
+	for _, r := range arg {
+		if r == '\\' {
+			backslashes++
+			continue
+		}
+		if r == '"' {
+			b.WriteString(strings.Repeat("\\", backslashes*2+1))
+			b.WriteByte('"')
+		} else {
+			b.WriteString(strings.Repeat("\\", backslashes))
+			b.WriteRune(r)
+		}
+		backslashes = 0
+	}
+	b.WriteString(strings.Repeat("\\", backslashes*2))
+	b.WriteByte('"')
+	return b.String()
 }
 
 func mouseEventInput(dx, dy int32, mouseData, flags uint32) input {

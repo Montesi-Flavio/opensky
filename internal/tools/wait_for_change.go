@@ -13,7 +13,7 @@ const (
 	defaultWaitTimeoutMs = 3000
 	minWaitTimeoutMs     = 100
 	maxWaitTimeoutMs     = 30000
-	defaultWaitThreshold = 0.01
+	defaultWaitThreshold = 0.001
 	minWaitThreshold     = 0.001
 	maxWaitThreshold     = 0.2
 	waitPollInterval     = 250 * time.Millisecond

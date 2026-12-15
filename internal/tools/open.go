@@ -1,0 +1,149 @@
+package tools
+
+import (
+	"context"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/icodehq/icode-dive/internal/desktop"
+	"github.com/icodehq/icode-dive/internal/model"
+)
+
+const maxOpenAppArgs = 10
+
+type OpenURLTool struct{}
+
+type openURLInput struct {
+	URL string `json:"url"`
+}
+
+func (OpenURLTool) Name() string {
+	return "open_url"
+}
+
+func (OpenURLTool) Description() string {
+	return "Open an http or https URL in the default browser."
+}
+
+func (OpenURLTool) InputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"url": map[string]any{"type": "string"},
+		},
+		"required":             []string{"url"},
+		"additionalProperties": false,
+	}
+}
+
+func (OpenURLTool) Idempotent() bool {
+	return false
+}
+
+func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) ToolResult {
+	var in openURLInput
+	if err := decodeInput(call, &in); err != nil {
+		return ToolResult{OK: false, Error: err.Error()}
+	}
+	rawURL := strings.TrimSpace(in.URL)
+	if rawURL == "" {
+		return ToolResult{OK: false, Error: "url is required"}
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" {
+		return ToolResult{OK: false, Error: "invalid url"}
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return ToolResult{OK: false, Error: "only http and https URLs are allowed"}
+	}
+	description := fmt.Sprintf("Opened URL %s.", rawURL)
+	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+		Type: "open_url",
+		Text: rawURL,
+	}, description, openActionSettle(env))
+}
+
+type OpenAppTool struct{}
+
+type openAppInput struct {
+	Path string   `json:"path"`
+	Args []string `json:"args"`
+}
+
+func (OpenAppTool) Name() string {
+	return "open_app"
+}
+
+func (OpenAppTool) Description() string {
+	return "Open an existing executable by absolute path."
+}
+
+func (OpenAppTool) InputSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"path": map[string]any{"type": "string"},
+			"args": map[string]any{
+				"type":     "array",
+				"maxItems": maxOpenAppArgs,
+				"items":    map[string]any{"type": "string"},
+			},
+		},
+		"required":             []string{"path"},
+		"additionalProperties": false,
+	}
+}
+
+func (OpenAppTool) Idempotent() bool {
+	return false
+}
+
+func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) ToolResult {
+	var in openAppInput
+	if err := decodeInput(call, &in); err != nil {
+		return ToolResult{OK: false, Error: err.Error()}
+	}
+	rawPath := strings.TrimSpace(in.Path)
+	if rawPath == "" {
+		return ToolResult{OK: false, Error: "path is required"}
+	}
+	if !filepath.IsAbs(rawPath) {
+		return ToolResult{OK: false, Error: "path must be absolute"}
+	}
+	if !strings.EqualFold(filepath.Ext(rawPath), ".exe") {
+		return ToolResult{OK: false, Error: "only .exe files are allowed"}
+	}
+	info, err := os.Stat(rawPath)
+	if err != nil {
+		return ToolResult{OK: false, Error: fmt.Sprintf("path is not accessible: %v", err)}
+	}
+	if info.IsDir() {
+		return ToolResult{OK: false, Error: "path must be an executable file"}
+	}
+	if len(in.Args) > maxOpenAppArgs {
+		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
+	}
+	args := append([]string(nil), in.Args...)
+	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
+	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+		Type: "open_app",
+		Text: rawPath,
+		Args: args,
+	}, description, openActionSettle(env))
+}
+
+func openActionSettle(env ToolEnv) time.Duration {
+	if env.SettleDelay <= 0 {
+		return 0
+	}
+	settle := 800 * time.Millisecond
+	if env.SettleDelay > settle {
+		settle = env.SettleDelay
+	}
+	return settle
+}

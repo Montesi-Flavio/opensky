@@ -12,6 +12,8 @@ const (
 	EventApprovalResolved = "approval_resolved"
 	EventGuard            = "guard"
 	EventContextCompacted = "context_compacted"
+	EventPlanUpdated      = "plan_updated"
+	EventMark             = "mark"
 )
 
 // Event is the flattened Phase 0A event envelope. Fields are omitted when not
@@ -42,4 +44,8 @@ type Event struct {
 	Summary         string          `json:"summary,omitempty"`
 	DroppedMessages int             `json:"droppedMessages,omitempty"`
 	EstimatedTokens int             `json:"estimatedTokens,omitempty"`
+	Items           []string        `json:"items,omitempty"`
+	X               int             `json:"x,omitempty"`
+	Y               int             `json:"y,omitempty"`
+	Label           string          `json:"label,omitempty"`
 }

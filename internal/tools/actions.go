@@ -79,6 +79,16 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 }
 
 func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, actionDescription string) ToolResult {
+	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay)
+}
+
+func executeAndObserveWithDelay(
+	ctx context.Context,
+	env ToolEnv,
+	action desktop.Action,
+	actionDescription string,
+	settle time.Duration,
+) ToolResult {
 	if err := ctx.Err(); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
@@ -100,8 +110,8 @@ func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, 
 		return ToolResult{OK: false, Error: message}
 	}
 
-	if env.SettleDelay > 0 {
-		if err := sleepContext(ctx, env.SettleDelay); err != nil {
+	if settle > 0 {
+		if err := sleepContext(ctx, settle); err != nil {
 			return ToolResult{
 				OK:     true,
 				Text:   fmt.Sprintf("%s Action executed, but post-action observation was canceled.", actionDescription),

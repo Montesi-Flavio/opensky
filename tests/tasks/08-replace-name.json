@@ -1,0 +1,10 @@
+{
+  "id": "replace-name",
+  "name": "Replace Name field text",
+  "instruction": "In the fixture app, type Bob into the Name field, then select all text in the Name field and replace it with Alice, then call done with a short summary.",
+  "expect": {
+    "name": "Alice",
+    "finish_reason": "done"
+  },
+  "max_iterations": 20
+}

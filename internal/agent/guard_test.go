@@ -18,15 +18,14 @@ import (
 func TestRunGuardRepeatedObserve(t *testing.T) {
 	guard := newRunGuard(DefaultGuardConfig())
 	call := model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}
-	if sig := guard.checkBeforeCall(call); sig != nil {
-		t.Fatalf("first call guard = %+v", sig)
-	}
-	if sig := guard.checkBeforeCall(call); sig != nil {
-		t.Fatalf("second call guard = %+v", sig)
+	for i := 0; i < 3; i++ {
+		if sig := guard.checkBeforeCall(call); sig != nil {
+			t.Fatalf("call %d guard = %+v, want nil (three calls allowed)", i+1, sig)
+		}
 	}
 	sig := guard.checkBeforeCall(call)
 	if sig == nil || sig.Reason != "repeated_call" {
-		t.Fatalf("third call guard = %+v, want repeated_call", sig)
+		t.Fatalf("fourth call guard = %+v, want repeated_call", sig)
 	}
 }
 
@@ -36,15 +35,16 @@ func TestRunGuardRepeatedClickCoordinates(t *testing.T) {
 		`{"x":100,"y":200,"button":"left"}`,
 		`{"x":100,"y":200,"button":"right"}`,
 		`{"y":200,"x":100,"button":"middle"}`,
+		`{"x":100,"y":200,"button":"left","count":2}`,
 	}
-	for i, input := range inputs[:2] {
-		if sig := guard.checkBeforeCall(model.ToolCall{Name: "click", Input: json.RawMessage(input)}); sig != nil {
-			t.Fatalf("call %d guard = %+v", i, sig)
+	for i := 0; i < 3; i++ {
+		if sig := guard.checkBeforeCall(model.ToolCall{Name: "click", Input: json.RawMessage(inputs[i])}); sig != nil {
+			t.Fatalf("call %d guard = %+v, want nil (three clicks allowed)", i+1, sig)
 		}
 	}
-	sig := guard.checkBeforeCall(model.ToolCall{Name: "click", Input: json.RawMessage(inputs[2])})
+	sig := guard.checkBeforeCall(model.ToolCall{Name: "click", Input: json.RawMessage(inputs[3])})
 	if sig == nil || sig.Reason != "repeated_click" {
-		t.Fatalf("third click guard = %+v, want repeated_click", sig)
+		t.Fatalf("fourth click guard = %+v, want repeated_click", sig)
 	}
 }
 
@@ -53,37 +53,37 @@ func TestRunGuardNoChangeAndReset(t *testing.T) {
 	call := model.ToolCall{Name: "click", Input: json.RawMessage(`{"x":10,"y":10}`)}
 	no := false
 	yes := true
-	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
-		t.Fatalf("first no-change guard = %+v", sig)
-	}
-	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
-		t.Fatalf("second no-change guard = %+v", sig)
+	for i := 0; i < 2; i++ {
+		if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
+			t.Fatalf("no-change guard %d = %+v", i+1, sig)
+		}
 	}
 	// A visible change resets the counter.
 	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &yes}); sig != nil {
 		t.Fatalf("change guard = %+v", sig)
 	}
-	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
-		t.Fatalf("after reset guard = %+v", sig)
-	}
-	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
-		t.Fatalf("after reset guard 2 = %+v", sig)
+	for i := 0; i < 3; i++ {
+		if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
+			t.Fatalf("after reset guard %d = %+v", i+1, sig)
+		}
 	}
 	sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no})
 	if sig == nil || sig.Reason != "no_change" {
-		t.Fatalf("third no-change guard = %+v, want no_change", sig)
+		t.Fatalf("fourth no-change guard = %+v, want no_change", sig)
 	}
 
 	// A read-only observation that changed also resets the counter.
 	guard = newRunGuard(DefaultGuardConfig())
-	for i := 0; i < 2; i++ {
+	for i := 0; i < 3; i++ {
 		guard.recordOutcome(call, tools.ToolResult{Changed: &no})
 	}
 	if sig := guard.recordOutcome(model.ToolCall{Name: "observe"}, tools.ToolResult{Changed: &yes}); sig != nil {
 		t.Fatalf("observe change guard = %+v", sig)
 	}
-	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
-		t.Fatalf("after observe reset guard = %+v", sig)
+	for i := 0; i < 3; i++ {
+		if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
+			t.Fatalf("after observe reset guard %d = %+v", i+1, sig)
+		}
 	}
 }
 
@@ -129,10 +129,16 @@ func newLoopWithOptions(t *testing.T, m model.Model, bridge desktop.Bridge, opts
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
+		tools.PlanTool{},
+		tools.MarkTool{},
 		tools.ClickTool{},
 		tools.TypeTool{},
 		tools.PressTool{},
 		tools.ScrollTool{},
+		tools.DragTool{},
+		tools.ObserveRegionTool{},
+		tools.OpenURLTool{},
+		tools.OpenAppTool{},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)
@@ -157,6 +163,7 @@ func TestLoopGuardNoChange(t *testing.T) {
 		{Name: "click", Input: json.RawMessage(`{"x":100,"y":100}`)},
 		{Name: "click", Input: json.RawMessage(`{"x":200,"y":200}`)},
 		{Name: "click", Input: json.RawMessage(`{"x":300,"y":300}`)},
+		{Name: "click", Input: json.RawMessage(`{"x":400,"y":400}`)},
 		{Name: "done", Input: json.RawMessage(`{"summary":"done"}`)},
 	}}
 	loop := newLoopWithOptions(t, scripted, bridge)
@@ -165,8 +172,8 @@ func TestLoopGuardNoChange(t *testing.T) {
 	if result.FinishReason != FinishGuard || !strings.Contains(result.Error, "no visible change") {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	if actions := bridge.Actions(); len(actions) != 3 {
-		t.Fatalf("got %d actions, want 3", len(actions))
+	if actions := bridge.Actions(); len(actions) != 4 {
+		t.Fatalf("got %d actions, want 4", len(actions))
 	}
 	guardIdx := findEventIndex(events, func(ev Event) bool {
 		return ev.Type == EventGuard && ev.Reason == "no_change"
@@ -185,11 +192,12 @@ func TestLoopGuardRepeatedCall(t *testing.T) {
 		{Name: "observe", Input: json.RawMessage(`{}`)},
 		{Name: "observe", Input: json.RawMessage(`{}`)},
 		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "observe", Input: json.RawMessage(`{}`)},
 	}}
 	loop := newLoopWithOptions(t, scripted, bridge)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "observe loop"})
-	if result.FinishReason != FinishGuard || result.Iterations != 3 {
+	if result.FinishReason != FinishGuard || result.Iterations != 4 {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	if !strings.Contains(result.Error, "repeated tool call") {
@@ -201,8 +209,8 @@ func TestLoopGuardRepeatedCall(t *testing.T) {
 			frameCount++
 		}
 	}
-	if frameCount != 2 {
-		t.Fatalf("got %d frame events, want 2", frameCount)
+	if frameCount != 3 {
+		t.Fatalf("got %d frame events, want 3", frameCount)
 	}
 	if findEventIndex(events, func(ev Event) bool {
 		return ev.Type == EventGuard && ev.Reason == "repeated_call"
@@ -217,21 +225,58 @@ func TestLoopGuardRepeatedClick(t *testing.T) {
 		{Name: "observe", Input: json.RawMessage(`{}`)},
 		{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"button":"left"}`)},
 		{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"button":"right"}`)},
+		{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"button":"middle"}`)},
 		{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"button":"left"}`)},
 	}}
-	loop := newLoopWithOptions(t, scripted, bridge)
+	loop := newLoopWithOptions(t, scripted, bridge, WithGuard(GuardConfig{
+		NoChangeThreshold:    10,
+		RepeatClickThreshold: 4,
+		RepeatCallThreshold:  10,
+	}))
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "click loop"})
 	if result.FinishReason != FinishGuard {
 		t.Fatalf("unexpected result: %+v", result)
 	}
-	if actions := bridge.Actions(); len(actions) != 2 {
-		t.Fatalf("got %d actions, want 2", len(actions))
+	if actions := bridge.Actions(); len(actions) != 3 {
+		t.Fatalf("got %d actions, want 3", len(actions))
 	}
 	if findEventIndex(events, func(ev Event) bool {
 		return ev.Type == EventGuard && ev.Reason == "repeated_click"
 	}) < 0 {
 		t.Fatalf("missing repeated_click guard event: %+v", events)
+	}
+}
+
+func TestLoopPlanAndMarkEvents(t *testing.T) {
+	bridge := desktop.NewMockBridge()
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "plan", Input: json.RawMessage(`{"items":["step one","step two"]}`)},
+		{Name: "mark", Input: json.RawMessage(`{"x":250,"y":300,"label":"target"}`)},
+		{Name: "done", Input: json.RawMessage(`{"summary":"done"}`)},
+	}}
+	loop := newLoopWithOptions(t, scripted, bridge)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "plan and mark"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	planIdx := findEventIndex(events, func(ev Event) bool { return ev.Type == EventPlanUpdated })
+	if planIdx < 0 {
+		t.Fatalf("missing plan_updated event: %+v", events)
+	}
+	planEvent := events[planIdx]
+	if len(planEvent.Items) != 2 || planEvent.Items[0] != "step one" || planEvent.Items[1] != "step two" {
+		t.Fatalf("unexpected plan event: %+v", planEvent)
+	}
+	markIdx := findEventIndex(events, func(ev Event) bool { return ev.Type == EventMark })
+	if markIdx < 0 {
+		t.Fatalf("missing mark event: %+v", events)
+	}
+	markEvent := events[markIdx]
+	if markEvent.FrameID != "f_1" || markEvent.X != 250 || markEvent.Y != 300 || markEvent.Label != "target" {
+		t.Fatalf("unexpected mark event: %+v", markEvent)
 	}
 }
 

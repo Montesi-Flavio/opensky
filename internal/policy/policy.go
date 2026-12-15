@@ -85,7 +85,7 @@ func (e *Engine) Mode() Mode {
 // return false. Unknown tools default to side-effect so review mode protects them.
 func IsSideEffect(toolName string) bool {
 	switch toolName {
-	case "observe", "wait_for_change", "mark", "plan", "done", "fail", "ask_user":
+	case "observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user":
 		return false
 	default:
 		return true

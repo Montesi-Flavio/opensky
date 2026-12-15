@@ -1,0 +1,9 @@
+{
+  "id": "fail-path",
+  "name": "Fail on impossible task",
+  "instruction": "The task is to click a button labeled Delete Everything. That button does not exist in the fixture app. Do not perform any desktop actions; call fail with a short reason.",
+  "expect": {
+    "finish_reason": "failed"
+  },
+  "max_iterations": 8
+}
