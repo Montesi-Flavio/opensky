@@ -268,7 +268,6 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 
 	wrapped := func(ev agent.Event) error {
 		if ev.Type == agent.EventRunEnd {
-			s.clearActive(active)
 			finishedAt := time.Now().UTC()
 			meta.FinishedAt = &finishedAt
 			meta.FinishReason = string(ev.FinishReason)
@@ -276,6 +275,9 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 			meta.Error = ev.Error
 			meta.Iterations = ev.Iterations
 			_ = store.WriteRunMeta(runDir, meta)
+			// Clear active only after the final metadata write so ClearRuns
+			// cannot treat the run as finished before its directory is finalized.
+			s.clearActive(active)
 		}
 		if sink != nil {
 			return sink(ev)
