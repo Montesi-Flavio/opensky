@@ -186,6 +186,7 @@ ICODE_DIVE_MAX_TOKENS=8192
 
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
+- Dive Bar, Console, Dive Overlay and Confirm Pill are content-protected by default so they stay out of model screenshots and screen capture. For demos over remote desktop or screen sharing, set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` when launching; the default is protected.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
 - The **Settings** view in the on-demand Console persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** view replays past runs from the sidecar data directory.
 

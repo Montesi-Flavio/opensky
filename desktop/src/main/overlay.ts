@@ -36,6 +36,7 @@ interface MarkRecord {
 export interface OverlayManagerOptions {
   preloadPath: string;
   htmlPath: string;
+  contentProtection?: boolean;
 }
 
 export class OverlayManager {
@@ -231,10 +232,12 @@ export class OverlayManager {
     } catch {
       window.setAlwaysOnTop(true);
     }
-    try {
-      window.setContentProtection(true);
-    } catch {
-      // Content protection is best-effort across platforms.
+    if (this.options.contentProtection !== false) {
+      try {
+        window.setContentProtection(true);
+      } catch {
+        // Content protection is best-effort across platforms.
+      }
     }
     window.setIgnoreMouseEvents(true);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

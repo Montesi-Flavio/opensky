@@ -15,6 +15,7 @@ export interface ConfirmPillShowSpec {
 export interface ConfirmPillManagerOptions {
   preloadPath: string;
   htmlPath: string;
+  contentProtection?: boolean;
 }
 
 const PILL_WIDTH = 520;
@@ -161,10 +162,12 @@ export class ConfirmPillManager {
     });
     this.window = window;
     this.loaded = false;
-    try {
-      window.setContentProtection(true);
-    } catch {
-      // Content protection is best-effort across platforms.
+    if (this.options.contentProtection !== false) {
+      try {
+        window.setContentProtection(true);
+      } catch {
+        // Content protection is best-effort across platforms.
+      }
     }
     try {
       window.setAlwaysOnTop(true, 'screen-saver');

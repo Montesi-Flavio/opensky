@@ -128,6 +128,10 @@ const confirmRequests = new Map<string, Promise<ConfirmResult>>();
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
+function contentProtectionEnabled(): boolean {
+  return process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION !== '1';
+}
+
 function pathOptions() {
   return {
     isPackaged: app.isPackaged,
@@ -809,10 +813,12 @@ async function createBarWindow(): Promise<void> {
     },
   });
   barWindow = bar;
-  try {
-    bar.setContentProtection(true);
-  } catch {
-    // Content protection is best-effort across platforms.
+  if (contentProtectionEnabled()) {
+    try {
+      bar.setContentProtection(true);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
   }
   try {
     bar.setAlwaysOnTop(true, 'screen-saver');
@@ -1321,10 +1327,12 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
-  try {
-    window.setContentProtection(true);
-  } catch {
-    // Content protection is best-effort across platforms.
+  if (contentProtectionEnabled()) {
+    try {
+      window.setContentProtection(true);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
   }
   window.on('show', () => {
     if (!quitting) {
@@ -1604,10 +1612,12 @@ if (!app.requestSingleInstanceLock()) {
     overlayManager = new OverlayManager({
       preloadPath: path.join(__dirname, '../preload/overlay-preload.js'),
       htmlPath: path.join(__dirname, '../renderer/overlay.html'),
+      contentProtection: contentProtectionEnabled(),
     });
     confirmPillManager = new ConfirmPillManager({
       preloadPath: path.join(__dirname, '../preload/pill-preload.js'),
       htmlPath: path.join(__dirname, '../renderer/pill.html'),
+      contentProtection: contentProtectionEnabled(),
     });
     createTray();
     startSidecar();
