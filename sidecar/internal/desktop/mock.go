@@ -62,6 +62,13 @@ func (b *MockBridge) ActiveWindow(ctx context.Context) (WindowInfo, error) {
 	return mockWindow(), nil
 }
 
+func (b *MockBridge) FocusWindow(ctx context.Context, _ string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (b *MockBridge) Capture(ctx context.Context, req CaptureRequest) (CaptureResult, error) {
 	if err := ctx.Err(); err != nil {
 		return CaptureResult{}, err

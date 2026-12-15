@@ -493,6 +493,30 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return svc.Config(), nil
 	})
 
+	srv.Handle("window.active", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
+		window, err := svc.ActiveWindow(ctx)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return window, nil
+	})
+
+	srv.Handle("window.focus", func(ctx context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			WindowID string `json:"windowId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.WindowID) == "" {
+			return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "windowId is required"}
+		}
+		if err := svc.FocusWindow(ctx, p.WindowID); err != nil {
+			return nil, toRPCError(err)
+		}
+		return map[string]bool{"ok": true}, nil
+	})
+
 	srv.Handle("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.CheckModel(ctx), nil
 	})

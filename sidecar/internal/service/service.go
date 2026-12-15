@@ -130,6 +130,22 @@ func (s *Service) Ping() PingResult {
 	return PingResult{Pong: true, Version: s.cfg.Version}
 }
 
+// ActiveWindow reports the current foreground desktop window.
+func (s *Service) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return s.bridge.ActiveWindow(ctx)
+}
+
+// FocusWindow brings a desktop window back to the foreground.
+func (s *Service) FocusWindow(ctx context.Context, windowID string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return s.bridge.FocusWindow(ctx, windowID)
+}
+
 func (s *Service) Config() config.Config {
 	return s.cfg
 }

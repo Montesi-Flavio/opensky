@@ -81,6 +81,7 @@ type ChangeResult struct {
 // frame IDs, scaling, hashing, and file persistence.
 type Bridge interface {
 	ActiveWindow(ctx context.Context) (WindowInfo, error)
+	FocusWindow(ctx context.Context, windowID string) error
 	Capture(ctx context.Context, req CaptureRequest) (CaptureResult, error)
 	Execute(ctx context.Context, action Action) (ActionResult, error)
 	WaitForChange(ctx context.Context, req WaitRequest) (ChangeResult, error)

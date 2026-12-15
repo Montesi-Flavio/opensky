@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -23,10 +24,12 @@ import {
 } from './settings';
 import { IPC } from '../shared/ipc';
 import type { AppSettings, SettingsSnapshot } from '../shared/settings';
+import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
+import { describeApprovalAction, describeToolCall } from '../shared/runModel';
+import { pttShortcutLabel } from '../shared/platform';
 import type {
   ConfirmResult,
   ConfigView,
-  HudState,
   ModelCheckResult,
   PingResult,
   PttEvent,
@@ -46,11 +49,30 @@ import type {
 } from '../shared/rpc';
 
 const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewing']);
-const HUD_WIDTH = 460;
-const HUD_HEIGHT = 110;
+const BAR_WIDTH = 560;
+const BAR_INITIAL_HEIGHT = 120;
+const BAR_MIN_HEIGHT = 64;
+const BAR_MAX_HEIGHT = 260;
+const BAR_RESULT_HOLD_MS = 6000;
+
+interface RuntimeState {
+  voiceState: VoiceState;
+  transcript?: string;
+  voiceError?: string;
+  taskState: SidecarState | 'idle';
+  currentStep?: string;
+  approvalPending: number;
+  approvalName?: string;
+  approval?: BarApproval;
+  error?: string;
+  sidecarAlive: boolean;
+  sidecarMessage?: string;
+  taskStartedAt?: number;
+  result?: BarResult;
+}
 
 let mainWindow: BrowserWindow | null = null;
-let hudWindow: BrowserWindow | null = null;
+let barWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let client: SidecarClient | null = null;
 let dataDir = '';
@@ -60,15 +82,40 @@ let quitting = false;
 let trayHintShown = false;
 let lastStatus: SidecarStatus = { alive: false, message: 'starting sidecar…' };
 let powerBlockerId: number | null = null;
-let hudHideTimer: NodeJS.Timeout | null = null;
+let resultTimer: NodeJS.Timeout | null = null;
+let sidecarConfig: ConfigView | null = null;
+let configRefreshPending = false;
 
-const runtime: HudState = {
+interface DesktopRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface DesktopWindowInfo {
+  id: string;
+  title?: string;
+  rect?: DesktopRect;
+  dpiScale?: number;
+}
+
+const runtime: RuntimeState = {
   voiceState: 'idle',
   taskState: 'idle',
   approvalPending: 0,
   sidecarAlive: false,
-  updatedAt: Date.now(),
+  sidecarMessage: 'starting sidecar…',
 };
+
+let previousWindowId: string | null = null;
+let activeWindowInfo: DesktopWindowInfo | null = null;
+let activeWindowPollTimer: NodeJS.Timeout | null = null;
+let activeWindowPollInFlight = false;
+let barClickThrough = false;
+let barSuppressedForAction = false;
+let barSuppressedWasVisible = false;
+let barSuppressTimer: NodeJS.Timeout | null = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -100,136 +147,540 @@ function isTaskActive(): boolean {
   return RUNNING_STATES.has(runtime.taskState as SidecarState);
 }
 
-function hudShouldStayVisible(): boolean {
-  return runtime.voiceState !== 'idle' || isTaskActive() || runtime.approvalPending > 0;
+function consoleIsVisible(): boolean {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible());
 }
 
-function clearHudTimer(): void {
-  if (hudHideTimer) {
-    clearTimeout(hudHideTimer);
-    hudHideTimer = null;
+
+function deriveBarPhase(): BarPhase {
+  if (!runtime.sidecarAlive) {
+    return 'offline';
   }
+  if (runtime.voiceState === 'listening') {
+    return 'listening';
+  }
+  if (runtime.voiceState === 'processing') {
+    return 'transcribing';
+  }
+  if (runtime.taskState === 'planning' || runtime.taskState === 'executing') {
+    return 'working';
+  }
+  if (runtime.taskState === 'reviewing' || runtime.approvalPending > 0) {
+    return 'reviewing';
+  }
+  if (runtime.result) {
+    return runtime.result.kind;
+  }
+  return 'idle';
 }
 
-function sendHudState(): void {
-  if (!hudWindow || hudWindow.isDestroyed()) {
+function buildBarState(): BarState {
+  const model =
+    sidecarConfig?.model?.trim() ||
+    currentSettings?.model?.trim() ||
+    currentSettings?.provider ||
+    'mock';
+  const policy = sidecarConfig?.policy?.trim() || currentSettings?.policy || 'review';
+  return {
+    phase: deriveBarPhase(),
+    sidecarAlive: runtime.sidecarAlive,
+    sidecarMessage: runtime.sidecarMessage,
+    voice: {
+      state: runtime.voiceState,
+      transcript: runtime.transcript,
+      error: runtime.voiceError,
+    },
+    task: {
+      state: runtime.taskState,
+      currentStep: runtime.currentStep,
+      startedAt: runtime.taskStartedAt,
+      durationMs: runtime.result?.durationMs,
+      approvalPending: runtime.approvalPending,
+      approvalName: runtime.approvalName,
+      approval: runtime.approval,
+      error: runtime.error,
+      summary: runtime.result?.message,
+    },
+    identity: {
+      model,
+      policy,
+      shortcut: pttShortcutLabel(process.platform),
+    },
+    autoSubmitVoice: currentSettings?.autoSubmitVoice ?? true,
+    result: runtime.result,
+    updatedAt: Date.now(),
+  };
+}
+
+function sendBarState(): void {
+  if (!barWindow || barWindow.isDestroyed()) {
     return;
   }
-  const state: HudState = { ...runtime, updatedAt: Date.now() };
-  hudWindow.webContents.send(IPC.HUD_STATE, state);
-}
-
-function positionHud(): void {
-  if (!hudWindow || hudWindow.isDestroyed()) {
-    return;
+  const state = buildBarState();
+  if (state.phase !== 'working' && barClickThrough) {
+    setBarClickThrough(false);
   }
-  const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
-  const area = display.workArea;
-  const x = Math.round(area.x + (area.width - HUD_WIDTH) / 2);
-  const y = Math.round(area.y + area.height - HUD_HEIGHT - 48);
-  hudWindow.setBounds({ x, y, width: HUD_WIDTH, height: HUD_HEIGHT });
+  barWindow.webContents.send(IPC.BAR_STATE, state);
 }
 
-function showHud(): void {
-  if (!hudWindow || hudWindow.isDestroyed()) {
-    return;
+function clearResultTimer(): void {
+  if (resultTimer) {
+    clearTimeout(resultTimer);
+    resultTimer = null;
   }
-  positionHud();
-  hudWindow.showInactive();
 }
 
-function hideHud(): void {
-  if (!hudWindow || hudWindow.isDestroyed()) {
-    return;
-  }
-  hudWindow.hide();
-}
-
-function scheduleHudHide(delayMs: number): void {
-  clearHudTimer();
-  hudHideTimer = setTimeout(() => {
-    hudHideTimer = null;
-    if (!hudShouldStayVisible()) {
-      hideHud();
+function scheduleResultClear(): void {
+  clearResultTimer();
+  resultTimer = setTimeout(() => {
+    resultTimer = null;
+    if (!runtime.result || runtime.result.kind === 'error') {
+      return;
     }
-  }, delayMs);
+    runtime.result = undefined;
+    runtime.error = undefined;
+    runtime.taskStartedAt = undefined;
+    runtime.taskState = 'idle';
+    sendBarState();
+    updateTrayMenu();
+  }, BAR_RESULT_HOLD_MS);
 }
 
-function updateHud(options: { transient?: boolean; transientMs?: number } = {}): void {
-  sendHudState();
-  if (hudShouldStayVisible()) {
-    clearHudTimer();
-    showHud();
-    return;
+function dismissResult(): void {
+  clearResultTimer();
+  runtime.result = undefined;
+  runtime.error = undefined;
+  runtime.taskStartedAt = undefined;
+  if (
+    runtime.taskState === 'done' ||
+    runtime.taskState === 'stopped' ||
+    runtime.taskState === 'error'
+  ) {
+    runtime.taskState = 'idle';
   }
-  if (options.transient) {
-    showHud();
-    scheduleHudHide(options.transientMs ?? 3000);
-    return;
-  }
-  scheduleHudHide(1500);
+  sendBarState();
+  updateTrayMenu();
 }
 
-async function createHudWindow(): Promise<void> {
-  if (hudWindow && !hudWindow.isDestroyed()) {
+function clampBarToDisplays(): void {
+  if (!barWindow || barWindow.isDestroyed()) {
     return;
   }
-  const hud = new BrowserWindow({
-    width: HUD_WIDTH,
-    height: HUD_HEIGHT,
+  const bounds = barWindow.getBounds();
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const maxX = Math.max(area.x, area.x + area.width - bounds.width);
+  const maxY = Math.max(area.y, area.y + area.height - bounds.height);
+  const x = Math.min(Math.max(bounds.x, area.x), maxX);
+  const y = Math.min(Math.max(bounds.y, area.y), maxY);
+  if (x !== bounds.x || y !== bounds.y) {
+    barWindow.setBounds({ ...bounds, x, y });
+  }
+}
+
+function resizeBar(heightRaw: number): void {
+  if (!barWindow || barWindow.isDestroyed()) {
+    return;
+  }
+  if (typeof heightRaw !== 'number' || !Number.isFinite(heightRaw)) {
+    return;
+  }
+  const height = Math.max(BAR_MIN_HEIGHT, Math.min(BAR_MAX_HEIGHT, Math.ceil(heightRaw)));
+  const bounds = barWindow.getBounds();
+  if (bounds.height === height) {
+    return;
+  }
+  const area = screen.getDisplayMatching(bounds).workArea;
+  const maxX = Math.max(area.x, area.x + area.width - bounds.width);
+  const maxY = Math.max(area.y, area.y + area.height - height);
+  const x = Math.min(Math.max(bounds.x, area.x), maxX);
+  const y = Math.min(Math.max(bounds.y, area.y), maxY);
+  barWindow.setBounds({ x, y, width: bounds.width, height });
+}
+
+function setBarClickThrough(enabled: boolean): void {
+  if (!barWindow || barWindow.isDestroyed()) {
+    barClickThrough = false;
+    return;
+  }
+  if (barClickThrough === enabled) {
+    return;
+  }
+  barClickThrough = enabled;
+  try {
+    barWindow.setIgnoreMouseEvents(enabled, { forward: true });
+  } catch {
+    try {
+      barWindow.setIgnoreMouseEvents(enabled);
+    } catch {
+      // ignore unsupported click-through
+    }
+  }
+}
+
+function clearBarSuppressTimer(): void {
+  if (barSuppressTimer) {
+    clearTimeout(barSuppressTimer);
+    barSuppressTimer = null;
+  }
+}
+
+function restoreBarAfterSuppressedAction(): void {
+  clearBarSuppressTimer();
+  if (!barSuppressedForAction) {
+    return;
+  }
+  barSuppressedForAction = false;
+  const wasVisible = barSuppressedWasVisible;
+  barSuppressedWasVisible = false;
+  if (wasVisible && !consoleIsVisible() && runtime.sidecarAlive) {
+    showBarInactive();
+  }
+}
+
+function normalizedPointToDip(
+  windowInfo: DesktopWindowInfo,
+  normX: number,
+  normY: number,
+): { x: number; y: number } | null {
+  const rect = windowInfo.rect;
+  if (!rect || !Number.isFinite(normX) || !Number.isFinite(normY)) {
+    return null;
+  }
+  const physicalX = rect.x + (normX / 1000) * rect.width;
+  const physicalY = rect.y + (normY / 1000) * rect.height;
+  if (process.platform === 'win32') {
+    try {
+      const point = screen.screenToDipPoint({
+        x: Math.round(physicalX),
+        y: Math.round(physicalY),
+      });
+      return { x: point.x, y: point.y };
+    } catch {
+      // fall through to raw coordinates
+    }
+  }
+  return { x: physicalX, y: physicalY };
+}
+
+function actionTouchesBar(event: RunEvent): boolean {
+  if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible()) {
+    return false;
+  }
+  const windowInfo = activeWindowInfo;
+  if (!windowInfo?.rect) {
+    return false;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return false;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const bounds = barWindow.getBounds();
+  const margin = 8;
+  const barRect = {
+    x: bounds.x - margin,
+    y: bounds.y - margin,
+    width: bounds.width + margin * 2,
+    height: bounds.height + margin * 2,
+  };
+  const pointInBar = (point: { x: number; y: number }): boolean =>
+    point.x >= barRect.x &&
+    point.x <= barRect.x + barRect.width &&
+    point.y >= barRect.y &&
+    point.y <= barRect.y + barRect.height;
+  const name = event.name?.trim().toLowerCase();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return false;
+    }
+    const point = normalizedPointToDip(windowInfo, x, y);
+    return point ? pointInBar(point) : false;
+  }
+  if (name === 'drag') {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return false;
+    }
+    const start = normalizedPointToDip(windowInfo, fromX, fromY);
+    const end = normalizedPointToDip(windowInfo, toX, toY);
+    if (!start || !end) {
+      return false;
+    }
+    const rect = {
+      x: Math.min(start.x, end.x),
+      y: Math.min(start.y, end.y),
+      width: Math.abs(start.x - end.x),
+      height: Math.abs(start.y - end.y),
+    };
+    return (
+      rect.x <= barRect.x + barRect.width &&
+      rect.x + rect.width >= barRect.x &&
+      rect.y <= barRect.y + barRect.height &&
+      rect.y + rect.height >= barRect.y
+    );
+  }
+  return false;
+}
+
+function maybeSuppressBarForAction(event: RunEvent): void {
+  if (!actionTouchesBar(event)) {
+    return;
+  }
+  if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible()) {
+    return;
+  }
+  barSuppressedForAction = true;
+  barSuppressedWasVisible = true;
+  hideBarWindow();
+  clearBarSuppressTimer();
+  barSuppressTimer = setTimeout(() => {
+    restoreBarAfterSuppressedAction();
+  }, 6000);
+}
+
+
+async function queryActiveWindow(): Promise<DesktopWindowInfo | null> {
+  if (!client || !runtime.sidecarAlive) {
+    return null;
+  }
+  try {
+    return await client.request<DesktopWindowInfo>('window.active');
+  } catch {
+    return null;
+  }
+}
+
+async function captureActiveWindow(): Promise<void> {
+  if (!barWindow || barWindow.isDestroyed() || consoleIsVisible()) {
+    return;
+  }
+  if (barWindow.isFocused()) {
+    return;
+  }
+  const window = await queryActiveWindow();
+  if (!window || !window.id || window.id.trim() === '') {
+    return;
+  }
+  if (barWindow && !barWindow.isDestroyed() && !barWindow.isFocused() && !consoleIsVisible()) {
+    previousWindowId = window.id;
+    activeWindowInfo = window;
+  }
+}
+
+function startActiveWindowPolling(): void {
+  if (activeWindowPollTimer) {
+    return;
+  }
+  activeWindowPollTimer = setInterval(() => {
+    if (!barWindow || barWindow.isDestroyed() || !barWindow.isVisible() || barWindow.isFocused()) {
+      return;
+    }
+    if (consoleIsVisible() || activeWindowPollInFlight) {
+      return;
+    }
+    activeWindowPollInFlight = true;
+    void queryActiveWindow()
+      .then((window) => {
+        if (!window || !window.id || window.id.trim() === '') {
+          return;
+        }
+        if (
+          barWindow &&
+          !barWindow.isDestroyed() &&
+          !barWindow.isFocused() &&
+          !consoleIsVisible()
+        ) {
+          previousWindowId = window.id;
+          activeWindowInfo = window;
+        }
+      })
+      .finally(() => {
+        activeWindowPollInFlight = false;
+      });
+  }, 180);
+}
+
+function stopActiveWindowPolling(): void {
+  if (activeWindowPollTimer) {
+    clearInterval(activeWindowPollTimer);
+    activeWindowPollTimer = null;
+  }
+}
+
+function showBarFocus(): void {
+  if (consoleIsVisible()) {
+    return;
+  }
+  const reveal = () => {
+    if (!barWindow || barWindow.isDestroyed() || consoleIsVisible()) {
+      return;
+    }
+    if (barWindow.isMinimized()) {
+      barWindow.restore();
+    }
+    barWindow.show();
+    barWindow.focus();
+    barWindow.webContents.send(IPC.BAR_FOCUS_INPUT);
+  };
+  if (!barWindow || barWindow.isDestroyed()) {
+    void createBarWindow().then(reveal);
+    return;
+  }
+  if (barWindow.isFocused()) {
+    reveal();
+    return;
+  }
+  // Remember the window the user came from before we take foreground.
+  void Promise.race([captureActiveWindow(), sleep(160)]).finally(reveal);
+}
+
+function showBarInactive(): void {
+  if (barSuppressedForAction) {
+    return;
+  }
+  if (!barWindow || barWindow.isDestroyed()) {
+    return;
+  }
+  if (!barWindow.isVisible()) {
+    barWindow.showInactive();
+  }
+}
+
+function hideBarWindow(): void {
+  if (!barWindow || barWindow.isDestroyed()) {
+    return;
+  }
+  if (barWindow.isVisible()) {
+    barWindow.hide();
+  }
+}
+
+async function releaseBarFocus(): Promise<void> {
+  if (!barWindow || barWindow.isDestroyed()) {
+    return;
+  }
+  if (!barWindow.isFocused()) {
+    return;
+  }
+  const target = previousWindowId;
+  if (!target) {
+    barWindow.blur();
+    return;
+  }
+  try {
+    await requireClient().request('window.focus', { windowId: target });
+  } catch {
+    if (barWindow && !barWindow.isDestroyed()) {
+      barWindow.blur();
+    }
+  }
+}
+
+async function createBarWindow(): Promise<void> {
+  if (barWindow && !barWindow.isDestroyed()) {
+    return;
+  }
+  const area = screen.getPrimaryDisplay().workArea;
+  const bar = new BrowserWindow({
+    x: Math.round(area.x + (area.width - BAR_WIDTH) / 2),
+    y: area.y + 12,
+    width: BAR_WIDTH,
+    height: BAR_INITIAL_HEIGHT,
     frame: false,
     transparent: true,
     resizable: false,
-    movable: false,
+    movable: true,
     skipTaskbar: true,
     alwaysOnTop: true,
-    focusable: false,
     show: false,
     hasShadow: false,
+    backgroundColor: '#00000000',
     webPreferences: {
-      preload: path.join(__dirname, '../preload/hud-preload.js'),
+      preload: path.join(__dirname, '../preload/bar-preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
       backgroundThrottling: false,
     },
   });
-  hudWindow = hud;
-  hud.setIgnoreMouseEvents(true);
+  barWindow = bar;
   try {
-    hud.setAlwaysOnTop(true, 'screen-saver');
+    bar.setContentProtection(true);
   } catch {
-    hud.setAlwaysOnTop(true);
+    // Content protection is best-effort across platforms.
   }
-  hud.on('closed', () => {
-    if (hudWindow === hud) {
-      hudWindow = null;
+  try {
+    bar.setAlwaysOnTop(true, 'screen-saver');
+  } catch {
+    bar.setAlwaysOnTop(true);
+  }
+  bar.on('closed', () => {
+    if (barWindow === bar) {
+      barWindow = null;
     }
   });
-  hud.webContents.on('did-finish-load', () => {
-    sendHudState();
-    if (hudShouldStayVisible()) {
-      showHud();
-    }
+  bar.on('blur', () => {
+    setTimeout(() => {
+      void captureActiveWindow();
+    }, 80);
   });
-  await hud.loadFile(path.join(__dirname, '../renderer/hud.html'));
+  bar.webContents.on('did-finish-load', () => {
+    sendBarState();
+  });
+  await bar.loadFile(path.join(__dirname, '../renderer/bar.html'));
 }
 
-function showMainWindow(): void {
+function sendConsoleNavigate(section: ConsoleSection): void {
   if (!mainWindow || mainWindow.isDestroyed()) {
-    void createWindow().then(() => {
-      if (mainWindow) {
-        mainWindow.show();
-        mainWindow.focus();
-      }
-    });
     return;
   }
-  if (mainWindow.isMinimized()) {
-    mainWindow.restore();
+  mainWindow.webContents.send(IPC.CONSOLE_NAVIGATE, section);
+}
+
+function showMainWindow(section?: ConsoleSection): void {
+  const reveal = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      return;
+    }
+    hideBarWindow();
+    if (mainWindow.isMinimized()) {
+      mainWindow.restore();
+    }
+    mainWindow.show();
+    mainWindow.focus();
+    if (section) {
+      sendConsoleNavigate(section);
+    }
+  };
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    void createWindow().then(reveal);
+    return;
   }
-  mainWindow.show();
-  mainWindow.focus();
+  reveal();
+}
+
+async function refreshSidecarConfig(): Promise<void> {
+  if (!client || configRefreshPending) {
+    return;
+  }
+  configRefreshPending = true;
+  try {
+    sidecarConfig = await client.request<ConfigView>('config.get');
+    sendBarState();
+  } catch {
+    // Sidecar may still be starting; the next ping/status refreshes it.
+  } finally {
+    configRefreshPending = false;
+  }
 }
 
 function setVoiceAwake(active: boolean): void {
@@ -250,12 +701,17 @@ function setVoiceAwake(active: boolean): void {
 function sendStatus(status: SidecarStatus): void {
   lastStatus = status;
   runtime.sidecarAlive = status.alive;
+  runtime.sidecarMessage = status.message;
   if (!status.alive) {
     setVoiceAwake(false);
+    sidecarConfig = null;
   }
   mainWindow?.webContents.send(IPC.STATUS, status);
   updateTrayMenu();
-  updateHud();
+  sendBarState();
+  if (status.alive) {
+    void refreshSidecarConfig();
+  }
 }
 
 function sendEvent(event: RunEvent): void {
@@ -266,48 +722,90 @@ function sendEvent(event: RunEvent): void {
         runtime.taskState = event.state;
         if (event.state === 'planning') {
           runtime.error = undefined;
+          runtime.currentStep = 'Planning next step…';
+          if (runtime.result) {
+            clearResultTimer();
+            runtime.result = undefined;
+          }
+          if (runtime.taskStartedAt === undefined) {
+            runtime.taskStartedAt = Date.now();
+          }
         }
       }
-      updateHud();
+      sendBarState();
       updateTrayMenu();
       break;
     case 'tool_call':
-      runtime.lastTool = event.name;
-      updateHud();
+      runtime.currentStep = describeToolCall(
+        event.name ?? '',
+        event.input,
+        'active',
+      );
+      maybeSuppressBarForAction(event);
+      sendBarState();
       break;
-    case 'approval_request':
+    case 'tool_result':
+      runtime.currentStep = undefined;
+      restoreBarAfterSuppressedAction();
+      sendBarState();
+      break;
+    case 'approval_request': {
       runtime.approvalPending += 1;
       runtime.approvalName = event.name;
-      updateHud();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        // Show without stealing focus from the target application; flash taskbar.
-        mainWindow.showInactive();
-        mainWindow.flashFrame(true);
+      runtime.currentStep = 'Waiting for your approval…';
+      runtime.approval = {
+        requestId: event.requestId?.trim() || `approval-${Date.now()}`,
+        toolCallId: event.toolCallId,
+        name: event.name || 'action',
+        action: describeApprovalAction(event.name ?? '', event.input),
+        input: event.input,
+        reason: event.reason,
+        requestedAt: Date.now(),
+      };
+      // An approval pauses before execution; bring the Bar back even if the
+      // upcoming action had temporarily suppressed it.
+      restoreBarAfterSuppressedAction();
+      sendBarState();
+      if (!consoleIsVisible()) {
+        showBarInactive();
       }
       break;
+    }
     case 'approval_resolved':
       runtime.approvalPending = Math.max(0, runtime.approvalPending - 1);
+      if (event.requestId && runtime.approval?.requestId === event.requestId) {
+        runtime.approval = undefined;
+      }
       if (runtime.approvalPending === 0) {
         runtime.approvalName = undefined;
+        runtime.approval = undefined;
         mainWindow?.flashFrame(false);
       }
-      updateHud();
+      sendBarState();
       break;
     case 'run_end': {
       const reason = event.finishReason;
-      runtime.taskState =
-        reason === 'done' ? 'done' : reason === 'stopped' ? 'stopped' : 'error';
+      const kind = reason === 'done' ? 'done' : reason === 'stopped' ? 'stopped' : 'error';
+      const durationMs =
+        runtime.taskStartedAt !== undefined
+          ? Math.max(0, Date.now() - runtime.taskStartedAt)
+          : undefined;
+      const message =
+        kind === 'error' ? event.error || `Task finished: ${reason || 'error'}` : undefined;
+      clearResultTimer();
+      restoreBarAfterSuppressedAction();
+      runtime.taskState = kind;
+      runtime.result = { kind, message, durationMs };
+      runtime.error = kind === 'error' ? message : undefined;
       runtime.approvalPending = 0;
       runtime.approvalName = undefined;
-      runtime.lastTool = undefined;
-      if (reason !== 'done' && reason !== 'stopped') {
-        runtime.error = event.error || `Task finished: ${reason || 'error'}`;
-        updateHud({ transient: true, transientMs: 3000 });
-      } else {
-        runtime.error = undefined;
-        updateHud();
+      runtime.approval = undefined;
+      runtime.currentStep = undefined;
+      if (kind !== 'error') {
+        scheduleResultClear();
       }
       mainWindow?.flashFrame(false);
+      sendBarState();
       updateTrayMenu();
       break;
     }
@@ -317,6 +815,7 @@ function sendEvent(event: RunEvent): void {
 }
 
 function sendVoiceEvent(event: VoiceEvent): void {
+  barWindow?.webContents.send(IPC.VOICE_EVENT, event);
   mainWindow?.webContents.send(IPC.VOICE_EVENT, event);
   if (event.type === 'voice_state') {
     if (event.state === 'listening') {
@@ -329,18 +828,20 @@ function sendVoiceEvent(event: VoiceEvent): void {
     if (event.state) {
       runtime.voiceState = event.state;
     }
-    updateHud();
+    sendBarState();
     return;
   }
   if (event.type === 'voice_transcript' && event.text) {
     runtime.transcript = event.text.trim();
     runtime.voiceError = undefined;
-    updateHud();
+    sendBarState();
     return;
   }
   if (event.type === 'voice_error') {
     runtime.voiceError = event.message || 'Voice capture failed';
-    updateHud({ transient: true, transientMs: 3000 });
+    runtime.voiceState = 'idle';
+    setVoiceAwake(false);
+    sendBarState();
   }
 }
 
@@ -348,13 +849,19 @@ function sendPttEvent(event: PttEvent): void {
   if (event.action === 'stop') {
     setVoiceAwake(false);
   }
-  mainWindow?.webContents.send(IPC.PTT_EVENT, event);
+  if (consoleIsVisible()) {
+    return;
+  }
+  if (event.action === 'pressed' && barWindow && !barWindow.isDestroyed() && !barWindow.isVisible()) {
+    barWindow.showInactive();
+  }
+  barWindow?.webContents.send(IPC.PTT_EVENT, event);
 }
 
 function configureMediaPermissions(): void {
   const mediaSession = session.defaultSession;
   mediaSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    if (permission !== 'media' || !mainWindow || webContents !== mainWindow.webContents) {
+    if (permission !== 'media' || !barWindow || barWindow.isDestroyed() || webContents !== barWindow.webContents) {
       callback(false);
       return;
     }
@@ -362,7 +869,12 @@ function configureMediaPermissions(): void {
     callback(mediaTypes.every((type) => type === 'audio'));
   });
   mediaSession.setPermissionCheckHandler((webContents, permission) => {
-    return permission === 'media' && mainWindow !== null && webContents === mainWindow.webContents;
+    return (
+      permission === 'media' &&
+      barWindow !== null &&
+      !barWindow.isDestroyed() &&
+      webContents === barWindow.webContents
+    );
   });
 }
 
@@ -387,7 +899,11 @@ function settingsSnapshot(): SettingsSnapshot {
 }
 
 function registerIpc(): void {
-  ipcMain.handle(IPC.PING, () => requireClient().request<PingResult>('ping'));
+  ipcMain.handle(IPC.PING, async () => {
+    const result = await requireClient().request<PingResult>('ping');
+    void refreshSidecarConfig();
+    return result;
+  });
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
   ipcMain.handle(IPC.MODEL_CHECK, () => requireClient().request<ModelCheckResult>('model.check'));
   ipcMain.handle(IPC.SETTINGS_GET, () => settingsSnapshot());
@@ -407,14 +923,75 @@ function registerIpc(): void {
     requireClient().request<RunGetResult>('runs.get', { runId }),
   );
   ipcMain.handle(IPC.RUNS_CLEAR, () => requireClient().request<RunsClearResult>('runs.clear'));
-  ipcMain.handle(IPC.TASK_SUBMIT, (_event, text: string) =>
-    requireClient().request<SubmitResult>('task.submit', { text }),
-  );
+  ipcMain.handle(IPC.TASK_SUBMIT, async (event, text: string) => {
+    const fromBar = Boolean(
+      barWindow && !barWindow.isDestroyed() && event.sender === barWindow.webContents,
+    );
+    if (fromBar) {
+      // Give foreground back to the target app before the harness starts observing.
+      await releaseBarFocus();
+    }
+    const result = await requireClient().request<SubmitResult>('task.submit', { text });
+    if (result.accepted) {
+      clearResultTimer();
+      runtime.result = undefined;
+      runtime.error = undefined;
+      runtime.currentStep = 'Planning next step…';
+      runtime.approvalPending = 0;
+      runtime.approvalName = undefined;
+      runtime.approval = undefined;
+      if (!isTaskActive()) {
+        runtime.taskState = 'planning';
+      }
+      if (runtime.taskStartedAt === undefined) {
+        runtime.taskStartedAt = Date.now();
+      }
+      mainWindow?.webContents.send(IPC.CONSOLE_TASK, {
+        taskId: result.taskId,
+        text: text.trim(),
+      });
+      sendBarState();
+      updateTrayMenu();
+    }
+    return result;
+  });
   ipcMain.handle(IPC.STOP, () => requireClient().request<StopResult>('stop', {}));
-  ipcMain.handle(IPC.CONFIRM, (_event, requestId: string, allow: boolean) =>
-    requireClient().request<ConfirmResult>('confirm.response', { requestId, allow }),
-  );
+  ipcMain.handle(IPC.CONFIRM, async (_event, requestId: string, allow: boolean) => {
+    // A real click on Console makes it foreground; hand the target window back
+    // before the harness resumes so its active-window check still passes.
+    const target = previousWindowId;
+    if (target) {
+      try {
+        await requireClient().request('window.focus', { windowId: target });
+      } catch {
+        // Best-effort; the sidecar will surface an active-window error if needed.
+      }
+    }
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      mainWindow.flashFrame(false);
+      mainWindow.hide();
+      showBarInactive();
+    } else if (!consoleIsVisible()) {
+      showBarInactive();
+    }
+    return requireClient().request<ConfirmResult>('confirm.response', { requestId, allow });
+  });
   ipcMain.handle(IPC.STATUS_GET, () => lastStatus);
+  ipcMain.handle(IPC.BAR_STATE_GET, () => buildBarState());
+  ipcMain.on(IPC.BAR_RESIZE, (_event, height: number) => resizeBar(height));
+  ipcMain.on(IPC.BAR_HIDE, () => hideBarWindow());
+  ipcMain.on(IPC.BAR_FOCUS, () => showBarFocus());
+  ipcMain.on(IPC.BAR_OPEN_CONSOLE, (_event, section: ConsoleSection) => {
+    if (section === 'task' || section === 'history' || section === 'settings') {
+      showMainWindow(section);
+    }
+  });
+  ipcMain.on(IPC.BAR_DISMISS_RESULT, () => dismissResult());
+  ipcMain.on(IPC.BAR_SET_CLICK_THROUGH, (event, enabled: boolean) => {
+    if (barWindow && !barWindow.isDestroyed() && event.sender === barWindow.webContents) {
+      setBarClickThrough(enabled === true);
+    }
+  });
   ipcMain.handle(IPC.VOICE_START, (_event, sampleRate: number, channels: number, format: 'pcm16') =>
     requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format }),
   );
@@ -460,6 +1037,7 @@ async function createWindow(): Promise<void> {
     height: 800,
     minWidth: 840,
     minHeight: 600,
+    show: false,
     backgroundColor: '#0b1220',
     autoHideMenuBar: true,
     title: 'iCode Dive',
@@ -473,10 +1051,26 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  try {
+    window.setContentProtection(true);
+  } catch {
+    // Content protection is best-effort across platforms.
+  }
+  window.on('show', () => {
+    if (!quitting) {
+      hideBarWindow();
+    }
+  });
+  window.on('hide', () => {
+    if (!quitting) {
+      showBarInactive();
+    }
+  });
   window.on('close', (event) => {
     if (!quitting) {
       event.preventDefault();
       window.hide();
+      showBarInactive();
       if (process.platform === 'win32' && tray && !trayHintShown) {
         trayHintShown = true;
         try {
@@ -512,8 +1106,12 @@ function updateTrayMenu(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
-        label: 'Show iCode Dive',
-        click: () => showMainWindow(),
+        label: 'Show Dive Bar',
+        click: () => showBarFocus(),
+      },
+      {
+        label: 'Open Console',
+        click: () => showMainWindow('task'),
       },
       {
         label: 'Stop current task',
@@ -523,7 +1121,7 @@ function updateTrayMenu(): void {
             .request('stop', {})
             .catch((error) => {
               runtime.error = error instanceof Error ? error.message : String(error);
-              updateHud({ transient: true, transientMs: 3000 });
+              sendBarState();
             });
         },
       },
@@ -551,8 +1149,18 @@ function createTray(): void {
     const trayIcon = image.isEmpty() ? iconPath : image.resize({ width: 16, height: 16 });
     tray = new Tray(trayIcon);
     tray.setToolTip('iCode Dive');
-    tray.on('click', () => showMainWindow());
-    tray.on('double-click', () => showMainWindow());
+    tray.on('click', () => {
+      if (consoleIsVisible()) {
+        mainWindow?.focus();
+        return;
+      }
+      if (barWindow && !barWindow.isDestroyed() && barWindow.isVisible() && barWindow.isFocused()) {
+        hideBarWindow();
+      } else {
+        showBarFocus();
+      }
+    });
+    tray.on('double-click', () => showMainWindow('task'));
     updateTrayMenu();
   } catch {
     tray = null;
@@ -595,7 +1203,8 @@ async function stopSidecar(): Promise<void> {
   active.removeAllListeners();
   await active.shutdown(2000);
   runtime.sidecarAlive = false;
-  updateHud();
+  sidecarConfig = null;
+  sendBarState();
   updateTrayMenu();
 }
 
@@ -622,16 +1231,26 @@ async function waitForSidecarPing(timeoutMs = 4000): Promise<void> {
   throw new Error(detail ? `sidecar did not become ready: ${detail}` : 'sidecar did not become ready');
 }
 
-function resetRuntimeState(): void {
+function resetRuntimeState(message?: string): void {
+  clearResultTimer();
+  clearBarSuppressTimer();
+  barSuppressedForAction = false;
+  barSuppressedWasVisible = false;
   runtime.voiceState = 'idle';
   runtime.transcript = undefined;
   runtime.voiceError = undefined;
   runtime.taskState = 'idle';
-  runtime.lastTool = undefined;
+  runtime.currentStep = undefined;
   runtime.approvalPending = 0;
   runtime.approvalName = undefined;
+  runtime.approval = undefined;
   runtime.error = undefined;
-  updateHud();
+  runtime.taskStartedAt = undefined;
+  runtime.result = undefined;
+  if (message !== undefined) {
+    runtime.sidecarMessage = message;
+  }
+  sendBarState();
   updateTrayMenu();
 }
 
@@ -641,12 +1260,16 @@ async function restartSidecar(nextSettings: AppSettings): Promise<void> {
   }
   lastStatus = { alive: false, message: 'restarting sidecar…' };
   runtime.sidecarAlive = false;
+  runtime.sidecarMessage = lastStatus.message;
   mainWindow?.webContents.send(IPC.STATUS, lastStatus);
+  sendBarState();
   await stopSidecar();
   currentSettings = nextSettings;
-  resetRuntimeState();
+  sidecarConfig = null;
+  resetRuntimeState('restarting sidecar…');
   startSidecar();
   await waitForSidecarPing();
+  await refreshSidecarConfig();
 }
 
 async function shutdownAndQuit(): Promise<void> {
@@ -654,8 +1277,11 @@ async function shutdownAndQuit(): Promise<void> {
     return;
   }
   quitting = true;
-  clearHudTimer();
+  clearResultTimer();
+  clearBarSuppressTimer();
+  stopActiveWindowPolling();
   setVoiceAwake(false);
+  globalShortcut.unregisterAll();
   if (tray) {
     tray.destroy();
     tray = null;
@@ -666,9 +1292,9 @@ async function shutdownAndQuit(): Promise<void> {
     active.removeAllListeners();
     await active.shutdown(2000);
   }
-  if (hudWindow && !hudWindow.isDestroyed()) {
-    hudWindow.destroy();
-    hudWindow = null;
+  if (barWindow && !barWindow.isDestroyed()) {
+    barWindow.destroy();
+    barWindow = null;
   }
   app.quit();
 }
@@ -677,7 +1303,11 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    showMainWindow();
+    if (consoleIsVisible()) {
+      mainWindow?.focus();
+    } else {
+      showBarFocus();
+    }
   });
 
   app.whenReady().then(async () => {
@@ -692,23 +1322,42 @@ if (!app.requestSingleInstanceLock()) {
     configureMediaPermissions();
     registerIpc();
     createTray();
+    startSidecar();
     await createWindow();
     try {
-      await createHudWindow();
+      await createBarWindow();
     } catch {
-      // HUD is optional; the app remains usable without it.
+      // Dive Bar is optional; the app remains usable without it.
     }
-    startSidecar();
+    showBarFocus();
+    startActiveWindowPolling();
+    try {
+      globalShortcut.register('Control+Alt+Space', () => {
+        if (!consoleIsVisible()) {
+          showBarFocus();
+        }
+      });
+    } catch {
+      // Global shortcut is optional; tray and PTT remain available.
+    }
 
-    screen.on('display-metrics-changed', () => positionHud());
-    screen.on('display-added', () => positionHud());
-    screen.on('display-removed', () => positionHud());
+    screen.on('display-metrics-changed', () => clampBarToDisplays());
+    screen.on('display-added', () => clampBarToDisplays());
+    screen.on('display-removed', () => clampBarToDisplays());
 
     app.on('activate', () => {
-      showMainWindow();
+      if (consoleIsVisible()) {
+        mainWindow?.focus();
+      } else {
+        showBarFocus();
+      }
     });
   });
 }
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+});
 
 app.on('window-all-closed', () => {
   if (!tray && process.platform !== 'darwin') {

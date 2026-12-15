@@ -1,15 +1,12 @@
 /// <reference types="vite/client" />
 
-import type { DiveApi, HudState } from '../shared/rpc';
-
-interface HudApi {
-  onState(listener: (state: HudState) => void): () => void;
-}
+import type { DiveApi } from '../shared/rpc';
+import type { BarWindowApi } from '../shared/bar';
 
 declare global {
   interface Window {
     dive: DiveApi;
-    hud: HudApi;
+    diveBar: BarWindowApi;
   }
 }
 
