@@ -767,6 +767,7 @@ export default function App() {
           savedRunId={selection.runId}
           loading={historyLoading}
           emptyStepsText="No readable steps in this run."
+          canReplay
         />
       );
     }

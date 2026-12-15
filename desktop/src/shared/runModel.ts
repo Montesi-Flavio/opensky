@@ -1,6 +1,6 @@
 import type { RunEvent } from './rpc';
 
-export type StepStatus = 'active' | 'waiting' | 'done' | 'failed' | 'denied' | 'stopped';
+export type StepStatus = 'active' | 'waiting' | 'planned' | 'done' | 'failed' | 'denied' | 'stopped';
 
 export interface StepFrame {
   frameId?: string;
@@ -34,6 +34,8 @@ export interface RunStep {
   waitedMs?: number;
   approval?: StepApproval;
   frame?: StepFrame;
+  dryRun?: boolean;
+  planned?: boolean;
   rawEvents: RunEvent[];
 }
 
@@ -54,6 +56,8 @@ export interface RunProgress {
   finishReason?: string;
   summary?: string;
   error?: string;
+  dryRun?: boolean;
+  plannedCount?: number;
   currentStep?: RunStep;
 }
 
@@ -345,6 +349,8 @@ export function buildRunProgress(
   let error: string | undefined;
   let runEnded = false;
   let openStepId: string | null = null;
+  let dryRun = false;
+  let plannedCount = 0;
 
   const addSyntheticStep = (id: string, name: string, startedAtValue?: number): RunStep => {
     const step: RunStep = {
@@ -390,20 +396,30 @@ export function buildRunProgress(
       case 'tool_call': {
         const id = event.toolCallId?.trim() || `step-${index}`;
         const name = event.name?.trim() || 'tool';
+        const planned = event.planned === true;
+        if (event.dryRun || planned) {
+          dryRun = true;
+        }
+        const plannedTitle = planned ? describePlannedTool(name, event.input) : '';
+        if (planned) {
+          plannedCount += 1;
+        }
         const step: RunStep = {
           id,
           index: steps.length + 1,
           toolName: name,
-          title: describeToolCall(name, event.input, 'past'),
-          activeTitle: describeToolCall(name, event.input, 'active'),
-          status: 'active',
+          title: planned ? plannedTitle : describeToolCall(name, event.input, 'past'),
+          activeTitle: planned ? plannedTitle : describeToolCall(name, event.input, 'active'),
+          status: planned ? 'planned' : 'active',
           input: event.input,
           startedAt: time,
+          dryRun: event.dryRun === true || planned,
+          planned: planned || undefined,
           rawEvents: [event],
         };
         steps.push(step);
         stepsById.set(id, step);
-        openStepId = id;
+        openStepId = planned ? null : id;
         status = 'running';
         break;
       }
@@ -480,7 +496,9 @@ export function buildRunProgress(
           step.durationMs = Math.max(0, step.endedAt - step.startedAt);
         }
         const errorText = (event.error ?? '').toLowerCase();
-        if (event.ok === false) {
+        if (step.planned || event.planned) {
+          step.status = 'planned';
+        } else if (event.ok === false) {
           step.status =
             step.approval?.state === 'denied' ||
             errorText.includes('approval denied') ||
@@ -534,6 +552,12 @@ export function buildRunProgress(
         finishReason = reason || undefined;
         summary = event.summary;
         error = event.error;
+        if (event.dryRun) {
+          dryRun = true;
+        }
+        if (typeof event.plannedCount === 'number') {
+          plannedCount = event.plannedCount;
+        }
         status = reason === 'done' ? 'done' : reason === 'stopped' ? 'stopped' : 'error';
         endedAt = time;
         const terminalStatus: StepStatus =
@@ -575,6 +599,13 @@ export function buildRunProgress(
     finishReason,
     summary,
     error,
+    dryRun: dryRun || undefined,
+    plannedCount: dryRun ? plannedCount : undefined,
     currentStep,
   };
+}
+
+export function describePlannedTool(name: string, input: unknown): string {
+  const action = describeApprovalAction(name, input);
+  return `Would ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
 }

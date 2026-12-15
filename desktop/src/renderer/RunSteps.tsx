@@ -26,6 +26,8 @@ function stepGlyph(status: RunStep['status']): string {
       return '●';
     case 'waiting':
       return '◷';
+    case 'planned':
+      return '◇';
     case 'done':
       return '✓';
     case 'failed':
@@ -79,6 +81,7 @@ export default function RunSteps({
                 <span className="step-index">{step.index}</span>
                 <span className="step-title">{stepTitle(step)}</span>
                 {step.status === 'waiting' && <span className="step-badge waiting">waiting</span>}
+                {step.status === 'planned' && <span className="step-badge planned">planned</span>}
                 {step.status === 'denied' && <span className="step-badge denied">denied</span>}
                 {step.status === 'failed' && <span className="step-badge failed">failed</span>}
                 <span className="step-tool">{step.toolName}</span>
