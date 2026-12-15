@@ -49,4 +49,7 @@ type Event struct {
 	X               int             `json:"x,omitempty"`
 	Y               int             `json:"y,omitempty"`
 	Label           string          `json:"label,omitempty"`
+	DryRun          bool            `json:"dryRun,omitempty"`
+	Planned         bool            `json:"planned,omitempty"`
+	PlannedCount    int             `json:"plannedCount,omitempty"`
 }

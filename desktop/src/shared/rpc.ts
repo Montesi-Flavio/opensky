@@ -59,6 +59,9 @@ export interface RunEvent {
   x?: number;
   y?: number;
   label?: string;
+  dryRun?: boolean;
+  planned?: boolean;
+  plannedCount?: number;
 }
 
 export interface ConfigView {
@@ -163,6 +166,30 @@ export interface ConfirmResult {
   ok: boolean;
 }
 
+export interface PreviewStartResult {
+  previewId: string;
+  accepted: boolean;
+}
+
+export interface PreviewCancelResult {
+  ok: boolean;
+}
+
+export interface PreviewEventPayload {
+  previewId: string;
+  event: RunEvent;
+}
+
+export interface PreviewEndPayload {
+  previewId: string;
+  dryRun: boolean;
+  plannedCount: number;
+  summary?: string;
+  error?: string;
+  finishReason?: string;
+  cancelled?: boolean;
+}
+
 export interface ConsoleTask {
   taskId: string;
   text: string;
@@ -190,6 +217,10 @@ export interface DiveApi {
   copyText(text: string): Promise<{ ok: boolean }>;
   onSettingsSaveProgress(listener: (progress: SettingsSaveProgress) => void): () => void;
   submitTask(text: string): Promise<SubmitResult>;
+  startDryRunPreview(text: string): Promise<PreviewStartResult>;
+  cancelDryRunPreview(previewId: string): Promise<PreviewCancelResult>;
+  onPreviewEvent(listener: (payload: PreviewEventPayload) => void): () => void;
+  onPreviewEnd(listener: (payload: PreviewEndPayload) => void): () => void;
   stopTask(): Promise<StopResult>;
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;
   getFrameDataUrl(path: string): Promise<string | null>;

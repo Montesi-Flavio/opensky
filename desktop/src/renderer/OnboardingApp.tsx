@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type {
   ConfigView,
   ModelCheckResult,
+  PreviewEndPayload,
   VoiceState,
 } from '../shared/rpc';
 import type {
@@ -11,6 +12,7 @@ import type {
   SettingsSaveStage,
   SettingsSnapshot,
 } from '../shared/settings';
+import { describeApprovalAction } from '../shared/runModel';
 import { FIELD_ENV, isFieldLocked } from './settingsMeta';
 import { VoiceController } from './voice/voiceController';
 
@@ -41,6 +43,16 @@ const POLICIES: {
 interface CheckState {
   state: 'checking' | 'ok' | 'warn' | 'fail';
   detail: string;
+}
+
+interface PreviewAction {
+  id: string;
+  name: string;
+  input?: unknown;
+}
+
+function lowerFirst(value: string): string {
+  return value ? value.charAt(0).toLowerCase() + value.slice(1) : value;
 }
 
 function errorMessage(error: unknown): string {
@@ -143,6 +155,9 @@ export default function OnboardingApp() {
   const [voiceLatencyMs, setVoiceLatencyMs] = useState<number | undefined>(undefined);
   const [voiceDurationMs, setVoiceDurationMs] = useState<number | undefined>(undefined);
   const [voiceMode, setVoiceMode] = useState<'none' | 'voice' | 'text'>('none');
+  const [previewState, setPreviewState] = useState<'idle' | 'running' | 'done' | 'error'>('idle');
+  const [previewResult, setPreviewResult] = useState<PreviewEndPayload | null>(null);
+  const [previewActions, setPreviewActions] = useState<PreviewAction[]>([]);
 
   const savingRef = useRef(false);
   const stepRef = useRef(step);
@@ -150,6 +165,9 @@ export default function OnboardingApp() {
   const voiceRef = useRef<VoiceController | null>(null);
   const voiceReleaseAtRef = useRef<number | null>(null);
   const envCheckBusyRef = useRef(false);
+  const previewIdRef = useRef<string | null>(null);
+  const previewRunningRef = useRef(false);
+  const previewFinishedRef = useRef(false);
 
   stepRef.current = step;
   sidecarAliveRef.current = sidecarAlive;
@@ -236,6 +254,27 @@ export default function OnboardingApp() {
       onError: (message) => setVoiceError(message),
     });
     voiceRef.current = controller;
+    const offPreviewEvent = window.dive.onPreviewEvent((payload) => {
+      if (!mounted) return;
+      if (previewIdRef.current && payload.previewId !== previewIdRef.current) return;
+      const event = payload.event;
+      if (event.type === 'tool_call' && event.planned) {
+        const id = event.toolCallId?.trim() || `preview-step-${Date.now()}`;
+        setPreviewActions((previous) => [
+          ...previous,
+          { id, name: event.name?.trim() || 'tool', input: event.input },
+        ]);
+      }
+    });
+    const offPreviewEnd = window.dive.onPreviewEnd((payload) => {
+      if (!mounted) return;
+      if (previewIdRef.current && payload.previewId !== previewIdRef.current) return;
+      previewFinishedRef.current = true;
+      previewRunningRef.current = false;
+      previewIdRef.current = null;
+      setPreviewResult(payload);
+      setPreviewState(payload.error && !payload.cancelled ? 'error' : 'done');
+    });
     const offVoice = window.dive.onVoiceEvent((event) => controller.handleEvent(event));
     const offPtt = window.dive.onPttEvent((event) => {
       if (stepRef.current !== 2) return;
@@ -252,6 +291,8 @@ export default function OnboardingApp() {
       mounted = false;
       offStatus();
       offSave();
+      offPreviewEvent();
+      offPreviewEnd();
       offVoice();
       offPtt();
       controller.dispose();
@@ -269,6 +310,16 @@ export default function OnboardingApp() {
       void voiceRef.current.cancel();
     }
   }, [step]);
+
+  useEffect(() => {
+    if (step !== 3 || (previewState !== 'done' && previewState !== 'error')) {
+      return;
+    }
+    const target =
+      document.querySelector('.onboarding-dryrun-result') ??
+      document.querySelector('.onboarding-dryrun [data-dryrun-state="error"]');
+    target?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [step, previewState]);
 
   if (!form || !snapshot) {
     return (
@@ -466,6 +517,39 @@ export default function OnboardingApp() {
     setEnvChecks({ runtime, screen, microphone });
     setEnvCheckRunning(false);
     envCheckBusyRef.current = false;
+  }
+
+  async function handleRunDryRun(): Promise<void> {
+    if (previewRunningRef.current) {
+      return;
+    }
+    previewRunningRef.current = true;
+    previewFinishedRef.current = false;
+    previewIdRef.current = null;
+    setPreviewState('running');
+    setPreviewResult(null);
+    setPreviewActions([]);
+    setError(null);
+    try {
+      const result = await window.dive.startDryRunPreview(
+        'Look at the current window and show what you would do next. Do not change anything.',
+      );
+      if (!previewFinishedRef.current) {
+        previewIdRef.current = result.previewId;
+      }
+    } catch (err) {
+      if (!previewFinishedRef.current) {
+        previewRunningRef.current = false;
+        setPreviewState('error');
+        setPreviewResult({
+          previewId: '',
+          dryRun: true,
+          plannedCount: 0,
+          error: errorMessage(err),
+          finishReason: 'error',
+        });
+      }
+    }
   }
 
   function handleUseTextOnly(): void {
@@ -827,6 +911,66 @@ export default function OnboardingApp() {
                 Settings.
               </div>
             </section>
+            <section className="onboarding-card onboarding-dryrun">
+              <div className="onboarding-card-title">Try a dry run</div>
+              <div className="onboarding-hint">
+                This setup window hides briefly, the foreground window is observed once, and{' '}
+                <span className="ev-mono">{provider}</span> plans what it would do. Planned clicks
+                are marked on the target; nothing is clicked or typed, and nothing is saved to
+                history.
+              </div>
+              <div className="onboarding-inline">
+                <button
+                  type="button"
+                  className="onboarding-button"
+                  data-action="run-dry-run"
+                  onClick={() => void handleRunDryRun()}
+                  disabled={previewState === 'running' || saving || finishing}
+                >
+                  {previewState === 'running'
+                    ? 'Planning dry run…'
+                    : previewState === 'done'
+                      ? 'Run dry run again'
+                      : 'Run a dry run'}
+                </button>
+                {previewState === 'running' && (
+                  <span className="onboarding-hint">
+                    Waiting for the model · this window returns when the plan is ready
+                  </span>
+                )}
+              </div>
+              {previewState === 'done' && previewResult && (
+                <div className="onboarding-dryrun-result" data-dryrun-state="done">
+                  <div className="onboarding-dryrun-summary">
+                    ✓{' '}
+                    {previewResult.summary ||
+                      `Planned ${previewResult.plannedCount} ${previewResult.plannedCount === 1 ? 'step' : 'steps'}. Nothing was clicked or typed.`}
+                  </div>
+                  {previewActions.length > 0 && (
+                    <ol className="onboarding-dryrun-list">
+                      {previewActions.map((action) => (
+                        <li key={action.id}>
+                          Would {lowerFirst(describeApprovalAction(action.name, action.input))}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {previewResult.plannedCount === 0 && (
+                    <div className="onboarding-hint">
+                      The model did not plan any side-effect actions.
+                    </div>
+                  )}
+                </div>
+              )}
+              {previewState === 'error' && (
+                <div className="onboarding-error" data-dryrun-state="error" role="alert">
+                  Dry run failed: {previewResult?.error || 'unknown error'}
+                </div>
+              )}
+              <div className="onboarding-hint">
+                The foreground window is sent to your selected model for this check only.
+              </div>
+            </section>
           </>
         )}
 
@@ -879,7 +1023,7 @@ export default function OnboardingApp() {
               setError(null);
               setStep((value) => Math.max(0, value - 1));
             }}
-            disabled={saving || finishing}
+            disabled={saving || finishing || previewState === 'running'}
           >
             Back
           </button>
@@ -948,6 +1092,7 @@ export default function OnboardingApp() {
               className="onboarding-button primary"
               data-action="safety-continue"
               onClick={() => setStep(4)}
+              disabled={previewState === 'running' || saving || finishing}
             >
               Continue
             </button>

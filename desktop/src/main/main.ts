@@ -37,6 +37,10 @@ import type {
   ConfigView,
   ModelCheckResult,
   PingResult,
+  PreviewCancelResult,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  PreviewStartResult,
   PttEvent,
   RunEvent,
   RunGetResult,
@@ -130,6 +134,11 @@ const toolOverlayMarks = new Map<string, string>();
 const overlayClearTimers = new Map<string, NodeJS.Timeout>();
 let confirmPillManager: ConfirmPillManager | null = null;
 const confirmRequests = new Map<string, Promise<ConfirmResult>>();
+let previewSource: 'onboarding' | null = null;
+let previewWindowInfo: DesktopWindowInfo | null = null;
+let previewOverlayMarkId: string | null = null;
+let activeDryRunPreviewId: string | null = null;
+let previewEpoch = 0;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -633,6 +642,136 @@ function scheduleOverlayClearForTool(event: RunEvent): void {
   overlayClearTimers.set(key, timer);
 }
 
+function clearPreviewOverlay(): void {
+  if (previewOverlayMarkId) {
+    overlayManager?.clearMark(previewOverlayMarkId);
+    previewOverlayMarkId = null;
+  }
+}
+
+function showPreviewOverlayForToolCall(event: RunEvent): void {
+  if (!overlayManager || !previewWindowInfo?.rect) {
+    return;
+  }
+  const name = event.name?.trim().toLowerCase();
+  if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
+    return;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const action = describeApprovalAction(name, event.input);
+  const label = `Would ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  const markId = `preview:${event.toolCallId?.trim() || ++overlayMarkCounter}`;
+  const base = {
+    id: markId,
+    kind: name as 'click' | 'scroll' | 'drag',
+    label,
+    tone: 'review' as const,
+    ttlMs: 15000,
+  };
+  clearPreviewOverlay();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return;
+    }
+    const point = normalizedPointToDip(previewWindowInfo, x, y);
+    if (!point) {
+      return;
+    }
+    overlayManager.showMark({ ...base, screenX: point.x, screenY: point.y });
+  } else {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return;
+    }
+    const start = normalizedPointToDip(previewWindowInfo, fromX, fromY);
+    const end = normalizedPointToDip(previewWindowInfo, toX, toY);
+    if (!start || !end) {
+      return;
+    }
+    overlayManager.showMark({
+      ...base,
+      screenX: start.x,
+      screenY: start.y,
+      toScreenX: end.x,
+      toScreenY: end.y,
+    });
+  }
+  previewOverlayMarkId = markId;
+}
+
+function sendPreviewEvent(payload: PreviewEventPayload): void {
+  mainWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  if (payload.event.type === 'tool_call' && payload.event.planned) {
+    showPreviewOverlayForToolCall(payload.event);
+  }
+}
+
+function revealOnboardingWindow(): void {
+  const window = onboardingWindow;
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+  // Windows foreground-lock can ignore a plain show()/focus() after another
+  // window became active during the preview; a brief topmost toggle restores
+  // focus reliably.
+  window.setAlwaysOnTop(true);
+  window.show();
+  window.moveTop();
+  window.focus();
+  window.setAlwaysOnTop(false);
+  window.focus();
+}
+
+function restoreOnboardingAfterPreview(): void {
+  if (previewSource !== 'onboarding') {
+    return;
+  }
+  previewSource = null;
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  revealOnboardingWindow();
+}
+
+function handlePreviewEnd(payload: PreviewEndPayload): void {
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  mainWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  if (onboardingWindow && !onboardingWindow.isDestroyed() && !onboardingWindow.isVisible()) {
+    revealOnboardingWindow();
+  }
+}
+
+function cancelPreviewFromClosedOnboarding(): void {
+  const previewID = activeDryRunPreviewId;
+  const wasOnboarding = previewSource === 'onboarding';
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  if (wasOnboarding && previewID && client) {
+    void client.request<PreviewCancelResult>('preview.cancel', { previewId: previewID }).catch(() => undefined);
+  }
+}
+
 function showOverlayForMarkEvent(event: RunEvent): void {
   if (!overlayManager || !activeWindowInfo?.rect) {
     return;
@@ -935,6 +1074,15 @@ function sendStatus(status: SidecarStatus): void {
     clearOverlayMarks(true);
     confirmPillManager?.hide();
     confirmRequests.clear();
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      handlePreviewEnd({
+        previewId: activeDryRunPreviewId ?? '',
+        dryRun: true,
+        plannedCount: 0,
+        error: status.message || 'Runtime went offline during the dry run.',
+        finishReason: 'error',
+      });
+    }
   }
   mainWindow?.webContents.send(IPC.STATUS, status);
   updateTrayMenu();
@@ -1351,6 +1499,67 @@ function registerIpc(): void {
   ipcMain.on(IPC.ONBOARDING_OPEN, () => {
     void openOnboardingFromSettings();
   });
+  ipcMain.handle(IPC.PREVIEW_START, async (event, text: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('text is required');
+    }
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      throw new Error('A dry run is already running');
+    }
+    const activeClient = requireClient();
+    const fromOnboarding = Boolean(
+      onboardingWindow &&
+        !onboardingWindow.isDestroyed() &&
+        event.sender === onboardingWindow.webContents,
+    );
+    const epoch = previewEpoch;
+    if (fromOnboarding) {
+      previewSource = 'onboarding';
+      onboardingWindow?.hide();
+      await sleep(300);
+      const deadline = Date.now() + 1500;
+      let candidate: DesktopWindowInfo | null = null;
+      while (Date.now() < deadline) {
+        const window = await queryActiveWindow();
+        if (
+          window &&
+          window.id &&
+          window.id.trim() !== '' &&
+          window.title !== 'iCode Dive Setup' &&
+          window.title !== 'iCode Dive'
+        ) {
+          candidate = window;
+          break;
+        }
+        await sleep(120);
+      }
+      previewWindowInfo = candidate;
+      clearPreviewOverlay();
+    }
+    try {
+      const result = await activeClient.request<PreviewStartResult>('preview.start', {
+        text: text.trim(),
+      });
+      if (epoch === previewEpoch) {
+        activeDryRunPreviewId = result.previewId;
+      }
+      return result;
+    } catch (error) {
+      if (fromOnboarding && previewSource === 'onboarding') {
+        restoreOnboardingAfterPreview();
+      }
+      throw error;
+    }
+  });
+  ipcMain.handle(IPC.PREVIEW_CANCEL, async (_event, previewId: unknown) => {
+    if (typeof previewId !== 'string' || !previewId.trim()) {
+      throw new Error('previewId is required');
+    }
+    const result = await requireClient().request<PreviewCancelResult>('preview.cancel', {
+      previewId: previewId.trim(),
+    });
+    return result;
+  });
   ipcMain.on(IPC.BAR_OPEN_CONSOLE, (_event, section: ConsoleSection) => {
     if (section === 'task' || section === 'history' || section === 'settings') {
       showMainWindow(section);
@@ -1551,6 +1760,8 @@ function createClient(args: string[]): void {
   newClient.on('status', sendStatus);
   newClient.on('voice', sendVoiceEvent);
   newClient.on('ptt', sendPttEvent);
+  newClient.on('previewEvent', sendPreviewEvent);
+  newClient.on('previewEnd', handlePreviewEnd);
   client = newClient;
   newClient.start();
 }
@@ -1732,6 +1943,11 @@ async function shutdownAndQuit(): Promise<void> {
     onboardingWindow.destroy();
     onboardingWindow = null;
   }
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
   clearOverlayMarks(true);
   overlayManager?.dispose();
   overlayManager = null;
@@ -1807,6 +2023,7 @@ async function createOnboardingWindow(firstRun: boolean): Promise<void> {
     if (onboardingWindow === window) {
       onboardingWindow = null;
     }
+    cancelPreviewFromClosedOnboarding();
     if (quitting || onboardingCompleted) {
       return;
     }
