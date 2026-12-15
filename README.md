@@ -12,10 +12,11 @@ computer-use runtime that turns a spoken or typed goal into completed desktop
 actions — on Windows first, with local models, explicit permissions and an
 agent-native CLI.
 
-**Status:** early development — Phase 3B. The Go sidecar runtime, Windows
-desktop bridge, evaluation harness, Electron UI shell, and push-to-talk voice
-input are in place. A Flutter port of the UI shell is in progress. There is no
-installable release yet.
+**Status:** early development — Phase 3C. The Go sidecar runtime, Windows
+desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
+input, managed local whisper.cpp speech-to-text, tray/HUD, persistent settings
+and run history are in place. A Flutter port of the UI shell is in progress.
+There is no installable release yet.
 
 ## Why OpenSky?
 
@@ -45,7 +46,8 @@ Screen + voice/text
         │
         ▼
 UI shell           ── Electron + React, or Flutter: timeline, frame preview,
-        │               approvals, stop
+        │               approvals, stop; Electron also has tray, floating
+        │               voice HUD, settings and run history
         │  JSON-RPC 2.0 over NDJSON stdio (shell ↔ sidecar)
         ▼
 Go sidecar
@@ -57,7 +59,7 @@ Go sidecar
   │                      done, fail
   ├─ policy & approvals  dry-run / review / auto, per-action limits, timeouts
   ├─ desktop bridge      Windows GDI capture, DWM bounds, SendInput, DPI mapping
-  └─ run storage         per-run journal.jsonl and JPEG frame store
+  └─ run storage         per-run run.json metadata, journal.jsonl and JPEG frames
 ```
 
 Each loop step observes the active window, compares a small thumbnail against
@@ -101,9 +103,18 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
   command bar, live timeline, latest-frame preview, plan panel, review
   approval cards and stop button.
-- **Flutter desktop shell (in progress)** — a port of the Electron shell with
-  the same features. It passes its unit tests and a test against the real
-  sidecar, but has not been checked in a running window yet.
+- **Tray, HUD and settings** — single-instance lock, close-to-tray with tray
+  menu (Show / Stop / Quit), floating always-on-top voice HUD, persistent
+  `settings.json` with sidecar restart, env-override visibility, auto-submit
+  toggle, PTT toggle and model checks.
+- **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
+  `runs.clear` RPCs and a History modal with timeline replay and frame
+  preview.
+- **Flutter desktop shell (in progress)** — a port of the Phase 3B Electron
+  shell: sidecar lifecycle, command bar, timeline, frame preview, plan panel,
+  approvals, stop and push-to-talk. It builds and runs on Windows and passes
+  its tests, including one against the real sidecar. It does not have the
+  tray, HUD, settings or history features yet.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -112,8 +123,8 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: overlay/tray/settings/history, Windows installer packaging, real model
-evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
+Next: Windows installer packaging, real-model evaluation, and native
+Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 
@@ -149,6 +160,15 @@ skipped: run `node node_modules/electron/install.js` in `desktop/`.
 
 The Flutter shell also needs Visual Studio's **Desktop development with C++**
 workload and Windows **Developer Mode** (Flutter plugins use symlinks):
+
+```bash
+cd desktop_flutter
+flutter test
+flutter run -d windows
+```
+
+See [desktop_flutter/README.md](desktop_flutter/README.md) for details.
+
 Model configuration (two generic streaming protocols):
 
 ```bash
@@ -171,19 +191,22 @@ ICODE_DIVE_MAX_TOKENS=8192
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
+- The **Settings** modal persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** modal replays past runs from the sidecar data directory.
 
 Local voice transcription with the managed whisper.cpp provider:
 
 ```bash
-cd desktop_flutter
-flutter test
-flutter run -d windows
+# Windows x64: downloads the pinned whisper.cpp BLAS build + base model
+# Linux/macOS: builds whisper-server from the pinned source tag with cmake
+node sidecar/scripts/fetch-whisper.mjs --model base
+
+# The desktop app auto-detects sidecar/bin/whisper/manifest.json and starts
+# the sidecar with --stt-provider local-whisper. You can also run it manually:
+#   --stt-provider local-whisper --whisper-bin <path> --whisper-model <path>
+#   --whisper-threads 0 (auto) --stt-language auto|zh|en
 ```
 
-See [desktop_flutter/README.md](desktop_flutter/README.md) for details.
-
-Optional local voice transcription (for example a local whisper.cpp or
-faster-whisper server exposing `/v1/audio/transcriptions`):
+External OpenAI-compatible STT remains available:
 
 ```bash
 ICODE_DIVE_STT_PROVIDER=openai-compatible

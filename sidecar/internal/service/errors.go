@@ -7,6 +7,7 @@ const (
 	CodeApprovalNotFound = "approval_not_found"
 	CodeVoiceBusy        = "voice_busy"
 	CodeVoiceNotFound    = "voice_not_found"
+	CodeRunNotFound      = "run_not_found"
 )
 
 type Error struct {

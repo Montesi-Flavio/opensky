@@ -1,3 +1,4 @@
+import type { AppSettings, SettingsSnapshot } from './settings';
 export interface RpcRequest {
   jsonrpc: '2.0';
   id: number;
@@ -120,6 +121,47 @@ export interface ModelCheckResult {
   detail?: string;
 }
 
+export interface RunMeta {
+  runId: string;
+  taskId: string;
+  text: string;
+  startedAt: string;
+  finishedAt?: string;
+  finishReason?: string;
+  summary?: string;
+  error?: string;
+  iterations?: number;
+  policy?: string;
+  mode?: string;
+  model?: string;
+}
+
+export interface RunListResult {
+  runs: RunMeta[];
+}
+
+export interface RunGetResult {
+  meta: RunMeta;
+  events: RunEvent[];
+}
+
+export interface RunsClearResult {
+  ok: boolean;
+}
+
+export interface HudState {
+  voiceState: VoiceState;
+  transcript?: string;
+  voiceError?: string;
+  taskState: SidecarState | 'idle';
+  lastTool?: string;
+  approvalPending: number;
+  approvalName?: string;
+  error?: string;
+  sidecarAlive: boolean;
+  updatedAt: number;
+}
+
 export interface SubmitResult {
   taskId: string;
   accepted: boolean;
@@ -144,6 +186,11 @@ export interface DiveApi {
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
   checkModel(): Promise<ModelCheckResult>;
+  getSettings(): Promise<SettingsSnapshot>;
+  saveSettings(settings: AppSettings): Promise<SettingsSnapshot>;
+  listRuns(limit?: number): Promise<RunListResult>;
+  getRun(runId: string): Promise<RunGetResult>;
+  clearRuns(): Promise<RunsClearResult>;
   submitTask(text: string): Promise<SubmitResult>;
   stopTask(): Promise<StopResult>;
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;

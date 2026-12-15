@@ -97,3 +97,21 @@ func TestCompareThumbnails(t *testing.T) {
 		t.Fatalf("sub-threshold diff = %+v", d)
 	}
 }
+
+func TestDefaultDiffDetectsSmallTextLikeChange(t *testing.T) {
+	base := makeThumb(ThumbnailWidth, ThumbnailHeight, 100)
+	small := makeThumb(ThumbnailWidth, ThumbnailHeight, 100)
+	// Three cells changing by 16 gray levels model a small UI text change.
+	for _, idx := range []int{0, 1, 2} {
+		small.Gray[idx] = 116
+	}
+	if d := CompareThumbnails(base, small, DefaultDiffOptions()); !d.Changed {
+		t.Fatalf("three-cell change not detected: %+v", d)
+	}
+	two := makeThumb(ThumbnailWidth, ThumbnailHeight, 100)
+	two.Gray[0] = 116
+	two.Gray[1] = 116
+	if d := CompareThumbnails(base, two, DefaultDiffOptions()); d.Changed {
+		t.Fatalf("two-cell change below ratio threshold should not trigger: %+v", d)
+	}
+}
