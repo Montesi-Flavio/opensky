@@ -19,6 +19,10 @@ import type {
   VoiceStopResult,
   VoiceCancelResult,
   PttEvent,
+  PreviewCancelResult,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  PreviewStartResult,
 } from '../shared/rpc';
 import type { AppSettings, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 
@@ -30,6 +34,7 @@ const api: DiveApi = {
   getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
   saveSettings: (settings: AppSettings) =>
     ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings) as Promise<SettingsSnapshot>,
+  openOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_OPEN),
   listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
   getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
   clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,
@@ -46,6 +51,22 @@ const api: DiveApi = {
     return () => ipcRenderer.removeListener(IPC.SETTINGS_SAVE_PROGRESS, handler);
   },
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
+  startDryRunPreview: (text: string) =>
+    ipcRenderer.invoke(IPC.PREVIEW_START, text) as Promise<PreviewStartResult>,
+  cancelDryRunPreview: (previewId: string) =>
+    ipcRenderer.invoke(IPC.PREVIEW_CANCEL, previewId) as Promise<PreviewCancelResult>,
+  onPreviewEvent: (listener: (payload: PreviewEventPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PreviewEventPayload) =>
+      listener(payload);
+    ipcRenderer.on(IPC.PREVIEW_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.PREVIEW_EVENT, handler);
+  },
+  onPreviewEnd: (listener: (payload: PreviewEndPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PreviewEndPayload) =>
+      listener(payload);
+    ipcRenderer.on(IPC.PREVIEW_END, handler);
+    return () => ipcRenderer.removeListener(IPC.PREVIEW_END, handler);
+  },
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
   confirm: (requestId: string, allow: boolean) =>
     ipcRenderer.invoke(IPC.CONFIRM, requestId, allow) as Promise<ConfirmResult>,

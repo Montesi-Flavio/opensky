@@ -15,9 +15,9 @@ agent-native CLI.
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
 input, managed local whisper.cpp speech-to-text, floating Dive Bar, on-demand
-Console workspace, Dive Overlay, target-anchored Confirm Pill, tray and Windows
-x64 NSIS installer packaging are in place. There is no signed public release
-yet.
+Console workspace, Dive Overlay, target-anchored Confirm Pill, first-run
+Onboarding, dry-run preview and history replay, tray and Windows x64 NSIS
+installer packaging are in place. There is no signed public release yet.
 
 ## Why OpenSky?
 
@@ -141,6 +141,20 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   with background model loading, health checks, startup timeout, stderr error
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
+- **First-run Onboarding** — a compact 520×600 setup window walks through
+  connecting the model (inline connection check), runtime / screen capture /
+  microphone checks, a push-to-talk voice test with a text-only fallback,
+  approval policy selection and a final summary before starting the Dive Bar
+  and tray. Completion is persisted in `settings.json`; Settings → General can
+  reopen the setup guide. Development and E2E runs can set
+  `ICODE_DIVE_SKIP_ONBOARDING=1`.
+- **Dry-run Preview & Replay** — Onboarding’s Safety step can run a live
+  dry-run preview: the setup window hides, the foreground window is observed
+  once, and side-effecting tools are planned on the target overlay without
+  approval prompts, execution, or history files. Past runs in Console include
+  **Replay dry-run**, a renderer-only step-by-step playback with Pause/Resume/
+  Stop and frame-local target highlights that never executes actions or creates
+  new run history.
 - **Windows packaging** — electron-builder NSIS installer for Windows x64
   bundles the Go sidecar, whisper.cpp runtime + base model, app icon, `LICENSE`
   and `THIRD_PARTY_NOTICES.md`. `ICODE_DIVE_SMOKE=1` runs a packaged smoke
@@ -149,9 +163,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   produced by default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable
   signing and Authenticode verification.
 
-Next: onboarding, dry-run/replay and advanced interaction polish, signed public
-release and update metadata, real-model evaluation, and native Linux/macOS
-desktop bridges and push-to-talk hooks.
+Next: advanced interaction polish, signed public release and update metadata,
+real-model evaluation, and native Linux/macOS desktop bridges and
+push-to-talk hooks.
 
 ## Repository layout
 
@@ -239,7 +253,8 @@ ICODE_DIVE_MAX_TOKENS=8192
 
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
-- Dive Bar, Console, Dive Overlay and Confirm Pill are content-protected by default so they stay out of model screenshots and screen capture. Toggle this in **Settings → Privacy & Logs**, or set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` when launching for demos over remote desktop or screen sharing; the default is protected.
+- Dive Bar, Console, Dive Overlay and Confirm Pill are content-protected by default so they stay out of model screenshots and screen capture. Toggle this in **Settings → Privacy & Logs**, or set `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1` when launching for demos over remote desktop or screen sharing; the default is protected. The Onboarding window is not content-protected so first-run setup remains visible over remote desktop.
+- First-run Onboarding appears for fresh profiles until completed. For development or automated E2E runs with fresh profiles, set `ICODE_DIVE_SKIP_ONBOARDING=1`; the packaged smoke bypasses onboarding automatically.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
 - The **Settings** workspace persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence and appear as locked fields. The **Tasks** sidebar lists live and saved runs from the sidecar data directory, with search, date grouping and Clear history.
 

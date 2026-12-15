@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -74,10 +75,14 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	result := RunResult{TaskID: task.ID}
+	result := RunResult{TaskID: task.ID, DryRun: task.DryRun}
+	plannedCount := 0
 
 	emit := func(ev Event) error {
 		ev.TaskID = task.ID
+		if task.DryRun {
+			ev.DryRun = true
+		}
 		if ev.Timestamp == "" {
 			ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
 		}
@@ -164,6 +169,9 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		}
 
 		if len(resp.ToolCalls) == 0 {
+			if task.DryRun {
+				return l.finish(emit, result, StateDone, FinishDone, dryRunSummary(plannedCount), "")
+			}
 			return l.finish(emit, result, StateDone, FinishDone, resp.Text, "")
 		}
 
@@ -180,18 +188,27 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			if len(input) == 0 {
 				input = json.RawMessage(`{}`)
 			}
+			var tool tools.Tool
+			toolExists := false
+			if l.registry != nil {
+				tool, toolExists = l.registry.Get(call.Name)
+			}
+			planSideEffect := task.DryRun && toolExists && policy.IsSideEffect(call.Name)
 			if err := emit(Event{
 				Type:       EventToolCall,
 				ToolCallID: call.ID,
 				Name:       call.Name,
 				Input:      input,
+				Planned:    planSideEffect,
 			}); err != nil {
 				result.FinishReason = FinishError
 				result.Error = "event emission failed: " + err.Error()
 				return result
 			}
-			if signal := guard.checkBeforeCall(call); signal != nil {
-				return l.finishGuard(emit, result, signal)
+			if !task.DryRun {
+				if signal := guard.checkBeforeCall(call); signal != nil {
+					return l.finishGuard(emit, result, signal)
+				}
 			}
 
 			var (
@@ -201,12 +218,15 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				sideEffect    bool
 			)
 
-			var tool tools.Tool
-			toolExists := false
-			if l.registry != nil {
-				tool, toolExists = l.registry.Get(call.Name)
-			}
-			if toolExists && l.policy != nil {
+			if planSideEffect {
+				sideEffect = true
+				plannedCount++
+				result.PlannedCount = plannedCount
+				toolResult = tools.ToolResult{
+					OK:   true,
+					Text: describePlannedCall(call.Name, input),
+				}
+			} else if toolExists && l.policy != nil {
 				decision := l.policy.Evaluate(policy.Request{
 					TaskID:     task.ID,
 					ToolName:   call.Name,
@@ -243,7 +263,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 
 			if blocked {
 				toolResult = blockedResult
-			} else {
+			} else if !planSideEffect {
 				if sideEffect && l.policy != nil {
 					if err := l.policy.WaitForSlot(ctx); err != nil {
 						if ctx.Err() != nil {
@@ -294,6 +314,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				OK:         &ok,
 				Text:       toolResult.Text,
 				Error:      toolResult.Error,
+				Planned:    planSideEffect,
 			}); err != nil {
 				result.FinishReason = FinishError
 				result.Error = "event emission failed: " + err.Error()
@@ -321,11 +342,16 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 					return result
 				}
 			}
-			if signal := guard.recordOutcome(call, toolResult); signal != nil {
-				return l.finishGuard(emit, result, signal)
+			if !task.DryRun {
+				if signal := guard.recordOutcome(call, toolResult); signal != nil {
+					return l.finishGuard(emit, result, signal)
+				}
 			}
 
 			if toolResult.Terminal {
+				if task.DryRun && FinishReason(toolResult.FinishReason) != FinishFailed && toolResult.OK {
+					return l.finish(emit, result, StateDone, FinishDone, dryRunSummary(plannedCount), "")
+				}
 				if FinishReason(toolResult.FinishReason) == FinishFailed {
 					errText := toolResult.Error
 					if errText == "" {
@@ -360,7 +386,83 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		}
 	}
 
+	if task.DryRun {
+		return l.finish(emit, result, StateDone, FinishDone, dryRunSummary(plannedCount), "")
+	}
 	return l.finish(emit, result, StateError, FinishMaxSteps, "", "max steps reached")
+}
+
+func dryRunSummary(planned int) string {
+	if planned == 1 {
+		return "Planned 1 step. Nothing was clicked or typed."
+	}
+	return fmt.Sprintf("Planned %d steps. Nothing was clicked or typed.", planned)
+}
+
+func describePlannedCall(name string, input json.RawMessage) string {
+	var parsed map[string]any
+	_ = json.Unmarshal(input, &parsed)
+	number := func(key string) (float64, bool) {
+		value, ok := parsed[key]
+		if !ok {
+			return 0, false
+		}
+		number, ok := value.(float64)
+		return number, ok
+	}
+	textOf := func(key string) string {
+		value, _ := parsed[key].(string)
+		return value
+	}
+	switch name {
+	case "click":
+		if x, ok := number("x"); ok {
+			if y, yok := number("y"); yok {
+				return fmt.Sprintf("Dry run: would click at (%.0f, %.0f). Nothing was executed.", x, y)
+			}
+		}
+	case "scroll":
+		if x, ok := number("x"); ok {
+			if y, yok := number("y"); yok {
+				return fmt.Sprintf("Dry run: would scroll at (%.0f, %.0f). Nothing was executed.", x, y)
+			}
+		}
+	case "drag":
+		if x, ok := number("from_x"); ok {
+			if y, yok := number("from_y"); yok {
+				if tx, tok := number("to_x"); tok {
+					if ty, tyok := number("to_y"); tyok {
+						return fmt.Sprintf("Dry run: would drag from (%.0f, %.0f) to (%.0f, %.0f). Nothing was executed.", x, y, tx, ty)
+					}
+				}
+			}
+		}
+	case "type":
+		if text := textOf("text"); text != "" {
+			return fmt.Sprintf("Dry run: would type %q. Nothing was executed.", text)
+		}
+	case "press":
+		if keys, ok := parsed["keys"].([]any); ok {
+			parts := make([]string, 0, len(keys))
+			for _, key := range keys {
+				if text, ok := key.(string); ok {
+					parts = append(parts, text)
+				}
+			}
+			if len(parts) > 0 {
+				return fmt.Sprintf("Dry run: would press %s. Nothing was executed.", strings.Join(parts, "+"))
+			}
+		}
+	case "open_url":
+		if url := textOf("url"); url != "" {
+			return fmt.Sprintf("Dry run: would open %s. Nothing was executed.", url)
+		}
+	case "open_app":
+		if path := textOf("path"); path != "" {
+			return fmt.Sprintf("Dry run: would open %s. Nothing was executed.", path)
+		}
+	}
+	return fmt.Sprintf("Dry run: would run %s. Nothing was executed.", name)
 }
 
 func (l *Loop) awaitApproval(
@@ -503,6 +605,7 @@ func (l *Loop) finish(emit eventEmitter, result RunResult, state State, reason F
 		Iterations:   result.Iterations,
 		Summary:      summary,
 		Error:        errText,
+		PlannedCount: result.PlannedCount,
 	}); err != nil {
 		if result.Error == "" {
 			result.Error = "event emission failed: " + err.Error()
