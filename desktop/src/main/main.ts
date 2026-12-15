@@ -142,6 +142,7 @@ let previewWindowInfo: DesktopWindowInfo | null = null;
 let previewOverlayMarkId: string | null = null;
 let activeDryRunPreviewId: string | null = null;
 let previewEpoch = 0;
+let setupVoiceSessionId: string | null = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -759,6 +760,16 @@ function handlePreviewEnd(payload: PreviewEndPayload): void {
   onboardingWindow?.webContents.send(IPC.PREVIEW_END, payload);
   if (onboardingWindow && !onboardingWindow.isDestroyed() && !onboardingWindow.isVisible()) {
     revealOnboardingWindow();
+  }
+}
+
+// A destroyed window runs no renderer cleanup, so a recording started by the setup
+// guide would stay open and block push-to-talk and settings saves until quit.
+function cancelVoiceFromClosedOnboarding(): void {
+  const sessionId = setupVoiceSessionId;
+  setupVoiceSessionId = null;
+  if (sessionId) {
+    void client?.request('voice.cancel', { sessionId }).catch(() => undefined);
   }
 }
 
@@ -1652,9 +1663,18 @@ function registerIpc(): void {
       setBarClickThrough(enabled === true);
     }
   });
-  ipcMain.handle(IPC.VOICE_START, (_event, sampleRate: number, channels: number, format: 'pcm16') =>
-    requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format }),
-  );
+  ipcMain.handle(IPC.VOICE_START, async (event, sampleRate: number, channels: number, format: 'pcm16') => {
+    const fromSetup = event.sender === onboardingWindow?.webContents;
+    const result = await requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format });
+    if (fromSetup) {
+      setupVoiceSessionId = result.sessionId;
+      // The window may have closed while the session was starting.
+      if (!onboardingWindow) {
+        cancelVoiceFromClosedOnboarding();
+      }
+    }
+    return result;
+  });
   ipcMain.handle(IPC.VOICE_PCM, (_event, sessionId: string, seq: number, pcmBase64: string) => {
     if (typeof sessionId !== 'string' || !sessionId || typeof pcmBase64 !== 'string') {
       throw new Error('invalid voice.pcm parameters');
@@ -2135,6 +2155,7 @@ async function createOnboardingWindow(firstRun: boolean): Promise<void> {
       onboardingWindow = null;
     }
     cancelPreviewFromClosedOnboarding();
+    cancelVoiceFromClosedOnboarding();
     if (quitting || onboardingCompleted) {
       return;
     }
