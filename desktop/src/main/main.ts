@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, Menu, powerSaveBlocker, session } from 'el
 import fs from 'node:fs';
 import path from 'node:path';
 import { SidecarClient } from './sidecar';
+import { resolveSidecarBinary, resolveWhisperPaths } from './platform';
 import { IPC } from '../shared/ipc';
 import type {
   ConfirmResult,
@@ -26,17 +27,6 @@ let lastStatus: SidecarStatus = { alive: false, message: 'starting sidecar…' }
 let powerBlockerId: number | null = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-
-function resolveSidecarBinary(): string {
-  if (process.env.ICODE_DIVE_SIDECAR) {
-    return process.env.ICODE_DIVE_SIDECAR;
-  }
-  if (app.isPackaged) {
-    return path.join(process.resourcesPath, 'sidecar', 'icode-dive-sidecar.exe');
-  }
-  const executable = process.platform === 'win32' ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
-  return path.resolve(app.getAppPath(), '..', 'sidecar', 'bin', executable);
-}
 
 function sendStatus(status: SidecarStatus): void {
   lastStatus = status;
@@ -210,7 +200,14 @@ app.whenReady().then(async () => {
   dataDir = path.join(app.getPath('userData'), 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 
-  const binaryPath = resolveSidecarBinary();
+  const pathOptions = {
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    env: process.env,
+  };
+  const binaryPath = resolveSidecarBinary(pathOptions);
+  const whisperPaths = resolveWhisperPaths(pathOptions);
   const args = [
     '--policy',
     process.env.ICODE_DIVE_POLICY || 'review',
@@ -221,6 +218,12 @@ app.whenReady().then(async () => {
   ];
   if (process.platform === 'win32' && process.env.ICODE_DIVE_PTT !== 'off') {
     args.push('--ptt');
+  }
+  if (whisperPaths) {
+    args.push('--whisper-bin', whisperPaths.binary, '--whisper-model', whisperPaths.model);
+    if (!process.env.ICODE_DIVE_STT_PROVIDER) {
+      args.push('--stt-provider', 'local-whisper');
+    }
   }
   configureMediaPermissions();
   client = new SidecarClient(

@@ -12,9 +12,10 @@ computer-use runtime that turns a spoken or typed goal into completed desktop
 actions — on Windows first, with local models, explicit permissions and an
 agent-native CLI.
 
-**Status:** early development — Phase 3B. The Go sidecar runtime, Windows
-desktop bridge, evaluation harness, Electron UI shell, and push-to-talk voice
-input are in place. There is no installable release yet.
+**Status:** early development — Phase 3C. The Go sidecar runtime, Windows
+desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
+input, and managed local whisper.cpp speech-to-text are in place. There is no
+installable release yet.
 
 ## Why OpenSky?
 
@@ -62,11 +63,18 @@ context, and reports every decision and action as a structured event.
 Voice input is a separate path: the Electron renderer captures 16 kHz mono
 PCM16 frames with an AudioWorklet, streams them to the Go sidecar
 (`voice.start` / `voice.pcm` / `voice.stop` / `voice.cancel`), and the sidecar
-trims silence with an energy VAD, encodes a WAV, and sends it to an
-OpenAI-compatible speech-to-text endpoint. The resulting transcript is emitted
-back to the UI and submitted as task text; the planning model only receives
-text and screenshots. On Windows a global keyboard hook provides hold-to-talk
-(`Ctrl+Shift+Space`) and double-`Esc` emergency stop.
+trims silence with an energy VAD, encodes a WAV, and transcribes it. The
+built-in `local-whisper` provider manages a local `whisper-server` child
+process (pinned whisper.cpp release on Windows, source build via cmake on
+Linux/macOS); an external `openai-compatible` STT endpoint is still available.
+The resulting transcript is emitted back to the UI and submitted as task text;
+the planning model only receives text and screenshots. On Windows a global
+keyboard hook provides hold-to-talk (`Ctrl+Shift+Space`) and double-`Esc`
+emergency stop.
+
+Platform-specific code lives behind adapters (`internal/desktop/windows`,
+`voice/ptt_windows.go`, Electron `platform.ts`), while the harness, voice
+session, STT client, VAD, UI, and RPC layers are platform-neutral.
 
 ## What works today
 
@@ -85,11 +93,15 @@ text and screenshots. On Windows a global keyboard hook provides hold-to-talk
   command bar, live timeline, latest-frame preview, plan panel, review
   approval cards and stop button.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
-  pluggable STT (`mock` or `openai-compatible`), transcript auto-submit,
-  global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
+  pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
+  auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
+- **Local whisper.cpp STT** — sidecar-managed `whisper-server` child process
+  with background model loading, health checks, startup timeout, stderr error
+  reporting and clean shutdown; cross-platform fetch script with pinned
+  versions and SHA256 verification.
 
-Next: overlay/tray/settings/history, a bundled local whisper.cpp runtime,
-Windows installer packaging, and evaluation with local models.
+Next: overlay/tray/settings/history, Windows installer packaging, real model
+evaluation, and native Linux/macOS desktop bridges and push-to-talk hooks.
 
 ## Repository layout
 
@@ -118,8 +130,20 @@ npm run build
 npm start
 ```
 
-Optional local voice transcription (for example a local whisper.cpp or
-faster-whisper server exposing `/v1/audio/transcriptions`):
+Local voice transcription with the managed whisper.cpp provider:
+
+```bash
+# Windows x64: downloads the pinned whisper.cpp BLAS build + base model
+# Linux/macOS: builds whisper-server from the pinned source tag with cmake
+node sidecar/scripts/fetch-whisper.mjs --model base
+
+# The desktop app auto-detects sidecar/bin/whisper/manifest.json and starts
+# the sidecar with --stt-provider local-whisper. You can also run it manually:
+#   --stt-provider local-whisper --whisper-bin <path> --whisper-model <path>
+#   --whisper-threads 0 (auto) --stt-language auto|zh|en
+```
+
+External OpenAI-compatible STT remains available:
 
 ```bash
 ICODE_DIVE_STT_PROVIDER=openai-compatible

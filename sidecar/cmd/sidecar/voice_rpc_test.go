@@ -260,7 +260,7 @@ func TestSidecarVoiceRPCMethodsAndErrors(t *testing.T) {
 func TestResolveSTTConfig(t *testing.T) {
 	cfg := config.Default()
 
-	resolved, transcriber, err := resolveSTTConfig("mock", "", "", "", cfg)
+	resolved, transcriber, err := resolveSTTConfig(sttOptions{Provider: "mock"}, cfg)
 	if err != nil {
 		t.Fatalf("mock resolve: %v", err)
 	}
@@ -268,19 +268,18 @@ func TestResolveSTTConfig(t *testing.T) {
 		t.Fatalf("mock resolved = %+v transcriber=%T", resolved, transcriber)
 	}
 
-	if _, _, err := resolveSTTConfig("openai-compatible", "", "", "", cfg); err == nil {
+	if _, _, err := resolveSTTConfig(sttOptions{Provider: "openai-compatible"}, cfg); err == nil {
 		t.Fatal("expected missing base URL error")
 	}
-	if _, _, err := resolveSTTConfig("openai-compatible", "http://127.0.0.1:9/v1", "", "", cfg); err == nil {
+	if _, _, err := resolveSTTConfig(sttOptions{Provider: "openai-compatible", BaseURL: "http://127.0.0.1:9/v1"}, cfg); err == nil {
 		t.Fatal("expected missing model error")
 	}
-	resolved, transcriber, err = resolveSTTConfig(
-		"openai-compatible",
-		"http://127.0.0.1:9/v1",
-		"whisper-local",
-		"super-secret",
-		cfg,
-	)
+	resolved, transcriber, err = resolveSTTConfig(sttOptions{
+		Provider: "openai-compatible",
+		BaseURL:  "http://127.0.0.1:9/v1",
+		Model:    "whisper-local",
+		APIKey:   "super-secret",
+	}, cfg)
 	if err != nil {
 		t.Fatalf("openai-compatible resolve: %v", err)
 	}
@@ -288,7 +287,18 @@ func TestResolveSTTConfig(t *testing.T) {
 		resolved.STTModel != "whisper-local" || resolved.STTBaseURL != "http://127.0.0.1:9/v1" {
 		t.Fatalf("resolved = %+v transcriber=%T", resolved, transcriber)
 	}
-	if _, _, err := resolveSTTConfig("bogus", "", "", "", cfg); err == nil {
+
+	if _, _, err := resolveSTTConfig(sttOptions{Provider: config.STTModeLocalWhisper}, cfg); err == nil ||
+		!strings.Contains(err.Error(), "--whisper-bin") {
+		t.Fatalf("local-whisper missing binary error = %v", err)
+	}
+	if _, _, err := resolveSTTConfig(sttOptions{
+		Provider:   config.STTModeLocalWhisper,
+		WhisperBin: "whisper-server.exe",
+	}, cfg); err == nil || !strings.Contains(err.Error(), "--whisper-model") {
+		t.Fatalf("local-whisper missing model error = %v", err)
+	}
+	if _, _, err := resolveSTTConfig(sttOptions{Provider: "bogus"}, cfg); err == nil {
 		t.Fatal("expected unknown provider error")
 	}
 
@@ -296,6 +306,13 @@ func TestResolveSTTConfig(t *testing.T) {
 	code := run([]string{"--stt-provider", "openai-compatible"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "stt config error") {
 		t.Fatalf("run() code=%d stderr=%q", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run([]string{"--stt-provider", config.STTModeLocalWhisper}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 || !strings.Contains(stderr.String(), "--whisper-bin") {
+		t.Fatalf("run() local-whisper code=%d stderr=%q", code, stderr.String())
 	}
 }
 

@@ -17,6 +17,7 @@ import type {
 } from '../shared/rpc';
 
 const api: DiveApi = {
+  platform: process.platform,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
