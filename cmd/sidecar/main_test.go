@@ -42,6 +42,14 @@ func newHarness(t *testing.T, m model.Model, bridge desktop.Bridge) *harness {
 	t.Helper()
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
+	return newHarnessWithConfig(t, cfg, m, bridge)
+}
+
+func newHarnessWithConfig(t *testing.T, cfg config.Config, m model.Model, bridge desktop.Bridge) *harness {
+	t.Helper()
+	if cfg.DataDir == "" {
+		cfg.DataDir = t.TempDir()
+	}
 	svc := service.New(cfg, m, bridge, nil)
 
 	inR, inW := io.Pipe()
@@ -209,6 +217,9 @@ func TestSidecarMockFlow(t *testing.T) {
 	cfgResult := resultMap(t, resp)
 	if cfgResult["version"] != config.Version || cfgResult["mode"] != config.Mode || cfgResult["model"] != config.Model {
 		t.Fatalf("unexpected config.get result: %#v", cfgResult)
+	}
+	if cfgResult["policy"] != config.PolicyReview {
+		t.Fatalf("unexpected default policy: %#v", cfgResult)
 	}
 	if _, exists := cfgResult["maxSteps"]; exists {
 		t.Fatalf("config.get leaked internal maxSteps: %#v", cfgResult)
@@ -593,6 +604,297 @@ func TestRunPingWithJournalFlag(t *testing.T) {
 	}
 }
 
+type approvalFlowModel struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (m *approvalFlowModel) Stream(ctx context.Context, _ model.ModelRequest, _ func(model.ModelEvent) error) (model.ModelResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.ModelResponse{}, err
+	}
+	m.mu.Lock()
+	call := m.calls
+	m.calls++
+	m.mu.Unlock()
+	switch call {
+	case 0:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_1", Name: "observe", Input: json.RawMessage(`{}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	case 1:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_2", Name: "click", Input: json.RawMessage(`{"x":500,"y":400}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	default:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_3", Name: "done", Input: json.RawMessage(`{"summary":"approved"}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	}
+}
+
+func TestSidecarApprovalFlow(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.Policy = config.PolicyReview
+	cfg.MinActionInterval = 0
+	cfg.MaxDuration = 5 * time.Second
+	cfg.ApprovalTimeout = 2 * time.Second
+
+	bridge := desktop.NewMockBridge()
+	h := newHarnessWithConfig(t, cfg, &approvalFlowModel{}, bridge)
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "task.submit",
+		"params":  map[string]any{"text": "click approve"},
+	})
+
+	gotSubmit := false
+	var approvalRequest *agent.Event
+	deadline := time.Now().Add(2 * time.Second)
+	for !gotSubmit || approvalRequest == nil {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for approval request; gotSubmit=%v approval=%+v", gotSubmit, approvalRequest)
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "1" || msg.Error != nil {
+				t.Fatalf("unexpected task.submit response: %+v", msg)
+			}
+			var res struct {
+				TaskID   string `json:"taskId"`
+				Accepted bool   `json:"accepted"`
+			}
+			if err := json.Unmarshal(msg.Result, &res); err != nil || !res.Accepted || res.TaskID != "task_1" {
+				t.Fatalf("unexpected task.submit result: %s err=%v", msg.Result, err)
+			}
+			gotSubmit = true
+			continue
+		}
+		ev := decodeEvent(t, msg)
+		if ev.Type == agent.EventApprovalRequest {
+			copied := ev
+			approvalRequest = &copied
+		}
+	}
+	if approvalRequest.ToolCallID != "call_2" || approvalRequest.Name != "click" || approvalRequest.RequestID == "" {
+		t.Fatalf("unexpected approval_request: %+v", *approvalRequest)
+	}
+	if !strings.Contains(approvalRequest.Reason, "review mode") {
+		t.Fatalf("unexpected approval reason: %+v", *approvalRequest)
+	}
+	if actions := bridge.Actions(); len(actions) != 0 {
+		t.Fatalf("click executed before approval: %+v", actions)
+	}
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "confirm.response",
+		"params":  map[string]any{"requestId": approvalRequest.RequestID, "allow": true},
+	})
+
+	gotConfirm := false
+	var events []agent.Event
+	deadline = time.Now().Add(2 * time.Second)
+	for !gotConfirm || len(events) == 0 || events[len(events)-1].Type != agent.EventRunEnd {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for approved task; events=%+v", events)
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "2" || msg.Error != nil {
+				t.Fatalf("unexpected confirm.response response: %+v", msg)
+			}
+			res := resultMap(t, msg)
+			if res["ok"] != true {
+				t.Fatalf("unexpected confirm result: %#v", res)
+			}
+			gotConfirm = true
+			continue
+		}
+		events = append(events, decodeEvent(t, msg))
+	}
+
+	actions := bridge.Actions()
+	if len(actions) != 1 || actions[0].Type != "click" || actions[0].NormX != 500 || actions[0].NormY != 400 {
+		t.Fatalf("unexpected actions after approval: %+v", actions)
+	}
+
+	foundResolved := false
+	foundClickResult := false
+	foundFrameF2 := false
+	for _, ev := range events {
+		switch ev.Type {
+		case agent.EventApprovalResolved:
+			if ev.RequestID == approvalRequest.RequestID && ev.Allowed != nil && *ev.Allowed {
+				foundResolved = true
+			}
+		case agent.EventToolResult:
+			if ev.Name == "click" && ev.OK != nil && *ev.OK {
+				foundClickResult = true
+			}
+		case agent.EventFrame:
+			if ev.FrameID == "f_2" {
+				foundFrameF2 = true
+			}
+		}
+	}
+	if !foundResolved || !foundClickResult || !foundFrameF2 {
+		t.Fatalf("missing expected events: resolved=%v clickResult=%v frameF2=%v events=%+v",
+			foundResolved, foundClickResult, foundFrameF2, events)
+	}
+	end := events[len(events)-1]
+	if end.FinishReason != agent.FinishDone || end.Summary != "approved" {
+		t.Fatalf("unexpected run_end: %+v", end)
+	}
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      3,
+		"method":  "confirm.response",
+		"params":  map[string]any{"requestId": "apr_missing", "allow": true},
+	})
+	resp := h.nextMessage()
+	if string(resp.ID) != "3" || resp.Error == nil || resp.Error.Code != rpc.CodeApprovalNotFound {
+		t.Fatalf("unexpected unknown approval response: %+v", resp)
+	}
+	if code := errorDataCode(t, resp.Error); code != service.CodeApprovalNotFound {
+		t.Fatalf("approval error data code = %q", code)
+	}
+}
+
+func TestSidecarApprovalStop(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.Policy = config.PolicyReview
+	cfg.MinActionInterval = 0
+	cfg.MaxDuration = 5 * time.Second
+	cfg.ApprovalTimeout = 2 * time.Second
+
+	bridge := desktop.NewMockBridge()
+	h := newHarnessWithConfig(t, cfg, &approvalFlowModel{}, bridge)
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "task.submit",
+		"params":  map[string]any{"text": "click then stop"},
+	})
+	var approvalRequestID string
+	gotSubmit := false
+	deadline := time.Now().Add(2 * time.Second)
+	for !gotSubmit || approvalRequestID == "" {
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for approval request")
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "1" || msg.Error != nil {
+				t.Fatalf("unexpected task.submit response: %+v", msg)
+			}
+			gotSubmit = true
+			continue
+		}
+		ev := decodeEvent(t, msg)
+		if ev.Type == agent.EventApprovalRequest {
+			approvalRequestID = ev.RequestID
+		}
+	}
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      2,
+		"method":  "stop",
+		"params":  map[string]any{"taskId": "task_1"},
+	})
+	gotStop := false
+	var events []agent.Event
+	deadline = time.Now().Add(2 * time.Second)
+	for !gotStop || len(events) == 0 || events[len(events)-1].Type != agent.EventRunEnd {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for stopped approval task; events=%+v", events)
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "2" || msg.Error != nil {
+				t.Fatalf("unexpected stop response: %+v", msg)
+			}
+			gotStop = true
+			continue
+		}
+		events = append(events, decodeEvent(t, msg))
+	}
+	if actions := bridge.Actions(); len(actions) != 0 {
+		t.Fatalf("action executed after stop during approval: %+v", actions)
+	}
+	end := events[len(events)-1]
+	if end.FinishReason != agent.FinishStopped {
+		t.Fatalf("unexpected run_end after stop: %+v", end)
+	}
+
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      3,
+		"method":  "confirm.response",
+		"params":  map[string]any{"requestId": approvalRequestID, "allow": true},
+	})
+	resp := h.nextMessage()
+	if string(resp.ID) != "3" || resp.Error == nil || resp.Error.Code != rpc.CodeApprovalNotFound {
+		t.Fatalf("confirm after stop response: %+v", resp)
+	}
+}
+
+func TestSidecarTaskTimeout(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.MaxDuration = 30 * time.Millisecond
+	cfg.MinActionInterval = 0
+
+	h := newHarnessWithConfig(t, cfg, newBlockingModel(), desktop.NewMockBridge())
+	h.send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "task.submit",
+		"params":  map[string]any{"text": "slow task"},
+	})
+	gotResp := false
+	var events []agent.Event
+	deadline := time.Now().Add(2 * time.Second)
+	for !gotResp || len(events) == 0 || events[len(events)-1].Type != agent.EventRunEnd {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for task timeout; events=%+v", events)
+		}
+		msg := h.nextMessage()
+		if len(msg.ID) > 0 {
+			if string(msg.ID) != "1" || msg.Error != nil {
+				t.Fatalf("unexpected task.submit response: %+v", msg)
+			}
+			gotResp = true
+			continue
+		}
+		events = append(events, decodeEvent(t, msg))
+	}
+	end := events[len(events)-1]
+	if end.FinishReason != agent.FinishTimeout || !strings.Contains(end.Error, "timed out") {
+		t.Fatalf("unexpected timeout run_end: %+v", end)
+	}
+	foundErrorState := false
+	for _, ev := range events {
+		if ev.Type == agent.EventState && ev.State == agent.StateError {
+			foundErrorState = true
+		}
+	}
+	if !foundErrorState {
+		t.Fatalf("missing error state for timeout: %+v", events)
+	}
+}
+
 func TestResolveModelConfig(t *testing.T) {
 	cfg, m, err := resolveModelConfig("mock", "", "", "", config.Default())
 	if err != nil {
@@ -656,6 +958,20 @@ func TestRunRejectsUnknownProvider(t *testing.T) {
 		t.Fatalf("run() exit code = %d, want 2", code)
 	}
 	if !strings.Contains(stderr.String(), "unknown provider") {
+		t.Fatalf("unexpected stderr: %s", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %s", stdout.String())
+	}
+}
+
+func TestRunRejectsUnknownPolicy(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--policy", "bogus"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("run() exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "policy config error") {
 		t.Fatalf("unexpected stderr: %s", stderr.String())
 	}
 	if stdout.Len() != 0 {

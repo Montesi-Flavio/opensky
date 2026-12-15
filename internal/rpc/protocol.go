@@ -16,8 +16,9 @@ const (
 	CodeInternalError  = -32603
 
 	// Application-specific server errors.
-	CodeTaskBusy     = -32001
-	CodeTaskNotFound = -32002
+	CodeTaskBusy         = -32001
+	CodeTaskNotFound     = -32002
+	CodeApprovalNotFound = -32003
 )
 
 type Request struct {

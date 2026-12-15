@@ -20,6 +20,7 @@ import (
 	winbridge "github.com/icodehq/icode-dive/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/internal/model"
 	"github.com/icodehq/icode-dive/internal/model/openai"
+	"github.com/icodehq/icode-dive/internal/policy"
 	"github.com/icodehq/icode-dive/internal/rpc"
 	"github.com/icodehq/icode-dive/internal/service"
 	"github.com/icodehq/icode-dive/internal/store"
@@ -32,21 +33,42 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	defaults := config.Default()
 	fs := flag.NewFlagSet("sidecar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
-	maxSteps := fs.Int("max-steps", 8, "maximum model iterations per task")
+	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task")
 	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock or openai-compatible")
 	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
 	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, or windows")
-	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", config.DefaultDataDir()), "data directory for runs and frames")
+	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", defaults.DataDir), "data directory for runs and frames")
+	policyFlag := fs.String("policy", envOrDefault("ICODE_DIVE_POLICY", defaults.Policy), "policy mode: dry-run, review, or auto")
+	maxDuration := fs.Duration("max-duration", defaults.MaxDuration, "maximum task duration (0 disables)")
+	maxActions := fs.Int("max-actions", defaults.MaxActions, "maximum side-effect actions per task")
+	minActionInterval := fs.Duration("min-action-interval", defaults.MinActionInterval, "minimum interval between side-effect actions")
+	approvalTimeout := fs.Duration("approval-timeout", defaults.ApprovalTimeout, "time to wait for approval responses")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 
-	cfg := config.Default()
+	policyMode, err := policy.ParseMode(*policyFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "policy config error: %v\n", err)
+		return 2
+	}
+	if *maxDuration < 0 || *maxActions < 0 || *minActionInterval < 0 || *approvalTimeout < 0 {
+		fmt.Fprintln(stderr, "policy limits must not be negative")
+		return 2
+	}
+
+	cfg := defaults
+	cfg.Policy = string(policyMode)
+	cfg.MaxDuration = *maxDuration
+	cfg.MaxActions = *maxActions
+	cfg.MinActionInterval = *minActionInterval
+	cfg.ApprovalTimeout = *approvalTimeout
 	if *maxSteps > 0 {
 		cfg.MaxSteps = *maxSteps
 	}
@@ -54,9 +76,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cfg.DataDir = dir
 	}
 
-	resolvedBridge, activeBridge, err := resolveBridge(*bridgeName)
-	if err != nil {
-		fmt.Fprintf(stderr, "bridge config error: %v\n", err)
+	resolvedBridge, activeBridge, bridgeErr := resolveBridge(*bridgeName)
+	if bridgeErr != nil {
+		fmt.Fprintf(stderr, "bridge config error: %v\n", bridgeErr)
 		return 2
 	}
 	cfg.Bridge = resolvedBridge
@@ -274,6 +296,27 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return result, nil
 	})
 
+	srv.Handle("confirm.response", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			RequestID string `json:"requestId"`
+			Allow     *bool  `json:"allow"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if p.Allow == nil {
+			return nil, &rpc.Error{
+				Code:    rpc.CodeInvalidParams,
+				Message: "allow is required",
+			}
+		}
+		result, err := svc.Confirm(p.RequestID, *p.Allow)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
 	return srv
 }
 
@@ -288,6 +331,8 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeTaskNotFound, Message: svcErr.Message, Data: data}
 		case service.CodeInvalidParams:
 			return &rpc.Error{Code: rpc.CodeInvalidParams, Message: svcErr.Message, Data: data}
+		case service.CodeApprovalNotFound:
+			return &rpc.Error{Code: rpc.CodeApprovalNotFound, Message: svcErr.Message, Data: data}
 		}
 	}
 	return &rpc.Error{

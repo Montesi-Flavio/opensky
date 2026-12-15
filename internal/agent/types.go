@@ -29,6 +29,7 @@ const (
 	FinishError    FinishReason = "error"
 	FinishMaxSteps FinishReason = "max_steps"
 	FinishFailed   FinishReason = "failed"
+	FinishTimeout  FinishReason = "timeout"
 )
 
 type RunResult struct {

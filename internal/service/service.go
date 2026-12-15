@@ -12,6 +12,7 @@ import (
 	"github.com/icodehq/icode-dive/internal/config"
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
+	"github.com/icodehq/icode-dive/internal/policy"
 	"github.com/icodehq/icode-dive/internal/store"
 	"github.com/icodehq/icode-dive/internal/tools"
 )
@@ -30,6 +31,10 @@ type StopResult struct {
 	OK bool `json:"ok"`
 }
 
+type ConfirmResult struct {
+	OK bool `json:"ok"`
+}
+
 type activeTask struct {
 	id     string
 	cancel context.CancelFunc
@@ -41,6 +46,7 @@ type Service struct {
 	registry    *tools.Registry
 	bridge      desktop.Bridge
 	journal     store.Journal
+	approver    *approvalBroker
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -54,6 +60,15 @@ type Service struct {
 func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.Journal) *Service {
 	if cfg.MaxSteps <= 0 {
 		cfg.MaxSteps = 8
+	}
+	if strings.TrimSpace(cfg.Policy) == "" {
+		cfg.Policy = config.PolicyReview
+	}
+	if cfg.MaxActions <= 0 {
+		cfg.MaxActions = 50
+	}
+	if cfg.ApprovalTimeout <= 0 {
+		cfg.ApprovalTimeout = 5 * time.Minute
 	}
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		cfg.DataDir = config.DefaultDataDir()
@@ -75,6 +90,7 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 		registry:    registry,
 		bridge:      bridge,
 		journal:     journal,
+		approver:    newApprovalBroker(cfg.ApprovalTimeout),
 		baseCtx:     baseCtx,
 		baseCancel:  baseCancel,
 	}
@@ -111,7 +127,15 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	}
 
 	s.nextTask++
-	ctx, cancel := context.WithCancel(s.baseCtx)
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if s.cfg.MaxDuration > 0 {
+		ctx, cancel = context.WithTimeout(s.baseCtx, s.cfg.MaxDuration)
+	} else {
+		ctx, cancel = context.WithCancel(s.baseCtx)
+	}
 	active := &activeTask{id: taskID, cancel: cancel}
 	s.active = active
 	s.wg.Add(1)
@@ -122,7 +146,19 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		State:       tools.NewRunState(),
 		SettleDelay: tools.DefaultActionSettle,
 	}
-	loop := agent.NewLoop(s.modelClient, s.registry, env, s.journal, s.cfg.MaxSteps)
+	engine := policy.New(policy.Config{
+		Mode:              policy.Mode(s.cfg.Policy),
+		MaxActions:        s.cfg.MaxActions,
+		MinActionInterval: s.cfg.MinActionInterval,
+	})
+	loop := agent.NewLoop(
+		s.modelClient,
+		s.registry,
+		env,
+		s.journal,
+		s.cfg.MaxSteps,
+		agent.WithPolicy(engine, s.approver),
+	)
 	s.mu.Unlock()
 
 	wrapped := func(ev agent.Event) error {
@@ -138,11 +174,24 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
+		defer s.approver.ClearTask(taskID)
 		_ = loop.Run(ctx, agent.Task{ID: taskID, Text: text}, wrapped)
 		s.clearActive(active)
 	}()
 
 	return SubmitResult{TaskID: taskID, Accepted: true}, nil
+}
+
+// Confirm resolves a pending approval request created by review policy.
+func (s *Service) Confirm(requestID string, allow bool) (ConfirmResult, error) {
+	requestID = strings.TrimSpace(requestID)
+	if requestID == "" {
+		return ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
+	}
+	if err := s.approver.Confirm(requestID, allow); err != nil {
+		return ConfirmResult{}, err
+	}
+	return ConfirmResult{OK: true}, nil
 }
 
 // Stop cancels the active task. An empty taskID targets the active task; when

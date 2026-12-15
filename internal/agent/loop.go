@@ -3,10 +3,12 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
+	"github.com/icodehq/icode-dive/internal/policy"
 	"github.com/icodehq/icode-dive/internal/store"
 	"github.com/icodehq/icode-dive/internal/tools"
 )
@@ -19,19 +21,36 @@ type Loop struct {
 	env      tools.ToolEnv
 	journal  store.Journal
 	maxSteps int
+	policy   *policy.Engine
+	approver ApprovalBroker
 }
 
-func NewLoop(m model.Model, registry *tools.Registry, env tools.ToolEnv, journal store.Journal, maxSteps int) *Loop {
+type LoopOption func(*Loop)
+
+func WithPolicy(engine *policy.Engine, broker ApprovalBroker) LoopOption {
+	return func(l *Loop) {
+		l.policy = engine
+		l.approver = broker
+	}
+}
+
+func NewLoop(m model.Model, registry *tools.Registry, env tools.ToolEnv, journal store.Journal, maxSteps int, opts ...LoopOption) *Loop {
 	if maxSteps <= 0 {
 		maxSteps = 8
 	}
-	return &Loop{
+	loop := &Loop{
 		model:    m,
 		registry: registry,
 		env:      env,
 		journal:  journal,
 		maxSteps: maxSteps,
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(loop)
+		}
+	}
+	return loop
 }
 
 func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
@@ -62,8 +81,8 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 	}
 
 	for iteration := 0; iteration < l.maxSteps; iteration++ {
-		if err := ctx.Err(); err != nil {
-			return l.finish(emit, result, StateStopped, FinishStopped, "", "")
+		if ctx.Err() != nil {
+			return l.finishContext(ctx, emit, result)
 		}
 		if iteration > 0 {
 			if err := emit(Event{Type: EventState, State: StatePlanning}); err != nil {
@@ -87,12 +106,12 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		})
 		if err != nil {
 			if ctx.Err() != nil {
-				return l.finish(emit, result, StateStopped, FinishStopped, "", "")
+				return l.finishContext(ctx, emit, result)
 			}
 			return l.finish(emit, result, StateError, FinishError, "", "model error: "+err.Error())
 		}
 		if ctx.Err() != nil {
-			return l.finish(emit, result, StateStopped, FinishStopped, "", "")
+			return l.finishContext(ctx, emit, result)
 		}
 
 		assistantParts := make([]model.ContentPart, 0, len(resp.ToolCalls)+1)
@@ -117,9 +136,11 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 
 		toolMessages := make([]model.Message, 0, len(resp.ToolCalls))
 		var latestFrame *desktop.Frame
-		for i, call := range resp.ToolCalls {
-			if err := ctx.Err(); err != nil {
-				return l.finish(emit, result, StateStopped, FinishStopped, "", "")
+		executingStateEmitted := false
+
+		for _, call := range resp.ToolCalls {
+			if ctx.Err() != nil {
+				return l.finishContext(ctx, emit, result)
 			}
 
 			input := call.Input
@@ -136,15 +157,79 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 				result.Error = "event emission failed: " + err.Error()
 				return result
 			}
-			if i == 0 {
-				if err := emit(Event{Type: EventState, State: StateExecuting}); err != nil {
-					result.FinishReason = FinishError
-					result.Error = "event emission failed: " + err.Error()
-					return result
+
+			var (
+				toolResult    tools.ToolResult
+				blocked       bool
+				blockedResult tools.ToolResult
+				sideEffect    bool
+			)
+
+			var tool tools.Tool
+			toolExists := false
+			if l.registry != nil {
+				tool, toolExists = l.registry.Get(call.Name)
+			}
+			if toolExists && l.policy != nil {
+				decision := l.policy.Evaluate(policy.Request{
+					TaskID:     task.ID,
+					ToolName:   call.Name,
+					Input:      input,
+					Idempotent: tool.Idempotent(),
+				})
+				sideEffect = decision.SideEffect
+				switch decision.Kind {
+				case policy.RequireApproval:
+					allowed, denyReason, approvalErr := l.awaitApproval(ctx, emit, task, call, input, decision.Reason)
+					if approvalErr != nil {
+						if ctx.Err() != nil {
+							return l.finishContext(ctx, emit, result)
+						}
+						return l.finish(emit, result, StateError, FinishError, "", "approval error: "+approvalErr.Error())
+					}
+					if !allowed {
+						reason := denyReason
+						if reason == "" {
+							reason = "user denied the action"
+						}
+						blocked = true
+						blockedResult = tools.ToolResult{OK: false, Error: "approval denied: " + reason}
+					}
+				case policy.Deny:
+					reason := decision.Reason
+					if reason == "" {
+						reason = "action denied"
+					}
+					blocked = true
+					blockedResult = tools.ToolResult{OK: false, Error: "policy denied: " + reason}
 				}
 			}
 
-			toolResult := l.executeTool(ctx, call)
+			if blocked {
+				toolResult = blockedResult
+			} else {
+				if sideEffect && l.policy != nil {
+					if err := l.policy.WaitForSlot(ctx); err != nil {
+						if ctx.Err() != nil {
+							return l.finishContext(ctx, emit, result)
+						}
+						return l.finish(emit, result, StateError, FinishError, "", "policy wait error: "+err.Error())
+					}
+				}
+				if !executingStateEmitted {
+					if err := emit(Event{Type: EventState, State: StateExecuting}); err != nil {
+						result.FinishReason = FinishError
+						result.Error = "event emission failed: " + err.Error()
+						return result
+					}
+					executingStateEmitted = true
+				}
+				toolResult = l.executeTool(ctx, call)
+				if sideEffect && l.policy != nil {
+					l.policy.RecordAction()
+				}
+			}
+
 			if toolResult.Frame != nil {
 				frame := toolResult.Frame
 				latestFrame = frame
@@ -215,6 +300,92 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 	}
 
 	return l.finish(emit, result, StateError, FinishMaxSteps, "", "max steps reached")
+}
+
+func (l *Loop) awaitApproval(
+	ctx context.Context,
+	emit eventEmitter,
+	task Task,
+	call model.ToolCall,
+	input json.RawMessage,
+	reason string,
+) (allowed bool, denyReason string, err error) {
+	if l.approver == nil {
+		return false, "approval required but no approval handler is configured", nil
+	}
+	pending, err := l.approver.Prepare(ApprovalRequest{
+		TaskID:     task.ID,
+		ToolCallID: call.ID,
+		ToolName:   call.Name,
+		Input:      append(json.RawMessage(nil), input...),
+		Reason:     reason,
+	})
+	if err != nil {
+		return false, "", fmt.Errorf("prepare approval: %w", err)
+	}
+	if pending == nil {
+		return false, "", errors.New("approval broker returned no pending request")
+	}
+	cancelPending := func() {
+		if pending.Cancel != nil {
+			pending.Cancel()
+		}
+	}
+	if pending.Wait == nil {
+		cancelPending()
+		return false, "", errors.New("approval pending request has no wait function")
+	}
+
+	if err := emit(Event{
+		Type:       EventApprovalRequest,
+		RequestID:  pending.RequestID,
+		ToolCallID: call.ID,
+		Name:       call.Name,
+		Input:      input,
+		Reason:     reason,
+	}); err != nil {
+		cancelPending()
+		return false, "", err
+	}
+	if err := emit(Event{Type: EventState, State: StateReviewing}); err != nil {
+		cancelPending()
+		return false, "", err
+	}
+
+	decision, waitErr := pending.Wait(ctx)
+	if waitErr != nil {
+		if ctx.Err() != nil || errors.Is(waitErr, context.Canceled) || errors.Is(waitErr, context.DeadlineExceeded) {
+			denied := false
+			_ = emit(Event{
+				Type:      EventApprovalResolved,
+				RequestID: pending.RequestID,
+				Allowed:   &denied,
+				Reason:    waitErr.Error(),
+			})
+		}
+		return false, "", waitErr
+	}
+
+	allow := decision.Allowed
+	if err := emit(Event{
+		Type:      EventApprovalResolved,
+		RequestID: pending.RequestID,
+		Allowed:   &allow,
+		Reason:    decision.Reason,
+	}); err != nil {
+		return false, "", err
+	}
+	if !allow {
+		return false, decision.Reason, nil
+	}
+	return true, "", nil
+}
+
+func (l *Loop) finishContext(ctx context.Context, emit eventEmitter, result RunResult) RunResult {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return l.finish(emit, result, StateError, FinishTimeout, "", "task timed out")
+	}
+	return l.finish(emit, result, StateStopped, FinishStopped, "", "")
 }
 
 func (l *Loop) executeTool(ctx context.Context, call model.ToolCall) (result tools.ToolResult) {

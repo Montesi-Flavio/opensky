@@ -1,9 +1,10 @@
 package service
 
 const (
-	CodeTaskBusy      = "task_busy"
-	CodeTaskNotFound  = "task_not_found"
-	CodeInvalidParams = "invalid_params"
+	CodeTaskBusy         = "task_busy"
+	CodeTaskNotFound     = "task_not_found"
+	CodeInvalidParams    = "invalid_params"
+	CodeApprovalNotFound = "approval_not_found"
 )
 
 type Error struct {
