@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"sync"
 )
 
 const (
@@ -14,7 +15,10 @@ const (
 )
 
 // MockBridge is a deterministic in-memory desktop used for tests and mock mode.
-type MockBridge struct{}
+type MockBridge struct {
+	mu      sync.Mutex
+	actions []Action
+}
 
 func NewMockBridge() *MockBridge {
 	return &MockBridge{}
@@ -72,11 +76,31 @@ func (b *MockBridge) Capture(ctx context.Context, req CaptureRequest) (CaptureRe
 	}, nil
 }
 
-func (b *MockBridge) Execute(ctx context.Context, _ Action) (ActionResult, error) {
+func (b *MockBridge) Execute(ctx context.Context, action Action) (ActionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return ActionResult{}, err
 	}
+	b.mu.Lock()
+	b.actions = append(b.actions, cloneAction(action))
+	b.mu.Unlock()
 	return ActionResult{OK: true, Message: "mock action executed"}, nil
+}
+
+func (b *MockBridge) Actions() []Action {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]Action, len(b.actions))
+	for i, action := range b.actions {
+		out[i] = cloneAction(action)
+	}
+	return out
+}
+
+func cloneAction(action Action) Action {
+	if action.Keys != nil {
+		action.Keys = append([]string(nil), action.Keys...)
+	}
+	return action
 }
 
 func (b *MockBridge) WaitForChange(ctx context.Context, _ WaitRequest) (ChangeResult, error) {

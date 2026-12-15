@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,21 +145,361 @@ func TestDoneToolValidation(t *testing.T) {
 }
 
 func TestRegistryDefinitionsOrderAndLookup(t *testing.T) {
-	registry := NewRegistry(ObserveTool{}, DoneTool{})
-	defs := registry.Definitions()
-	if len(defs) != 2 || defs[0].Name != "observe" || defs[1].Name != "done" {
-		t.Fatalf("unexpected definitions: %+v", defs)
+	registry := NewRegistry(
+		ObserveTool{},
+		ClickTool{},
+		TypeTool{},
+		PressTool{},
+		ScrollTool{},
+		DoneTool{},
+		FailTool{},
+	)
+	wantNames := []string{"observe", "click", "type", "press", "scroll", "done", "fail"}
+	names := registry.Names()
+	if len(names) != len(wantNames) {
+		t.Fatalf("unexpected names: %v", names)
 	}
-	for _, name := range []string{"observe", "done"} {
-		if _, ok := registry.Get(name); !ok {
-			t.Errorf("tool %q not found", name)
+	for i, want := range wantNames {
+		if names[i] != want {
+			t.Errorf("names[%d] = %q, want %q", i, names[i], want)
+		}
+		if _, ok := registry.Get(want); !ok {
+			t.Errorf("tool %q not found", want)
 		}
 	}
 	if _, ok := registry.Get("missing"); ok {
 		t.Fatal("unexpected tool found")
 	}
-	names := registry.Names()
-	if len(names) != 2 || names[0] != "observe" || names[1] != "done" {
-		t.Fatalf("unexpected names: %v", names)
+	defs := registry.Definitions()
+	if len(defs) != len(wantNames) {
+		t.Fatalf("got %d definitions, want %d", len(defs), len(wantNames))
+	}
+	for i, want := range wantNames {
+		if defs[i].Name != want {
+			t.Errorf("defs[%d].Name = %q, want %q", i, defs[i].Name, want)
+		}
+	}
+}
+
+func observedEnv(t *testing.T) (ToolEnv, *desktop.MockBridge) {
+	t.Helper()
+	bridge := desktop.NewMockBridge()
+	env := newTestEnv(t, bridge)
+	result := (ObserveTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "observe",
+		Input: json.RawMessage(`{}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("initial observe failed: %s", result.Error)
+	}
+	return env, bridge
+}
+
+func TestClickToolExecutesAndAutoObserves(t *testing.T) {
+	env, bridge := observedEnv(t)
+	result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"x":512.4,"y":300,"button":"right","count":2}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("click failed: %s", result.Error)
+	}
+	if result.Frame == nil || result.Frame.ID != "f_2" || result.Frame.WindowID != "mock-win" {
+		t.Fatalf("unexpected post-click frame: %+v", result.Frame)
+	}
+	if _, err := os.Stat(result.Frame.Path); err != nil {
+		t.Fatalf("post-click frame file missing: %v", err)
+	}
+	if !strings.Contains(result.Text, "Double-clicked") || !strings.Contains(result.Text, "f_2") {
+		t.Fatalf("unexpected click text: %q", result.Text)
+	}
+
+	actions := bridge.Actions()
+	if len(actions) != 1 {
+		t.Fatalf("got %d actions, want 1", len(actions))
+	}
+	action := actions[0]
+	if action.Type != "click" || action.WindowID != "mock-win" || action.NormX != 512 || action.NormY != 300 ||
+		action.Button != "right" || action.Count != 2 {
+		t.Fatalf("unexpected recorded click action: %+v", action)
+	}
+
+	window, frame := env.State.Observation()
+	if window == nil || window.ID != "mock-win" || frame == nil || frame.ID != "f_2" {
+		t.Fatalf("state was not updated after click: window=%+v frame=%+v", window, frame)
+	}
+}
+
+func TestTypePressScrollTools(t *testing.T) {
+	t.Run("type", func(t *testing.T) {
+		env, bridge := observedEnv(t)
+		result := (TypeTool{}).Execute(context.Background(), model.ToolCall{
+			Name:  "type",
+			Input: json.RawMessage(`{"text":"héllo"}`),
+		}, env)
+		if !result.OK {
+			t.Fatalf("type failed: %s", result.Error)
+		}
+		if result.Frame == nil || result.Frame.ID != "f_2" {
+			t.Fatalf("unexpected frame: %+v", result.Frame)
+		}
+		if result.Text != "Typed 5 characters. Observed frame f_2." {
+			t.Fatalf("unexpected type text: %q", result.Text)
+		}
+		actions := bridge.Actions()
+		if len(actions) != 1 || actions[0].Type != "type" || actions[0].Text != "héllo" || actions[0].WindowID != "mock-win" {
+			t.Fatalf("unexpected recorded type action: %+v", actions)
+		}
+	})
+
+	t.Run("press", func(t *testing.T) {
+		env, bridge := observedEnv(t)
+		result := (PressTool{}).Execute(context.Background(), model.ToolCall{
+			Name:  "press",
+			Input: json.RawMessage(`{"keys":[" CTRL "," C "]}`),
+		}, env)
+		if !result.OK {
+			t.Fatalf("press failed: %s", result.Error)
+		}
+		if result.Text != "Pressed ctrl+c. Observed frame f_2." {
+			t.Fatalf("unexpected press text: %q", result.Text)
+		}
+		actions := bridge.Actions()
+		if len(actions) != 1 || actions[0].Type != "press" {
+			t.Fatalf("unexpected recorded press action: %+v", actions)
+		}
+		if len(actions[0].Keys) != 2 || actions[0].Keys[0] != "ctrl" || actions[0].Keys[1] != "c" {
+			t.Fatalf("unexpected press keys: %+v", actions[0].Keys)
+		}
+	})
+
+	t.Run("scroll defaults", func(t *testing.T) {
+		env, bridge := observedEnv(t)
+		result := (ScrollTool{}).Execute(context.Background(), model.ToolCall{
+			Name:  "scroll",
+			Input: json.RawMessage(`{"x":250,"y":750,"direction":"DOWN"}`),
+		}, env)
+		if !result.OK {
+			t.Fatalf("scroll failed: %s", result.Error)
+		}
+		if result.Text != "Scrolled down by 3 at (250, 750). Observed frame f_2." {
+			t.Fatalf("unexpected scroll text: %q", result.Text)
+		}
+		actions := bridge.Actions()
+		if len(actions) != 1 {
+			t.Fatalf("got %d actions, want 1", len(actions))
+		}
+		action := actions[0]
+		if action.Type != "scroll" || action.NormX != 250 || action.NormY != 750 || action.Direction != "down" || action.Amount != 3 {
+			t.Fatalf("unexpected scroll action: %+v", action)
+		}
+	})
+}
+
+func TestInputToolsValidationAndStaleChecks(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("no observation", func(t *testing.T) {
+		bridge := desktop.NewMockBridge()
+		env := newTestEnv(t, bridge)
+		result := (ClickTool{}).Execute(ctx, model.ToolCall{
+			Name:  "click",
+			Input: json.RawMessage(`{"x":500,"y":500}`),
+		}, env)
+		if result.OK || !strings.Contains(result.Error, "observe") {
+			t.Fatalf("expected observe-first error, got %+v", result)
+		}
+		if len(bridge.Actions()) != 0 {
+			t.Fatal("action was executed without observation")
+		}
+	})
+
+	t.Run("stale window", func(t *testing.T) {
+		bridge := desktop.NewMockBridge()
+		env := newTestEnv(t, bridge)
+		env.State.SetObservation(
+			&desktop.WindowInfo{ID: "other-window", Rect: desktop.Rect{Width: 320, Height: 180}, DPIScale: 1},
+			&desktop.Frame{ID: "f_1", WindowID: "other-window"},
+		)
+		result := (ClickTool{}).Execute(ctx, model.ToolCall{
+			Name:  "click",
+			Input: json.RawMessage(`{"x":500,"y":500}`),
+		}, env)
+		if result.OK || !strings.Contains(result.Error, "active window changed") {
+			t.Fatalf("expected stale window error, got %+v", result)
+		}
+		if len(bridge.Actions()) != 0 {
+			t.Fatal("action was executed for a stale window")
+		}
+	})
+
+	t.Run("window geometry changed", func(t *testing.T) {
+		bridge := desktop.NewMockBridge()
+		env := newTestEnv(t, bridge)
+		env.State.SetObservation(
+			&desktop.WindowInfo{ID: "mock-win", Rect: desktop.Rect{Width: 999, Height: 180}, DPIScale: 1},
+			&desktop.Frame{ID: "f_1", WindowID: "mock-win"},
+		)
+		result := (ClickTool{}).Execute(ctx, model.ToolCall{
+			Name:  "click",
+			Input: json.RawMessage(`{"x":500,"y":500}`),
+		}, env)
+		if result.OK || !strings.Contains(result.Error, "geometry changed") {
+			t.Fatalf("expected geometry changed error, got %+v", result)
+		}
+		if len(bridge.Actions()) != 0 {
+			t.Fatal("action was executed for stale geometry")
+		}
+	})
+
+	t.Run("stale frame", func(t *testing.T) {
+		bridge := desktop.NewMockBridge()
+		env := newTestEnv(t, bridge)
+		window, _ := bridge.ActiveWindow(ctx)
+		env.State.SetObservation(&window, &desktop.Frame{ID: "f_1", WindowID: "different-window"})
+		result := (ClickTool{}).Execute(ctx, model.ToolCall{
+			Name:  "click",
+			Input: json.RawMessage(`{"x":500,"y":500}`),
+		}, env)
+		if result.OK || !strings.Contains(result.Error, "stale frame") {
+			t.Fatalf("expected stale frame error, got %+v", result)
+		}
+	})
+
+	t.Run("invalid inputs execute nothing", func(t *testing.T) {
+		env, bridge := observedEnv(t)
+		cases := []struct {
+			name string
+			tool Tool
+			call model.ToolCall
+		}{
+			{
+				name: "click missing y",
+				tool: ClickTool{},
+				call: model.ToolCall{Name: "click", Input: json.RawMessage(`{"x":100}`)},
+			},
+			{
+				name: "click out of range",
+				tool: ClickTool{},
+				call: model.ToolCall{Name: "click", Input: json.RawMessage(`{"x":1001,"y":100}`)},
+			},
+			{
+				name: "click bad button",
+				tool: ClickTool{},
+				call: model.ToolCall{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"button":"side"}`)},
+			},
+			{
+				name: "click bad count",
+				tool: ClickTool{},
+				call: model.ToolCall{Name: "click", Input: json.RawMessage(`{"x":100,"y":100,"count":3}`)},
+			},
+			{
+				name: "type empty",
+				tool: TypeTool{},
+				call: model.ToolCall{Name: "type", Input: json.RawMessage(`{"text":""}`)},
+			},
+			{
+				name: "press empty",
+				tool: PressTool{},
+				call: model.ToolCall{Name: "press", Input: json.RawMessage(`{"keys":[]}`)},
+			},
+			{
+				name: "press blank key",
+				tool: PressTool{},
+				call: model.ToolCall{Name: "press", Input: json.RawMessage(`{"keys":["  "]}`)},
+			},
+			{
+				name: "scroll bad direction",
+				tool: ScrollTool{},
+				call: model.ToolCall{Name: "scroll", Input: json.RawMessage(`{"x":100,"y":100,"direction":"sideways"}`)},
+			},
+			{
+				name: "scroll bad amount",
+				tool: ScrollTool{},
+				call: model.ToolCall{Name: "scroll", Input: json.RawMessage(`{"x":100,"y":100,"direction":"up","amount":11}`)},
+			},
+			{
+				name: "invalid json",
+				tool: ClickTool{},
+				call: model.ToolCall{Name: "click", Input: json.RawMessage(`not-json`)},
+			},
+		}
+		for _, tc := range cases {
+			result := tc.tool.Execute(ctx, tc.call, env)
+			if result.OK || result.Error == "" {
+				t.Errorf("%s: expected validation error, got %+v", tc.name, result)
+			}
+		}
+		if len(bridge.Actions()) != 0 {
+			t.Fatalf("invalid tools executed %d actions", len(bridge.Actions()))
+		}
+	})
+}
+
+type failAfterFirstCaptureBridge struct {
+	*desktop.MockBridge
+	captures int
+}
+
+func (b *failAfterFirstCaptureBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	if b.captures >= 1 {
+		return desktop.CaptureResult{}, errors.New("capture offline")
+	}
+	b.captures++
+	return b.MockBridge.Capture(ctx, req)
+}
+
+func TestActionSucceedsWhenPostObservationFails(t *testing.T) {
+	base := desktop.NewMockBridge()
+	env := newTestEnv(t, &failAfterFirstCaptureBridge{MockBridge: base})
+	observed := (ObserveTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "observe",
+		Input: json.RawMessage(`{}`),
+	}, env)
+	if !observed.OK {
+		t.Fatalf("observe failed: %s", observed.Error)
+	}
+
+	result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"x":500,"y":500}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("action should still report success: %+v", result)
+	}
+	if result.Frame != nil {
+		t.Fatalf("expected no frame when post-observation fails: %+v", result.Frame)
+	}
+	if !strings.Contains(result.Text, "post-action observation failed") {
+		t.Fatalf("unexpected result text: %q", result.Text)
+	}
+	if actions := base.Actions(); len(actions) != 1 {
+		t.Fatalf("got %d actions, want 1", len(actions))
+	}
+}
+
+func TestFailTool(t *testing.T) {
+	result := (FailTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "fail",
+		Input: json.RawMessage(`{"reason":"  button not found  "}`),
+	}, ToolEnv{})
+	if result.OK || !result.Terminal || result.FinishReason != "failed" {
+		t.Fatalf("unexpected fail result: %+v", result)
+	}
+	if result.Error != "button not found" || result.Text != "task failed" {
+		t.Fatalf("unexpected fail details: %+v", result)
+	}
+
+	badInputs := []json.RawMessage{
+		nil,
+		json.RawMessage(`not-json`),
+		json.RawMessage(`{}`),
+		json.RawMessage(`{"reason":"   "}`),
+	}
+	for _, input := range badInputs {
+		res := (FailTool{}).Execute(context.Background(), model.ToolCall{Name: "fail", Input: input}, ToolEnv{})
+		if res.OK || res.Terminal || res.Error == "" {
+			t.Errorf("input %q: expected validation failure, got %+v", string(input), res)
+		}
 	}
 }

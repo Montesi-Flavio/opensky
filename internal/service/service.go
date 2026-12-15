@@ -58,7 +58,15 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		cfg.DataDir = config.DefaultDataDir()
 	}
-	registry := tools.NewRegistry(tools.ObserveTool{}, tools.DoneTool{})
+	registry := tools.NewRegistry(
+		tools.ObserveTool{},
+		tools.ClickTool{},
+		tools.TypeTool{},
+		tools.PressTool{},
+		tools.ScrollTool{},
+		tools.DoneTool{},
+		tools.FailTool{},
+	)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
 	return &Service{
@@ -109,9 +117,10 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	s.wg.Add(1)
 
 	env := tools.ToolEnv{
-		Desktop: s.bridge,
-		Frames:  frames,
-		State:   tools.NewRunState(),
+		Desktop:     s.bridge,
+		Frames:      frames,
+		State:       tools.NewRunState(),
+		SettleDelay: tools.DefaultActionSettle,
 	}
 	loop := agent.NewLoop(s.modelClient, s.registry, env, s.journal, s.cfg.MaxSteps)
 	s.mu.Unlock()

@@ -45,10 +45,16 @@ type Frame struct {
 }
 
 type Action struct {
-	Type string `json:"type"`
-	X    int    `json:"x,omitempty"`
-	Y    int    `json:"y,omitempty"`
-	Text string `json:"text,omitempty"`
+	Type      string   `json:"type"`
+	WindowID  string   `json:"windowId,omitempty"`
+	NormX     int      `json:"normX,omitempty"`
+	NormY     int      `json:"normY,omitempty"`
+	Button    string   `json:"button,omitempty"`
+	Count     int      `json:"count,omitempty"`
+	Text      string   `json:"text,omitempty"`
+	Keys      []string `json:"keys,omitempty"`
+	Direction string   `json:"direction,omitempty"`
+	Amount    int      `json:"amount,omitempty"`
 }
 
 type ActionResult struct {

@@ -153,11 +153,11 @@ func (b *Bridge) Capture(ctx context.Context, req desktop.CaptureRequest) (deskt
 	return desktop.CaptureResult{Window: info, Image: img}, nil
 }
 
-func (b *Bridge) Execute(ctx context.Context, _ desktop.Action) (desktop.ActionResult, error) {
+func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
 	if err := ctx.Err(); err != nil {
 		return desktop.ActionResult{}, err
 	}
-	return desktop.ActionResult{}, errors.New("desktop: input actions are not implemented yet")
+	return executeAction(ctx, action)
 }
 
 func (b *Bridge) WaitForChange(ctx context.Context, _ desktop.WaitRequest) (desktop.ChangeResult, error) {

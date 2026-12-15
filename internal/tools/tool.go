@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"time"
 
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
@@ -9,9 +10,10 @@ import (
 )
 
 type ToolEnv struct {
-	Desktop desktop.Bridge
-	Frames  store.FrameStore
-	State   *RunState
+	Desktop     desktop.Bridge
+	Frames      store.FrameStore
+	State       *RunState
+	SettleDelay time.Duration
 }
 
 type ToolResult struct {

@@ -6,7 +6,7 @@ import (
 )
 
 const (
-	Version              = "0.1.0-phase0b2"
+	Version              = "0.1.0-phase1"
 	Mode                 = "mock"
 	ModeOpenAICompatible = "openai-compatible"
 	BridgeAuto           = "auto"

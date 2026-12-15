@@ -20,7 +20,15 @@ import (
 
 func newTestLoop(t *testing.T, m model.Model, bridge desktop.Bridge, journal store.Journal, maxSteps int) *Loop {
 	t.Helper()
-	registry := tools.NewRegistry(tools.ObserveTool{}, tools.DoneTool{})
+	registry := tools.NewRegistry(
+		tools.ObserveTool{},
+		tools.ClickTool{},
+		tools.TypeTool{},
+		tools.PressTool{},
+		tools.ScrollTool{},
+		tools.DoneTool{},
+		tools.FailTool{},
+	)
 	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{
 		Dir: filepath.Join(t.TempDir(), "frames"),
 	})
@@ -260,8 +268,8 @@ func TestLoopToolFailureContinuesToModel(t *testing.T) {
 	if len(requests) != 2 {
 		t.Fatalf("model received %d requests, want 2", len(requests))
 	}
-	if len(requests[0].Tools) != 2 {
-		t.Fatalf("first request had %d tools, want 2", len(requests[0].Tools))
+	if len(requests[0].Tools) != 7 {
+		t.Fatalf("first request had %d tools, want 7", len(requests[0].Tools))
 	}
 	secondMessages := requests[1].Messages
 	if len(secondMessages) != 3 {
@@ -473,5 +481,132 @@ func TestLoopAttachesOnlyLatestFrameToModelContext(t *testing.T) {
 	}
 	if !hasTextPart(requests[2].Messages, "[frame f_1 image omitted]") {
 		t.Fatalf("third request missing demoted frame placeholder: %+v", requests[2].Messages)
+	}
+}
+
+type actionFlowModel struct {
+	mu       sync.Mutex
+	calls    int
+	requests []model.ModelRequest
+}
+
+func (m *actionFlowModel) Stream(ctx context.Context, req model.ModelRequest, _ func(model.ModelEvent) error) (model.ModelResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.ModelResponse{}, err
+	}
+	m.mu.Lock()
+	call := m.calls
+	m.calls++
+	m.requests = append(m.requests, req)
+	m.mu.Unlock()
+
+	switch call {
+	case 0:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_1", Name: "observe", Input: json.RawMessage(`{}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	case 1:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_2", Name: "click", Input: json.RawMessage(`{"x":500,"y":400}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	default:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_3", Name: "done", Input: json.RawMessage(`{"summary":"clicked"}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	}
+}
+
+func TestLoopObserveClickDone(t *testing.T) {
+	modelUnderTest := &actionFlowModel{}
+	bridge := desktop.NewMockBridge()
+	loop := newTestLoop(t, modelUnderTest, bridge, nil, 8)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "click it"})
+	if result.FinishReason != FinishDone || result.Iterations != 3 || result.Summary != "clicked" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+
+	actions := bridge.Actions()
+	if len(actions) != 1 {
+		t.Fatalf("got %d actions, want 1", len(actions))
+	}
+	if actions[0].Type != "click" || actions[0].WindowID != "mock-win" || actions[0].NormX != 500 || actions[0].NormY != 400 {
+		t.Fatalf("unexpected click action: %+v", actions[0])
+	}
+
+	var frameEvents []Event
+	for _, ev := range events {
+		if ev.Type == EventFrame {
+			frameEvents = append(frameEvents, ev)
+		}
+	}
+	if len(frameEvents) != 2 || frameEvents[0].FrameID != "f_1" || frameEvents[1].FrameID != "f_2" {
+		t.Fatalf("unexpected frame events: %+v", frameEvents)
+	}
+	for _, frame := range frameEvents {
+		if _, err := os.Stat(frame.Path); err != nil {
+			t.Fatalf("frame file %q missing: %v", frame.Path, err)
+		}
+	}
+
+	modelUnderTest.mu.Lock()
+	requests := append([]model.ModelRequest(nil), modelUnderTest.requests...)
+	modelUnderTest.mu.Unlock()
+	if len(requests) != 3 {
+		t.Fatalf("model received %d requests, want 3", len(requests))
+	}
+	lastImages := imageParts(requests[2].Messages)
+	if len(lastImages) != 1 || lastImages[0].FrameID != "f_2" {
+		t.Fatalf("third request images = %+v, want only f_2", lastImages)
+	}
+	if !hasTextPart(requests[2].Messages, "[frame f_1 image omitted]") {
+		t.Fatalf("third request missing demoted f_1 placeholder")
+	}
+}
+
+type failCallModel struct{}
+
+func (failCallModel) Stream(ctx context.Context, _ model.ModelRequest, _ func(model.ModelEvent) error) (model.ModelResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.ModelResponse{}, err
+	}
+	return model.ModelResponse{
+		ToolCalls:    []model.ToolCall{{ID: "call_1", Name: "fail", Input: json.RawMessage(`{"reason":"cannot find button"}`)}},
+		FinishReason: "tool_call",
+	}, nil
+}
+
+func TestLoopFailTool(t *testing.T) {
+	loop := newTestLoop(t, failCallModel{}, desktop.NewMockBridge(), nil, 8)
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "fail it"})
+	if result.FinishReason != FinishFailed || result.Iterations != 1 || !strings.Contains(result.Error, "cannot find button") {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+
+	foundFailResult := false
+	for _, ev := range events {
+		if ev.Type == EventToolResult && ev.Name == "fail" {
+			foundFailResult = true
+			if ev.OK == nil || *ev.OK || !strings.Contains(ev.Error, "cannot find button") {
+				t.Fatalf("unexpected fail tool_result: %+v", ev)
+			}
+		}
+	}
+	if !foundFailResult {
+		t.Fatal("missing fail tool_result event")
+	}
+	if len(events) < 2 {
+		t.Fatalf("not enough events: %+v", events)
+	}
+	stateEvent := events[len(events)-2]
+	endEvent := events[len(events)-1]
+	if stateEvent.Type != EventState || stateEvent.State != StateError {
+		t.Fatalf("unexpected terminal state: %+v", stateEvent)
+	}
+	if endEvent.Type != EventRunEnd || endEvent.FinishReason != FinishFailed || !strings.Contains(endEvent.Error, "cannot find button") {
+		t.Fatalf("unexpected run_end: %+v", endEvent)
 	}
 }

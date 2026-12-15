@@ -180,6 +180,13 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			}
 
 			if toolResult.Terminal {
+				if FinishReason(toolResult.FinishReason) == FinishFailed {
+					errText := toolResult.Error
+					if errText == "" {
+						errText = "task failed"
+					}
+					return l.finish(emit, result, StateError, FinishFailed, "", errText)
+				}
 				if toolResult.OK {
 					return l.finish(emit, result, StateDone, FinishDone, toolResult.Summary, "")
 				}
