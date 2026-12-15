@@ -24,10 +24,6 @@
 </p>
 
 <p align="center">
-  <sub>Formerly OpenSky</sub>
-</p>
-
-<p align="center">
   <img src="assets/screenshots/console-history.png" alt="iCode Dive Console showing a task's readable steps, frame preview, plan, raw events, and saved task history" width="960" />
 </p>
 
