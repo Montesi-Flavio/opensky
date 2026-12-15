@@ -25,6 +25,9 @@ type Server struct {
 
 	handlersMu sync.RWMutex
 	handlers   map[string]Handler
+	async      map[string]bool
+
+	background sync.WaitGroup
 }
 
 func NewServer(in io.Reader, out io.Writer) *Server {
@@ -34,12 +37,14 @@ func NewServer(in io.Reader, out io.Writer) *Server {
 		scanner:  scanner,
 		bw:       bufio.NewWriter(out),
 		handlers: make(map[string]Handler),
+		async:    make(map[string]bool),
 	}
 }
 
 func (s *Server) Handle(method string, handler Handler) {
 	s.handlersMu.Lock()
 	defer s.handlersMu.Unlock()
+	delete(s.async, method)
 	if handler == nil {
 		delete(s.handlers, method)
 		return
@@ -47,11 +52,21 @@ func (s *Server) Handle(method string, handler Handler) {
 	s.handlers[method] = handler
 }
 
+// HandleAsync registers a handler that runs on its own goroutine, so a call that
+// waits on the network does not hold back the requests behind it, such as stop.
+func (s *Server) HandleAsync(method string, handler Handler) {
+	s.Handle(method, handler)
+	s.handlersMu.Lock()
+	defer s.handlersMu.Unlock()
+	s.async[method] = handler != nil
+}
+
 // Serve reads NDJSON requests until EOF, cancellation, or an output error.
 func (s *Server) Serve(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	defer s.background.Wait()
 	for s.scanner.Scan() {
 		if err := s.Err(); err != nil {
 			return err
@@ -131,6 +146,7 @@ func (s *Server) handleLine(ctx context.Context, line []byte) {
 
 	s.handlersMu.RLock()
 	handler := s.handlers[req.Method]
+	async := s.async[req.Method]
 	s.handlersMu.RUnlock()
 
 	if handler == nil {
@@ -143,15 +159,26 @@ func (s *Server) handleLine(ctx context.Context, line []byte) {
 		return
 	}
 
-	result, rpcErr := invokeHandler(ctx, handler, req.Params)
-	if !hasID {
+	respond := func() {
+		result, rpcErr := invokeHandler(ctx, handler, req.Params)
+		if !hasID {
+			return
+		}
+		if rpcErr != nil {
+			_ = s.writeError(req.ID, rpcErr)
+			return
+		}
+		_ = s.writeResult(req.ID, result)
+	}
+	if async {
+		s.background.Add(1)
+		go func() {
+			defer s.background.Done()
+			respond()
+		}()
 		return
 	}
-	if rpcErr != nil {
-		_ = s.writeError(req.ID, rpcErr)
-		return
-	}
-	_ = s.writeResult(req.ID, result)
+	respond()
 }
 
 func invokeHandler(ctx context.Context, handler Handler, params json.RawMessage) (result any, rpcErr *Error) {
