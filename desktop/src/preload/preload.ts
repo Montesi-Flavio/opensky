@@ -42,6 +42,8 @@ const api: DiveApi = {
     ipcRenderer.invoke(IPC.RUNS_REVEAL, runId) as Promise<{ ok: boolean }>,
   openDataFolder: () =>
     ipcRenderer.invoke(IPC.OPEN_DATA_FOLDER) as Promise<{ ok: boolean }>,
+  openExternal: (url: string) =>
+    ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url) as Promise<{ ok: boolean }>,
   copyText: (text: string) =>
     ipcRenderer.invoke(IPC.COPY_TEXT, text) as Promise<{ ok: boolean }>,
   onSettingsSaveProgress: (listener: (progress: SettingsSaveProgress) => void) => {

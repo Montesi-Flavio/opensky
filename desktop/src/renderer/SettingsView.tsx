@@ -847,16 +847,34 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">Phase</span>
-                  <span>Phase 3C · UI-3</span>
+                  <span>Phase 3C · pre-1.0</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Repository</span>
-                  <span className="ev-mono">icodehq/opensky</span>
+                  <button
+                    type="button"
+                    className="settings-link-button ev-mono"
+                    data-action="open-repository"
+                    onClick={() => void window.dive.openExternal('https://github.com/icodehq/icode-dive')}
+                  >
+                    icodehq/icode-dive
+                  </button>
+                </div>
+                <div>
+                  <span className="task-meta-label">Website</span>
+                  <button
+                    type="button"
+                    className="settings-link-button"
+                    data-action="open-website"
+                    onClick={() => void window.dive.openExternal('https://icodehq.vercel.app/')}
+                  >
+                    icodehq.vercel.app
+                  </button>
                 </div>
               </div>
               <div className="settings-field-hint">
-                Local-first, cross-platform computer-use runtime. Secrets stay in environment
-                variables; settings are stored in userData/settings.json.
+                Open-source, local-first computer-use runtime for Windows. Secrets stay in
+                environment variables; settings are stored in userData/settings.json.
               </div>
             </section>
           </div>

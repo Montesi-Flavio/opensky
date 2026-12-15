@@ -214,6 +214,7 @@ export interface DiveApi {
   clearRuns(): Promise<RunsClearResult>;
   revealRun(runId: string): Promise<{ ok: boolean }>;
   openDataFolder(): Promise<{ ok: boolean }>;
+  openExternal(url: string): Promise<{ ok: boolean }>;
   copyText(text: string): Promise<{ ok: boolean }>;
   onSettingsSaveProgress(listener: (progress: SettingsSaveProgress) => void): () => void;
   submitTask(text: string): Promise<SubmitResult>;

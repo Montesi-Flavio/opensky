@@ -9,6 +9,7 @@ export const IPC = {
   RUNS_CLEAR: 'dive:runs-clear',
   RUNS_REVEAL: 'dive:runs-reveal',
   OPEN_DATA_FOLDER: 'dive:open-data-folder',
+  OPEN_EXTERNAL: 'dive:open-external',
   COPY_TEXT: 'dive:copy-text',
   SETTINGS_SAVE_PROGRESS: 'dive:settings-save-progress',
   ONBOARDING_OPEN: 'dive:onboarding-open',

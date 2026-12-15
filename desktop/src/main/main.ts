@@ -58,6 +58,7 @@ import type {
 } from '../shared/rpc';
 
 const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewing']);
+const EXTERNAL_LINK_HOSTS = new Set(['icodehq.vercel.app', 'github.com']);
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;
 const BAR_MIN_HEIGHT = 64;
@@ -1393,6 +1394,22 @@ function registerIpc(): void {
     if (problem) {
       throw new Error(problem);
     }
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.OPEN_EXTERNAL, async (_event, raw: unknown) => {
+    if (typeof raw !== 'string') {
+      throw new Error('invalid url');
+    }
+    let target: URL;
+    try {
+      target = new URL(raw);
+    } catch {
+      throw new Error('invalid url');
+    }
+    if (target.protocol !== 'https:' || !EXTERNAL_LINK_HOSTS.has(target.hostname.toLowerCase())) {
+      throw new Error('url is not allowed');
+    }
+    await shell.openExternal(target.toString());
     return { ok: true };
   });
   ipcMain.handle(IPC.COPY_TEXT, (_event, text: unknown) => {
