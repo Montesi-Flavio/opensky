@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/opensky-banner.png" alt="OpenSky — the open-source, local-first computer-use runtime" width="100%">
+</p>
+
 # OpenSky
 
 **OpenAI Skydive is closed, macOS-only, cloud-only and tied to a ChatGPT plan.
@@ -9,7 +13,7 @@ actions — on Linux, Windows and macOS, with local models, explicit permissions
 and an agent-native CLI/MCP interface.
 
 **Status:** early development — design draft and first prototype in progress.
-There is no installable release yet. [Design draft →](docs/design.md)
+There is no installable release yet.
 
 ## Why OpenSky?
 
@@ -76,10 +80,6 @@ Fresh observation → verify → next step
 - Watch or star the repository to follow progress.
 - Open an issue with a use case, an app you want supported, or a safety concern.
 - Contributions and design feedback are welcome as the first prototype lands.
-
-## Documentation
-
-- [Design draft (DRAFT — may change)](docs/design.md)
 
 ## License
 
