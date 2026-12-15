@@ -14,9 +14,9 @@ agent-native CLI.
 
 **Status:** early development — Phase 3C. The Go sidecar runtime, Windows
 desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice
-input, managed local whisper.cpp speech-to-text, tray/HUD, persistent settings
-and run history are in place. A Flutter port of the UI shell is in progress.
-There is no installable release yet.
+input, managed local whisper.cpp speech-to-text, floating Dive Bar, on-demand
+Console (settings and run history) and tray are in place. There is no
+installable release yet.
 
 ## Why OpenSky?
 
@@ -37,18 +37,16 @@ Our design targets:
 
 ## Architecture
 
-The desktop app is a pure UI shell: Electron today, with a Flutter port in
-progress. All logic lives in a single Go sidecar process, and both shells speak
-the same protocol to it.
+Electron is a pure UI shell. All logic lives in a single Go sidecar process.
 
 ```text
 Screen + voice/text
         │
         ▼
-UI shell           ── Electron + React, or Flutter: timeline, frame preview,
-        │               approvals, stop; Electron also has tray, floating
-        │               voice HUD, settings and run history
-        │  JSON-RPC 2.0 over NDJSON stdio (shell ↔ sidecar)
+Electron UI shell  ── React renderer: Dive Bar (floating command/status),
+        │             on-demand Console (timeline, frame preview, approvals,
+        │             history, settings), tray
+        │  JSON-RPC 2.0 over NDJSON stdio (Electron main ↔ sidecar)
         ▼
 Go sidecar
   ├─ harness loop        plan → tool call → policy gate → execute → observe
@@ -66,9 +64,8 @@ Each loop step observes the active window, compares a small thumbnail against
 the previous frame to detect change, keeps only the latest frame in model
 context, and reports every decision and action as a structured event.
 
-Voice input is a separate path: the UI shell captures 16 kHz mono PCM16
-frames (an AudioWorklet in Electron, the `record` plugin in Flutter), streams
-them to the Go sidecar
+Voice input is a separate path: the Electron renderer captures 16 kHz mono
+PCM16 frames with an AudioWorklet, streams them to the Go sidecar
 (`voice.start` / `voice.pcm` / `voice.stop` / `voice.cancel`), and the sidecar
 trims silence with an energy VAD, encodes a WAV, and transcribes it. The
 built-in `local-whisper` provider manages a local `whisper-server` child
@@ -101,20 +98,23 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   tasks covering clicks, typing, lists, scroll, drag, replace, guard and
   failure paths.
 - **Electron desktop shell** — sidecar lifecycle management, JSON-RPC bridge,
-  command bar, live timeline, latest-frame preview, plan panel, review
-  approval cards and stop button.
-- **Tray, HUD and settings** — single-instance lock, close-to-tray with tray
-  menu (Show / Stop / Quit), floating always-on-top voice HUD, persistent
+  floating Dive Bar (typing, push-to-talk, run state, stop, result summary;
+  click-through while working and excluded from screen captures),
+  on-demand Console (readable steps, latest-frame preview, plan panel,
+  fallback approval cards), inline Dive Bar approvals (Allow/Deny with a
+  readable action summary, no forced Console popup) and native focus release
+  back to the target window before the task resumes.
+- **Dive Bar, Console and settings** — single-instance lock, close-to-tray
+  with tray menu (Show Dive Bar / Open Console / Stop / Quit), persistent
   `settings.json` with sidecar restart, env-override visibility, auto-submit
   toggle, PTT toggle and model checks.
 - **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
-  `runs.clear` RPCs and a History modal with timeline replay and frame
-  preview.
-- **Flutter desktop shell (in progress)** — a port of the Phase 3B Electron
-  shell: sidecar lifecycle, command bar, timeline, frame preview, plan panel,
-  approvals, stop and push-to-talk. It builds and runs on Windows and passes
-  its tests, including one against the real sidecar. It does not have the
-  tray, HUD, settings or history features yet.
+  `runs.clear` RPCs and a History view with the same readable steps, step-linked
+  frames and collapsible raw events.
+- **Readable task steps** — sidecar events are aggregated into human steps
+  (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with
+  status, per-step duration, approval wait time, expandable input/result/raw
+  events and step-linked frame previews in both Console and History.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -123,23 +123,22 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: Windows installer packaging, real-model evaluation, and native
-Linux/macOS desktop bridges and push-to-talk hooks.
+Next: desktop overlay and Confirm Pill, Windows installer packaging,
+real-model evaluation, and native Linux/macOS desktop bridges and
+push-to-talk hooks.
 
 ## Repository layout
 
 ```text
-sidecar/         Go runtime, Windows bridge, tools, policy, eval and fixture app
-desktop/         Electron + React + TypeScript UI shell
-desktop_flutter/ Flutter UI shell (port in progress)
-tests/tasks/     Fixed evaluation task definitions
-assets/          Logo and branding assets
+sidecar/     Go runtime, Windows bridge, tools, policy, eval and fixture app
+desktop/     Electron + React + TypeScript UI shell
+tests/tasks/ Fixed evaluation task definitions
+assets/      Logo and branding assets
 ```
 
 ## Development
 
-Requirements: Go 1.26+, plus Node.js 24+ for the Electron shell or Flutter
-3.50+ for the Flutter shell (Windows or WSL2 for the Windows target).
+Requirements: Go 1.26+, Node.js 24+ (Windows or WSL2 for the Windows target).
 
 ```bash
 # Sidecar tests and cross-build for Windows
@@ -147,27 +146,13 @@ cd sidecar
 go test ./...
 GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar
 
-# Electron shell
+# Desktop shell
 cd ../desktop
 npm install
 npm run typecheck
 npm run build
 npm start
 ```
-
-If `npm start` reports that Electron failed to install, its download step was
-skipped: run `node node_modules/electron/install.js` in `desktop/`.
-
-The Flutter shell also needs Visual Studio's **Desktop development with C++**
-workload and Windows **Developer Mode** (Flutter plugins use symlinks):
-
-```bash
-cd desktop_flutter
-flutter test
-flutter run -d windows
-```
-
-See [desktop_flutter/README.md](desktop_flutter/README.md) for details.
 
 Model configuration (two generic streaming protocols):
 
@@ -191,7 +176,7 @@ ICODE_DIVE_MAX_TOKENS=8192
 - `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
 - For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
 - The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
-- The **Settings** modal persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** modal replays past runs from the sidecar data directory.
+- The **Settings** view in the on-demand Console persists non-secret settings to `userData/settings.json` and restarts the sidecar on save; environment variables still take precedence. The **History** view replays past runs from the sidecar data directory.
 
 Local voice transcription with the managed whisper.cpp provider:
 
