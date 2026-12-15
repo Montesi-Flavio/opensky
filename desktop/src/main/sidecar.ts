@@ -62,6 +62,12 @@ export class SidecarClient extends EventEmitter {
     child.stderr.on('data', (chunk: Buffer | string) => {
       this.logStream?.write(chunk);
     });
+    // Writing to a sidecar that has just died fails with EPIPE. Without a
+    // listener that stream error is thrown in the main process; the write
+    // callback and the 'exit' handler already reject the pending requests.
+    child.stdin.on('error', (error) => {
+      this.logStream?.write(`[stdin error] ${error.message}\n`);
+    });
     child.on('error', (error) => {
       this.rejectPending(new Error(`sidecar error: ${error.message}`));
       this.emitStatus({ alive: false, message: `sidecar error: ${error.message}` });
