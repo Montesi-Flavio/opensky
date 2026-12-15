@@ -23,9 +23,9 @@ Skydive proved one thing: people want to tell the computer what to do and watch
 it get done. OpenSky is an open-source attempt to make that idea practical.
 Our design targets:
 
-- **Local-first** — local models (Ollama / vLLM / LM Studio via an
-  OpenAI-compatible endpoint) are a primary path, not an afterthought; cloud
-  providers are opt-in.
+- **Local-first** — local models (Ollama / vLLM / LM Studio and other
+  OpenAI-compatible or Anthropic-compatible endpoints) are a primary path, not
+  an afterthought; cloud providers are opt-in.
 - **Cross-platform** — Windows first, then Linux and macOS.
 - **Safe by default** — active-window capture, change detection, dry-run,
   review approval for side-effect actions, loop guards, local audit log and a
@@ -50,7 +50,8 @@ UI shell           ── Electron + React, or Flutter: timeline, frame preview,
         ▼
 Go sidecar
   ├─ harness loop        plan → tool call → policy gate → execute → observe
-  ├─ model client        mock + OpenAI-compatible streaming Chat Completions
+  ├─ model client        mock + OpenAI-compatible Chat Completions and
+  │                      Anthropic-compatible Messages streaming clients
   ├─ tools               observe, observe_region, wait_for_change, plan, mark,
   │                      click, type, press, scroll, drag, open_url, open_app,
   │                      done, fail
@@ -88,8 +89,12 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   guards, context budget and compaction, per-run journals and frames.
 - **Windows desktop bridge** — active-window capture, Per-Monitor DPI aware
   coordinate mapping, mouse/keyboard/scroll/drag input, URL/app launching.
-- **Model providers** — deterministic mock model and streaming
-  OpenAI-compatible client (text + latest frame as image input).
+- **Model providers** — deterministic mock model, streaming
+  OpenAI-compatible Chat Completions client, and streaming
+  Anthropic-compatible Messages client (text, tool calls, and latest frame as
+  image input). Provider, base URL, model, and auth scheme are configuration,
+  not hardcoded vendors; `model.check` reports connectivity and known vision
+  capability.
 - **Evaluation harness** — `dive-eval` plus a Win32 fixture app and 10 fixed
   tasks covering clicks, typing, lists, scroll, drag, replace, guard and
   failure paths.
@@ -144,6 +149,30 @@ skipped: run `node node_modules/electron/install.js` in `desktop/`.
 
 The Flutter shell also needs Visual Studio's **Desktop development with C++**
 workload and Windows **Developer Mode** (Flutter plugins use symlinks):
+Model configuration (two generic streaming protocols):
+
+```bash
+# OpenAI-compatible Chat Completions
+ICODE_DIVE_PROVIDER=openai-compatible
+ICODE_DIVE_BASE_URL=https://api.deepseek.com/v1
+ICODE_DIVE_MODEL=deepseek-flash
+ICODE_DIVE_API_KEY=...
+
+# Anthropic-compatible Messages
+ICODE_DIVE_PROVIDER=anthropic-compatible
+ICODE_DIVE_BASE_URL=https://api.deepseek.com/anthropic
+ICODE_DIVE_MODEL=deepseek-flash[1m]
+ICODE_DIVE_API_KEY=...
+ICODE_DIVE_AUTH_SCHEME=bearer          # or x-api-key (default)
+ICODE_DIVE_ANTHROPIC_VERSION=2023-06-01
+ICODE_DIVE_MAX_TOKENS=8192
+```
+
+- `ICODE_DIVE_API_KEY_ENV` (or `--api-key-env`) selects which environment variable holds the API key; the key is never exposed through RPC or logs.
+- For local development, copy `desktop/.env.example` to `desktop/.env.local` (gitignored); Electron loads it in dev mode only.
+- The Runtime panel includes a **Check model** button backed by the `model.check` RPC.
+
+Local voice transcription with the managed whisper.cpp provider:
 
 ```bash
 cd desktop_flutter

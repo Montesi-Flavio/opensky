@@ -118,6 +118,34 @@ func (s *Service) Config() config.Config {
 	return s.cfg
 }
 
+// CheckModel runs the provider's optional connectivity/capability check.
+// API keys are never included in the result.
+func (s *Service) CheckModel(ctx context.Context) model.CheckResult {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if checker, ok := s.modelClient.(model.Checker); ok {
+		result := checker.Check(ctx)
+		if result.Provider == "" {
+			result.Provider = s.cfg.Mode
+		}
+		if result.Model == "" {
+			result.Model = s.cfg.Model
+		}
+		if result.BaseURL == "" {
+			result.BaseURL = s.cfg.BaseURL
+		}
+		return result
+	}
+	return model.CheckResult{
+		OK:        true,
+		Provider:  s.cfg.Mode,
+		Model:     s.cfg.Model,
+		BaseURL:   s.cfg.BaseURL,
+		Available: true,
+	}
+}
+
 // SubmitTask starts a run asynchronously. Phase 0B allows one active task at a
 // time; a second submit returns CodeTaskBusy.
 func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, error) {

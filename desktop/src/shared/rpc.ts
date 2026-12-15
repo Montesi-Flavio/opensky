@@ -109,6 +109,17 @@ export interface PingResult {
   version: string;
 }
 
+export interface ModelCheckResult {
+  ok: boolean;
+  provider: string;
+  model: string;
+  baseUrl?: string;
+  available: boolean;
+  vision?: boolean;
+  latencyMs: number;
+  detail?: string;
+}
+
 export interface SubmitResult {
   taskId: string;
   accepted: boolean;
@@ -132,6 +143,7 @@ export interface DiveApi {
   readonly platform: string;
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
+  checkModel(): Promise<ModelCheckResult>;
   submitTask(text: string): Promise<SubmitResult>;
   stopTask(): Promise<StopResult>;
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;

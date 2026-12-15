@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, PointerEvent as ReactPointerEvent } from 'react';
 import type {
   ConfigView,
+  ModelCheckResult,
   RunEvent,
   SidecarState,
   SidecarStatus,
@@ -25,6 +26,22 @@ function errorMessage(error: unknown): string {
     return error.message;
   }
   return String(error);
+}
+
+function modelCheckLabel(result: ModelCheckResult): string {
+  if (!result.ok) {
+    return result.detail ? `check failed · ${result.detail}` : 'check failed';
+  }
+  const parts = [result.available ? 'available' : 'unavailable'];
+  if (result.vision === true) {
+    parts.push('vision');
+  } else if (result.vision === false) {
+    parts.push('no vision');
+  } else {
+    parts.push('vision unknown');
+  }
+  parts.push(`${result.latencyMs}ms`);
+  return parts.join(' · ');
 }
 
 function compactJson(value: unknown): string {
@@ -127,6 +144,8 @@ export default function App() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const [modelCheck, setModelCheck] = useState<ModelCheckResult | null>(null);
+  const [checkingModel, setCheckingModel] = useState(false);
   const nextEntryId = useRef(1);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
   const voiceRef = useRef<VoiceController | null>(null);
@@ -313,6 +332,7 @@ export default function App() {
   useEffect(() => {
     if (!sidecarAlive) {
       taskBusyRef.current = false;
+      setModelCheck(null);
       void voiceRef.current?.cancel();
     }
   }, [sidecarAlive]);
@@ -448,6 +468,22 @@ export default function App() {
       await window.dive.stopTask();
     } catch (err) {
       setError(errorMessage(err));
+    }
+  }
+
+  async function handleCheckModel() {
+    if (!sidecarAlive || checkingModel) {
+      return;
+    }
+    setCheckingModel(true);
+    setError(null);
+    try {
+      setModelCheck(await window.dive.checkModel());
+    } catch (err) {
+      setModelCheck(null);
+      setError(errorMessage(err));
+    } finally {
+      setCheckingModel(false);
     }
   }
 
@@ -667,6 +703,25 @@ export default function App() {
               <span className="ev-mono">{sidecarAlive ? 'online' : 'offline'}</span>
               <span>version</span>
               <span className="ev-mono">{config?.version ?? '—'}</span>
+              <span>model</span>
+              <span className="model-check-row">
+                <button
+                  type="button"
+                  className="small-button"
+                  onClick={handleCheckModel}
+                  disabled={!sidecarAlive || checkingModel}
+                >
+                  {checkingModel ? 'Checking…' : 'Check model'}
+                </button>
+                {modelCheck && (
+                  <span
+                    className={`model-check-result ${modelCheck.ok && modelCheck.available ? 'ok' : 'fail'}`}
+                    title={modelCheck.detail ?? ''}
+                  >
+                    {modelCheckLabel(modelCheck)}
+                  </span>
+                )}
+              </span>
             </div>
           </section>
         </aside>

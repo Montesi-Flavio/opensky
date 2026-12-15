@@ -1,6 +1,7 @@
 export const IPC = {
   PING: 'dive:ping',
   CONFIG_GET: 'dive:config-get',
+  MODEL_CHECK: 'dive:model-check',
   TASK_SUBMIT: 'dive:task-submit',
   STOP: 'dive:stop',
   CONFIRM: 'dive:confirm',

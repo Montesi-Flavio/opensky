@@ -21,6 +21,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/model/anthropic"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/openai"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
@@ -41,9 +42,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
 	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task")
-	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock or openai-compatible")
-	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
+	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock, openai-compatible, or anthropic-compatible")
+	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "model API base URL, e.g. http://127.0.0.1:11434/v1 or https://api.deepseek.com/anthropic")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
+	apiKeyEnv := fs.String("api-key-env", envOrDefault("ICODE_DIVE_API_KEY_ENV", "ICODE_DIVE_API_KEY"), "environment variable containing the model API key")
+	maxTokens := fs.Int("max-tokens", envIntOrDefault("ICODE_DIVE_MAX_TOKENS", defaults.MaxOutputTokens), "maximum model output tokens (used by anthropic-compatible provider)")
+	anthropicVersion := fs.String("anthropic-version", envOrDefault("ICODE_DIVE_ANTHROPIC_VERSION", defaults.AnthropicVersion), "Anthropic-compatible API version header")
+	authScheme := fs.String("auth-scheme", envOrDefault("ICODE_DIVE_AUTH_SCHEME", defaults.AuthScheme), "Anthropic-compatible auth header: x-api-key or bearer")
 	sttProvider := fs.String("stt-provider", envOrDefault("ICODE_DIVE_STT_PROVIDER", defaults.STTProvider), "speech-to-text provider: mock, openai-compatible, or local-whisper")
 	sttBaseURL := fs.String("stt-base-url", envOrDefault("ICODE_DIVE_STT_BASE_URL", ""), "OpenAI-compatible STT base URL, e.g. http://127.0.0.1:8080/v1")
 	sttModelName := fs.String("stt-model", envOrDefault("ICODE_DIVE_STT_MODEL", ""), "speech-to-text model name")
@@ -85,6 +90,19 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "whisper limits must not be negative")
 		return 2
 	}
+	if *maxTokens <= 0 {
+		fmt.Fprintln(stderr, "max-tokens must be positive")
+		return 2
+	}
+	normalizedAuthScheme := strings.ToLower(strings.TrimSpace(*authScheme))
+	if normalizedAuthScheme != "x-api-key" && normalizedAuthScheme != "bearer" {
+		fmt.Fprintln(stderr, "auth-scheme must be x-api-key or bearer")
+		return 2
+	}
+	normalizedAnthropicVersion := strings.TrimSpace(*anthropicVersion)
+	if normalizedAnthropicVersion == "" {
+		normalizedAnthropicVersion = defaults.AnthropicVersion
+	}
 
 	cfg := defaults
 	cfg.Policy = string(policyMode)
@@ -93,6 +111,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.MinActionInterval = *minActionInterval
 	cfg.ApprovalTimeout = *approvalTimeout
 	cfg.ContextTokens = *contextTokens
+	cfg.MaxOutputTokens = *maxTokens
+	cfg.AnthropicVersion = normalizedAnthropicVersion
+	cfg.AuthScheme = normalizedAuthScheme
 	cfg.STTLanguage = strings.TrimSpace(*sttLanguage)
 	cfg.STTTimeout = *sttTimeout
 	cfg.VoiceMaxDuration = *voiceMaxDuration
@@ -118,7 +139,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		*provider,
 		*baseURL,
 		*modelName,
-		os.Getenv("ICODE_DIVE_API_KEY"),
+		apiKeyFromEnv(*apiKeyEnv),
 		cfg,
 	)
 	if err != nil {
@@ -206,6 +227,14 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func apiKeyFromEnv(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	return os.Getenv(name)
 }
 
 func envIntOrDefault(key string, fallback int) int {
@@ -335,8 +364,34 @@ func resolveModelConfig(provider, baseURL, modelName, apiKey string, base config
 		cfg.BaseURL = baseURL
 		return cfg, client, nil
 
+	case config.ModeAnthropicCompatible:
+		if baseURL == "" {
+			return cfg, nil, errors.New("anthropic-compatible provider requires --base-url or ICODE_DIVE_BASE_URL")
+		}
+		if modelName == "" {
+			return cfg, nil, errors.New("anthropic-compatible provider requires --model or ICODE_DIVE_MODEL")
+		}
+		client, err := anthropic.New(anthropic.Config{
+			BaseURL:    baseURL,
+			APIKey:     apiKey,
+			Model:      modelName,
+			MaxTokens:  cfg.MaxOutputTokens,
+			Version:    cfg.AnthropicVersion,
+			AuthScheme: cfg.AuthScheme,
+		})
+		if err != nil {
+			return cfg, nil, err
+		}
+		cfg.Mode = config.ModeAnthropicCompatible
+		cfg.Model = modelName
+		cfg.BaseURL = baseURL
+		return cfg, client, nil
+
 	default:
-		return cfg, nil, fmt.Errorf("unknown provider %q (want %q or %q)", provider, config.Mode, config.ModeOpenAICompatible)
+		return cfg, nil, fmt.Errorf(
+			"unknown provider %q (want %q, %q, or %q)",
+			provider, config.Mode, config.ModeOpenAICompatible, config.ModeAnthropicCompatible,
+		)
 	}
 }
 
@@ -436,6 +491,10 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 
 	srv.Handle("config.get", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.Config(), nil
+	})
+
+	srv.Handle("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
+		return svc.CheckModel(ctx), nil
 	})
 
 	srv.Handle("task.submit", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {

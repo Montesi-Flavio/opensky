@@ -3,10 +3,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { SidecarClient } from './sidecar';
 import { resolveSidecarBinary, resolveWhisperPaths } from './platform';
+import { loadDevEnv } from './env';
 import { IPC } from '../shared/ipc';
 import type {
   ConfirmResult,
   ConfigView,
+  ModelCheckResult,
   PingResult,
   PttEvent,
   RunEvent,
@@ -107,6 +109,7 @@ function requireClient(): SidecarClient {
 function registerIpc(): void {
   ipcMain.handle(IPC.PING, () => requireClient().request<PingResult>('ping'));
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
+  ipcMain.handle(IPC.MODEL_CHECK, () => requireClient().request<ModelCheckResult>('model.check'));
   ipcMain.handle(IPC.TASK_SUBMIT, (_event, text: string) =>
     requireClient().request<SubmitResult>('task.submit', { text }),
   );
@@ -197,6 +200,9 @@ async function shutdownAndQuit(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  if (!app.isPackaged) {
+    loadDevEnv(path.join(app.getAppPath(), '.env.local'));
+  }
   dataDir = path.join(app.getPath('userData'), 'data');
   fs.mkdirSync(dataDir, { recursive: true });
 

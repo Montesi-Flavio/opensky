@@ -7,14 +7,15 @@ import (
 )
 
 const (
-	Version              = "0.1.0-phase3c"
-	Mode                 = "mock"
-	ModeOpenAICompatible = "openai-compatible"
-	STTModeLocalWhisper  = "local-whisper"
-	BridgeAuto           = "auto"
-	BridgeMock           = "mock"
-	BridgeWindows        = "windows"
-	Model                = "mock-model"
+	Version                 = "0.1.0-phase3c"
+	Mode                    = "mock"
+	ModeOpenAICompatible    = "openai-compatible"
+	ModeAnthropicCompatible = "anthropic-compatible"
+	STTModeLocalWhisper     = "local-whisper"
+	BridgeAuto              = "auto"
+	BridgeMock              = "mock"
+	BridgeWindows           = "windows"
+	Model                   = "mock-model"
 
 	PolicyDryRun = "dry-run"
 	PolicyReview = "review"
@@ -30,6 +31,10 @@ type Config struct {
 	Bridge   string `json:"bridge,omitempty"`
 	Policy   string `json:"policy"`
 	MaxSteps int    `json:"-"`
+
+	MaxOutputTokens  int    `json:"-"`
+	AnthropicVersion string `json:"-"`
+	AuthScheme       string `json:"-"`
 
 	STTProvider      string        `json:"sttProvider,omitempty"`
 	STTModel         string        `json:"sttModel,omitempty"`
@@ -55,6 +60,9 @@ func Default() Config {
 		Bridge:            BridgeAuto,
 		Policy:            PolicyReview,
 		MaxSteps:          8,
+		MaxOutputTokens:   8192,
+		AnthropicVersion:  "2023-06-01",
+		AuthScheme:        "x-api-key",
 		MaxDuration:       5 * time.Minute,
 		MaxActions:        50,
 		MinActionInterval: 250 * time.Millisecond,
