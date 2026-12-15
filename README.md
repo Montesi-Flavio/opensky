@@ -10,7 +10,7 @@
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-dive?style=flat&color=08C"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
-  <img alt="Platform: Windows x64" src="https://img.shields.io/badge/platform-Windows%20x64-08C?style=flat">
+  <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
   <img alt="Status: Phase 3C pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
@@ -37,7 +37,7 @@ iCode Dive is an open-source computer-use runtime: a floating Dive Bar, an on-de
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: Phase 3C (pre-1.0).** The Go sidecar, Windows desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and Windows x64 NSIS packaging are working. There is no signed public release yet.
+**Status: Phase 3C (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. There is no signed public release yet.
 
 ## Why iCode Dive?
 
@@ -47,7 +47,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
 - **Dry-run preview and replay.** Try a live dry run from Onboarding's Safety step: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.
 - **Voice included, locally.** Hold `Ctrl+Shift+Space` to talk. AudioWorklet capture, energy VAD trimming and a managed local `whisper-server` keep speech on your machine; an OpenAI-compatible STT endpoint remains available if you configure one.
-- **Windows-first, cross-platform core.** The Windows desktop bridge is native (GDI capture, DWM bounds, `SendInput`, Per-Monitor DPI mapping). The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux and macOS in CI.
+- **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
 - **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are read from environment variables and never exposed through RPC or logs.
 
@@ -117,20 +117,20 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 ### Desktop bridge and evaluation
 
-- **Windows bridge** — active-window GDI capture, DWM window bounds, Per-Monitor DPI coordinate mapping, mouse / keyboard / scroll / drag input, and URL/app launching. Actions target the observed active window; an active-window mismatch is rejected rather than clicking the wrong app.
+- **Native desktop bridge** — active-window capture, window bounds, Per-Monitor DPI coordinate mapping, mouse / keyboard / scroll / drag input, and URL/app launching. Actions target the observed active window; an active-window mismatch is rejected rather than clicking the wrong app.
 - **Evaluation harness** — `dive-eval`, a Win32 fixture app and 10 fixed tasks under `tests/tasks/` covering clicks, typing, lists, scroll, drag, replace, guards and failure paths.
 - **Preview sessions** — isolated dry-run preview sessions reuse the real model loop and observe tool while intercepting side-effecting tools as planned steps; they write no run files.
 
 ### Voice and local speech-to-text
 
-- **Push-to-talk** — AudioWorklet capture of 16 kHz mono PCM16, energy-based VAD trimming, WAV encoding and transcription; transcript auto-submit is configurable. Global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` emergency stop on Windows.
+- **Push-to-talk** — AudioWorklet capture of 16 kHz mono PCM16, energy-based VAD trimming, WAV encoding and transcription; transcript auto-submit is configurable. Global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` emergency stop.
 - **Managed local whisper.cpp** — sidecar-managed `whisper-server` child process with background model loading, health checks, startup timeout and clean shutdown. A cross-platform fetch script pins whisper.cpp artifacts with SHA256 verification.
 - **Pluggable STT** — `mock`, `local-whisper`, or an external `openai-compatible` endpoint.
 
 ### Onboarding and packaging
 
 - **First-run Onboarding** — a 520×600 setup flow for model connection and check, runtime / screen capture / microphone checks, a push-to-talk test with text-only fallback, approval policy selection, dry-run preview and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → General reopens the guide. Set `ICODE_DIVE_SKIP_ONBOARDING=1` for automated runs.
-- **Windows x64 packaging** — electron-builder NSIS installer bundles the compiled sidecar, whisper.cpp runtime and base model, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md`. A packaged smoke run checks sidecar ping, bundled whisper discovery, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
+- **Installer packaging** — electron-builder NSIS installer for Windows x64 bundles the compiled sidecar, whisper.cpp runtime and base model, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md`. A packaged smoke run checks sidecar ping, bundled whisper discovery, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
 
 ## Privacy by default
 
@@ -178,7 +178,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 │                   open_app, done, fail       │
 │  policy           dry-run / review / auto,   │
 │                   limits, guards, approvals  │
-│  desktop bridge   Windows GDI/DWM/SendInput  │
+│  desktop bridge   native capture and input   │
 │                   or mock                    │
 │  storage          run.json, journal.jsonl,   │
 │                   JPEG frames; preview temp  │
@@ -203,7 +203,7 @@ Preview sessions use the same loop with a dry-run task: read-only tools run norm
 - The sidecar owns tools, policy, model calls, storage and approvals; the renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated no-change or repeated-click patterns.
 - Run folders and frame reads stay inside the local data directory; frame paths are validated before reading or revealing.
-- Content protection excludes app windows from model screenshots and screen capture on Windows; remote-demo opt-out is explicit.
+- Content protection excludes app windows from model screenshots and screen capture; remote-demo opt-out is explicit.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network service.
 
 ## Install
@@ -220,7 +220,7 @@ Unsigned Windows builds trigger SmartScreen on first launch. CI signs and verifi
 <details>
 <summary><strong>Build from source</strong></summary>
 
-**Requirements:** Go 1.26+, Node.js 24+ (`.nvmrc` pins 24) and Git; building the Windows target works on Windows or from WSL2.
+**Requirements:** Go 1.26+, Node.js 24+ (`.nvmrc` pins 24) and Git. Packaging the Windows installer works on Windows or from WSL2.
 
 ```bash
 # 1. Sidecar tests and Windows cross-build
@@ -253,7 +253,7 @@ cd desktop
 npm run package -- --platform win --arch x64 --skip-build
 ```
 
-Local E2E probe scripts currently live outside the repository because they need an interactive Windows desktop; CI covers unit tests, cross-platform builds, desktop builds, packaging and packaged smoke.
+Local E2E probe scripts currently live outside the repository because they need an interactive desktop; CI covers unit tests, cross-platform builds, desktop builds, packaging and packaged smoke.
 
 </details>
 
@@ -330,7 +330,7 @@ Dependabot checks npm (`desktop`), Go (`sidecar`) and GitHub Actions weekly.
 ## Repository layout
 
 ```text
-sidecar/        Go runtime, Windows bridge, tools, policy, model clients, eval and fixture app
+sidecar/        Go runtime, desktop bridges, tools, policy, model clients, eval and fixture app
 desktop/        Electron + React + TypeScript UI shell, preload bridges and electron-builder packaging
 tests/tasks/    10 fixed evaluation task definitions
 assets/         Logo, branding and README screenshots
@@ -344,14 +344,14 @@ assets/         Logo, branding and README screenshots
 - `sidecar/internal/model` — OpenAI-compatible and Anthropic-compatible streaming clients, mock model and connectivity checks.
 - `sidecar/internal/tools` — observation, coordinate actions and terminal tools; `policy` holds mode evaluation, limits and approval requests.
 - `sidecar/internal/service` — task lifecycle, preview sessions, approvals, run history, voice sessions and shutdown.
-- `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing and the Windows implementation; `cmd/fixture-app` is the Win32 evaluation target.
+- `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing and native/mock implementations; `cmd/fixture-app` is the evaluation target.
 - `sidecar/internal/voice` — AudioWorklet protocol helpers, VAD/WAV encoding, whisper.cpp process manager and OpenAI-compatible STT client.
 - `sidecar/scripts/fetch-whisper.mjs` — pinned cross-platform whisper.cpp/model fetch with checksums.
 - `desktop/src/main` — Electron windows, sidecar lifecycle, focus restoration, Confirm Pill, Overlay, settings persistence, IPC and packaged smoke.
 - `desktop/src/preload` — named API bridges for main window, Dive Bar, Overlay and Confirm Pill.
 - `desktop/src/renderer` — React apps for Console, Dive Bar, Onboarding, Overlay and Confirm Pill; shared components for task details, steps and settings.
 - `desktop/src/shared` — RPC types, settings schema, run-event aggregation, task log export and overlay/pill contracts.
-- `desktop/scripts/package.mjs` — Windows x64 packaging, resource staging, artifact verification and packaged smoke.
+- `desktop/scripts/package.mjs` — installer packaging, resource staging, artifact verification and packaged smoke.
 
 </details>
 
@@ -374,7 +374,7 @@ Model, voice, and capture environment variables used by E2E runs:
 
 | Variable | Purpose |
 |---|---|
-| `ICODE_DIVE_BRIDGE` | `windows`, `mock`, or `auto` (default: Windows bridge on Windows, mock elsewhere) |
+| `ICODE_DIVE_BRIDGE` | Desktop bridge selection: `windows`, `mock`, or `auto` |
 | `ICODE_DIVE_PROVIDER` / `_BASE_URL` / `_MODEL` / `_API_KEY_ENV` | Model protocol and endpoint selection |
 | `ICODE_DIVE_POLICY` | `review` (default), `auto`, or `dry-run` |
 | `ICODE_DIVE_PTT` | Set `off` to disable the global push-to-talk hook in automated runs |
@@ -389,14 +389,12 @@ Model, voice, and capture environment variables used by E2E runs:
 - **UI-4.3 interaction polish** — user-takeover pause when you start using mouse or keyboard, multi-display layout for Pill/Overlay/Bar, and Reduce Motion / accessibility improvements.
 - **Signed release and updates** — CHANGELOG, signed Windows installer, update metadata and public GitHub Release.
 - **Real-model evaluation** — reproducible DeepSeek-Flash and local vision-model runs against the fixture tasks, plus a published benchmark protocol.
-- **Cross-platform desktop** — native Linux and macOS bridges and push-to-talk hooks; the sidecar and UI contracts are already platform-neutral.
 
 ## Known limitations
 
-- Windows-only native bridge and installer today; Linux/macOS desktop bridges and global push-to-talk are not implemented yet.
 - One active task at a time; no concurrent task queue.
 - Screenshot-per-step loop rather than live video/audio streaming, so latency depends on the model and endpoint.
-- No published OSWorld 2.1 score yet; the checked-in evaluation fixture is a 10-task Windows smoke/eval set.
+- No published OSWorld 2.1 score yet; the checked-in evaluation fixture is a 10-task smoke/eval set.
 - Pre-1.0: settings schema, run storage format and UI may still change; unsigned builds warn on first launch.
 
 ## Community and support
