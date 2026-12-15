@@ -40,7 +40,9 @@ type harness struct {
 
 func newHarness(t *testing.T, m model.Model, bridge desktop.Bridge) *harness {
 	t.Helper()
-	svc := service.New(config.Default(), m, bridge, nil)
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	svc := service.New(cfg, m, bridge, nil)
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -282,9 +284,12 @@ func TestSidecarMockFlow(t *testing.T) {
 		t.Fatalf("unexpected observe tool_call: %+v", events[1])
 	}
 	frame := events[3]
-	if frame.FrameID != "f_1" || frame.WindowID != "mock-win" || frame.Path != "mock://f_1" ||
-		frame.Width != 1280 || frame.Height != 720 || frame.Scale != 1 || frame.Hash != "mock-hash-f_1" {
+	if frame.FrameID != "f_1" || frame.WindowID != "mock-win" || frame.MimeType != "image/jpeg" ||
+		frame.Width != 320 || frame.Height != 180 || frame.Scale != 1 || len(frame.Hash) != 64 {
 		t.Fatalf("unexpected frame event: %+v", frame)
+	}
+	if _, err := os.Stat(frame.Path); err != nil {
+		t.Fatalf("frame file missing: %v", err)
 	}
 	if events[4].OK == nil || !*events[4].OK || !strings.Contains(events[4].Text, "f_1") {
 		t.Fatalf("unexpected observe tool_result: %+v", events[4])
@@ -655,5 +660,38 @@ func TestRunRejectsUnknownProvider(t *testing.T) {
 	}
 	if stdout.Len() != 0 {
 		t.Fatalf("unexpected stdout: %s", stdout.String())
+	}
+}
+
+func TestRunProbeDesktopMock(t *testing.T) {
+	dataDir := t.TempDir()
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--probe-desktop", "--bridge", "mock", "--data-dir", dataDir}, strings.NewReader(""), &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("run() exit code = %d, stderr = %s", code, stderr.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("unexpected stderr: %s", stderr.String())
+	}
+
+	var payload struct {
+		Window desktop.WindowInfo `json:"window"`
+		Frame  desktop.Frame      `json:"frame"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(stdout.Bytes()), &payload); err != nil {
+		t.Fatalf("unmarshal probe output %q: %v", stdout.String(), err)
+	}
+	if payload.Window.ID != "mock-win" || payload.Window.Title != "Mock Window" {
+		t.Fatalf("unexpected probe window: %+v", payload.Window)
+	}
+	if payload.Frame.ID != "f_1" || payload.Frame.WindowID != "mock-win" ||
+		payload.Frame.MimeType != "image/jpeg" || payload.Frame.Width != 320 || payload.Frame.Height != 180 {
+		t.Fatalf("unexpected probe frame: %+v", payload.Frame)
+	}
+	if _, err := os.Stat(payload.Frame.Path); err != nil {
+		t.Fatalf("probe frame file missing: %v", err)
+	}
+	if !strings.HasPrefix(payload.Frame.Path, dataDir) {
+		t.Fatalf("probe frame path %q is not under data dir %q", payload.Frame.Path, dataDir)
 	}
 }

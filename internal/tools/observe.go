@@ -6,6 +6,7 @@ import (
 
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
+	"github.com/icodehq/icode-dive/internal/store"
 )
 
 type ObserveTool struct{}
@@ -37,19 +38,38 @@ func (ObserveTool) Execute(ctx context.Context, _ model.ToolCall, env ToolEnv) T
 	if env.Desktop == nil {
 		return ToolResult{OK: false, Error: "desktop bridge is not configured"}
 	}
-
-	window, err := env.Desktop.ActiveWindow(ctx)
-	if err != nil {
-		return ToolResult{OK: false, Error: fmt.Sprintf("active window: %v", err)}
+	if env.Frames == nil {
+		return ToolResult{OK: false, Error: "frame store is not configured"}
 	}
-	frame, err := env.Desktop.Capture(ctx, desktop.CaptureRequest{WindowID: window.ID})
+
+	capture, err := env.Desktop.Capture(ctx, desktop.CaptureRequest{})
 	if err != nil {
 		return ToolResult{OK: false, Error: fmt.Sprintf("capture: %v", err)}
 	}
+	if capture.Image == nil {
+		return ToolResult{OK: false, Error: "capture returned no image"}
+	}
 
+	frame, err := env.Frames.Save(store.FrameMeta{
+		WindowID: capture.Window.ID,
+		Scale:    capture.Window.DPIScale,
+	}, capture.Image)
+	if err != nil {
+		return ToolResult{OK: false, Error: fmt.Sprintf("save frame: %v", err)}
+	}
+
+	window := capture.Window
+	if env.State != nil {
+		env.State.SetObservation(&window, &frame)
+	}
+
+	title := window.Title
+	if title == "" {
+		title = window.ID
+	}
 	return ToolResult{
 		OK:     true,
-		Text:   fmt.Sprintf("Captured frame %s of window %q (%dx%d).", frame.ID, window.Title, frame.Width, frame.Height),
+		Text:   fmt.Sprintf("Captured frame %s of window %q (%dx%d).", frame.ID, title, frame.Width, frame.Height),
 		Frame:  &frame,
 		Window: &window,
 	}

@@ -9,12 +9,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/icodehq/icode-dive/internal/agent"
 	"github.com/icodehq/icode-dive/internal/config"
 	"github.com/icodehq/icode-dive/internal/desktop"
+	winbridge "github.com/icodehq/icode-dive/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/internal/model"
 	"github.com/icodehq/icode-dive/internal/model/openai"
 	"github.com/icodehq/icode-dive/internal/rpc"
@@ -36,6 +39,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock or openai-compatible")
 	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
+	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, or windows")
+	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", config.DefaultDataDir()), "data directory for runs and frames")
+	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -43,6 +49,20 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg := config.Default()
 	if *maxSteps > 0 {
 		cfg.MaxSteps = *maxSteps
+	}
+	if dir := strings.TrimSpace(*dataDir); dir != "" {
+		cfg.DataDir = dir
+	}
+
+	resolvedBridge, activeBridge, err := resolveBridge(*bridgeName)
+	if err != nil {
+		fmt.Fprintf(stderr, "bridge config error: %v\n", err)
+		return 2
+	}
+	cfg.Bridge = resolvedBridge
+
+	if *probeDesktop {
+		return runProbeDesktop(activeBridge, cfg.DataDir, stdout, stderr)
 	}
 
 	cfg, activeModel, err := resolveModelConfig(
@@ -68,7 +88,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		journal = fileJournal
 	}
 
-	svc := service.New(cfg, activeModel, desktop.NewMockBridge(), journal)
+	svc := service.New(cfg, activeModel, activeBridge, journal)
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -103,6 +123,75 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func resolveBridge(name string) (string, desktop.Bridge, error) {
+	normalized := strings.ToLower(strings.TrimSpace(name))
+	switch normalized {
+	case config.BridgeAuto:
+		if runtime.GOOS == "windows" {
+			return resolveBridge(config.BridgeWindows)
+		}
+		return config.BridgeMock, desktop.NewMockBridge(), nil
+	case config.BridgeMock:
+		return config.BridgeMock, desktop.NewMockBridge(), nil
+	case config.BridgeWindows:
+		bridge, err := winbridge.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeWindows, bridge, nil
+	default:
+		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows)
+	}
+}
+
+func runProbeDesktop(bridge desktop.Bridge, dataDir string, stdout, stderr io.Writer) int {
+	ctx := context.Background()
+	window, err := bridge.ActiveWindow(ctx)
+	if err != nil {
+		fmt.Fprintf(stderr, "probe active window: %v\n", err)
+		return 1
+	}
+	capture, err := bridge.Capture(ctx, desktop.CaptureRequest{WindowID: window.ID})
+	if err != nil {
+		fmt.Fprintf(stderr, "probe capture: %v\n", err)
+		return 1
+	}
+	if capture.Window.ID == "" {
+		capture.Window = window
+	}
+
+	runID := fmt.Sprintf("probe-%d", time.Now().UnixMilli())
+	framesDir := filepath.Join(dataDir, "runs", runID, "frames")
+	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: framesDir})
+	if err != nil {
+		fmt.Fprintf(stderr, "probe frame store: %v\n", err)
+		return 1
+	}
+	frame, err := frames.Save(store.FrameMeta{
+		WindowID: capture.Window.ID,
+		Scale:    capture.Window.DPIScale,
+	}, capture.Image)
+	if err != nil {
+		fmt.Fprintf(stderr, "probe save frame: %v\n", err)
+		return 1
+	}
+
+	payload := struct {
+		Window desktop.WindowInfo `json:"window"`
+		Frame  desktop.Frame      `json:"frame"`
+	}{
+		Window: capture.Window,
+		Frame:  frame,
+	}
+	encoder := json.NewEncoder(stdout)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(payload); err != nil {
+		fmt.Fprintf(stderr, "probe output: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func resolveModelConfig(provider, baseURL, modelName, apiKey string, base config.Config) (config.Config, model.Model, error) {

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,9 +18,21 @@ import (
 	"github.com/icodehq/icode-dive/internal/tools"
 )
 
-func newTestLoop(m model.Model, bridge desktop.Bridge, journal store.Journal, maxSteps int) *Loop {
+func newTestLoop(t *testing.T, m model.Model, bridge desktop.Bridge, journal store.Journal, maxSteps int) *Loop {
+	t.Helper()
 	registry := tools.NewRegistry(tools.ObserveTool{}, tools.DoneTool{})
-	return NewLoop(m, registry, tools.ToolEnv{Desktop: bridge}, journal, maxSteps)
+	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{
+		Dir: filepath.Join(t.TempDir(), "frames"),
+	})
+	if err != nil {
+		t.Fatalf("NewFileFrameStore(): %v", err)
+	}
+	env := tools.ToolEnv{
+		Desktop: bridge,
+		Frames:  frames,
+		State:   tools.NewRunState(),
+	}
+	return NewLoop(m, registry, env, journal, maxSteps)
 }
 
 func runCollect(loop *Loop, ctx context.Context, task Task) (RunResult, []Event) {
@@ -44,7 +58,7 @@ func assertEventTypes(t *testing.T, events []Event, want []string) {
 
 func TestLoopSuccessWithMockModel(t *testing.T) {
 	journal := store.NewMemoryJournal()
-	loop := newTestLoop(model.NewMockModel(), desktop.NewMockBridge(), journal, 8)
+	loop := newTestLoop(t, model.NewMockModel(), desktop.NewMockBridge(), journal, 8)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "do demo"})
 	if result.FinishReason != FinishDone || result.Iterations != 2 || result.Summary != "demo complete" || result.Error != "" {
@@ -79,9 +93,15 @@ func TestLoopSuccessWithMockModel(t *testing.T) {
 	}
 
 	frame := events[3]
-	if frame.FrameID != "f_1" || frame.WindowID != "mock-win" || frame.Path != "mock://f_1" ||
-		frame.Width != 1280 || frame.Height != 720 || frame.Scale != 1 || frame.Hash != "mock-hash-f_1" {
+	if frame.FrameID != "f_1" || frame.WindowID != "mock-win" || frame.MimeType != "image/jpeg" ||
+		frame.Width != 320 || frame.Height != 180 || frame.Scale != 1 || len(frame.Hash) != 64 {
 		t.Fatalf("unexpected frame event: %+v", frame)
+	}
+	if !filepath.IsAbs(frame.Path) {
+		t.Fatalf("frame path is not absolute: %q", frame.Path)
+	}
+	if _, err := os.Stat(frame.Path); err != nil {
+		t.Fatalf("frame file missing: %v", err)
 	}
 
 	observeResult := events[4]
@@ -146,7 +166,7 @@ func (m *blockingModel) Stream(ctx context.Context, _ model.ModelRequest, _ func
 
 func TestLoopStoppedByContextCancel(t *testing.T) {
 	blocking := &blockingModel{started: make(chan struct{})}
-	loop := newTestLoop(blocking, desktop.NewMockBridge(), nil, 8)
+	loop := newTestLoop(t, blocking, desktop.NewMockBridge(), nil, 8)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	var events []Event
@@ -214,7 +234,7 @@ func (m *scriptedToolFailureModel) Stream(ctx context.Context, req model.ModelRe
 
 func TestLoopToolFailureContinuesToModel(t *testing.T) {
 	scripted := &scriptedToolFailureModel{}
-	loop := newTestLoop(scripted, desktop.NewMockBridge(), nil, 8)
+	loop := newTestLoop(t, scripted, desktop.NewMockBridge(), nil, 8)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "do demo"})
 	if result.FinishReason != FinishDone || result.Iterations != 2 || result.Summary != "recovered" {
@@ -277,7 +297,7 @@ func (m *alwaysObserveModel) Stream(ctx context.Context, _ model.ModelRequest, _
 
 func TestLoopMaxSteps(t *testing.T) {
 	always := &alwaysObserveModel{}
-	loop := newTestLoop(always, desktop.NewMockBridge(), nil, 2)
+	loop := newTestLoop(t, always, desktop.NewMockBridge(), nil, 2)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "loop forever"})
 	if result.FinishReason != FinishMaxSteps || result.Iterations != 2 || !strings.Contains(result.Error, "max steps") {
@@ -321,7 +341,7 @@ func (m errorModel) Stream(context.Context, model.ModelRequest, func(model.Model
 }
 
 func TestLoopModelError(t *testing.T) {
-	loop := newTestLoop(errorModel{err: errors.New("boom")}, desktop.NewMockBridge(), nil, 8)
+	loop := newTestLoop(t, errorModel{err: errors.New("boom")}, desktop.NewMockBridge(), nil, 8)
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "fail"})
 	if result.FinishReason != FinishError || result.Iterations != 1 || !strings.Contains(result.Error, "model error: boom") {
 		t.Fatalf("unexpected result: %+v", result)
@@ -396,7 +416,7 @@ func hasTextPart(messages []model.Message, substr string) bool {
 
 func TestLoopAttachesOnlyLatestFrameToModelContext(t *testing.T) {
 	inspector := &frameInspectingModel{}
-	loop := newTestLoop(inspector, desktop.NewMockBridge(), nil, 8)
+	loop := newTestLoop(t, inspector, desktop.NewMockBridge(), nil, 8)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "look twice"})
 	if result.FinishReason != FinishDone || result.Iterations != 3 || result.Summary != "saw frames" {
@@ -434,8 +454,11 @@ func TestLoopAttachesOnlyLatestFrameToModelContext(t *testing.T) {
 	if len(firstImages) != 1 {
 		t.Fatalf("second request has %d images, want 1: %+v", len(firstImages), firstImages)
 	}
-	if firstImages[0].FrameID != "f_1" || firstImages[0].Path != "mock://f_1" || firstImages[0].MimeType != "image/jpeg" {
+	if firstImages[0].FrameID != "f_1" || firstImages[0].Path != frameEvents[0].Path || firstImages[0].MimeType != "image/jpeg" {
 		t.Fatalf("unexpected first observation image: %+v", firstImages[0])
+	}
+	if _, err := os.Stat(firstImages[0].Path); err != nil {
+		t.Fatalf("first observation frame file missing: %v", err)
 	}
 	if !hasTextPart(requests[1].Messages, "Current observation: frame f_1") {
 		t.Fatalf("second request missing observation text: %+v", requests[1].Messages)
@@ -445,8 +468,8 @@ func TestLoopAttachesOnlyLatestFrameToModelContext(t *testing.T) {
 	if len(secondImages) != 1 {
 		t.Fatalf("third request has %d images, want 1: %+v", len(secondImages), secondImages)
 	}
-	if secondImages[0].FrameID != "f_2" {
-		t.Fatalf("third request image = %+v, want f_2", secondImages[0])
+	if secondImages[0].FrameID != "f_2" || secondImages[0].Path != frameEvents[1].Path {
+		t.Fatalf("third request image = %+v, want f_2 at %s", secondImages[0], frameEvents[1].Path)
 	}
 	if !hasTextPart(requests[2].Messages, "[frame f_1 image omitted]") {
 		t.Fatalf("third request missing demoted frame placeholder: %+v", requests[2].Messages)

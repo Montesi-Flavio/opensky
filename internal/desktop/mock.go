@@ -2,54 +2,73 @@ package desktop
 
 import (
 	"context"
-	"fmt"
-	"sync"
+	"image"
+	"image/color"
 )
 
-// MockBridge is a deterministic in-memory desktop used by Phase 0A.
-type MockBridge struct {
-	mu     sync.Mutex
-	frames int
-}
+const (
+	mockWindowID    = "mock-win"
+	mockWindowName  = "Mock Window"
+	mockImageWidth  = 320
+	mockImageHeight = 180
+)
+
+// MockBridge is a deterministic in-memory desktop used for tests and mock mode.
+type MockBridge struct{}
 
 func NewMockBridge() *MockBridge {
 	return &MockBridge{}
+}
+
+func mockWindow() WindowInfo {
+	return WindowInfo{
+		ID:          mockWindowID,
+		Title:       mockWindowName,
+		ProcessID:   4242,
+		ProcessName: "mock-app.exe",
+		Rect: Rect{
+			X:      0,
+			Y:      0,
+			Width:  mockImageWidth,
+			Height: mockImageHeight,
+		},
+		DPIScale: 1,
+	}
+}
+
+func mockImage() image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, mockImageWidth, mockImageHeight))
+	for y := 0; y < mockImageHeight; y++ {
+		for x := 0; x < mockImageWidth; x++ {
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(x % 256),
+				G: uint8(y % 256),
+				B: 160,
+				A: 255,
+			})
+		}
+	}
+	return img
 }
 
 func (b *MockBridge) ActiveWindow(ctx context.Context) (WindowInfo, error) {
 	if err := ctx.Err(); err != nil {
 		return WindowInfo{}, err
 	}
-	return WindowInfo{
-		ID:       "mock-win",
-		Title:    "Mock Window",
-		Rect:     Rect{X: 0, Y: 0, Width: 1280, Height: 720},
-		DPIScale: 1,
-	}, nil
+	return mockWindow(), nil
 }
 
-func (b *MockBridge) Capture(ctx context.Context, req CaptureRequest) (Frame, error) {
+func (b *MockBridge) Capture(ctx context.Context, req CaptureRequest) (CaptureResult, error) {
 	if err := ctx.Err(); err != nil {
-		return Frame{}, err
+		return CaptureResult{}, err
 	}
-	b.mu.Lock()
-	b.frames++
-	id := fmt.Sprintf("f_%d", b.frames)
-	b.mu.Unlock()
-
-	windowID := req.WindowID
-	if windowID == "" {
-		windowID = "mock-win"
+	window := mockWindow()
+	if req.WindowID != "" {
+		window.ID = req.WindowID
 	}
-	return Frame{
-		ID:       id,
-		WindowID: windowID,
-		Path:     "mock://" + id,
-		MimeType: "image/jpeg",
-		Width:    1280,
-		Height:   720,
-		Scale:    1,
-		Hash:     "mock-hash-" + id,
+	return CaptureResult{
+		Window: window,
+		Image:  mockImage(),
 	}, nil
 }
 

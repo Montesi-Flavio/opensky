@@ -5,10 +5,13 @@ import (
 
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
+	"github.com/icodehq/icode-dive/internal/store"
 )
 
 type ToolEnv struct {
 	Desktop desktop.Bridge
+	Frames  store.FrameStore
+	State   *RunState
 }
 
 type ToolResult struct {

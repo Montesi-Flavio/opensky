@@ -1,6 +1,12 @@
 package desktop
 
-import "context"
+import (
+	"context"
+	"errors"
+	"image"
+)
+
+var ErrUnsupportedPlatform = errors.New("desktop bridge is not supported on this platform")
 
 type Rect struct {
 	X      int `json:"x,omitempty"`
@@ -10,14 +16,21 @@ type Rect struct {
 }
 
 type WindowInfo struct {
-	ID       string  `json:"id"`
-	Title    string  `json:"title,omitempty"`
-	Rect     Rect    `json:"rect"`
-	DPIScale float64 `json:"dpiScale,omitempty"`
+	ID          string  `json:"id"`
+	Title       string  `json:"title,omitempty"`
+	ProcessID   uint32  `json:"processId,omitempty"`
+	ProcessName string  `json:"processName,omitempty"`
+	Rect        Rect    `json:"rect"`
+	DPIScale    float64 `json:"dpiScale,omitempty"`
 }
 
 type CaptureRequest struct {
 	WindowID string `json:"windowId,omitempty"`
+}
+
+type CaptureResult struct {
+	Window WindowInfo  `json:"window"`
+	Image  image.Image `json:"-"`
 }
 
 type Frame struct {
@@ -54,10 +67,11 @@ type ChangeResult struct {
 }
 
 // Bridge is the boundary between the harness and the real desktop.
-// Phase 0A provides only a deterministic mock implementation.
+// Capture returns pixels plus the captured window metadata; FrameStore owns
+// frame IDs, scaling, hashing, and file persistence.
 type Bridge interface {
 	ActiveWindow(ctx context.Context) (WindowInfo, error)
-	Capture(ctx context.Context, req CaptureRequest) (Frame, error)
+	Capture(ctx context.Context, req CaptureRequest) (CaptureResult, error)
 	Execute(ctx context.Context, action Action) (ActionResult, error)
 	WaitForChange(ctx context.Context, req WaitRequest) (ChangeResult, error)
 }

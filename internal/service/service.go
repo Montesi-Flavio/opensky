@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -35,8 +36,11 @@ type activeTask struct {
 }
 
 type Service struct {
-	cfg  config.Config
-	loop *agent.Loop
+	cfg         config.Config
+	modelClient model.Model
+	registry    *tools.Registry
+	bridge      desktop.Bridge
+	journal     store.Journal
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -51,16 +55,20 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 	if cfg.MaxSteps <= 0 {
 		cfg.MaxSteps = 8
 	}
+	if strings.TrimSpace(cfg.DataDir) == "" {
+		cfg.DataDir = config.DefaultDataDir()
+	}
 	registry := tools.NewRegistry(tools.ObserveTool{}, tools.DoneTool{})
-	env := tools.ToolEnv{Desktop: bridge}
-	loop := agent.NewLoop(m, registry, env, journal, cfg.MaxSteps)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
 	return &Service{
-		cfg:        cfg,
-		loop:       loop,
-		baseCtx:    baseCtx,
-		baseCancel: baseCancel,
+		cfg:         cfg,
+		modelClient: m,
+		registry:    registry,
+		bridge:      bridge,
+		journal:     journal,
+		baseCtx:     baseCtx,
+		baseCancel:  baseCancel,
 	}
 }
 
@@ -72,7 +80,7 @@ func (s *Service) Config() config.Config {
 	return s.cfg
 }
 
-// SubmitTask starts a run asynchronously. Phase 0A allows one active task at a
+// SubmitTask starts a run asynchronously. Phase 0B allows one active task at a
 // time; a second submit returns CodeTaskBusy.
 func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, error) {
 	if strings.TrimSpace(text) == "" {
@@ -84,12 +92,28 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 		s.mu.Unlock()
 		return SubmitResult{}, &Error{Code: CodeTaskBusy, Message: "a task is already running"}
 	}
+
+	taskID := fmt.Sprintf("task_%d", s.nextTask+1)
+	runID := fmt.Sprintf("%s-%d", taskID, time.Now().UnixMilli())
+	framesDir := filepath.Join(s.cfg.DataDir, "runs", runID, "frames")
+	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: framesDir})
+	if err != nil {
+		s.mu.Unlock()
+		return SubmitResult{}, fmt.Errorf("create frame store: %w", err)
+	}
+
 	s.nextTask++
-	taskID := fmt.Sprintf("task_%d", s.nextTask)
 	ctx, cancel := context.WithCancel(s.baseCtx)
 	active := &activeTask{id: taskID, cancel: cancel}
 	s.active = active
 	s.wg.Add(1)
+
+	env := tools.ToolEnv{
+		Desktop: s.bridge,
+		Frames:  frames,
+		State:   tools.NewRunState(),
+	}
+	loop := agent.NewLoop(s.modelClient, s.registry, env, s.journal, s.cfg.MaxSteps)
 	s.mu.Unlock()
 
 	wrapped := func(ev agent.Event) error {
@@ -105,7 +129,7 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
-		_ = s.loop.Run(ctx, agent.Task{ID: taskID, Text: text}, wrapped)
+		_ = loop.Run(ctx, agent.Task{ID: taskID, Text: text}, wrapped)
 		s.clearActive(active)
 	}()
 
