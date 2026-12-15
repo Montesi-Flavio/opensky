@@ -587,3 +587,73 @@ func TestRunPingWithJournalFlag(t *testing.T) {
 		t.Fatalf("journal file was not created: %v", err)
 	}
 }
+
+func TestResolveModelConfig(t *testing.T) {
+	cfg, m, err := resolveModelConfig("mock", "", "", "", config.Default())
+	if err != nil {
+		t.Fatalf("mock provider: %v", err)
+	}
+	if cfg.Mode != config.Mode || cfg.Model != config.Model || cfg.BaseURL != "" || m == nil {
+		t.Fatalf("unexpected mock config: %+v", cfg)
+	}
+
+	baseURL := "http://127.0.0.1:11434/v1"
+	cfg, m, err = resolveModelConfig("openai-compatible", baseURL, "vlm-model", "secret", config.Default())
+	if err != nil {
+		t.Fatalf("openai-compatible provider: %v", err)
+	}
+	if cfg.Mode != config.ModeOpenAICompatible || cfg.Model != "vlm-model" || cfg.BaseURL != baseURL || m == nil {
+		t.Fatalf("unexpected openai config: %+v", cfg)
+	}
+
+	if _, _, err := resolveModelConfig("openai-compatible", "", "vlm-model", "", config.Default()); err == nil || !strings.Contains(err.Error(), "base-url") {
+		t.Fatalf("expected missing base-url error, got %v", err)
+	}
+	if _, _, err := resolveModelConfig("openai-compatible", baseURL, "", "", config.Default()); err == nil || !strings.Contains(err.Error(), "model") {
+		t.Fatalf("expected missing model error, got %v", err)
+	}
+	if _, _, err := resolveModelConfig("unknown", "", "", "", config.Default()); err == nil || !strings.Contains(err.Error(), "unknown provider") {
+		t.Fatalf("expected unknown provider error, got %v", err)
+	}
+}
+
+func TestConfigGetIncludesBaseURLWithoutSecrets(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mode = config.ModeOpenAICompatible
+	cfg.Model = "vlm-model"
+	cfg.BaseURL = "http://127.0.0.1:11434/v1"
+
+	svc := service.New(cfg, model.NewMockModel(), desktop.NewMockBridge(), nil)
+	defer svc.Shutdown(time.Second)
+
+	var out bytes.Buffer
+	srv := buildServer(strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"config.get"}`+"\n"), &out, svc)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve(): %v", err)
+	}
+	msgs := parseWireLines(t, out.String())
+	if len(msgs) != 1 {
+		t.Fatalf("got %d responses, want 1", len(msgs))
+	}
+	result := resultMap(t, msgs[0])
+	if result["mode"] != config.ModeOpenAICompatible || result["model"] != "vlm-model" || result["baseUrl"] != cfg.BaseURL {
+		t.Fatalf("unexpected config.get result: %#v", result)
+	}
+	if _, exists := result["apiKey"]; exists {
+		t.Fatalf("config.get leaked apiKey: %#v", result)
+	}
+}
+
+func TestRunRejectsUnknownProvider(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"--provider", "missing"}, strings.NewReader(""), &stdout, &stderr)
+	if code != 2 {
+		t.Fatalf("run() exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "unknown provider") {
+		t.Fatalf("unexpected stderr: %s", stderr.String())
+	}
+	if stdout.Len() != 0 {
+		t.Fatalf("unexpected stdout: %s", stdout.String())
+	}
+}

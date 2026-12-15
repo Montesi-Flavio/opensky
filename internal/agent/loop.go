@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
 	"github.com/icodehq/icode-dive/internal/store"
 	"github.com/icodehq/icode-dive/internal/tools"
@@ -78,7 +79,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 
 		result.Iterations++
 		req := model.ModelRequest{
-			Messages: messages,
+			Messages: cloneMessages(messages),
 			Tools:    l.registry.Definitions(),
 		}
 		resp, err := l.model.Stream(ctx, req, func(model.ModelEvent) error {
@@ -115,6 +116,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		}
 
 		toolMessages := make([]model.Message, 0, len(resp.ToolCalls))
+		var latestFrame *desktop.Frame
 		for i, call := range resp.ToolCalls {
 			if err := ctx.Err(); err != nil {
 				return l.finish(emit, result, StateStopped, FinishStopped, "", "")
@@ -145,11 +147,13 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			toolResult := l.executeTool(ctx, call)
 			if toolResult.Frame != nil {
 				frame := toolResult.Frame
+				latestFrame = frame
 				if err := emit(Event{
 					Type:     EventFrame,
 					FrameID:  frame.ID,
 					WindowID: frame.WindowID,
 					Path:     frame.Path,
+					MimeType: frame.MimeType,
 					Width:    frame.Width,
 					Height:   frame.Height,
 					Scale:    frame.Scale,
@@ -197,6 +201,10 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			toolMessages = append(toolMessages, model.ToolResultMessage(call.ID, call.Name, output, toolResult.OK))
 		}
 		messages = append(messages, toolMessages...)
+		if latestFrame != nil {
+			demoteOldImages(messages)
+			messages = append(messages, observationMessage(latestFrame))
+		}
 	}
 
 	return l.finish(emit, result, StateError, FinishMaxSteps, "", "max steps reached")

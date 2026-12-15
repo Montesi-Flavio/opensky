@@ -335,3 +335,120 @@ func TestLoopModelError(t *testing.T) {
 		t.Fatalf("unexpected run_end: %+v", end)
 	}
 }
+
+type frameInspectingModel struct {
+	mu       sync.Mutex
+	calls    int
+	requests []model.ModelRequest
+}
+
+func (m *frameInspectingModel) Stream(ctx context.Context, req model.ModelRequest, _ func(model.ModelEvent) error) (model.ModelResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return model.ModelResponse{}, err
+	}
+	m.mu.Lock()
+	call := m.calls
+	m.calls++
+	m.requests = append(m.requests, req)
+	m.mu.Unlock()
+
+	switch call {
+	case 0:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_1", Name: "observe", Input: json.RawMessage(`{}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	case 1:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_2", Name: "observe", Input: json.RawMessage(`{}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	default:
+		return model.ModelResponse{
+			ToolCalls:    []model.ToolCall{{ID: "call_3", Name: "done", Input: json.RawMessage(`{"summary":"saw frames"}`)}},
+			FinishReason: "tool_call",
+		}, nil
+	}
+}
+
+func imageParts(messages []model.Message) []model.ContentPart {
+	var images []model.ContentPart
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Type == "image" {
+				images = append(images, part)
+			}
+		}
+	}
+	return images
+}
+
+func hasTextPart(messages []model.Message, substr string) bool {
+	for _, msg := range messages {
+		for _, part := range msg.Parts {
+			if part.Type == "text" && strings.Contains(part.Text, substr) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func TestLoopAttachesOnlyLatestFrameToModelContext(t *testing.T) {
+	inspector := &frameInspectingModel{}
+	loop := newTestLoop(inspector, desktop.NewMockBridge(), nil, 8)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "look twice"})
+	if result.FinishReason != FinishDone || result.Iterations != 3 || result.Summary != "saw frames" {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+
+	var frameEvents []Event
+	for _, ev := range events {
+		if ev.Type == EventFrame {
+			frameEvents = append(frameEvents, ev)
+		}
+	}
+	if len(frameEvents) != 2 {
+		t.Fatalf("got %d frame events, want 2", len(frameEvents))
+	}
+	if frameEvents[0].FrameID != "f_1" || frameEvents[0].MimeType != "image/jpeg" {
+		t.Fatalf("unexpected first frame event: %+v", frameEvents[0])
+	}
+	if frameEvents[1].FrameID != "f_2" || frameEvents[1].MimeType != "image/jpeg" {
+		t.Fatalf("unexpected second frame event: %+v", frameEvents[1])
+	}
+
+	inspector.mu.Lock()
+	requests := append([]model.ModelRequest(nil), inspector.requests...)
+	inspector.mu.Unlock()
+	if len(requests) != 3 {
+		t.Fatalf("model received %d requests, want 3", len(requests))
+	}
+
+	if images := imageParts(requests[0].Messages); len(images) != 0 {
+		t.Fatalf("first request unexpectedly had images: %+v", images)
+	}
+
+	firstImages := imageParts(requests[1].Messages)
+	if len(firstImages) != 1 {
+		t.Fatalf("second request has %d images, want 1: %+v", len(firstImages), firstImages)
+	}
+	if firstImages[0].FrameID != "f_1" || firstImages[0].Path != "mock://f_1" || firstImages[0].MimeType != "image/jpeg" {
+		t.Fatalf("unexpected first observation image: %+v", firstImages[0])
+	}
+	if !hasTextPart(requests[1].Messages, "Current observation: frame f_1") {
+		t.Fatalf("second request missing observation text: %+v", requests[1].Messages)
+	}
+
+	secondImages := imageParts(requests[2].Messages)
+	if len(secondImages) != 1 {
+		t.Fatalf("third request has %d images, want 1: %+v", len(secondImages), secondImages)
+	}
+	if secondImages[0].FrameID != "f_2" {
+		t.Fatalf("third request image = %+v, want f_2", secondImages[0])
+	}
+	if !hasTextPart(requests[2].Messages, "[frame f_1 image omitted]") {
+		t.Fatalf("third request missing demoted frame placeholder: %+v", requests[2].Messages)
+	}
+}

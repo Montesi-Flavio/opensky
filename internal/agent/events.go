@@ -25,6 +25,7 @@ type Event struct {
 	FrameID      string          `json:"frameId,omitempty"`
 	WindowID     string          `json:"windowId,omitempty"`
 	Path         string          `json:"path,omitempty"`
+	MimeType     string          `json:"mimeType,omitempty"`
 	Width        int             `json:"width,omitempty"`
 	Height       int             `json:"height,omitempty"`
 	Scale        float64         `json:"scale,omitempty"`

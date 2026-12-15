@@ -18,6 +18,8 @@ const (
 type ContentPart struct {
 	Type       string          `json:"type"` // text, image, tool_call, tool_result
 	Text       string          `json:"text,omitempty"`
+	FrameID    string          `json:"frameId,omitempty"`
+	Path       string          `json:"path,omitempty"`
 	MimeType   string          `json:"mimeType,omitempty"`
 	Data       string          `json:"data,omitempty"`
 	ToolCallID string          `json:"toolCallId,omitempty"`
@@ -25,6 +27,18 @@ type ContentPart struct {
 	Input      json.RawMessage `json:"input,omitempty"`
 	OK         *bool           `json:"ok,omitempty"`
 	Output     string          `json:"output,omitempty"`
+}
+
+func ImagePart(frameID, path, mimeType string) ContentPart {
+	if mimeType == "" {
+		mimeType = "image/jpeg"
+	}
+	return ContentPart{
+		Type:     "image",
+		FrameID:  frameID,
+		Path:     path,
+		MimeType: mimeType,
+	}
 }
 
 type Message struct {

@@ -24,6 +24,7 @@ type Frame struct {
 	ID       string  `json:"id"`
 	WindowID string  `json:"windowId,omitempty"`
 	Path     string  `json:"path,omitempty"`
+	MimeType string  `json:"mimeType,omitempty"`
 	Width    int     `json:"width"`
 	Height   int     `json:"height"`
 	Scale    float64 `json:"scale,omitempty"`

@@ -45,6 +45,7 @@ func (b *MockBridge) Capture(ctx context.Context, req CaptureRequest) (Frame, er
 		ID:       id,
 		WindowID: windowID,
 		Path:     "mock://" + id,
+		MimeType: "image/jpeg",
 		Width:    1280,
 		Height:   720,
 		Scale:    1,

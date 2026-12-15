@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"time"
 
 	"github.com/icodehq/icode-dive/internal/agent"
 	"github.com/icodehq/icode-dive/internal/config"
 	"github.com/icodehq/icode-dive/internal/desktop"
 	"github.com/icodehq/icode-dive/internal/model"
+	"github.com/icodehq/icode-dive/internal/model/openai"
 	"github.com/icodehq/icode-dive/internal/rpc"
 	"github.com/icodehq/icode-dive/internal/service"
 	"github.com/icodehq/icode-dive/internal/store"
@@ -31,6 +33,9 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
 	maxSteps := fs.Int("max-steps", 8, "maximum model iterations per task")
+	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock or openai-compatible")
+	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "OpenAI-compatible base URL, e.g. http://127.0.0.1:11434/v1")
+	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -38,6 +43,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg := config.Default()
 	if *maxSteps > 0 {
 		cfg.MaxSteps = *maxSteps
+	}
+
+	cfg, activeModel, err := resolveModelConfig(
+		*provider,
+		*baseURL,
+		*modelName,
+		os.Getenv("ICODE_DIVE_API_KEY"),
+		cfg,
+	)
+	if err != nil {
+		fmt.Fprintf(stderr, "model config error: %v\n", err)
+		return 2
 	}
 
 	var journal store.Journal
@@ -51,7 +68,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		journal = fileJournal
 	}
 
-	svc := service.New(cfg, model.NewMockModel(), desktop.NewMockBridge(), journal)
+	svc := service.New(cfg, activeModel, desktop.NewMockBridge(), journal)
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -79,6 +96,52 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func envOrDefault(key, fallback string) string {
+	if value, ok := os.LookupEnv(key); ok && strings.TrimSpace(value) != "" {
+		return value
+	}
+	return fallback
+}
+
+func resolveModelConfig(provider, baseURL, modelName, apiKey string, base config.Config) (config.Config, model.Model, error) {
+	cfg := base
+	provider = strings.ToLower(strings.TrimSpace(provider))
+	baseURL = strings.TrimSpace(baseURL)
+	modelName = strings.TrimSpace(modelName)
+
+	switch provider {
+	case config.Mode:
+		if modelName != "" {
+			cfg.Model = modelName
+		}
+		cfg.BaseURL = baseURL
+		return cfg, model.NewMockModel(), nil
+
+	case config.ModeOpenAICompatible:
+		if baseURL == "" {
+			return cfg, nil, errors.New("openai-compatible provider requires --base-url or ICODE_DIVE_BASE_URL")
+		}
+		if modelName == "" {
+			return cfg, nil, errors.New("openai-compatible provider requires --model or ICODE_DIVE_MODEL")
+		}
+		client, err := openai.New(openai.Config{
+			BaseURL: baseURL,
+			APIKey:  apiKey,
+			Model:   modelName,
+		})
+		if err != nil {
+			return cfg, nil, err
+		}
+		cfg.Mode = config.ModeOpenAICompatible
+		cfg.Model = modelName
+		cfg.BaseURL = baseURL
+		return cfg, client, nil
+
+	default:
+		return cfg, nil, fmt.Errorf("unknown provider %q (want %q or %q)", provider, config.Mode, config.ModeOpenAICompatible)
+	}
 }
 
 func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server {
