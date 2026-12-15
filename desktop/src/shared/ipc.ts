@@ -17,6 +17,7 @@ export const IPC = {
   BAR_FOCUS: 'dive:bar-focus',
   BAR_HIDE: 'dive:bar-hide',
   CONSOLE_NAVIGATE: 'dive:console-navigate',
+  CONSOLE_TASK: 'dive:console-task',
   TASK_SUBMIT: 'dive:task-submit',
   STOP: 'dive:stop',
   CONFIRM: 'dive:confirm',

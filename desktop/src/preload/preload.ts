@@ -3,6 +3,7 @@ import { IPC } from '../shared/ipc';
 import type {
   ConfirmResult,
   ConfigView,
+  ConsoleTask,
   DiveApi,
   ModelCheckResult,
   PingResult,
@@ -69,6 +70,11 @@ const api: DiveApi = {
     ) => listener(section);
     ipcRenderer.on(IPC.CONSOLE_NAVIGATE, handler);
     return () => ipcRenderer.removeListener(IPC.CONSOLE_NAVIGATE, handler);
+  },
+  onConsoleTask: (listener: (task: ConsoleTask) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, task: ConsoleTask) => listener(task);
+    ipcRenderer.on(IPC.CONSOLE_TASK, handler);
+    return () => ipcRenderer.removeListener(IPC.CONSOLE_TASK, handler);
   },
   onStatus: (listener: (status: SidecarStatus) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, status: SidecarStatus) => listener(status);

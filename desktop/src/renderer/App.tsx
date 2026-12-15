@@ -8,14 +8,42 @@ import type {
   VoiceState,
 } from '../shared/rpc';
 import type { SettingsSnapshot } from '../shared/settings';
+import { buildRunProgress } from '../shared/runModel';
+import type { RunStep, StepFrame } from '../shared/runModel';
 import EventBody from './EventBody';
 import HistoryModal from './HistoryModal';
+import RunSteps from './RunSteps';
 import SettingsModal from './SettingsModal';
 
 interface TimelineEntry {
   id: number;
   event: RunEvent;
   time: string;
+  receivedAt: number;
+}
+
+function previewFrameForStep(
+  steps: RunStep[],
+  selectedStepId: string | null,
+  frames: StepFrame[],
+): { frame: StepFrame | null; fromPrevious: boolean } {
+  const index = steps.findIndex((step) => step.id === selectedStepId);
+  if (index >= 0) {
+    if (steps[index].frame?.path) {
+      return { frame: steps[index].frame ?? null, fromPrevious: false };
+    }
+    for (let i = index - 1; i >= 0; i -= 1) {
+      const candidate = steps[i];
+      if (candidate?.frame?.path) {
+        return { frame: candidate.frame ?? null, fromPrevious: true };
+      }
+    }
+    return { frame: null, fromPrevious: false };
+  }
+  if (frames.length > 0) {
+    return { frame: frames[frames.length - 1], fromPrevious: false };
+  }
+  return { frame: null, fromPrevious: false };
 }
 
 const RUNNING_STATES: SidecarState[] = ['planning', 'executing', 'reviewing'];
@@ -50,7 +78,10 @@ export default function App() {
   const [taskState, setTaskState] = useState<SidecarState>('idle');
   const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const [timeline, setTimeline] = useState<TimelineEntry[]>([]);
-  const [plan, setPlan] = useState<string[]>([]);
+  const [taskPrompt, setTaskPrompt] = useState('');
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [rawEventsOpen, setRawEventsOpen] = useState(false);
   const [approvals, setApprovals] = useState<Record<string, RunEvent>>({});
   const [confirming, setConfirming] = useState<Record<string, boolean>>({});
   const [latestFramePath, setLatestFramePath] = useState<string | null>(null);
@@ -65,6 +96,7 @@ export default function App() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const nextEntryId = useRef(1);
   const timelineEndRef = useRef<HTMLDivElement | null>(null);
+  const followActiveStepRef = useRef(true);
 
   const isRunning =
     RUNNING_STATES.includes(taskState) || (activeTaskId !== null && taskState === 'idle');
@@ -107,7 +139,12 @@ export default function App() {
   function handleEvent(event: RunEvent) {
     setTimeline((previous) => [
       ...previous.slice(-199),
-      { id: nextEntryId.current++, event, time: new Date().toLocaleTimeString() },
+      {
+        id: nextEntryId.current++,
+        event,
+        time: new Date().toLocaleTimeString(),
+        receivedAt: Date.now(),
+      },
     ]);
 
     switch (event.type) {
@@ -115,9 +152,6 @@ export default function App() {
         if (event.state) {
           setTaskState(event.state);
         }
-        break;
-      case 'plan_updated':
-        setPlan(event.items ?? []);
         break;
       case 'frame':
         if (event.path) {
@@ -184,6 +218,24 @@ export default function App() {
       if (mounted) {
         applyStatus(status);
       }
+    });
+    const offTask = window.dive.onConsoleTask((task) => {
+      if (!mounted) {
+        return;
+      }
+      followActiveStepRef.current = true;
+      setTaskPrompt(task.text);
+      setActiveTaskId(task.taskId);
+      setTimeline((previous) => previous.filter((entry) => entry.event.taskId === task.taskId));
+      setApprovals({});
+      setFrameUrls({});
+      setLatestFramePath(null);
+      setFrameMeta(null);
+      setTaskState('idle');
+      setSelectedStepId(null);
+      setExpandedSteps({});
+      setRawEventsOpen(false);
+      setError(null);
     });
     const offNavigate = window.dive.onConsoleNavigate((section) => {
       if (!mounted) {
@@ -258,6 +310,7 @@ export default function App() {
       offEvent();
       offStatus();
       offNavigate();
+      offTask();
     };
   }, []);
 
@@ -327,7 +380,10 @@ export default function App() {
     setSettingsOpen(false);
     setError(null);
     setTimeline([]);
-    setPlan([]);
+    setTaskPrompt('');
+    setSelectedStepId(null);
+    setExpandedSteps({});
+    setRawEventsOpen(false);
     setApprovals({});
     setLatestFramePath(null);
     setFrameMeta(null);
@@ -335,10 +391,57 @@ export default function App() {
     setTaskState('idle');
     setActiveTaskId(null);
     setModelCheck(null);
+    followActiveStepRef.current = true;
     refreshConfig();
   }
 
-  const latestFrameUrl = latestFramePath ? frameUrls[latestFramePath] : undefined;
+  function handleSelectStep(stepId: string) {
+    followActiveStepRef.current = false;
+    setSelectedStepId(stepId);
+  }
+
+  function handleToggleStep(stepId: string) {
+    setExpandedSteps((previous) => ({
+      ...previous,
+      [stepId]: !previous[stepId],
+    }));
+  }
+
+  const runRecords = useMemo(
+    () => timeline.map((entry) => ({ event: entry.event, receivedAt: entry.receivedAt })),
+    [timeline],
+  );
+  const runProgress = useMemo(
+    () => buildRunProgress(runRecords, taskPrompt),
+    [runRecords, taskPrompt],
+  );
+
+  useEffect(() => {
+    if (!followActiveStepRef.current) {
+      return;
+    }
+    const preferred =
+      runProgress.currentStep ?? runProgress.steps[runProgress.steps.length - 1];
+    if (preferred && preferred.id !== selectedStepId) {
+      setSelectedStepId(preferred.id);
+    }
+  }, [runProgress.currentStep?.id, runProgress.steps.length, selectedStepId]);
+
+  const selectedStep =
+    runProgress.steps.find((step) => step.id === selectedStepId) ?? null;
+  const preview = previewFrameForStep(
+    runProgress.steps,
+    selectedStepId,
+    runProgress.frames,
+  );
+  const previewFrame = preview.frame;
+  const previewFrameUrl = previewFrame ? frameUrls[previewFrame.path] : undefined;
+
+  useEffect(() => {
+    if (previewFrame?.path) {
+      loadFrame(previewFrame.path);
+    }
+  }, [previewFrame?.path]);
 
   return (
     <div className="app-shell">
@@ -405,45 +508,84 @@ export default function App() {
             </section>
           )}
 
-          <section className="panel timeline-panel">
+          <section className="panel steps-panel">
             <div className="panel-header">
-              <span>Timeline</span>
-              <span className="panel-count">{timeline.length} events</span>
+              <span>Steps</span>
+              <span className="panel-count">{runProgress.steps.length} steps</span>
             </div>
-            <div className="timeline">
-              {timeline.length === 0 && (
-                <div className="empty-state">
-                  Submit a task to watch the harness plan, observe, act, and review.
+            {taskPrompt && <div className="task-prompt">{taskPrompt}</div>}
+            <div className="steps-body">
+              <RunSteps
+                steps={runProgress.steps}
+                selectedStepId={selectedStepId}
+                onSelectStep={handleSelectStep}
+                expandedSteps={expandedSteps}
+                onToggleStep={handleToggleStep}
+                emptyText="Submit a task to see readable steps."
+              />
+              {runProgress.notices.length > 0 && (
+                <div className="step-notices">
+                  {runProgress.notices.map((notice, index) => (
+                    <div className={`step-notice notice-${notice.kind}`} key={`${notice.kind}-${index}`}>
+                      {notice.text}
+                    </div>
+                  ))}
                 </div>
               )}
-              {timeline.map((entry) => (
-                <div className={`event-row event-${entry.event.type}`} key={entry.id}>
-                  <div className="event-time">{entry.time}</div>
-                  <div className="event-type">{entry.event.type}</div>
-                  <div className="event-body">
-                    <EventBody event={entry.event} />
-                  </div>
-                </div>
-              ))}
-              <div ref={timelineEndRef} />
             </div>
+          </section>
+
+          <section className="panel raw-events-panel">
+            <details
+              className="raw-events"
+              open={rawEventsOpen}
+              onToggle={(event) => setRawEventsOpen(event.currentTarget.open)}
+            >
+              <summary className="raw-events-summary">
+                <span>Raw events</span>
+                <span className="panel-count">{timeline.length}</span>
+              </summary>
+              <div className="timeline">
+                {timeline.length === 0 && (
+                  <div className="empty-state">
+                    Submit a task to watch the harness plan, observe, act, and review.
+                  </div>
+                )}
+                {timeline.map((entry) => (
+                  <div className={`event-row event-${entry.event.type}`} key={entry.id}>
+                    <div className="event-time">{entry.time}</div>
+                    <div className="event-type">{entry.event.type}</div>
+                    <div className="event-body">
+                      <EventBody event={entry.event} />
+                    </div>
+                  </div>
+                ))}
+                <div ref={timelineEndRef} />
+              </div>
+            </details>
           </section>
         </section>
 
         <aside className="right-column">
           <section className="panel preview-panel">
             <div className="panel-header">
-              <span>Latest frame</span>
+              <span>Step frame</span>
               <span className="panel-count">
-                {frameMeta?.frameId ? `${frameMeta.frameId} · ${frameMeta.width ?? '?'}×${frameMeta.height ?? '?'}` : 'none'}
+                {previewFrame
+                  ? `${previewFrame.frameId ?? 'frame'} · ${previewFrame.width ?? '?'}×${previewFrame.height ?? '?'}${preview.fromPrevious ? ' · previous' : ''}`
+                  : 'none'}
               </span>
             </div>
             <div className="frame-preview">
-              {latestFrameUrl ? (
-                <img src={latestFrameUrl} alt="latest observation frame" />
+              {previewFrameUrl ? (
+                <img src={previewFrameUrl} alt="selected step observation frame" />
               ) : (
                 <div className="empty-state">
-                  {latestFramePath ? 'Loading frame…' : 'No observation frame yet.'}
+                  {previewFrame
+                    ? 'Loading frame…'
+                    : selectedStep
+                      ? 'This step did not capture a screen.'
+                      : 'No observation frame yet.'}
                 </div>
               )}
             </div>
@@ -452,13 +594,13 @@ export default function App() {
           <section className="panel plan-panel">
             <div className="panel-header">
               <span>Plan</span>
-              <span className="panel-count">{plan.length} steps</span>
+              <span className="panel-count">{runProgress.plan.length} steps</span>
             </div>
-            {plan.length === 0 ? (
+            {runProgress.plan.length === 0 ? (
               <div className="empty-state">The agent has not published a plan.</div>
             ) : (
               <ol className="plan-list">
-                {plan.map((item, index) => (
+                {runProgress.plan.map((item, index) => (
                   <li key={`${index}-${item}`}>{item}</li>
                 ))}
               </ol>

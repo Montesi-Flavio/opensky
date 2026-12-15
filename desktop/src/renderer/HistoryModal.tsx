@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import EventBody from './EventBody';
+import RunSteps from './RunSteps';
+import { buildRunProgress } from '../shared/runModel';
+import type { RunStep } from '../shared/runModel';
 import type { RunEvent, RunGetResult, RunMeta } from '../shared/rpc';
 
 interface HistoryModalProps {
@@ -16,6 +19,24 @@ function formatTime(value: string | undefined): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString();
+}
+
+function formatEventTime(event: RunEvent): string {
+  if (!event.timestamp) return '—';
+  const date = new Date(event.timestamp);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleTimeString();
+}
+
+function framePathForStep(steps: RunStep[], stepId: string): string | null {
+  const index = steps.findIndex((step) => step.id === stepId);
+  if (index < 0) return null;
+  if (steps[index].frame?.path) return steps[index].frame.path;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const candidate = steps[i];
+    if (candidate?.frame?.path) return candidate.frame.path;
+  }
+  return null;
 }
 
 function formatDuration(meta: RunMeta): string {
@@ -54,6 +75,9 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
+  const [rawEventsOpen, setRawEventsOpen] = useState(false);
 
   async function loadRuns(selectFirst = true) {
     setLoading(true);
@@ -83,6 +107,9 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
     setSelectedRunId(null);
     setFramePath(null);
     setFrameUrl(null);
+    setSelectedStepId(null);
+    setExpandedSteps({});
+    setRawEventsOpen(false);
     void loadRuns(true);
   }, [open]);
 
@@ -96,6 +123,9 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
     setDetail(null);
     setFramePath(null);
     setFrameUrl(null);
+    setSelectedStepId(null);
+    setExpandedSteps({});
+    setRawEventsOpen(false);
     window.dive
       .getRun(selectedRunId)
       .then((result) => {
@@ -135,6 +165,22 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
     };
   }, [open, framePath]);
 
+  const progress = useMemo(
+    () =>
+      detail ? buildRunProgress(detail.events.map((event) => ({ event })), detail.meta.text) : null,
+    [detail],
+  );
+
+  useEffect(() => {
+    if (!progress) {
+      return;
+    }
+    if (!selectedStepId || !progress.steps.some((step) => step.id === selectedStepId)) {
+      const last = progress.steps[progress.steps.length - 1];
+      setSelectedStepId(last?.id ?? null);
+    }
+  }, [progress, selectedStepId]);
+
   if (!open) {
     return null;
   }
@@ -160,6 +206,31 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
   const frameEvents = detail
     ? detail.events.filter((event): event is RunEvent & { path: string } => event.type === 'frame' && Boolean(event.path))
     : [];
+
+  function handleSelectStep(stepId: string) {
+    setSelectedStepId(stepId);
+    if (progress) {
+      const path = framePathForStep(progress.steps, stepId);
+      if (path) {
+        setFramePath(path);
+      }
+    }
+  }
+
+  function handleToggleStep(stepId: string) {
+    setExpandedSteps((previous) => ({
+      ...previous,
+      [stepId]: !previous[stepId],
+    }));
+  }
+
+  function handleSelectFrame(path: string) {
+    setFramePath(path);
+    const step = progress?.steps.find((item) => item.frame?.path === path);
+    if (step) {
+      setSelectedStepId(step.id);
+    }
+  }
 
   return (
     <div className="modal-backdrop" role="presentation">
@@ -272,6 +343,35 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
                   </div>
                 </div>
 
+                {progress && progress.steps.length > 0 && (
+                  <div className="history-steps">
+                    <div className="history-steps-header">
+                      <span>Steps</span>
+                      <span className="panel-count">{progress.steps.length} steps</span>
+                    </div>
+                    <RunSteps
+                      steps={progress.steps}
+                      selectedStepId={selectedStepId}
+                      onSelectStep={handleSelectStep}
+                      expandedSteps={expandedSteps}
+                      onToggleStep={handleToggleStep}
+                      emptyText="No readable steps in this run."
+                    />
+                    {progress.notices.length > 0 && (
+                      <div className="step-notices">
+                        {progress.notices.map((notice, index) => (
+                          <div
+                            className={`step-notice notice-${notice.kind}`}
+                            key={`${notice.kind}-${index}`}
+                          >
+                            {notice.text}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {frameEvents.length > 0 && (
                   <div className="history-frames">
                     <div className="history-frames-bar">
@@ -280,7 +380,7 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
                           type="button"
                           key={`${frameEvent.frameId}-${frameEvent.path}`}
                           className={`small-button ${framePath === frameEvent.path ? 'active' : ''}`}
-                          onClick={() => setFramePath(frameEvent.path)}
+                          onClick={() => handleSelectFrame(frameEvent.path)}
                         >
                           {frameEvent.frameId ?? 'frame'}
                         </button>
@@ -296,17 +396,27 @@ export default function HistoryModal({ open, onClose }: HistoryModalProps) {
                   </div>
                 )}
 
-                <div className="history-events">
-                  {detail.events.map((event, index) => (
-                    <div className={`event-row event-${event.type}`} key={`${detail.meta.runId}-${index}`}>
-                      <div className="event-time">—</div>
-                      <div className="event-type">{event.type}</div>
-                      <div className="event-body">
-                        <EventBody event={event} />
+                <details
+                  className="raw-events history-raw-events"
+                  open={rawEventsOpen}
+                  onToggle={(event) => setRawEventsOpen(event.currentTarget.open)}
+                >
+                  <summary className="raw-events-summary">
+                    <span>Raw events</span>
+                    <span className="panel-count">{detail.events.length}</span>
+                  </summary>
+                  <div className="history-events">
+                    {detail.events.map((event, index) => (
+                      <div className={`event-row event-${event.type}`} key={`${detail.meta.runId}-${index}`}>
+                        <div className="event-time">{formatEventTime(event)}</div>
+                        <div className="event-type">{event.type}</div>
+                        <div className="event-body">
+                          <EventBody event={event} />
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </details>
               </>
             )}
           </div>

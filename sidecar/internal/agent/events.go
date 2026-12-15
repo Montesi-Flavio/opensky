@@ -21,6 +21,7 @@ const (
 type Event struct {
 	Type            string          `json:"type"`
 	TaskID          string          `json:"taskId"`
+	Timestamp       string          `json:"timestamp,omitempty"`
 	State           State           `json:"state,omitempty"`
 	ToolCallID      string          `json:"toolCallId,omitempty"`
 	RequestID       string          `json:"requestId,omitempty"`

@@ -25,6 +25,7 @@ import {
 import { IPC } from '../shared/ipc';
 import type { AppSettings, SettingsSnapshot } from '../shared/settings';
 import type { BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
+import { describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
 import type {
   ConfirmResult,
@@ -59,7 +60,7 @@ interface RuntimeState {
   transcript?: string;
   voiceError?: string;
   taskState: SidecarState | 'idle';
-  lastTool?: string;
+  currentStep?: string;
   approvalPending: number;
   approvalName?: string;
   error?: string;
@@ -150,30 +151,6 @@ function consoleIsVisible(): boolean {
   return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible());
 }
 
-function humanizeStep(name?: string): string | undefined {
-  if (!name) {
-    return undefined;
-  }
-  const key = name.trim().toLowerCase();
-  const labels: Record<string, string> = {
-    plan: 'Planning',
-    observe: 'Looking at the screen',
-    observe_region: 'Looking closer',
-    click: 'Clicking',
-    type: 'Typing',
-    press: 'Pressing keys',
-    scroll: 'Scrolling',
-    drag: 'Dragging',
-    open_url: 'Opening a URL',
-    open_app: 'Opening an app',
-    wait_for_change: 'Waiting for the screen to change',
-    mark: 'Marking the screen',
-    done: 'Finishing',
-    fail: 'Reporting an error',
-  };
-  const label = labels[key];
-  return label ? `${label}…` : `${name}…`;
-}
 
 function deriveBarPhase(): BarPhase {
   if (!runtime.sidecarAlive) {
@@ -215,7 +192,7 @@ function buildBarState(): BarState {
     },
     task: {
       state: runtime.taskState,
-      currentStep: humanizeStep(runtime.lastTool),
+      currentStep: runtime.currentStep,
       startedAt: runtime.taskStartedAt,
       durationMs: runtime.result?.durationMs,
       approvalPending: runtime.approvalPending,
@@ -755,6 +732,7 @@ function sendEvent(event: RunEvent): void {
         runtime.taskState = event.state;
         if (event.state === 'planning') {
           runtime.error = undefined;
+          runtime.currentStep = 'Planning next step…';
           if (runtime.result) {
             clearResultTimer();
             runtime.result = undefined;
@@ -768,16 +746,23 @@ function sendEvent(event: RunEvent): void {
       updateTrayMenu();
       break;
     case 'tool_call':
-      runtime.lastTool = event.name;
+      runtime.currentStep = describeToolCall(
+        event.name ?? '',
+        event.input,
+        'active',
+      );
       maybeSuppressBarForAction(event);
       sendBarState();
       break;
     case 'tool_result':
+      runtime.currentStep = undefined;
       restoreBarAfterSuppressedAction();
+      sendBarState();
       break;
     case 'approval_request':
       runtime.approvalPending += 1;
       runtime.approvalName = event.name;
+      runtime.currentStep = 'Waiting for your approval…';
       consoleRevealedForApproval = true;
       hideBarWindow();
       sendBarState();
@@ -814,7 +799,7 @@ function sendEvent(event: RunEvent): void {
       runtime.error = kind === 'error' ? message : undefined;
       runtime.approvalPending = 0;
       runtime.approvalName = undefined;
-      runtime.lastTool = undefined;
+      runtime.currentStep = undefined;
       if (kind !== 'error') {
         scheduleResultClear();
       }
@@ -953,7 +938,7 @@ function registerIpc(): void {
       clearResultTimer();
       runtime.result = undefined;
       runtime.error = undefined;
-      runtime.lastTool = undefined;
+      runtime.currentStep = 'Planning next step…';
       runtime.approvalPending = 0;
       runtime.approvalName = undefined;
       if (!isTaskActive()) {
@@ -962,6 +947,10 @@ function registerIpc(): void {
       if (runtime.taskStartedAt === undefined) {
         runtime.taskStartedAt = Date.now();
       }
+      mainWindow?.webContents.send(IPC.CONSOLE_TASK, {
+        taskId: result.taskId,
+        text: text.trim(),
+      });
       sendBarState();
       updateTrayMenu();
     }
@@ -1254,7 +1243,7 @@ function resetRuntimeState(message?: string): void {
   runtime.transcript = undefined;
   runtime.voiceError = undefined;
   runtime.taskState = 'idle';
-  runtime.lastTool = undefined;
+  runtime.currentStep = undefined;
   runtime.approvalPending = 0;
   runtime.approvalName = undefined;
   runtime.error = undefined;

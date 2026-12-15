@@ -108,8 +108,12 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   `settings.json` with sidecar restart, env-override visibility, auto-submit
   toggle, PTT toggle and model checks.
 - **Run history** — per-run `run.json` metadata, `runs.list` / `runs.get` /
-  `runs.clear` RPCs and a History modal with timeline replay and frame
-  preview.
+  `runs.clear` RPCs and a History view with the same readable steps, step-linked
+  frames and collapsible raw events.
+- **Readable task steps** — sidecar events are aggregated into human steps
+  (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with
+  status, per-step duration, approval wait time, expandable input/result/raw
+  events and step-linked frame previews in both Console and History.
 - **Push-to-talk voice input** — AudioWorklet capture, VAD/WAV trimming,
   pluggable STT (`mock`, `local-whisper`, or `openai-compatible`), transcript
   auto-submit, global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` stop.
@@ -118,9 +122,9 @@ session, STT client, VAD, UI, and RPC layers are platform-neutral.
   reporting and clean shutdown; cross-platform fetch script with pinned
   versions and SHA256 verification.
 
-Next: human-readable task steps in the Bar and Console, inline approvals and
-desktop overlay, Windows installer packaging, real-model evaluation, and
-native Linux/macOS desktop bridges and push-to-talk hooks.
+Next: inline approvals in the Bar, desktop overlay and Confirm Pill, Windows
+installer packaging, real-model evaluation, and native Linux/macOS desktop
+bridges and push-to-talk hooks.
 
 ## Repository layout
 

@@ -31,6 +31,7 @@ export type SidecarState =
 export interface RunEvent {
   type: string;
   taskId?: string;
+  timestamp?: string;
   state?: SidecarState;
   toolCallId?: string;
   requestId?: string;
@@ -162,6 +163,11 @@ export interface ConfirmResult {
   ok: boolean;
 }
 
+export interface ConsoleTask {
+  taskId: string;
+  text: string;
+}
+
 export interface SidecarStatus {
   alive: boolean;
   pid?: number;
@@ -184,6 +190,7 @@ export interface DiveApi {
   getFrameDataUrl(path: string): Promise<string | null>;
   onEvent(listener: (event: RunEvent) => void): () => void;
   onConsoleNavigate(listener: (section: 'task' | 'history' | 'settings') => void): () => void;
+  onConsoleTask(listener: (task: ConsoleTask) => void): () => void;
   getStatus(): Promise<SidecarStatus>;
   onStatus(listener: (status: SidecarStatus) => void): () => void;
   voiceStart(sampleRate: number, channels: number, format: 'pcm16'): Promise<VoiceStartResult>;

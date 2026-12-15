@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
@@ -77,6 +78,9 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 
 	emit := func(ev Event) error {
 		ev.TaskID = task.ID
+		if ev.Timestamp == "" {
+			ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+		}
 		if l.journal != nil {
 			if err := l.journal.Append(ev); err != nil {
 				return err
