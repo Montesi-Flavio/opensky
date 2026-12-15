@@ -169,6 +169,12 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		}
 
 		if len(resp.ToolCalls) == 0 {
+			// A reply without tool calls ends the run, but one the provider cut
+			// off or refused is not a finished task.
+			switch resp.FinishReason {
+			case "length", "content_filter", "refusal", "model_context_window_exceeded":
+				return l.finish(emit, result, StateError, FinishError, resp.Text, "model reply ended early (finish reason: "+resp.FinishReason+")")
+			}
 			if task.DryRun {
 				return l.finish(emit, result, StateDone, FinishDone, dryRunSummary(plannedCount), "")
 			}

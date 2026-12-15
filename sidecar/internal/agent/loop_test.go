@@ -617,3 +617,26 @@ func TestLoopFailTool(t *testing.T) {
 		t.Fatalf("unexpected run_end: %+v", endEvent)
 	}
 }
+
+type finishOnlyModel struct{ finishReason string }
+
+func (m finishOnlyModel) Stream(context.Context, model.ModelRequest, func(model.ModelEvent) error) (model.ModelResponse, error) {
+	return model.ModelResponse{FinishReason: m.finishReason}, nil
+}
+
+func TestLoopCutOffReplyIsNotDone(t *testing.T) {
+	for _, reason := range []string{"length", "content_filter", "refusal", "model_context_window_exceeded"} {
+		t.Run(reason, func(t *testing.T) {
+			loop := newTestLoop(t, finishOnlyModel{finishReason: reason}, desktop.NewMockBridge(), nil, 8)
+			result, _ := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "answer"})
+			if result.FinishReason != FinishError || !strings.Contains(result.Error, reason) {
+				t.Fatalf("unexpected result: %+v", result)
+			}
+		})
+	}
+	loop := newTestLoop(t, finishOnlyModel{finishReason: "stop"}, desktop.NewMockBridge(), nil, 8)
+	result, _ := runCollect(loop, context.Background(), Task{ID: "task_2", Text: "answer"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("a normal stop must still be done: %+v", result)
+	}
+}
