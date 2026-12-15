@@ -330,11 +330,14 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			}
 			if toolResult.Mark != nil {
 				mark := toolResult.Mark
+				// X and Y are pointers so a mark on the top or left edge
+				// (coordinate 0) is still written to the event.
+				x, y := mark.X, mark.Y
 				if err := emit(Event{
 					Type:    EventMark,
 					FrameID: mark.FrameID,
-					X:       mark.X,
-					Y:       mark.Y,
+					X:       &x,
+					Y:       &y,
 					Label:   mark.Label,
 				}); err != nil {
 					result.FinishReason = FinishError
