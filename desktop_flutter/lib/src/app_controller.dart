@@ -6,8 +6,11 @@ import 'package:flutter/widgets.dart';
 import 'keep_awake.dart';
 import 'models.dart';
 import 'paths.dart';
+import 'settings.dart';
 import 'sidecar_client.dart';
 import 'voice_controller.dart';
+
+typedef SidecarFactory = SidecarClient Function(List<String> args);
 
 class TimelineEntry {
   const TimelineEntry(this.id, this.event, this.time);
@@ -23,12 +26,22 @@ class TimelineEntry {
 /// in desktop/src/main/main.ts.
 class AppController extends ChangeNotifier {
   AppController({
-    required this.client,
+    required this._sidecarFactory,
     required this.dataDir,
+    this.settingsPath,
+    AppSettings? settings,
+    Map<String, String>? environment,
+    WhisperPaths? Function()? whisperResolver,
+    bool? isWindows,
     KeepAwake? keepAwake,
-  }) : _keepAwake = keepAwake ?? KeepAwake() {
+  })  : _env = environment ?? Platform.environment,
+        _whisperResolver = whisperResolver ?? (() => null),
+        _isWindows = isWindows ?? Platform.isWindows,
+        _keepAwake = keepAwake ?? KeepAwake() {
+    this.settings = settings ??
+        (settingsPath != null ? loadSettingsFile(settingsPath!) : const AppSettings());
     voice = VoiceController(
-      client: client,
+      client: requireClient,
       onState: _onVoiceState,
       onTranscript: (text, _) => _onTranscript(text),
       onError: (message, [_]) => _setError(message),
@@ -43,12 +56,25 @@ class AppController extends ChangeNotifier {
   };
   static const _errorFinishReasons = {'error', 'failed', 'guard', 'timeout', 'max_steps'};
 
-  final SidecarClient client;
+  final SidecarFactory _sidecarFactory;
   final String dataDir;
+
+  /// Where settings are saved; null keeps them in memory only.
+  final String? settingsPath;
+  final Map<String, String> _env;
+  final WhisperPaths? Function() _whisperResolver;
+  final bool _isWindows;
   final KeepAwake _keepAwake;
   late final VoiceController voice;
   final inputController = TextEditingController();
   final _subscriptions = <StreamSubscription<Object?>>[];
+  SidecarClient? _client;
+
+  /// Saved settings (settings.json), before environment overrides.
+  late AppSettings settings;
+  ModelCheckResult? modelCheck;
+  bool checkingModel = false;
+  bool restarting = false;
 
   bool sidecarAlive = false;
   String sidecarMessage = 'starting sidecar…';
@@ -84,14 +110,29 @@ class AppController extends ChangeNotifier {
     return File(path);
   }
 
+  bool get voiceBusy => voiceState != VoiceState.idle;
+
+  /// The running sidecar. Throws when there is none, like Electron's
+  /// `requireClient`.
+  SidecarClient requireClient() {
+    final client = _client;
+    if (client == null) {
+      throw SidecarException('sidecar is not available');
+    }
+    return client;
+  }
+
+  SettingsSnapshot get settingsSnapshot =>
+      buildSettingsSnapshot(settings, _env, _whisperResolver());
+
   Future<void> init() async {
-    _subscriptions
-      ..add(client.events.listen(handleEvent))
-      ..add(client.status.listen(_applyStatus))
-      ..add(client.voiceEvents.listen(_onVoiceEvent))
-      ..add(client.pttEvents.listen(_onPttEvent));
-    _applyStatus(client.lastStatus);
+    final client = _startSidecar();
     await client.start();
+    if (!identical(client, _client)) {
+      return;
+    }
+    // The status stream delivers asynchronously; apply the result now.
+    _applyStatus(client.lastStatus);
     if (!client.isRunning) {
       return;
     }
@@ -188,7 +229,7 @@ class AppController extends ChangeNotifier {
     activeTaskId = null;
     _notify();
     try {
-      final result = await client.submitTask(text);
+      final result = await requireClient().submitTask(text);
       if (!result.accepted) {
         _taskBusy = false;
         error = 'task was not accepted';
@@ -212,7 +253,7 @@ class AppController extends ChangeNotifier {
   Future<void> stopTask() async {
     _setError(null);
     try {
-      await client.stopTask();
+      await requireClient().stopTask();
     } on Object catch (err) {
       _setError('$err');
     }
@@ -223,7 +264,7 @@ class AppController extends ChangeNotifier {
     error = null;
     _notify();
     try {
-      await client.confirm(requestId, allow);
+      await requireClient().confirm(requestId, allow);
     } on Object catch (err) {
       error = '$err';
     } finally {
@@ -269,6 +310,42 @@ class AppController extends ChangeNotifier {
     unawaited(voice.cancel());
   }
 
+  Future<void> checkModel() async {
+    if (!sidecarAlive || checkingModel) {
+      return;
+    }
+    checkingModel = true;
+    error = null;
+    _notify();
+    try {
+      modelCheck = await requireClient().checkModel();
+    } on Object catch (err) {
+      modelCheck = null;
+      error = '$err';
+    } finally {
+      checkingModel = false;
+      _notify();
+    }
+  }
+
+  /// Validates and saves [next], then restarts the sidecar with it.
+  /// Throws [SettingsException] or [SidecarException] with a message for the UI.
+  Future<void> saveSettings(AppSettings next) async {
+    final invalid = next.validate();
+    if (invalid != null) {
+      throw SettingsException(invalid);
+    }
+    if (isRunning || submitting || _taskBusy || voiceBusy) {
+      throw SettingsException('Cannot change settings while a task or voice session is active');
+    }
+    final path = settingsPath;
+    if (path != null) {
+      await saveSettingsFile(path, next);
+    }
+    settings = next;
+    await _restartSidecar();
+  }
+
   /// Releases the microphone and stops the sidecar. Safe to call twice.
   Future<void> shutdown() async {
     if (_shuttingDown) {
@@ -277,7 +354,96 @@ class AppController extends ChangeNotifier {
     _shuttingDown = true;
     _keepAwake.set(false);
     await voice.dispose();
-    await client.shutdown();
+    await _stopSidecar();
+  }
+
+  SidecarClient _startSidecar() {
+    final client = _sidecarFactory(buildSidecarArgs(
+      settings: settings,
+      env: _env,
+      dataDir: dataDir,
+      whisper: _whisperResolver(),
+      isWindows: _isWindows,
+    ));
+    _client = client;
+    _subscriptions
+      ..add(client.events.listen(handleEvent))
+      ..add(client.status.listen(_applyStatus))
+      ..add(client.voiceEvents.listen(_onVoiceEvent))
+      ..add(client.pttEvents.listen(_onPttEvent));
+    _applyStatus(client.lastStatus);
+    return client;
+  }
+
+  Future<void> _stopSidecar() async {
+    final client = _client;
+    _client = null;
+    for (final subscription in _subscriptions) {
+      await subscription.cancel();
+    }
+    _subscriptions.clear();
+    await client?.dispose();
+  }
+
+  Future<void> _restartSidecar() async {
+    restarting = true;
+    sidecarAlive = false;
+    sidecarMessage = 'restarting sidecar…';
+    _notify();
+    try {
+      await _stopSidecar();
+      _resetRunState();
+      config = null;
+      modelCheck = null;
+      final client = _startSidecar();
+      sidecarMessage = 'restarting sidecar…';
+      await client.start();
+      if (!client.isRunning) {
+        throw SidecarException(client.lastStatus.message ?? 'sidecar did not start');
+      }
+      _applyStatus(client.lastStatus);
+      await _waitForPing(client);
+      config = await client.getConfig();
+    } finally {
+      restarting = false;
+      final client = _client;
+      if (client != null && !client.isRunning) {
+        // Show why the new sidecar is down instead of "restarting".
+        _applyStatus(client.lastStatus);
+      }
+      _notify();
+    }
+  }
+
+  Future<void> _waitForPing(SidecarClient client) async {
+    final deadline = DateTime.now().add(const Duration(seconds: 4));
+    Object? lastError;
+    while (DateTime.now().isBefore(deadline)) {
+      try {
+        await client.ping().timeout(const Duration(seconds: 1));
+        return;
+      } on Object catch (err) {
+        lastError = err;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+    throw SidecarException(
+      lastError == null ? 'sidecar did not become ready' : 'sidecar did not become ready: $lastError',
+    );
+  }
+
+  void _resetRunState() {
+    _taskBusy = false;
+    error = null;
+    timeline.clear();
+    plan = const [];
+    approvals.clear();
+    confirming.clear();
+    _evictFrame(latestFramePath);
+    latestFramePath = null;
+    frameMeta = null;
+    taskState = SidecarState.idle;
+    activeTaskId = null;
   }
 
   @override
@@ -293,6 +459,9 @@ class AppController extends ChangeNotifier {
   }
 
   void _applyStatus(SidecarStatus status) {
+    if (restarting && !status.alive) {
+      return;
+    }
     sidecarAlive = status.alive;
     if (status.alive) {
       sidecarMessage = status.pid != null ? 'connected · pid ${status.pid}' : 'connected';
@@ -340,6 +509,10 @@ class AppController extends ChangeNotifier {
     }
     inputController.text = trimmed;
     error = null;
+    if (!settings.autoSubmitVoice) {
+      _notify();
+      return;
+    }
     if (_taskBusy || isRunning || submitting) {
       _setError('A task is already running; the transcript is in the command bar.');
       return;

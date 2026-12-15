@@ -160,6 +160,23 @@ class SidecarClient {
   Future<ConfigView> getConfig() async =>
       ConfigView.fromJson(asJsonMap(await request('config.get')));
 
+  Future<ModelCheckResult> checkModel() async =>
+      ModelCheckResult.fromJson(asJsonMap(await request('model.check')));
+
+  Future<List<RunMeta>> listRuns({int? limit}) async {
+    final result = asJsonMap(await request('runs.list', {'limit': ?limit}));
+    final runs = result['runs'];
+    return [
+      if (runs is List)
+        for (final run in runs) RunMeta(asJsonMap(run)),
+    ];
+  }
+
+  Future<RunDetail> getRun(String runId) async =>
+      RunDetail.fromJson(asJsonMap(await request('runs.get', {'runId': runId})));
+
+  Future<void> clearRuns() => request('runs.clear');
+
   Future<SubmitResult> submitTask(String text) async =>
       SubmitResult.fromJson(asJsonMap(await request('task.submit', {'text': text})));
 

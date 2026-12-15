@@ -14,7 +14,7 @@ import 'sidecar_client.dart';
 /// replaces getUserMedia + AudioWorklet and delivers PCM16 at 16 kHz directly.
 class VoiceController {
   VoiceController({
-    required this.client,
+    required this._client,
     required this.onState,
     required this.onTranscript,
     required this.onError,
@@ -27,7 +27,8 @@ class VoiceController {
   /// 20 ms of 16 kHz mono PCM16.
   static const frameBytes = sampleRate ~/ 50 * 2;
 
-  final SidecarClient client;
+  /// The current sidecar; it changes when settings restart it.
+  final SidecarClient Function() _client;
   final void Function(VoiceState state) onState;
   final void Function(String text, VoiceEvent event) onTranscript;
   final void Function(String message, [String? code]) onError;
@@ -69,7 +70,7 @@ class VoiceController {
       final sessionId = _sessionId;
       _sessionId = null;
       if (sessionId != null) {
-        await client.voiceCancel(sessionId).catchError((_) {});
+        await _cancelRemote(sessionId);
       }
       _starting = false;
       final canceled = _pendingCancel;
@@ -107,7 +108,7 @@ class VoiceController {
     await _cleanupLocalCapture(flush: true);
     _setState(VoiceState.processing);
     try {
-      await client.voiceStop(sessionId);
+      await _client().voiceStop(sessionId);
     } on Object catch (error) {
       if (_sessionId == sessionId) {
         _sessionId = null;
@@ -127,7 +128,7 @@ class VoiceController {
     _sessionId = null;
     await _cleanupLocalCapture();
     if (sessionId != null) {
-      await client.voiceCancel(sessionId).catchError((_) {});
+      await _cancelRemote(sessionId);
     }
     _setState(VoiceState.idle);
   }
@@ -142,7 +143,7 @@ class VoiceController {
     _setState(VoiceState.idle);
     await _cleanupLocalCapture();
     if (sessionId != null) {
-      await client.voiceCancel(sessionId).catchError((_) {});
+      await _cancelRemote(sessionId);
     }
     await _recorder?.dispose();
     _recorder = null;
@@ -180,7 +181,7 @@ class VoiceController {
   }
 
   Future<void> _setupCapture() async {
-    final started = await client.voiceStart(sampleRate, channels, 'pcm16');
+    final started = await _client().voiceStart(sampleRate, channels, 'pcm16');
     _sessionId = started.sessionId;
     if (_pendingCancel || _disposed) {
       return;
@@ -246,7 +247,7 @@ class VoiceController {
       return;
     }
     try {
-      client.voicePcm(sessionId, _seq++, base64Encode(bytes));
+      _client().voicePcm(sessionId, _seq++, base64Encode(bytes));
     } on Object catch (error) {
       if (_acceptingFrames && _sessionId == sessionId) {
         onError('Voice stream failed: $error');
@@ -275,6 +276,14 @@ class VoiceController {
       } on Object {
         // The device may already be gone.
       }
+    }
+  }
+
+  Future<void> _cancelRemote(String sessionId) async {
+    try {
+      await _client().voiceCancel(sessionId);
+    } on Object {
+      // The sidecar may be gone; nothing left to cancel.
     }
   }
 

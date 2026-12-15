@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'src/app_controller.dart';
 import 'src/paths.dart';
+import 'src/settings.dart';
 import 'src/sidecar_client.dart';
 import 'src/theme.dart';
 import 'src/ui/home_page.dart';
@@ -12,12 +14,19 @@ import 'src/ui/home_page.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final paths = await resolveDivePaths();
-  final client = SidecarClient(
-    binaryPath: paths.sidecarBinary,
-    args: paths.sidecarArgs,
-    logPath: paths.logPath,
+  final controller = AppController(
+    sidecarFactory: (args) => SidecarClient(
+      binaryPath: paths.sidecarBinary,
+      args: args,
+      logPath: paths.logPath,
+    ),
+    dataDir: paths.dataDir,
+    settingsPath: paths.settingsPath,
+    whisperResolver: () => resolveWhisperPaths(
+      baseDir: paths.whisperDir,
+      env: Platform.environment,
+    ),
   );
-  final controller = AppController(client: client, dataDir: paths.dataDir);
   runApp(DiveApp(controller: controller));
   unawaited(controller.init());
 }

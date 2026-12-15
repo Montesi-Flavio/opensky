@@ -8,14 +8,18 @@ class DivePaths {
   const DivePaths({
     required this.dataDir,
     required this.logPath,
+    required this.settingsPath,
     required this.sidecarBinary,
-    required this.sidecarArgs,
+    required this.whisperDir,
   });
 
   final String dataDir;
   final String logPath;
+  final String settingsPath;
   final String sidecarBinary;
-  final List<String> sidecarArgs;
+
+  /// Folder with whisper.cpp's manifest.json, if one was found.
+  final String? whisperDir;
 }
 
 String? _nonEmpty(String? value) => value == null || value.isEmpty ? null : value;
@@ -29,51 +33,73 @@ Future<DivePaths> resolveDivePaths() async {
   return DivePaths(
     dataDir: dataDir,
     logPath: p.join(support.path, 'logs', 'sidecar.log'),
+    settingsPath: p.join(support.path, 'settings.json'),
     sidecarBinary: resolveSidecarBinary(env),
-    sidecarArgs: [
-      '--policy',
-      _nonEmpty(env['ICODE_DIVE_POLICY']) ?? 'review',
-      '--data-dir',
-      dataDir,
-      '--bridge',
-      _nonEmpty(env['ICODE_DIVE_BRIDGE']) ?? 'auto',
-      if (Platform.isWindows && env['ICODE_DIVE_PTT'] != 'off') '--ptt',
-    ],
+    whisperDir: resolveWhisperDir(),
   );
 }
 
-/// Finds the sidecar: `ICODE_DIVE_SIDECAR`, then the copy bundled next to the
-/// app (preferred in release builds), then `sidecar/bin` in a parent folder of
-/// the app or the working directory (preferred in development).
+String get _sidecarExecutable =>
+    Platform.isWindows ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
+
+/// Candidate locations of a file the app depends on.
+///
+/// Release builds only use the copy bundled next to the executable: searching
+/// other folders would let anyone who can write to one of them (for example
+/// `C:\`) plant a binary the app then runs. Debug and profile builds look in
+/// `<repo>/sidecar/bin/...` first, where `<repo>` is the parent of this Flutter
+/// project, found from the executable or the working directory.
+List<String> _candidates(List<String> bundled, List<String> development) {
+  final exeDir = p.dirname(Platform.resolvedExecutable);
+  final bundledPath = p.joinAll([exeDir, ...bundled]);
+  if (kReleaseMode) {
+    return [bundledPath];
+  }
+  final developmentPaths = <String>{
+    for (final start in [exeDir, Directory.current.path])
+      if (_projectRoot(start) case final root?)
+        p.joinAll([p.dirname(root), 'sidecar', 'bin', ...development]),
+  };
+  return [...developmentPaths, bundledPath];
+}
+
+/// The nearest folder at or above [start] holding this project's pubspec.yaml.
+String? _projectRoot(String start) {
+  var dir = p.normalize(p.absolute(start));
+  while (true) {
+    final pubspec = File(p.join(dir, 'pubspec.yaml'));
+    if (pubspec.existsSync() && pubspec.readAsStringSync().contains('name: icode_dive_desktop')) {
+      return dir;
+    }
+    final parent = p.dirname(dir);
+    if (parent == dir) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+/// Finds the sidecar: `ICODE_DIVE_SIDECAR`, else the first existing candidate.
 String resolveSidecarBinary(Map<String, String> env) {
   final override = _nonEmpty(env['ICODE_DIVE_SIDECAR']);
   if (override != null) {
     return override;
   }
-  final executable = Platform.isWindows ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
-  final exeDir = p.dirname(Platform.resolvedExecutable);
-  final bundled = p.join(exeDir, 'sidecar', executable);
+  final candidates = _candidates(['sidecar', _sidecarExecutable], [_sidecarExecutable]);
+  return candidates.firstWhere(
+    (candidate) => File(candidate).existsSync(),
+    orElse: () => p.join(p.dirname(Platform.resolvedExecutable), 'sidecar', _sidecarExecutable),
+  );
+}
 
-  final development = <String>[];
-  for (final start in {exeDir, Directory.current.path}) {
-    var dir = p.absolute(start);
-    while (true) {
-      development.add(p.join(dir, 'sidecar', 'bin', executable));
-      final parent = p.dirname(dir);
-      if (parent == dir) {
-        break;
-      }
-      dir = parent;
+/// Finds the folder written by `sidecar/scripts/fetch-whisper.mjs`.
+String? resolveWhisperDir() {
+  for (final manifest in _candidates(['whisper', 'manifest.json'], ['whisper', 'manifest.json'])) {
+    if (File(manifest).existsSync()) {
+      return p.dirname(manifest);
     }
   }
-
-  final candidates = kReleaseMode ? [bundled, ...development] : [...development, bundled];
-  for (final candidate in candidates) {
-    if (File(candidate).existsSync()) {
-      return candidate;
-    }
-  }
-  return bundled;
+  return null;
 }
 
 /// Whether [target] is [base] or inside it. Case-insensitive on Windows.

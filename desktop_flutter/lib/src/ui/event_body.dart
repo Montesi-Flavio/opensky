@@ -109,3 +109,51 @@ class EventBody extends StatelessWidget {
     return b ?? '';
   }
 }
+
+/// One timeline row: time, event type and summary.
+class EventRow extends StatelessWidget {
+  const EventRow({super.key, required this.time, required this.event});
+
+  final String time;
+  final RunEvent event;
+
+  @override
+  Widget build(BuildContext context) {
+    final type = event.type;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+      decoration: BoxDecoration(
+        color: const Color(0xB80D1627),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x80223352)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(time, style: mono(size: 10, color: DiveColors.dim)),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 104,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text(
+                type,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: mono(size: 10, color: eventTypeColor(type)),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: EventBody(event)),
+        ],
+      ),
+    );
+  }
+}

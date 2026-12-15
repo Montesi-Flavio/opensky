@@ -17,8 +17,9 @@ void main() {
 
   setUp(() {
     controller = AppController(
-      client: SidecarClient(binaryPath: 'missing', args: const []),
+      sidecarFactory: (args) => SidecarClient(binaryPath: 'missing', args: args),
       dataDir: 'C:/dive-data',
+      environment: const {},
       keepAwake: _NoopKeepAwake(),
     );
   });
@@ -43,6 +44,34 @@ void main() {
     expect(find.text('waiting for sidecar config…'), findsOneWidget);
     expect(find.text('No observation frame yet.'), findsOneWidget);
     expect(find.textContaining('Ensure the sidecar binary exists'), findsOneWidget);
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    expect(find.text('Check model'), findsOneWidget);
+  });
+
+  testWidgets('settings dialog shows the saved settings and validates them', (tester) async {
+    await pumpHome(tester);
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MODEL'), findsOneWidget);
+    expect(find.text('VOICE / SPEECH-TO-TEXT'), findsOneWidget);
+    expect(find.text('BEHAVIOR'), findsOneWidget);
+    expect(find.text('Save & restart sidecar'), findsOneWidget);
+    expect(find.text('Local whisper: not installed (run sidecar/scripts/fetch-whisper.mjs)'), findsOneWidget);
+
+    // An empty API key env name is rejected before anything is saved.
+    final apiKeyField = find.widgetWithText(TextField, 'ICODE_DIVE_API_KEY');
+    await tester.enterText(apiKeyField, '');
+    await tester.ensureVisible(find.text('Save & restart sidecar'));
+    await tester.tap(find.text('Save & restart sidecar'));
+    await tester.pumpAndSettle();
+    expect(find.text('apiKeyEnv must not be empty'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Cancel'));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text('MODEL'), findsNothing);
   });
 
   testWidgets('renders plan, timeline and approval events', (tester) async {

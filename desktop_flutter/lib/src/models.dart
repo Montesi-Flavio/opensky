@@ -64,6 +64,8 @@ class RunEvent {
 
   String get type => _string(data, 'type') ?? '';
   String? get taskId => _string(data, 'taskId');
+  String? get toolCallId => _string(data, 'toolCallId');
+  String? get timestamp => _string(data, 'timestamp');
   String? get stateName => _string(data, 'state');
   SidecarState? get state => SidecarState.parse(data['state']);
   String? get requestId => _string(data, 'requestId');
@@ -184,4 +186,98 @@ class VoiceStartResult {
 
   final String sessionId;
   final VoiceState state;
+}
+
+class ModelCheckResult {
+  const ModelCheckResult({
+    required this.ok,
+    required this.provider,
+    required this.model,
+    required this.available,
+    required this.latencyMs,
+    this.baseUrl,
+    this.vision,
+    this.detail,
+  });
+
+  factory ModelCheckResult.fromJson(Map<String, dynamic> json) => ModelCheckResult(
+        ok: json['ok'] == true,
+        provider: _string(json, 'provider') ?? '',
+        model: _string(json, 'model') ?? '',
+        available: json['available'] == true,
+        latencyMs: _int(json, 'latencyMs') ?? 0,
+        baseUrl: _string(json, 'baseUrl'),
+        vision: json['vision'] is bool ? json['vision'] as bool : null,
+        detail: _string(json, 'detail'),
+      );
+
+  final bool ok;
+  final String provider;
+  final String model;
+  final bool available;
+  final int latencyMs;
+  final String? baseUrl;
+  final bool? vision;
+  final String? detail;
+
+  bool get healthy => ok && available;
+
+  /// Same wording as the Electron shell.
+  String get label {
+    if (!ok) {
+      return detail != null && detail!.isNotEmpty ? 'check failed · $detail' : 'check failed';
+    }
+    final visionLabel = switch (vision) {
+      true => 'vision',
+      false => 'no vision',
+      null => 'vision unknown',
+    };
+    return '${available ? 'available' : 'unavailable'} · $visionLabel · ${latencyMs}ms';
+  }
+}
+
+class RunMeta {
+  const RunMeta(this.data);
+
+  final Map<String, dynamic> data;
+
+  String get runId => _string(data, 'runId') ?? '';
+  String get taskId => _string(data, 'taskId') ?? '';
+  String get text => _string(data, 'text') ?? '';
+  String? get startedAt => _string(data, 'startedAt');
+  String? get finishedAt => _string(data, 'finishedAt');
+  String? get finishReason => _string(data, 'finishReason');
+  String? get summary => _string(data, 'summary');
+  String? get error => _string(data, 'error');
+  int? get iterations => _int(data, 'iterations');
+  String? get policy => _string(data, 'policy');
+  String? get mode => _string(data, 'mode');
+  String? get model => _string(data, 'model');
+
+  Duration? get duration {
+    final start = DateTime.tryParse(startedAt ?? '');
+    final end = DateTime.tryParse(finishedAt ?? '');
+    if (start == null || end == null || end.isBefore(start)) {
+      return null;
+    }
+    return end.difference(start);
+  }
+}
+
+class RunDetail {
+  const RunDetail({required this.meta, required this.events});
+
+  factory RunDetail.fromJson(Map<String, dynamic> json) {
+    final events = json['events'];
+    return RunDetail(
+      meta: RunMeta(asJsonMap(json['meta'])),
+      events: [
+        if (events is List)
+          for (final event in events) RunEvent(asJsonMap(event)),
+      ],
+    );
+  }
+
+  final RunMeta meta;
+  final List<RunEvent> events;
 }

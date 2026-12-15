@@ -2,8 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:icode_dive_desktop/src/app_controller.dart';
+import 'package:icode_dive_desktop/src/keep_awake.dart';
 import 'package:icode_dive_desktop/src/models.dart';
 import 'package:icode_dive_desktop/src/paths.dart';
+import 'package:icode_dive_desktop/src/settings.dart';
 import 'package:icode_dive_desktop/src/sidecar_client.dart';
 import 'package:path/path.dart' as p;
 
@@ -101,8 +104,59 @@ void main() {
       await ended.future.timeout(const Duration(seconds: 15));
       expect(events.map((e) => e.type), contains('run_end'));
 
+      // History and model check.
+      final check = await client.checkModel();
+      expect(check.provider, isNotEmpty);
+      final runs = await client.listRuns(limit: 10);
+      expect(runs.map((r) => r.taskId), contains(result.taskId));
+      final run = runs.firstWhere((r) => r.taskId == result.taskId);
+      expect(run.text, 'apri il menù e scrivi “città”');
+      final detail = await client.getRun(run.runId);
+      expect(detail.meta.runId, run.runId);
+      expect(detail.events.map((e) => e.type), contains('run_end'));
+      await client.clearRuns();
+      expect(await client.listRuns(), isEmpty);
+
       await client.shutdown();
       expect(client.isRunning, isFalse);
     }, timeout: const Timeout(Duration(seconds: 30)));
+
+    test('saving settings restarts the sidecar with them', () async {
+      final dir = await Directory.systemTemp.createTemp('dive-restart-');
+      final settingsPath = p.join(dir.path, 'settings.json');
+      final controller = AppController(
+        sidecarFactory: (args) => SidecarClient(binaryPath: binary, args: args),
+        dataDir: p.join(dir.path, 'data'),
+        settingsPath: settingsPath,
+        environment: const {'ICODE_DIVE_BRIDGE': 'mock'},
+        isWindows: false,
+        keepAwake: _NoopKeepAwake(),
+      );
+      addTearDown(() async {
+        await controller.shutdown();
+        await dir.delete(recursive: true);
+      });
+
+      await controller.init();
+      final firstPid = controller.requireClient().lastStatus.pid;
+      expect(controller.sidecarAlive, isTrue, reason: controller.sidecarMessage);
+
+      await controller.saveSettings(controller.settings.copyWith(policy: 'auto', model: 'm1'));
+      expect(controller.sidecarAlive, isTrue);
+      expect(controller.requireClient().lastStatus.pid, isNot(firstPid));
+      expect(controller.config?.policy, 'auto');
+      expect(loadSettingsFile(settingsPath).policy, 'auto');
+
+      await expectLater(
+        controller.saveSettings(controller.settings.copyWith(provider: 'openai-compatible', baseUrl: '')),
+        throwsA(isA<SettingsException>()),
+      );
+      expect(loadSettingsFile(settingsPath).provider, 'mock');
+    }, timeout: const Timeout(Duration(seconds: 30)));
   }, skip: File(resolveSidecarBinary(const {})).existsSync() ? false : 'sidecar binary not built');
+}
+
+class _NoopKeepAwake extends KeepAwake {
+  @override
+  void set(bool active) {}
 }

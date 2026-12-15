@@ -7,6 +7,8 @@ import '../app_controller.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'event_body.dart';
+import 'history_dialog.dart';
+import 'settings_dialog.dart';
 import 'widgets.dart';
 
 /// Main window. Port of the layout in desktop/src/renderer/App.tsx.
@@ -135,7 +137,7 @@ class _HomePageState extends State<HomePage> {
                       padding: const EdgeInsets.all(10),
                       itemCount: _c.timeline.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) => _EventRow(entry: _c.timeline[index]),
+                      itemBuilder: (context, index) => EventRow(time: _c.timeline[index].time, event: _c.timeline[index].event),
                     ),
                   ),
           ),
@@ -223,9 +225,44 @@ class _HomePageState extends State<HomePage> {
                 _infoRow('state', _c.taskState.name),
                 _infoRow('voice', _c.voiceState.name),
                 _infoRow('sidecar', _c.sidecarAlive ? 'online' : 'offline'),
-                _infoRow('version', _c.config?.version ?? '—', last: true),
+                _infoRow('version', _c.config?.version ?? '—'),
+                _modelCheckRow(),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _modelCheckRow() {
+    final check = _c.modelCheck;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(
+          width: 102,
+          child: Text('model', style: TextStyle(color: DiveColors.muted, fontSize: 12)),
+        ),
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              SmallButton(
+                label: _c.checkingModel ? 'Checking…' : 'Check model',
+                onPressed: _c.sidecarAlive && !_c.checkingModel ? _c.checkModel : null,
+              ),
+              if (check != null)
+                Tooltip(
+                  message: check.detail ?? '',
+                  child: Text(
+                    check.label,
+                    style: mono(size: 10, color: check.healthy ? DiveColors.green : DiveColors.red),
+                  ),
+                ),
+            ],
           ),
         ),
       ],
@@ -337,6 +374,13 @@ class _TopBar extends StatelessWidget {
         ),
         const SizedBox(width: 16),
         const Spacer(),
+        SmallButton(
+          label: 'History',
+          onPressed: c.sidecarAlive ? () => showHistoryDialog(context, c) : null,
+        ),
+        const SizedBox(width: 10),
+        SmallButton(label: 'Settings', onPressed: () => showSettingsDialog(context, c)),
+        const SizedBox(width: 10),
         if (c.voiceState != VoiceState.idle) ...[
           c.voiceState == VoiceState.processing
               ? const Pill(
@@ -592,52 +636,6 @@ class _ApprovalCard extends StatelessWidget {
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EventRow extends StatelessWidget {
-  const _EventRow({required this.entry});
-
-  final TimelineEntry entry;
-
-  @override
-  Widget build(BuildContext context) {
-    final type = entry.event.type;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xB80D1627),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x80223352)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 72,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(entry.time, style: mono(size: 10, color: DiveColors.dim)),
-            ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 104,
-            child: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Text(
-                type,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: mono(size: 10, color: eventTypeColor(type)),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(child: EventBody(entry.event)),
         ],
       ),
     );
