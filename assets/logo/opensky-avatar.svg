@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="OpenSky avatar">
+  <rect width="512" height="512" fill="#0B1320"/>
+  <g transform="translate(-3.8 -23.3) scale(4.2)">
+    <path d="M 82.9 67.8 A 25 25 0 1 1 60.2 45.1" fill="none" stroke="#FAF8F3" stroke-width="10" stroke-linecap="round"/>
+    <path d="M 0 0 L 0 22 L 5.5 17 L 9 25 L 13.5 23 L 10 15 L 17 15 Z" fill="#F2A900" transform="translate(94 33) rotate(45) scale(1.2)"/>
+  </g>
+</svg>
