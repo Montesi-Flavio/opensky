@@ -76,3 +76,32 @@ func TestLoadTasksAndState(t *testing.T) {
 		t.Fatalf("unexpected state: %+v", state)
 	}
 }
+
+func TestLoadTasksRejectsTasksThatCheckNothing(t *testing.T) {
+	cases := map[string]string{
+		"misspelled expectation": `{"instruction":"x","expect":{"counter":1,"notes_contain":"hi"}}`,
+		"misspelled expect":      `{"instruction":"x","expct":{"counter":1}}`,
+		"empty expect":           `{"instruction":"x","expect":{}}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "01.json"), []byte(body), 0o644); err != nil {
+				t.Fatalf("write task: %v", err)
+			}
+			if tasks, err := LoadTasks(dir); err == nil {
+				t.Fatalf("LoadTasks() accepted %s: %+v", body, tasks)
+			}
+		})
+	}
+}
+
+func TestShippedTasksLoad(t *testing.T) {
+	tasks, err := LoadTasks(filepath.Join("..", "..", "..", "tests", "tasks"))
+	if err != nil {
+		t.Fatalf("LoadTasks(): %v", err)
+	}
+	if len(tasks) != 10 {
+		t.Fatalf("loaded %d tasks, want 10", len(tasks))
+	}
+}
