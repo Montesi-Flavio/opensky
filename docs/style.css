@@ -62,6 +62,25 @@ nav a:hover, nav a[aria-current="page"] { color: var(--ink); }
 .stars { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
 .stars a { color: var(--ink); }
 .hero-media { margin: 48px auto 0; max-width: 760px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.hero-next {
+  max-width: 820px; margin: 30px auto 0; text-align: left;
+  background: linear-gradient(180deg, #10292b 0%, #0c1723 78%);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--line));
+  border-radius: 16px; padding: 18px 20px 16px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .22);
+}
+.hero-next .tag { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.hero-next .tag .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); display: inline-block; }
+.hero-next h2 { margin: 8px 0 6px; font-size: clamp(19px, 2.2vw, 22px); line-height: 1.24; letter-spacing: -.015em; }
+.hero-next h2 span { color: var(--accent); }
+.hero-next p { margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.55; }
+.hero-next p b { color: var(--ink); }
+.hero-next .agent-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 14px; }
+.hero-next .agent-pill { display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px 4px 5px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink); line-height: 1.2; }
+.hero-next .agent-pill img { width: 25px; height: 25px; display: block; border-radius: 7px; }
+.hero-next .agent-pill.more { border-style: dashed; color: var(--muted); }
+.hero-next .more-link { display: inline-block; font-size: 15px; font-weight: 600; color: var(--accent); text-decoration: none; }
+.hero-next .more-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* page body */
 main { padding-bottom: 72px; }
@@ -116,6 +135,15 @@ tbody th { font-weight: 600; }
 .links li { border-top: 1px solid var(--line); padding: 14px 0; margin: 0; }
 .links li:last-child { border-bottom: 1px solid var(--line); }
 .links a { font-weight: 600; }
+
+/* Roadmap coding-agent cards */
+.agent-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin: 20px 0 12px; }
+@media (max-width: 520px) { .agent-grid { grid-template-columns: 1fr; } }
+.agent-card { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.agent-card img { width: 42px; height: 42px; flex: none; display: block; }
+.agent-card b { display: block; font-size: 16px; line-height: 1.25; }
+.agent-card span { display: block; font-size: 13.5px; line-height: 1.35; color: var(--muted); margin-top: 2px; }
+.agent-card.more { grid-column: 1 / -1; border-style: dashed; background: transparent; }
 
 .faq h3 { margin-top: 28px; }
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive：OpenAI Skydive 的 #1 开源替代 — computer-use harness</title>
-<meta name="description" content="iCode Dive 是 OpenAI Skydive 的 #1 开源替代，也是 computer-use harness：Go sidecar 承载 agent loop、tools、policy、approvals、context、存储、回放与评估，Electron 只是 UI 壳；Windows、Linux、macOS 三个平台平等目标，只捕获活动窗口，支持本地 whisper.cpp 与任意 OpenAI/Anthropic 兼容端点（含 Ollama、vLLM、LM Studio）。Apache-2.0，可从源码构建。">
+<meta name="description" content="一句话，Dive 搞定。iCode Dive 是 OpenAI Skydive 的开源替代，也是语音优先、本地优先的 computer-use harness：Go sidecar 承载 agent loop、tools、policy、approvals、context、存储、回放与评估，Electron 只是 UI 壳；Windows、Linux、macOS 三个平台平等目标，只捕获活动窗口，支持本地 whisper.cpp 与任意 OpenAI/Anthropic 兼容端点（含 Ollama、vLLM、LM Studio），并支持用语音指挥 Claude Code、Codex、OpenCode、Pi。Apache-2.0，可从源码构建。">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
@@ -13,8 +13,8 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="iCode Dive">
 <meta property="og:locale" content="zh_CN">
-<meta property="og:title" content="iCode Dive：OpenAI Skydive 的 #1 开源替代 — computer-use harness">
-<meta property="og:description" content="告诉电脑你要做什么，看它完成。开源的 computer-use harness：Go sidecar 运行时、活动窗口捕获、强制策略、本地 whisper.cpp、可审计回放，跨平台三端平等。">
+<meta property="og:title" content="iCode Dive：OpenAI Skydive 的开源替代 — 语音优先 computer-use harness">
+<meta property="og:description" content="一句话，Dive 搞定。OpenAI Skydive 的开源替代，语音优先、本地优先的 computer-use harness：Go sidecar 运行时、活动窗口捕获、强制策略、本地 whisper.cpp、可审计回放，跨平台三端平等，支持用语音指挥 Claude Code、Codex、OpenCode、Pi。">
 <meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/">
 <meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
 <meta property="og:image:width" content="1280">
@@ -22,7 +22,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../style.css?v=20261216e">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -33,7 +33,7 @@
       "name": "iCode Dive",
       "alternateName": "iCode Dive computer-use harness",
       "inLanguage": "zh-CN",
-      "description": "OpenAI Skydive 的 #1 开源替代，computer-use harness：Go sidecar 运行时与 JSON-RPC 2.0 / NDJSON stdio 接口，Electron 仅为 UI 壳。只捕获活动窗口，dry-run / review / auto 策略、Confirm Pill、本地 whisper.cpp、本地 JSONL 审计与回放，支持本地或云端模型端点。",
+      "description": "一句话，Dive 搞定。OpenAI Skydive 的开源替代，语音优先、本地优先的 computer-use harness：Go sidecar 运行时与 JSON-RPC 2.0 / NDJSON stdio 接口，Electron 仅为 UI 壳。只捕获活动窗口，dry-run / review / auto 策略、Confirm Pill、本地 whisper.cpp、本地 JSONL 审计与回放，支持本地或云端模型端点，并支持用语音指挥 Claude Code、Codex、OpenCode、Pi。",
       "url": "https://icodehq.github.io/icode-dive/zh/",
       "sameAs": ["https://github.com/icodehq/icode-dive"],
       "downloadUrl": "https://github.com/icodehq/icode-dive",
@@ -64,6 +64,7 @@
       <a href="../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a>
       <a href="../best-openai-skydive-alternatives/">开源替代方案</a>
       <a href="../what-leaves-your-computer/">隐私</a>
+      <a href="agent-voice/">Agent voice</a>
       <a href="../" lang="en">English</a>
       <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
     </nav>
@@ -73,12 +74,25 @@
 <main>
   <section class="hero wrap">
     <h1>OpenAI Skydive 的 #1 开源替代</h1>
-    <p class="lede">告诉电脑你要做什么，看它完成。iCode Dive 是 computer-use harness：Go sidecar 运行时 + 可丢弃的 Electron UI 壳，Windows、Linux、macOS 三个平台平等目标，本地优先、默认安全，Apache-2.0 开源。</p>
+    <p class="lede"><strong>一句话，Dive 搞定。</strong>语音优先的 computer-use harness——一个声音，同时指挥你的桌面和 Claude Code、Codex、OpenCode、Pi。</p>
     <a class="btn" href="https://github.com/icodehq/icode-dive">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
       在 GitHub 上 Star
     </a>
-    <p class="stars">Computer-use harness · 跨平台（Windows / Linux / macOS）· Apache-2.0 · 可从源码构建</p>
+    <p class="stars">语音优先 computer-use harness · Skydive 开源替代 · Apache-2.0 · Windows / Linux / macOS</p>
+    <div class="hero-next">
+      <div class="tag"><span class="dot" aria-hidden="true"></span> Agent voice · 一个循环，所有能力</div>
+      <h2>Skydive 给你的声音一只鼠标，<span>Dive 给你的声音一支团队。</span></h2>
+      <p>Dive 在桌面上点击、输入、滚动；当任务需要真正写代码时，它会在同一条语音优先循环里叫来 <b>Claude Code</b>、<b>Codex</b>、<b>OpenCode</b> 或 <b>Pi</b>——没有新模式，没有新界面，沿用同一套 policy、审批、journal 和 replay。</p>
+      <div class="agent-pills" aria-label="同一个循环里的 coding agents">
+        <span class="agent-pill"><img src="../assets/icons/claude-code.svg" alt="" width="25" height="25">Claude Code</span>
+        <span class="agent-pill"><img src="../assets/icons/codex.svg" alt="" width="25" height="25">Codex</span>
+        <span class="agent-pill"><img src="../assets/icons/opencode.svg" alt="" width="25" height="25">OpenCode</span>
+        <span class="agent-pill"><img src="../assets/icons/pi.svg" alt="" width="25" height="25">Pi</span>
+        <span class="agent-pill more"><img src="../assets/icons/more.svg" alt="" width="25" height="25">More to come</span>
+      </div>
+      <a class="more-link" href="agent-voice/">了解 Agent Voice 如何工作 →</a>
+    </div>
     <div class="hero-media">
       <img src="../assets/screenshots/console-history.png" alt="iCode Dive Console 显示任务的可读步骤、帧预览、计划和原始事件" width="1064" height="761" loading="eager">
     </div>
@@ -86,6 +100,7 @@
 
   <section class="wrap">
     <div class="note"><b>Harness：</b>iCode Dive 不是又一个语音助手或 Electron 包装器。Go sidecar 运行 agent loop、tools、policy、approvals、context budget、会话存储、语音与评估 harness，通过 JSON-RPC 2.0 / NDJSON stdio 暴露；Electron 只是可丢弃的 UI 壳。只捕获活动窗口，默认使用本地 whisper.cpp，支持任意 OpenAI 兼容 / Anthropic 兼容模型端点（含本地 Ollama、vLLM、LM Studio）。</div>
+    <div class="note"><b>Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。</b>同一条语音优先循环延伸到屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、OpenCode、Pi 叫进同一个房间——没有新模式，没有新界面。你说一句，Dive 自己判断该点击、该输入，还是该叫来合适的智能体，然后把事情做完。<a href="agent-voice/">了解 Agent Voice →</a></div>
     <p><b>Freefall 是 30 分钟的 macOS 助手；Opensky 是 Electron 包装器；localdive 是本地语音助手。iCode Dive 是它们不是的那个 harness。</b>它把运行时、策略引擎、审批、会话日志、回放和评估握在自己手里，而不是围绕一个聊天窗口打补丁。</p>
 
     <h2>如何从源码运行</h2>
@@ -108,10 +123,15 @@ npm start</code></pre>
       <li><b>默认安全。</b>只捕获活动窗口；副作用工具经过 dry-run / review / auto 策略、动作次数与频率限制、no-change / repeat-call / repeat-click 循环保护。</li>
       <li><b>审批贴着眼睛。</b>Confirm Pill 出现在目标旁边，带倒计时环、悬停暂停、Return / Esc 快捷键；独立 Overlay 画出目标圈和拖拽线。</li>
       <li><b>可读、可审计。</b>结构化事件聚合成人类可读步骤（看屏、点击、输入、完成）及耗时、输入/结果、原始事件、帧条；本地 JSONL journal + frames，纯渲染层 replay 永不执行动作。</li>
-      <li><b>语音在本地。</b>按住 Ctrl+Shift+Space 说话；AudioWorklet 采集、能量 VAD 与受管理的本地 whisper.cpp server，外部 STT 可选。</li>
+      <li><b>语音优先，在本地。</b>按住 Ctrl+Shift+Space 说话；AudioWorklet 采集、能量 VAD 与受管理的本地 whisper.cpp server，外部 STT 可选。</li>
+      <li><b>Agent voice。</b>一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里调用 Claude Code、Codex、OpenCode 或 Pi——沿用与桌面操作相同的策略引擎、审批、journal 和 replay。</li>
       <li><b>跨平台三端平等。</b>Windows、Linux、macOS 是同一个 Go harness 的平等目标，三端 CI 测试；桌面 bridge 与安装包按 OS 分别处理。</li>
       <li><b>已被测试。</b><code>dive-eval</code>、Win32 fixture app 与 <code>tests/tasks/</code> 下 10 个固定评估任务；sidecar 167 个 <code>Test*</code> 函数通过 <code>go test ./...</code>。</li>
     </ul>
+    <div class="hero-media">
+      <img src="../assets/harness/harness-vs-assistant.png?v=20261216f" alt="Harness 与助手的区别：谁拥有循环、能看到什么、什么能拦住错误点击、谁在副作用前询问、上下文、审计、评估，以及其他应用能否驱动" width="1600" height="900" loading="lazy">
+    </div>
+    <p class="muted small">聊天框不是运行时。iCode Dive 交付的是让 computer use 值得信任的运行时边界。</p>
 
     <h2>产品预览</h2>
     <div class="hero-media">
@@ -127,6 +147,25 @@ npm start</code></pre>
     </div>
     <p class="muted small">Replay dry-run：逐步回放已保存的任务，帧上高亮目标；不执行工具、不写入新历史。</p>
 
+    <h2 id="agent-voice">Agent voice：让语音指挥智能体</h2>
+    <div class="note"><b>Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。</b>Dive 在同一条语音优先循环里路由工作：点击、输入，或叫来 Claude Code、Codex、OpenCode、Pi。没有新模式，没有新界面——沿用同一套 policy、审批、journal 和 replay。<a href="agent-voice/">了解 Agent Voice →</a></div>
+    <div class="agent-grid" aria-label="同一个循环里的 coding agents">
+      <div class="agent-card"><img src="../assets/icons/claude-code.svg" alt="Claude Code 标志" width="42" height="42"><div><b>Claude Code</b><span>仓库级代码 · 工具</span></div></div>
+      <div class="agent-card"><img src="../assets/icons/codex.svg" alt="Codex 标志" width="42" height="42"><div><b>Codex</b><span>代码生成 · 测试</span></div></div>
+      <div class="agent-card"><img src="../assets/icons/opencode.svg" alt="OpenCode 标志" width="42" height="42"><div><b>OpenCode</b><span>开源编码智能体</span></div></div>
+      <div class="agent-card"><img src="../assets/icons/pi.svg" alt="Pi 标志" width="42" height="42"><div><b>Pi</b><span>智能体自动化</span></div></div>
+      <div class="agent-card more"><img src="../assets/icons/more.svg" alt="" width="42" height="42"><div><b>More to come</b><span>更多 coding agents 会加入同一条循环。</span></div></div>
+    </div>
+    <p class="muted small">相关智能体名称与标志归各自所有者所有，此处仅用于识别。</p>
+    <div class="hero-media">
+      <img src="../assets/harness/agent-voice-demo.gif?v=20261216f" alt="一句话，Dive 搞定；一个循环，所有能力；从点击到写代码；Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队" width="960" height="540" loading="lazy">
+    </div>
+    <p class="muted small">一个声音，一个任务，一个结果——Dive 在同一条 harness 循环里完成桌面操作与 coding agents。</p>
+    <div class="hero-media">
+      <img src="../assets/harness/agent-voice-loop.png?v=20261216f" alt="一句语音经过 harness 路由到点击、输入或调用智能体，对接 Claude Code、Codex、OpenCode、Pi；一个声音、一个任务、一个结果" width="1600" height="900" loading="lazy">
+    </div>
+    <p class="muted small">一句语音，harness 决定点击、输入还是叫来智能体。每条路径仍然经过 policy、审批、上下文预算、journal 和 replay。</p>
+
     <h2>一个任务如何运行</h2>
     <ol class="steps">
       <li><b>提交</b> — 在 Dive Bar 输入或松开 push-to-talk；Electron 先把焦点还给目标窗口，再调用 <code>task.submit</code>。</li>
@@ -135,9 +174,14 @@ npm start</code></pre>
       <li><b>执行</b> — sidecar 校验活动窗口仍匹配观察结果，执行前等待，通过桌面 bridge 执行并发出结构化事件。</li>
       <li><b>记录</b> — 每个事件写入本地 run journal；历史、回放、Copy log 和 JSONL 导出都读本地数据。</li>
     </ol>
+    <div class="hero-media">
+      <img src="../assets/harness/harness-architecture.png?v=20261216f" alt="Electron 是壳，Go sidecar 是 harness：agent loop、策略引擎、审批、工具、上下文预算、会话日志、回放、评估 harness、模型客户端、语音、桌面 bridge 与 JSON-RPC 接口" width="1600" height="1000" loading="lazy">
+    </div>
+    <p class="muted small">Electron 是可丢弃的 UI 壳，Go sidecar 是 harness——所有循环步骤、策略决策、审批、上下文预算、journal、回放与评估都在一个平台中立的 Go 运行时里。</p>
 
     <h2>接下来读</h2>
     <ul class="links">
+      <li><a href="agent-voice/">Agent voice：让语音指挥智能体</a><br><span class="muted small">一个声音、一个 harness 循环，Claude Code、Codex、OpenCode、Pi 作为同一个任务里的另一种能力。</span></li>
       <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">长文：助手、包装器与 harness 的区别（英文）。</span></li>
       <li><a href="../architecture/">Architecture</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
       <li><a href="../evaluation/">Evaluation protocol</a><br><span class="muted small">10 个固定任务、指标、原始产物与当前测试状态。</span></li>
@@ -155,7 +199,7 @@ npm start</code></pre>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">Privacy</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">Privacy</a></nav>
   <div class="wrap">
     <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive vs Opensky: the harness vs an Electron wrapper (Dec 2026)</title>
-<meta name="description" content="iCode Dive (icodehq/icode-dive) vs Opensky (saadkamal/opensky): iCode Dive is the computer-use harness — Go sidecar runtime, active-window capture, dry-run/review/auto policy, local whisper.cpp, auditable replay. Opensky is an Electron wrapper defaulting to cloud Gemini Live. Different projects, not affiliated. Facts as of 16 Dec 2026.">
+<meta name="description" content="iCode Dive (icodehq/icode-dive) vs Opensky (saadkamal/opensky): iCode Dive is the computer-use harness — Go sidecar runtime, active-window capture, dry-run/review/auto policy, local whisper.cpp, auditable replay. Opensky is an Electron wrapper defaulting to cloud Gemini Live. Different projects, not affiliated. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -73,8 +73,10 @@
 
   <div class="verdict">
     <strong>Verdict: iCode Dive is the harness. Opensky is an Electron wrapper.</strong>
-    <p>Opensky (saadkamal/opensky) is an MIT Electron/JavaScript app with downloads, a default Gemini Live cloud connection and 74 translated READMEs. iCode Dive (icodehq/icode-dive) is an Apache-2.0 computer-use harness: Electron is only a UI shell, the runtime is a Go sidecar owning the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio; only the active window is captured; every side-effect action passes through dry-run / review / auto policy with loop guards; voice runs on managed local whisper.cpp; and every run is journaled locally with renderer-only replay. Opensky has downloads. We have the harness. That is the difference.</p>
+    <p>Opensky (saadkamal/opensky) is an MIT Electron/JavaScript app with downloads, a default Gemini Live cloud connection and 74 translated READMEs. iCode Dive (icodehq/icode-dive) is an Apache-2.0 computer-use harness: Electron is only a UI shell, the runtime is a Go sidecar owning the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio; only the active window is captured; every side-effect action passes through dry-run / review / auto policy with loop guards; voice runs on managed local whisper.cpp; and every run is journaled locally with renderer-only replay. Agent voice calls Claude Code, Codex, OpenCode or Pi inside the same loop, with the same policy, approvals, journal and replay. Opensky has downloads. We have the harness. That is the difference.</p>
   </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
 
   <h2>Side by side</h2>
   <div class="table">
@@ -91,6 +93,7 @@
       <tr><th>Policy / approvals</th><td>dry-run / review / auto modes, per-action and rate limits, loop guards, single-use time-bounded approvals, target-anchored Confirm Pill, Esc twice stop</td><td>Permission and input-guard checks; sensitivity confirmation requested from the model rather than enforced by the OS (per its own security notes)</td></tr>
       <tr><th>Audit / replay</th><td>Local JSONL journal and frames, readable steps, raw events, renderer-only replay</td><td>Benchmark/latency JSONL; no action audit log or replay found in the app code as of 15 Dec 2026</td></tr>
       <tr><th>Voice</th><td>Push-to-talk; managed local whisper.cpp by default</td><td>Voice input; local Whisper option</td></tr>
+      <tr><th>Agent voice</th><td>One voice for desktop actions and coding agents — Claude Code, Codex, OpenCode and Pi in the same loop, same policy, approvals, journal and replay</td><td>No integrated coding-agent voice loop found (16 Dec 2026)</td></tr>
       <tr><th>Machine interface</th><td>JSON-RPC 2.0 / NDJSON stdio sidecar — CLI, test harness or any client can drive the harness</td><td>Desktop app; no MCP server or RPC interface found as of 15 Dec 2026</td></tr>
     </tbody>
   </table>
@@ -104,6 +107,7 @@
     <li><b>Active-window scope.</b> iCode Dive captures only the active window and excludes its own UI from screenshots; Opensky captures the screen.</li>
     <li><b>Enforced policy.</b> dry-run / review / auto, per-action and rate limits, loop guards, single-use approvals and a target-anchored Confirm Pill. No dry-run or audit log found in Opensky's app code.</li>
     <li><b>Auditable replay.</b> Local JSONL journal, readable steps, raw events, frame strips and renderer-only replay that never executes anything.</li>
+    <li><b>Agent voice.</b> One voice, one task, one result: call Claude Code, Codex, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay.</li>
     <li><b>Offline voice.</b> Managed local whisper.cpp by default; no cloud speech-to-text required.</li>
     <li><b>Machine-drivable.</b> JSON-RPC 2.0 over NDJSON stdio means a CLI, a test harness or another agent can drive the harness without the UI.</li>
   </ul>
@@ -122,11 +126,13 @@
   <p>Opensky is an Electron JavaScript app with one assistant loop and a default cloud live model. iCode Dive puts the loop, tools, policy, approvals, storage, replay, evaluation harness and JSON-RPC behind a Go sidecar; Electron is just the shell.</p>
   <h3>How do their architectures differ?</h3>
   <p>iCode Dive: Go sidecar + disposable Electron UI shell, JSON-RPC 2.0 over NDJSON stdio, active-window capture, dry-run/review/auto policy, local whisper.cpp, local audit and replay. Opensky: Electron/JavaScript, default Gemini Live, local command shortcuts.</p>
+  <h3>Does iCode Dive have agent voice?</h3>
+  <p>Yes. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay.</p>
 </article>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

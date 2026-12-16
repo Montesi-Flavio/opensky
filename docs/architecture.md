@@ -34,6 +34,8 @@ one Go sidecar. The boundary between them is JSON-RPC 2.0 over NDJSON stdio.
 │  storage          run.json, journal.jsonl,   │
 │                   JPEG frames; preview temp  │
 │  voice            VAD/WAV, whisper.cpp, STT  │
+│  agent voice      Claude Code, Codex,        │
+│                   OpenCode, Pi               │
 └──────────────────────────────────────────────┘
 ```
 
@@ -57,6 +59,9 @@ one Go sidecar. The boundary between them is JSON-RPC 2.0 over NDJSON stdio.
   compaction and loop guards.
 - `sidecar/internal/tools` — observation, coordinate actions and terminal tools;
   `tools/policy` and `policy` hold mode evaluation, limits and approval requests.
+- Agent voice — one voice, one task, one result: Claude Code, Codex, OpenCode and
+  Pi are called inside the same harness loop, sharing policy, approvals, context
+  budget, journal and replay. See https://icodehq.github.io/icode-dive/agent-voice/.
 - `sidecar/internal/model` — streaming OpenAI-compatible Chat Completions and
   Anthropic-compatible Messages clients, plus an offline mock model and connectivity
   checks.

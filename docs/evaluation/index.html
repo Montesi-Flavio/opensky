@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Evaluation protocol: fixed tasks, metrics, raw artifacts | iCode Dive</title>
-<meta name="description" content="iCode Dive's evaluation protocol: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. Metrics, raw JSONL journal and frames, reproducible commands, and current status as of 16 Dec 2026.">
+<meta name="description" content="iCode Dive's evaluation protocol: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. Metrics, raw JSONL journal and frames, reproducible commands, and current status as of 16 Dec 2026. Agent voice for Claude Code, Codex, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/evaluation/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -70,6 +70,8 @@
     <p>iCode Dive ships <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>. Success is checked against fixture state, not against what the model says it did. Each run writes a report plus per-task <code>run.json</code>, <code>journal.jsonl</code> and JPEG frames. Every published number will come with the exact command, environment, policy mode, approval handler, model endpoint and raw artifacts.</p>
   </div>
 
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
   <h2>The 10 fixed tasks</h2>
   <div class="table">
   <table>
@@ -119,6 +121,8 @@ go vet ./...
   --state-dir ./eval-runs --report ./report.json</code></pre>
   <p class="muted small">Full details and flags: <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation.md">docs/evaluation.md</a>.</p>
 
+  <p><b>Agent voice</b> runs through the same journaled loop: calls to Claude Code, Codex, OpenCode or Pi become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">See how agent voice works →</a></p>
+
   <h2>Current status (16 Dec 2026)</h2>
   <ul>
     <li><b>Sidecar tests:</b> <code>go test ./...</code> passes; 167 <code>Test*</code> functions across the sidecar packages, with Linux, Windows and macOS CI builds.</li>
@@ -135,7 +139,7 @@ go vet ./...
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

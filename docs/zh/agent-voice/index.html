@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>让语音指挥智能体 — Claude Code、Codex、OpenCode、Pi | iCode Dive</title>
+<meta name="description" content="Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。iCode Dive 把 Claude Code、Codex、OpenCode、Pi 放进与桌面操作同一条语音优先的 harness 循环里——一个声音，一个任务，一个结果。">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/agent-voice/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/agent-voice/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/agent-voice/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/agent-voice/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队">
+<meta property="og:description" content="同一条语音优先 harness 循环，可以点击、输入，也可以叫来 Claude Code、Codex、OpenCode、Pi——沿用同一套 policy、审批、journal 和 replay。">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/agent-voice/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/assets/harness/agent-voice-loop.png?v=20261216f">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="900">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/assets/harness/agent-voice-loop.png?v=20261216f">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css?v=20261216e">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "让语音指挥智能体",
+      "description": "Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。iCode Dive 把 Claude Code、Codex、OpenCode、Pi 放进与桌面操作同一条语音优先的 harness 循环里。",
+      "url": "https://icodehq.github.io/icode-dive/zh/agent-voice/",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/assets/harness/agent-voice-loop.png?v=20261216f",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive 中文首页"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a>
+      <a href="../../best-openai-skydive-alternatives/">开源替代方案</a>
+      <a href="../../what-leaves-your-computer/">隐私</a>
+      <a href="./" aria-current="page">Agent voice</a>
+      <a href="../../agent-voice/" lang="en">English</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。</h1>
+  <p class="dateline">更新于 2026-12-16 · 语音优先 computer-use harness</p>
+
+  <div class="verdict">
+    <strong>一个声音，一个任务，一个结果。</strong>
+    <p>Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。iCode Dive 把同一条语音优先的 harness 循环延伸到屏幕之外：点击、输入，或把 Claude Code、Codex、OpenCode、Pi 叫进同一个任务——不是两种模式，也不是另一个应用。</p>
+    <p>iCode Dive 是 OpenAI Skydive 的开源替代，也是语音优先、本地优先的 computer-use harness，支持 Windows、Linux 和 macOS。Coding agents 是同一条循环里的另一种能力。</p>
+  </div>
+
+  <div class="hero-media" style="max-width:100%">
+    <img src="../../assets/harness/agent-voice-demo.gif?v=20261216f" alt="一句话，Dive 搞定；一个循环，所有能力；从点击到写代码；Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队" width="960" height="540" loading="eager">
+  </div>
+  <p class="muted small">一个声音，一个任务，一个结果——Dive 在同一条 harness 循环里完成桌面操作与 coding agents。</p>
+
+  <h2>一句话说清楚</h2>
+  <p><b>Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。</b>今天的语音控制大多是在操作一个界面：点这里、输那个、往下滚。但很多任务并不适合只靠点击完成——有时任务本身就是写代码、跑测试、改工单。iCode Dive 让你只说一次目标，由 harness 判断这一步该点击、该输入，还是把 coding agent——Claude Code、Codex、OpenCode、Pi——叫进同一个任务里。</p>
+  <p>你负责开口，harness 负责把事情做完。</p>
+
+  <div class="hero-media" style="max-width:100%">
+    <img src="../../assets/harness/agent-voice-loop.png?v=20261216f" alt="一句语音经过 harness 路由到点击、输入或调用智能体；Claude Code、Codex、OpenCode、Pi 是同一个循环里的能力；一个声音、一个任务、一个结果" width="1600" height="900" loading="lazy">
+  </div>
+  <p class="muted small">一句语音，harness 判断该点击、该输入，还是叫来智能体；每条路径都经过 policy、审批、上下文预算、journal 和 replay。</p>
+
+  <h2>一个循环，所有能力</h2>
+  <p>不需要切换到所谓的「智能体模式」，也不需要学习一套新界面。调用智能体只是同一条 harness 循环里的另一种能力，跟点击、输入并列。你说出想要的结果，Dive 选择路径，然后一路把事情做完。</p>
+  <ul>
+    <li><b>你说一句。</b>按住 push-to-talk 说话，或者直接打字输入目标。本地 <code>whisper.cpp</code> 仍是默认语音路径，打字同样可用。</li>
+    <li><b>Dive 决定怎么干。</b>需要界面操作的任务走桌面 bridge；需要真正写代码的任务叫来合适的智能体。选择发生在循环内部，而不是另一个产品或另一套工作流里。</li>
+    <li><b>团队随叫随到。</b>Claude Code、Codex、OpenCode、Pi 就在同一条循环里。一个声音，一个任务，一个结果。</li>
+  </ul>
+  <div class="agent-grid" aria-label="同一个循环里的 coding agents">
+    <div class="agent-card"><img src="../../assets/icons/claude-code.svg" alt="Claude Code 标志" width="42" height="42"><div><b>Claude Code</b><span>仓库级代码 · 工具</span></div></div>
+    <div class="agent-card"><img src="../../assets/icons/codex.svg" alt="Codex 标志" width="42" height="42"><div><b>Codex</b><span>代码生成 · 测试</span></div></div>
+    <div class="agent-card"><img src="../../assets/icons/opencode.svg" alt="OpenCode 标志" width="42" height="42"><div><b>OpenCode</b><span>开源编码智能体</span></div></div>
+    <div class="agent-card"><img src="../../assets/icons/pi.svg" alt="Pi 标志" width="42" height="42"><div><b>Pi</b><span>智能体自动化</span></div></div>
+    <div class="agent-card more"><img src="../../assets/icons/more.svg" alt="" width="42" height="42"><div><b>More to come</b><span>更多 coding agents 会加入同一条循环。</span></div></div>
+  </div>
+  <p class="muted small">相关智能体名称与标志归各自所有者所有，此处仅用于识别，不代表存在关联或背书。</p>
+
+  <h2>什么保持不变</h2>
+  <p>让 iCode Dive 值得信任的那些 harness 边界，在智能体加入循环后依然成立：</p>
+  <ul>
+    <li><b>同一套策略引擎。</b>点击、输入、滚动、调用智能体——每一种能力都经过同一套 dry-run / review / auto 策略、次数与频率限制、循环保护和审批。</li>
+    <li><b>同一条审计链。</b>步骤、输入、结果和原始事件都记在本地 journal，并聚合成可读步骤；replay 仍然只在渲染层回放，永不执行动作。</li>
+    <li><b>同一份上下文预算。</b>循环只保留最新一帧和压缩后的历史，不会把整个桌面或整个代码仓库塞进模型提示词。</li>
+    <li><b>默认本地优先。</b>本地模型端点和受管理的本地 <code>whisper.cpp</code> 仍是一等路径，云端端点继续是可选的显式配置。</li>
+    <li><b>没有新模式，没有新界面。</b>Dive Bar、Console、Overlay 和 Confirm Pill 仍是交互入口；调用智能体只是同一次运行里的一个步骤，不是另一个助手页面。</li>
+  </ul>
+
+  <h2>为什么 harness 能做这件事</h2>
+  <p>Electron 只是壳，Go sidecar 才是 harness。agent loop、tools、policy、审批、上下文预算、journal、replay 和模型客户端都通过 JSON-RPC 2.0 / NDJSON stdio 暴露，所以 agent voice 是循环里自然长出的另一种能力，不需要围绕它重做整个应用。这就是「围绕模型包一个聊天窗口」和「交付一个能长出能力的运行时」的区别。</p>
+  <div class="hero-media" style="max-width:100%">
+    <img src="../../assets/harness/harness-architecture.png?v=20261216f" alt="Electron 是壳，Go sidecar 是 harness：agent loop、策略引擎、审批、工具、上下文预算、会话日志、回放、评估 harness、模型客户端、语音、桌面 bridge 与 JSON-RPC 接口" width="1600" height="1000" loading="lazy">
+  </div>
+  <p class="muted small">Electron 是可丢弃的 UI 壳，Go sidecar 是 harness——一个平台中立的 Go 运行时，藏在 JSON-RPC 2.0 / NDJSON stdio 后面。</p>
+
+  <div class="hero-media" style="max-width:100%">
+    <img src="../../assets/harness/harness-vs-assistant.png?v=20261216f" alt="Harness 与助手的区别：谁拥有循环、能看到什么、什么能拦住错误点击、谁在副作用前询问、上下文、审计、评估，以及其他应用能否驱动" width="1600" height="900" loading="lazy">
+  </div>
+  <p class="muted small">聊天框不是运行时。这些是 iCode Dive 的运行时边界。</p>
+
+  <h2>一个 harness，全部能力</h2>
+  <p>一个声音，一个任务，一个结果——跨越屏幕和代码库：</p>
+  <ul>
+    <li><b>语音优先的 computer use</b>——悬浮 Dive Bar、基于本地 <code>whisper.cpp</code> 的 push-to-talk、活动窗口捕获，以及 Windows、Linux X11/XWayland 和 macOS 上的点击、输入、滚动和拖拽。</li>
+    <li><b>Agent voice</b>——一个声音指挥 Claude Code、Codex、OpenCode、Pi：在同一个任务里叫来合适的 coding agent，沿用同一套 policy、审批、journal 和 replay。</li>
+    <li><b>默认安全</b>——dry-run / review / auto 策略、贴着目标的 Confirm Pill、dry-run 预览、replay、本地 JSONL journal，无账号、无遥测。</li>
+    <li><b>开放的 harness</b>——Go sidecar 通过 JSON-RPC 2.0 / NDJSON stdio 暴露，支持 OpenAI 兼容和 Anthropic 兼容端点，以及 Ollama、vLLM、LM Studio 等本地端点；Windows、Linux、macOS 三端 CI 测试。</li>
+  </ul>
+
+  <div class="cta">
+    <p>给你的声音一支团队。给仓库点个 Star，或下载最新版本。</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">在 GitHub 上 Star</a>
+  </div>
+
+  <h2>接下来读</h2>
+  <ul class="links">
+    <li><a href="../">iCode Dive 中文首页</a><br><span class="muted small">Windows、Linux、macOS 上语音优先的 computer use 与 coding agents。</span></li>
+    <li><a href="../../architecture/">Architecture</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
+    <li><a href="../../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">长文：助手、包装器与 harness 的区别（英文）。</span></li>
+    <li><a href="../../agent-voice/" lang="en">English: Voice for your coding agents</a><br><span class="muted small">同一页面的英文版。</span></li>
+  </ul>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="./">Agent voice</a> · <a href="../../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../../architecture/">Architecture</a> · <a href="../../evaluation/">Evaluation</a> · <a href="../../blog/why-a-harness/">Why a harness</a> · <a href="../../what-leaves-your-computer/">Privacy</a></nav>
+  <div class="wrap">
+    <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

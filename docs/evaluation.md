@@ -62,6 +62,10 @@ For every run, publish at least:
 Raw data should ship as the run `journal.jsonl` + `run.json` (and frame files when
 needed) alongside the summarized report.
 
+Agent voice runs through the same journaled loop: calls to Claude Code, Codex,
+OpenCode or Pi become steps with inputs, results, timings and raw events, so they
+can be inspected and replayed alongside desktop actions.
+
 ## Current status (as of 16 Dec 2026)
 
 - Sidecar Go test suite: `cd sidecar && go test ./...` passes; 167 `Test*` functions
@@ -106,5 +110,6 @@ active-window frames on the machine. See the README for model and voice setup.
 ## Related
 
 - [Architecture](architecture.md)
+- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/)
 - [Protocol](protocol.md)
 - [README · Desktop bridge and evaluation](../README.md#desktop-bridge-and-evaluation)

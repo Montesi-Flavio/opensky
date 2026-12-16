@@ -94,11 +94,19 @@ apply.
 - No raw model provider credentials in RPC responses. API keys stay in OS secure
   storage / the process environment handed to the sidecar at launch.
 - No arbitrary shell tool in the MVP tool set. Tools are observation, coordinate
-  input, app/URL launch, wait/mark, and done/fail.
+  input, app/URL launch, wait/mark, coding-agent calls, and done/fail.
+
+## Agent voice
+
+Agent voice runs inside the same task loop: a call to Claude Code, Codex, OpenCode
+or Pi is a tool step recorded in the same run journal, gated by the same policy
+and approval flow, and replayed in the same renderer-only history. See
+[Agent voice](https://icodehq.github.io/icode-dive/agent-voice/).
 
 ## Related
 
 - [Architecture](architecture.md)
+- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/)
 - [README · Model configuration](../README.md#model-configuration)
 - [README · Voice configuration](../README.md#voice-configuration)
 - [SECURITY.md](../SECURITY.md)
