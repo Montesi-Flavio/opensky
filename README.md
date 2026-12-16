@@ -1,7 +1,6 @@
-<h1 align="center">
-  <img src="assets/logo/opensky-icon.png" alt="iCode Dive" width="64" valign="middle" />
-  iCode Dive
-</h1>
+<p align="center">
+  <img src="assets/branding/banner.png" alt="iCode Dive — open-source, local-first computer-use runtime, an open alternative to OpenAI Skydive" width="100%" />
+</p>
 
 <p align="center">
   <strong>Open-source alternative to OpenAI Skydive: local-first, cross-platform computer-use runtime (early development).</strong>
