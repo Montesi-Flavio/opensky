@@ -39,9 +39,7 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: sidecar/go.mod
-          # No third-party Go modules yet (no go.sum), so module caching has
-          # nothing to restore.
-          cache: false
+          cache: true
       - name: Module tidiness
         run: go mod tidy -diff
       - name: Format check
@@ -299,6 +297,118 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  package-linux:
+    name: Linux package (AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: true
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential xvfb unzip libgtk-3-0 libnss3 libasound2 libgbm1 libxss1
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v6
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-linux-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        run: node sidecar/scripts/fetch-whisper.mjs --platform linux-x64 --model base
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package AppImage
+        working-directory: desktop
+        run: xvfb-run -a npm run package -- --platform linux --arch x64
+      - name: Verify packaged outputs
+        working-directory: desktop
+        run: |
+          test -s release/linux-unpacked/icode-dive
+          test -s release/linux-unpacked/resources/sidecar/icode-dive-sidecar
+          test -s release/linux-unpacked/resources/whisper/manifest.json
+          test -s release/linux-unpacked/resources/whisper/linux-x64/whisper-server
+          test -s release/linux-unpacked/resources/whisper/models/ggml-base-q5_1.bin
+          test -s release/smoke-bar-linux-x64.png
+          test "$(find release -maxdepth 1 -name '*.AppImage' | wc -l)" -gt 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-installer
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/smoke-bar-linux-*.png
+          if-no-files-found: error
+          retention-days: 14
+
+  package-macos:
+    name: macOS package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            whisper: darwin-x64
+          - runner: macos-15
+            arch: arm64
+            whisper: darwin-arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: true
+      - name: Ensure cmake
+        run: command -v cmake >/dev/null || brew install cmake
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v6
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-${{ matrix.whisper }}-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        run: node sidecar/scripts/fetch-whisper.mjs --platform ${{ matrix.whisper }} --model base
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package DMG
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package -- --platform mac --arch ${{ matrix.arch }}
+      - name: Verify packaged outputs
+        working-directory: desktop
+        run: |
+          test -n "$(find release -type d -name 'iCode Dive.app' | head -1)"
+          test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
+          test "$(find release -maxdepth 1 -name '*.dmg' | wc -l)" -gt 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.arch }}-installer
+          path: |
+            desktop/release/*.dmg
+            desktop/release/smoke-bar-mac-*.png
+          if-no-files-found: error
+          retention-days: 14
+
   ci-gate:
     name: CI gate
     if: always()
@@ -309,6 +419,8 @@ jobs:
       - desktop
       - desktop-windows
       - package-windows
+      - package-linux
+      - package-macos
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -321,6 +433,8 @@ jobs:
             "${{ needs.desktop.result }}"
             "${{ needs.desktop-windows.result }}"
             "${{ needs.package-windows.result }}"
+            "${{ needs.package-linux.result }}"
+            "${{ needs.package-macos.result }}"
           )
           for result in "${results[@]}"; do
             if [ "$result" != "success" ]; then

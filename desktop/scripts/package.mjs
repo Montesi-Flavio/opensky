@@ -31,11 +31,19 @@ const arch = archArg === 'amd64' ? 'x64' : archArg;
 const skipBuild = flag('--skip-build');
 const skipSmoke = flag('--skip-smoke');
 
-if (platform !== 'win' || arch !== 'x64') {
-  throw new Error(
-    `Phase 3C-3 currently packages Windows x64 only (requested: platform=${platform}, arch=${arch})`,
-  );
+const runtimePlatform = { win: 'win32', mac: 'darwin', linux: 'linux' }[platform];
+if (!runtimePlatform || !['x64', 'arm64'].includes(arch)) {
+  throw new Error(`unsupported package target: platform=${platformArg}, arch=${archArg}`);
 }
+if (platform !== { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platform]) {
+  throw new Error(`packaging must run on the target OS (host=${process.platform}, requested=${runtimePlatform})`);
+}
+if (arch !== process.arch) {
+  throw new Error(`packaging must run with a native ${arch} toolchain (host=${process.arch}, requested=${arch})`);
+}
+const sidecarName = platform === 'win' ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
+const whisperKey = `${runtimePlatform}-${arch}`;
+const smokeScreenshotName = platform === 'win' ? 'smoke-bar.png' : `smoke-bar-${platform}-${arch}.png`;
 
 function fail(message) {
   throw new Error(message);
@@ -87,23 +95,23 @@ function copyFiltered(source, destination) {
 }
 
 function prepareStage() {
-  const sidecarExe = path.join(sidecarDir, 'bin', 'icode-dive-sidecar.exe');
+  const sidecarBinary = path.join(sidecarDir, 'bin', sidecarName);
   requireFile(
-    sidecarExe,
+    sidecarBinary,
     'Run "npm run build:sidecar" (or omit --skip-build) before packaging.',
   );
 
   const manifestPath = path.join(whisperDir, 'manifest.json');
   requireFile(
     manifestPath,
-    'Run "node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base" before packaging.',
+    `Run "node sidecar/scripts/fetch-whisper.mjs --platform ${whisperKey} --model base" before packaging.`,
   );
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const binaryEntry = manifest?.binaries?.['win32-x64']?.path;
+  const binaryEntry = manifest?.binaries?.[whisperKey]?.path;
   const modelName = manifest?.defaultModel ?? 'base';
   const modelEntry = manifest?.models?.[modelName]?.path;
   if (!binaryEntry || !modelEntry) {
-    fail('whisper manifest is missing win32-x64 binary or default model paths');
+    fail(`whisper manifest is missing ${whisperKey} binary or default model paths`);
   }
   requireFile(path.join(whisperDir, binaryEntry));
   requireFile(path.join(whisperDir, modelEntry));
@@ -119,45 +127,106 @@ function prepareStage() {
 
   fs.rmSync(buildDir, { recursive: true, force: true });
   fs.mkdirSync(path.join(stageDir, 'sidecar'), { recursive: true });
-  fs.copyFileSync(sidecarExe, path.join(stageDir, 'sidecar', 'icode-dive-sidecar.exe'));
+  const stagedSidecar = path.join(stageDir, 'sidecar', sidecarName);
+  fs.copyFileSync(sidecarBinary, stagedSidecar);
+  if (platform !== 'win') {
+    fs.chmodSync(stagedSidecar, 0o755);
+  }
   copyFiltered(whisperDir, path.join(stageDir, 'whisper'));
+  if (platform !== 'win' && binaryEntry) {
+    fs.chmodSync(path.join(stageDir, 'whisper', binaryEntry), 0o755);
+  }
   fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
   fs.copyFileSync(noticesPath, path.join(stageDir, 'THIRD_PARTY_NOTICES.md'));
   fs.copyFileSync(iconSource, path.join(stageDir, 'icon.png'));
   fs.copyFileSync(iconSource, path.join(buildDir, 'icon.png'));
 }
 
+function findDirRecursive(root, predicate) {
+  const entries = fs.readdirSync(root, { withFileTypes: true });
+  for (const entry of entries) {
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (predicate(full, entry.name)) return full;
+      const found = findDirRecursive(full, predicate);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
 function verifyOutput() {
-  const unpackedDir = path.join(releaseDir, 'win-unpacked');
+  let unpackedDir;
+  let appExecutable;
+  let resourcesDir;
+  let installers;
+  if (platform === 'win') {
+    unpackedDir = path.join(releaseDir, 'win-unpacked');
+    appExecutable = path.join(unpackedDir, 'iCode Dive.exe');
+    resourcesDir = path.join(unpackedDir, 'resources');
+    installers = fs
+      .readdirSync(releaseDir)
+      .filter((name) => name.toLowerCase().endsWith('.exe') && name.toLowerCase().includes('setup'));
+    if (installers.length === 0) {
+      fail('electron-builder did not produce an NSIS setup executable');
+    }
+  } else if (platform === 'linux') {
+    unpackedDir = path.join(releaseDir, 'linux-unpacked');
+    appExecutable = path.join(unpackedDir, 'icode-dive');
+    resourcesDir = path.join(unpackedDir, 'resources');
+    installers = fs
+      .readdirSync(releaseDir)
+      .filter((name) => name.toLowerCase().endsWith('.appimage'));
+    if (installers.length === 0) {
+      fail('electron-builder did not produce a Linux AppImage');
+    }
+  } else {
+    const appBundle = findDirRecursive(releaseDir, (_full, name) => name === 'iCode Dive.app');
+    if (!appBundle) {
+      fail('electron-builder did not produce iCode Dive.app');
+    }
+    unpackedDir = path.dirname(appBundle);
+    appExecutable = path.join(appBundle, 'Contents', 'MacOS', 'iCode Dive');
+    resourcesDir = path.join(appBundle, 'Contents', 'Resources');
+    installers = fs
+      .readdirSync(releaseDir)
+      .filter((name) => name.toLowerCase().endsWith('.dmg'));
+    if (installers.length === 0) {
+      fail('electron-builder did not produce a macOS DMG');
+    }
+  }
   const required = [
-    path.join(unpackedDir, 'iCode Dive.exe'),
-    path.join(unpackedDir, 'resources', 'sidecar', 'icode-dive-sidecar.exe'),
-    path.join(unpackedDir, 'resources', 'whisper', 'manifest.json'),
-    path.join(unpackedDir, 'resources', 'whisper', 'win32-x64', 'whisper-server.exe'),
-    path.join(unpackedDir, 'resources', 'whisper', 'models', 'ggml-base-q5_1.bin'),
-    path.join(unpackedDir, 'resources', 'LICENSE'),
-    path.join(unpackedDir, 'resources', 'THIRD_PARTY_NOTICES.md'),
-    path.join(unpackedDir, 'resources', 'icon.png'),
+    appExecutable,
+    path.join(resourcesDir, 'sidecar', sidecarName),
+    path.join(resourcesDir, 'whisper', 'manifest.json'),
+    path.join(resourcesDir, 'LICENSE'),
+    path.join(resourcesDir, 'THIRD_PARTY_NOTICES.md'),
+    path.join(resourcesDir, 'icon.png'),
   ];
   for (const filePath of required) {
     requireFile(filePath);
   }
-  const installers = fs
-    .readdirSync(releaseDir)
-    .filter((name) => name.toLowerCase().endsWith('.exe') && name.toLowerCase().includes('setup'));
-  if (installers.length === 0) {
-    fail('electron-builder did not produce an NSIS setup executable');
+  const manifest = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'whisper', 'manifest.json'), 'utf8'));
+  const binaryEntry = manifest?.binaries?.[whisperKey]?.path;
+  const modelName = manifest?.defaultModel ?? 'base';
+  const modelEntry = manifest?.models?.[modelName]?.path;
+  if (!binaryEntry || !modelEntry) {
+    fail(`packaged whisper manifest is missing ${whisperKey} binary or model`);
   }
+  requireFile(path.join(resourcesDir, 'whisper', binaryEntry));
+  requireFile(path.join(resourcesDir, 'whisper', modelEntry));
   for (const installer of installers) {
     requireFile(path.join(releaseDir, installer));
   }
-  return { unpackedDir, installers: installers.sort() };
+  return { unpackedDir, appExecutable, installers: installers.sort() };
 }
 
-function runSmoke(unpackedDir) {
-  const smokeExe = path.join(unpackedDir, 'iCode Dive.exe');
-  const smokeProfile = path.join(releaseDir, 'smoke-profile');
-  const smokeScreenshot = path.join(releaseDir, 'smoke-bar.png');
+function runSmoke(appExecutable) {
+  if (platform === 'linux' && !process.env.DISPLAY) {
+    fail('packaged smoke on Linux needs a display; run under xvfb-run or pass --skip-smoke');
+  }
+  const smokeProfile = path.join(releaseDir, `smoke-profile-${platform}-${arch}`);
+  const smokeScreenshot = path.join(releaseDir, smokeScreenshotName);
   fs.rmSync(smokeProfile, { recursive: true, force: true });
   fs.rmSync(smokeScreenshot, { force: true });
   const env = { ...process.env };
@@ -169,10 +238,10 @@ function runSmoke(unpackedDir) {
   env.ICODE_DIVE_PTT = 'off';
   env.ICODE_DIVE_STT_PROVIDER = 'mock';
   const result = spawnSync(
-    smokeExe,
+    appExecutable,
     [`--user-data-dir=${smokeProfile}`, '--no-sandbox', '--disable-gpu'],
     {
-      cwd: unpackedDir,
+      cwd: path.dirname(appExecutable),
       env,
       stdio: 'inherit',
       timeout: 60_000,
@@ -201,18 +270,18 @@ requireFile(
   electronBuilder,
   'Install packaging dependencies with "npm install" before packaging.',
 );
-run(process.execPath, [
-  electronBuilder,
-  '--config',
-  'electron-builder.cjs',
-  '--win',
-  '--x64',
-  '--publish',
-  'never',
-]);
+const builderArgs = ['--config', 'electron-builder.cjs', '--publish', 'never'];
+if (platform === 'win') {
+  builderArgs.push('--win', '--x64');
+} else if (platform === 'linux') {
+  builderArgs.push('--linux', '--x64');
+} else {
+  builderArgs.push('--mac', `--${arch}`);
+}
+run(process.execPath, [electronBuilder, ...builderArgs]);
 
-const { unpackedDir, installers } = verifyOutput();
+const { appExecutable, installers } = verifyOutput();
 if (!skipSmoke) {
-  runSmoke(unpackedDir);
+  runSmoke(appExecutable);
 }
 console.log(`PACKAGE_OK installers=${installers.map((name) => path.join(releaseDir, name)).join(',')}`);
