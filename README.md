@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Status: Phase 3C pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
+  <img alt="Status: v0.1.0 pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@ iCode Dive is an open-source computer-use harness: a floating Dive Bar, an on-de
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: Phase 3C (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. Build from source today.
+**Status: v0.1.0 (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. Build from source today.
 
 ## Why iCode Dive?
 

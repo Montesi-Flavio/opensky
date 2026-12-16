@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	Version                 = "0.1.0-phase3c"
+	Version                 = "0.1.0"
 	Mode                    = "mock"
 	ModeOpenAICompatible    = "openai-compatible"
 	ModeAnthropicCompatible = "anthropic-compatible"

@@ -797,8 +797,8 @@ export default function SettingsView({
                   <span>Electron + React</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Phase</span>
-                  <span>Phase 3C · UI-3</span>
+                  <span className="task-meta-label">Release</span>
+                  <span>v0.1.0</span>
                 </div>
                 <div>
                   <span className="task-meta-label">Repository</span>
