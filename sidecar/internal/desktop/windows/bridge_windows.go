@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,6 +21,8 @@ import (
 
 const (
 	dwmwaExtendedFrameBounds = 9
+	dwmwaCloaked             = 14
+	gwHwndNext               = 2
 	srcCopy                  = 0x00CC0020
 	processQueryLimitedInfo  = 0x1000
 	defaultWaitTimeoutMs     = 3000
@@ -33,6 +36,9 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procGetTopWindow               = user32.NewProc("GetTopWindow")
+	procGetWindow                  = user32.NewProc("GetWindow")
+	procGetClassNameW              = user32.NewProc("GetClassNameW")
 	procSetForegroundWindow        = user32.NewProc("SetForegroundWindow")
 	procBringWindowToTop           = user32.NewProc("BringWindowToTop")
 	procShowWindow                 = user32.NewProc("ShowWindow")
@@ -121,24 +127,107 @@ func setProcessDPIAware() (bool, error) {
 }
 
 func (b *Bridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
-	if err := ctx.Err(); err != nil {
-		return desktop.WindowInfo{}, err
-	}
-	hwnd, _, _ := procGetForegroundWindow.Call()
-	if hwnd == 0 {
-		return desktop.WindowInfo{}, errors.New("desktop: no active window")
-	}
-	return windowInfoFromHandle(hwnd)
+	_, info, err := b.activeWindow(ctx)
+	return info, err
 }
 
-func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
+// activeWindow returns the foreground window, or recovers to the topmost
+// visible application window when the foreground handle is hidden, invalid or
+// otherwise unusable. A hidden foreground can remain after focus hand-off
+// between the Dive Bar, a minimized window and the target application.
+func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return 0, desktop.WindowInfo{}, err
 	}
-	hwnd, err := parseWindowID(windowID)
-	if err != nil {
-		return err
+	ownPID := uint32(os.Getppid())
+	foreground, _, _ := procGetForegroundWindow.Call()
+	var foregroundErr error
+	if foreground != 0 {
+		info, err := windowInfoFromHandle(foreground)
+		if err == nil && !isWindowCloaked(foreground) && !isShellWindowClass(windowClassName(foreground)) &&
+			(ownPID == 0 || info.ProcessID != ownPID) {
+			return foreground, info, nil
+		}
+		if err != nil {
+			foregroundErr = err
+		} else {
+			foregroundErr = errors.New("desktop: foreground window is not a usable application window")
+		}
 	}
+	if fallback, info, ok := findFallbackWindow(ownPID); ok {
+		if err := focusWindowHandle(fallback); err != nil {
+			return 0, desktop.WindowInfo{}, err
+		}
+		return fallback, info, nil
+	}
+	if foregroundErr != nil {
+		return 0, desktop.WindowInfo{}, foregroundErr
+	}
+	return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
+}
+
+func isShellWindowClass(className string) bool {
+	switch strings.ToLower(strings.TrimSpace(className)) {
+	case "shell_traywnd", "shell_secondarytraywnd", "progman", "workerw",
+		"tasklistthumbnailwnd", "foregroundstaging", "multitaskingviewframe",
+		"xamlexplorerhostislandwindow":
+		return true
+	default:
+		return false
+	}
+}
+
+func windowClassName(hwnd uintptr) string {
+	buf := make([]uint16, 256)
+	copied, _, _ := procGetClassNameW.Call(
+		hwnd,
+		uintptr(unsafe.Pointer(&buf[0])),
+		uintptr(len(buf)),
+	)
+	if copied == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf[:int(copied)])
+}
+
+func isWindowCloaked(hwnd uintptr) bool {
+	var cloaked uint32
+	result, _, _ := procDwmGetWindowAttribute.Call(
+		hwnd,
+		uintptr(dwmwaCloaked),
+		uintptr(unsafe.Pointer(&cloaked)),
+		uintptr(unsafe.Sizeof(cloaked)),
+	)
+	return result == 0 && cloaked != 0
+}
+
+func usableFallbackWindow(hwnd uintptr, ownPID uint32) (desktop.WindowInfo, bool) {
+	info, err := windowInfoFromHandle(hwnd)
+	if err != nil || isWindowCloaked(hwnd) || isShellWindowClass(windowClassName(hwnd)) {
+		return desktop.WindowInfo{}, false
+	}
+	if ownPID != 0 && info.ProcessID == ownPID {
+		return desktop.WindowInfo{}, false
+	}
+	if strings.TrimSpace(info.Title) == "" || info.Rect.Width < 160 || info.Rect.Height < 90 {
+		return desktop.WindowInfo{}, false
+	}
+	return info, true
+}
+
+func findFallbackWindow(ownPID uint32) (uintptr, desktop.WindowInfo, bool) {
+	hwnd, _, _ := procGetTopWindow.Call(0)
+	for hwnd != 0 {
+		next, _, _ := procGetWindow.Call(hwnd, gwHwndNext)
+		if info, ok := usableFallbackWindow(hwnd, ownPID); ok {
+			return hwnd, info, true
+		}
+		hwnd = next
+	}
+	return 0, desktop.WindowInfo{}, false
+}
+
+func focusWindowHandle(hwnd uintptr) error {
 	if visible, _, _ := procIsWindowVisible.Call(hwnd); visible == 0 {
 		return errors.New("desktop: target window is not visible")
 	}
@@ -172,29 +261,40 @@ func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
 	return nil
 }
 
+func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	hwnd, err := parseWindowID(windowID)
+	if err != nil {
+		return err
+	}
+	return focusWindowHandle(hwnd)
+}
+
 func (b *Bridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
 	if err := ctx.Err(); err != nil {
 		return desktop.CaptureResult{}, err
 	}
 
-	var hwnd uintptr
+	var info desktop.WindowInfo
 	if strings.TrimSpace(req.WindowID) != "" {
-		parsed, err := parseWindowID(req.WindowID)
+		hwnd, err := parseWindowID(req.WindowID)
 		if err != nil {
 			return desktop.CaptureResult{}, err
 		}
-		hwnd = parsed
+		info, err = windowInfoFromHandle(hwnd)
+		if err != nil {
+			return desktop.CaptureResult{}, err
+		}
 	} else {
-		hwnd, _, _ = procGetForegroundWindow.Call()
-		if hwnd == 0 {
-			return desktop.CaptureResult{}, errors.New("desktop: no active window")
+		var err error
+		_, info, err = b.activeWindow(ctx)
+		if err != nil {
+			return desktop.CaptureResult{}, err
 		}
 	}
 
-	info, err := windowInfoFromHandle(hwnd)
-	if err != nil {
-		return desktop.CaptureResult{}, err
-	}
 	img, err := captureWindowRect(info.Rect)
 	if err != nil {
 		return desktop.CaptureResult{}, err
