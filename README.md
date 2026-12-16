@@ -141,7 +141,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <sub>The Dive Bar stays out of the way for typing or push-to-talk, then reports progress, approvals and results.</sub>
+  <sub>The Dive Bar stays out of the way for typing or the microphone, then reports live state, approvals and results.</sub>
 </p>
 
 ## Features
@@ -174,10 +174,10 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 ### Agent voice
 
 - **One loop, every capability** — Dive routes work inside the same harness loop: click, type, or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi. No new mode, no new interface.
-- **Same guardrails** — agent calls run through the same policy engine, approvals, action and rate limits, context budget, local journal and renderer-only replay as desktop actions.
+- **Same guardrails** — agent calls run through the same policy engine, approvals, action and rate limits, local journal and renderer-only replay as desktop actions.
 - **More to come** — more coding agents will join the same loop.
 
-### Desktop bridge and evaluation
+### Desktop bridge and history
 
 - **Native desktop bridge** — active-window capture, window bounds, Per-Monitor DPI coordinate mapping, mouse / keyboard / scroll / drag input, and URL/app launching. Actions target the observed active window; an active-window mismatch is rejected rather than clicking the wrong app.
 - **Session history** — every realtime session writes `run.json`, `journal.jsonl` and optional frames under the local data directory; Console replay never executes tools.
@@ -212,11 +212,11 @@ iCode Dive has no hosted account service, no analytics SDK and no telemetry endp
 Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 
 <p align="center">
-  <img src="assets/branding/harness-architecture.png" alt="Electron is the shell. The Go sidecar is the harness: agent loop, policy engine, approvals, tools, context budget, session journal, replay, evaluation harness, model clients, voice, desktop bridge and JSON-RPC machine interface." width="100%" />
+  <img src="assets/branding/harness-architecture.png" alt="Electron is the shell. The Go sidecar is the harness: realtime session loop, policy engine, approvals, tools, run journal, replay, realtime adapters, desktop bridge and JSON-RPC machine interface." width="100%" />
 </p>
 
 ```text
-       Text or push-to-talk voice
+       Dive Bar: text or microphone audio
                   │
                   ▼
 ┌──────────────────────────────────────────────┐
@@ -228,10 +228,9 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
                    ▼
 ┌──────────────────────────────────────────────┐
 │ Go sidecar                                   │
-│  harness loop     plan → tool call → policy  │
-│                   → execute → observe        │
-│  context budget   thumbnails, latest frame,  │
-│                   compaction summaries        │
+│  realtime session audio + optional frames    │
+│                   → model → tool call →      │
+│                   policy → execute → observe │
 │  realtime         Qwen-Omni-Realtime,        │
 │                   Gemini Live, mock provider │
 │  tools            observe, observe_region,   │
@@ -400,14 +399,14 @@ Internal test and packaging switches (not user configuration; model protocol, en
 ## Roadmap
 
 - **UI-4.3 interaction polish** — user-takeover pause when you start using mouse or keyboard, multi-display layout for Pill/Overlay/Bar, and Reduce Motion / accessibility improvements.
-- **Signed release and updates** — CHANGELOG, signed Windows installer, update metadata and public GitHub Release.
-- **Real-model evaluation** — reproducible DeepSeek-Flash and local vision-model runs against the fixture tasks, plus a published benchmark protocol.
+- **Signed release and updates** — signed Windows installer, update metadata and public release notes.
+- **Realtime provider coverage** — more realtime model adapters and reproducible benchmarks across Qwen-Omni-Realtime and Gemini Live.
 
 ## Known limitations
 
-- One active task at a time; no concurrent task queue.
-- Screenshot-per-step loop rather than live video/audio streaming, so latency depends on the model and endpoint.
-- No published OSWorld 2.1 score yet; the checked-in evaluation fixture is a 10-task smoke/eval set.
+- One active realtime session at a time; no concurrent session queue.
+- Realtime providers are cloud WebSocket APIs, so live sessions need network access and provider credentials; the mock provider covers offline development and tests.
+- No published OSWorld score yet.
 - Settings schema, run storage format and UI may still change; unsigned builds warn on first launch.
 
 ## iCode Dive compared
@@ -421,20 +420,20 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 | Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
 | Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
 | Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
-| Models | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Models | Realtime Qwen-Omni-Realtime and Gemini Live (+ offline mock); no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
 | Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Agent voice | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026) |
 | Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client | — | MCP server (stdio + local HTTP) | Not found in app code (15 Dec 2026) |
 
-Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
+Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Realtime models](docs/realtime-models.md) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
 
 ## Documentation
 
 - [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.
 - [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.
-- [Evaluation protocol](docs/evaluation.md) — 10 fixed tasks, metrics, raw artifacts and reproduction commands.
+- [Realtime design](docs/realtime-design.md) and [realtime models](docs/realtime-models.md) — session architecture, provider setup and model options.
 - [Security policy](SECURITY.md) — reporting and security model.
 - [Contributing](CONTRIBUTING.md) — development setup, PR gates and areas that need help.
 - Website: [https://icodehq.github.io/icode-dive/](https://icodehq.github.io/icode-dive/)

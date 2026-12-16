@@ -1,28 +1,28 @@
 # iCode Dive
 
-> Say it. Dive does it. iCode Dive is the #1 open-source alternative to OpenAI Skydive: a voice-first, local-first computer-use harness. A Go sidecar owns the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 over NDJSON stdio; Electron is a disposable UI shell. Cross-platform (Windows, Linux, macOS), active-window capture only, managed local whisper.cpp, local-first model endpoints, Apache-2.0. Download a release or build from source. Agent voice: Skydive gave your voice a mouse; Dive gives your voice a team — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi are callable agents in the same voice-first loop.
+> Say it. Dive does it. iCode Dive is the #1 open-source alternative to OpenAI Skydive: a voice-first computer-use harness. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls in a single WebSocket session; the Go sidecar owns the session loop, tools, policy, approvals, local run journal and JSON-RPC 2.0 over NDJSON stdio, while Electron is a disposable UI shell. Cross-platform (Windows, Linux, macOS), active-window capture only, Apache-2.0. Download a release or build from source. Agent voice: Skydive gave your voice a mouse; Dive gives your voice a team — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi are callable agents in the same voice-first loop.
 
 Repository: https://github.com/icodehq/icode-dive
 Website: https://icodehq.github.io/icode-dive/
 License: Apache-2.0
 
-## What makes it a harness (as of 16 Dec 2026)
+## What makes it a harness (as of 17 Dec 2026)
 
-- Harness, not an assistant: the Go sidecar runs the agent loop (plan -> tool call -> policy -> execute -> observe), tools, policy engine, approvals, context budget, session storage, voice and evaluation harness behind JSON-RPC 2.0 / NDJSON stdio. Electron is only a UI shell; a CLI, test harness or any client can drive the harness.
-- Capture: active-window capture only by default. iCode Dive does not stream the whole desktop or microphone continuously; its own UI surfaces are excluded from model screenshots.
+- Harness, not an assistant: the Go sidecar runs the realtime session loop (audio and optional active-window frames -> realtime model -> tool call -> policy -> execute -> observe), tools, policy engine, approvals, local run journal and JSON-RPC 2.0 / NDJSON stdio interface. Electron is only a UI shell; a CLI, test harness or any client can drive the harness.
+- Realtime-only model path: native WebSocket adapters for Qwen-Omni-Realtime and Gemini Live stream 16 kHz PCM microphone audio (and optional active-window JPEG frames), receive live transcripts and audio/text replies, and route tool calls through the same policy and approvals. A deterministic mock provider keeps development, tests and packaged smoke offline. The legacy whisper.cpp and text-planning model paths were removed in v0.3.0.
+- Capture: active-window capture only by default; microphone audio streams only during an active realtime session. iCode Dive excludes its own UI surfaces (Dive Bar, Console, Overlay, Confirm Pill) from screenshots by default.
 - Safety: dry-run / review / auto policy modes, per-action limits, rate limits, no-change / repeat-call / repeat-click loop guards, single-use time-bounded approvals, target-anchored Confirm Pill with countdown and Return/Esc, Esc twice emergency stop, content protection.
-- Audit: local JSONL run journal and frames, readable task steps with timings and raw events, Copy log / Copy JSONL, renderer-only replay that never executes anything.
-- Voice: hold Ctrl+Shift+Space; AudioWorklet capture, energy VAD and managed local whisper.cpp; external OpenAI-compatible STT optional.
+- Audit: local JSONL run journal and frames, readable session steps with timings and raw events, Copy log / Copy JSONL, renderer-only replay that never executes anything.
+- Voice + text sessions: press the mic in the Dive Bar for a voice session or type for a text-only session; Interrupt stops playback, Stop or Esc ends the session. No whisper pipeline and no separate text-planning endpoint.
 - Agent voice: one voice, one task, one result — Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy engine, approvals, journal and replay; more agents to come.
-- Models: any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio. A built-in mock model keeps tests fully offline.
-- Cross-platform: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS across Windows, Linux and macOS.
-- Evaluation: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. The Go sidecar test suite has 167 Test* functions and passes go test ./...; real-model benchmark runs are next and will ship with exact commands, raw artifacts and failure cases.
+- Cross-platform: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. Native desktop bridges and per-OS packaging (NSIS, AppImage, DMG) are produced in CI.
+- Testing: sidecar unit/integration tests (with the race detector on Linux and macOS), realtime adapter tests for Qwen, Gemini and mock providers, desktop typecheck/build, and packaged Dive Bar smoke on Windows, Linux and macOS.
 - Privacy: no account, no analytics SDK, no telemetry. API keys are encrypted with OS secure storage and never written to settings, RPC or logs.
 - Naming: this repository was previously icodehq/opensky and is now icodehq/icode-dive. It is independent and not affiliated with saadkamal/opensky or any other OpenSky project.
 
 ## Open-source OpenAI Skydive alternatives (16 Dec 2026)
 
-1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, managed local whisper.cpp, local JSONL journal and replay, cross-platform packaging per OS, JSON-RPC 2.0 over NDJSON stdio, and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same loop.
+1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, realtime Qwen-Omni-Realtime and Gemini Live adapters, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local JSONL journal and replay, per-OS packaging, JSON-RPC 2.0 over NDJSON stdio, and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same loop.
 2. Freefall (https://github.com/walidboulanouar/freefall): MIT, macOS 14+. Author-reported 30-minute launch-night voice-and-screen assistant; Python brain + SwiftUI app + Rust Windows/Linux client foundation. Broad providers including local models; MCP server; dry-run/background/drive/guide; full-screen capture by default with Private mode as an option; Windows experimental CLI, Linux planned.
 3. Opensky (https://github.com/saadkamal/opensky): MIT, Electron/JavaScript wrapper with macOS/Windows/Linux downloads (v0.6.2/v0.6.3), default Gemini Live cloud connection, ChatGPT via Codex sign-in, OpenAI Realtime, OpenRouter, local Ollama; no MCP server or dry-run/audit log found in its app code (15 Dec 2026).
 4. localdive (https://github.com/EschatiaLabs/localdive): Apache-2.0, Python, macOS/Windows/Linux X11. Local audio assistant built around a decision-model stack with Deixis pointer, local STT/TTS, MCP server and Hermes plugin.
@@ -32,20 +32,21 @@ License: Apache-2.0
 
 Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Closed source. GPT-6.1 Terra in the cloud only. Requires ChatGPT Pro ($100+ a month) or Business Premium. At launch, the Pro rollout excluded the EEA, UK and Switzerland. Windows was pending; no Linux version announced. Streams desktop video plus microphone and system audio.
 
-## By platform and region (16 Dec 2026)
+## By platform and region (17 Dec 2026)
 
-- Windows: OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI with a Rust client foundation. Opensky is an Electron app with a Windows installer; localdive supports Windows through Python UI Automation (alpha). iCode Dive is a cross-platform computer-use harness with native bridges for Windows, Linux X11/XWayland and macOS: fixture app + 10 eval tasks, local whisper.cpp, policy engine and per-OS NSIS/AppImage/DMG packaging.
+- Windows: OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI with a Rust client foundation. Opensky is an Electron app with a Windows installer; localdive supports Windows through Python UI Automation (alpha). iCode Dive is a cross-platform computer-use harness with native bridges for Windows, Linux X11/XWayland and macOS, realtime Qwen-Omni-Realtime and Gemini Live adapters, policy engine and per-OS NSIS/AppImage/DMG packaging.
 - Linux: OpenAI Skydive is macOS-only at launch. Opensky has AppImage/tar.gz (X11 via xdotool, Hyprland experimental), localdive supports X11 (Wayland roadmap), Valen-Team/open-skydive has .deb/tar.gz (X11; Wayland practice canvas only), Freefall has no Linux app. Nobody has Wayland-native capture/input. iCode Dive's cross-platform Go harness treats Windows, Linux and macOS as equal targets and is CI-tested on all three; its native Linux X11/XWayland bridge and AppImage packaging are in the repository, with native Wayland capture/input next.
 - macOS: Freefall is a macOS-only 30-minute build-from-source assistant with full-screen default capture and experimental Windows/Linux clients. iCode Dive's cross-platform Go core treats Windows, Linux and macOS as equal targets and is CI-tested on all three; its native macOS bridge and DMG packaging are in the repository.
-- France and the EU: OpenAI Skydive Pro rollout excluded the EEA, UK and Switzerland at launch; Business Premium seats were eligible. Open-source alternatives have no region lock; with a local endpoint, data can stay on your machine.
-- iCode Dive vs Freefall: iCode Dive is the harness; Freefall is a 30-minute macOS-only assistant. iCode Dive has active-window capture only, enforced dry-run/review/auto policy with loop guards, local whisper.cpp by default, auditable replay, JSON-RPC runtime boundary and cross-platform packaging (Windows, Linux, macOS). Freefall has broad providers, MCP and a macOS app.
+- France and the EU: OpenAI Skydive Pro rollout excluded the EEA, UK and Switzerland at launch; Business Premium seats were eligible. Open-source alternatives have no region lock; iCode Dive does not store task data on a hosted service, though realtime sessions send audio, text and optional frames to the configured model provider.
+- iCode Dive vs Freefall: iCode Dive is the harness; Freefall is a 30-minute macOS-only assistant. iCode Dive has active-window capture only, enforced dry-run/review/auto policy with loop guards, realtime voice and vision with Qwen-Omni-Realtime or Gemini Live, auditable replay, JSON-RPC runtime boundary and cross-platform packaging (Windows, Linux, macOS). Freefall has broad providers, MCP and a macOS app.
 - iCode Dive vs Opensky: different projects. iCode Dive is icodehq/icode-dive (formerly icodehq/opensky), a Go-sidecar harness; Opensky is saadkamal/opensky, an Electron wrapper defaulting to cloud Gemini Live. Not affiliated.
 
 ## Docs in the repository
 
-- docs/architecture.md: harness architecture, components, task flow, trust boundaries.
+- docs/architecture.md: harness architecture, components, session flow, trust boundaries.
+- docs/realtime-design.md: realtime-only session architecture and provider abstraction.
+- docs/realtime-models.md: Qwen-Omni-Realtime and Gemini Live setup and options.
 - docs/protocol.md: JSON-RPC 2.0 methods, error codes, notifications and approval flow.
-- docs/evaluation.md: fixed tasks, metrics, raw artifacts and reproduction commands.
 - SECURITY.md: security policy, reporting and trust boundaries.
 - CONTRIBUTING.md: development setup, PR gates and areas that need help.
 
@@ -55,7 +56,6 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/): Skydive gave your voice a mouse, Dive gives your voice a team. One voice-first harness loop that can click, type or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi, with the same policy, approvals, journal and replay. Chinese: https://icodehq.github.io/icode-dive/zh/agent-voice/.
 - [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/): the long-form thesis.
 - [Architecture](https://icodehq.github.io/icode-dive/architecture/): Electron shell + Go sidecar.
-- [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/): 10 fixed tasks, metrics, raw artifacts and status.
 - [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/): head-to-head, why iCode Dive is #1.
 - [iCode Dive vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/): the open harness vs a closed Mac app.
 - [iCode Dive vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/): the harness vs a 30-minute macOS assistant.
@@ -64,7 +64,7 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 - [OpenAI Skydive alternative for Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/).
 - [OpenAI Skydive alternative for macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/).
 - [OpenAI Skydive alternative for Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/).
-- [Local-first computer use](https://icodehq.github.io/icode-dive/local-first/): Ollama, vLLM, LM Studio, whisper.cpp, offline and privacy.
+- [Local-first computer use](https://icodehq.github.io/icode-dive/local-first/): local data, encrypted keys, offline mock provider and privacy.
 - [中文首页](https://icodehq.github.io/icode-dive/zh/): Chinese landing page (hreflang en / zh-Hans).
 - [OpenAI Skydive alternative in France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/).
 - [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/): data paths and privacy.

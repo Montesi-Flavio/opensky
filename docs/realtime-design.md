@@ -1,8 +1,9 @@
 # Live / Realtime 模式设计
 
-Status: design draft (2026-12-16). Scope: how iCode Dive adds a provider-neutral Live
-mode for realtime / omni models while keeping the existing push-to-talk voice path
-unchanged.
+Status: implemented in v0.3.0 (2026-12-17). iCode Dive is realtime-only: the
+provider-neutral live session loop is the sole harness path; the legacy whisper.cpp
+and text-planning paths were removed. This page records the design and the
+implemented provider-neutral protocol.
 
 ## Goals
 
@@ -13,8 +14,8 @@ unchanged.
   action limits, journal/replay.
 - Capability-driven UI: frame rate, audio replies, tools and costs come from the
   provider profile, not hard-coded lists.
-- Local-first default: Live mode is opt-in; no key/offline falls back to the existing
-  local STT path.
+- Offline testing default: a deterministic mock provider keeps development, tests and
+  packaged smoke offline; real providers are selected in Onboarding and Settings.
 
 Non-goals (first version): WebRTC transport, provider-to-provider handoff,
 multi-session concurrency, automatic payment/subscription management.
@@ -23,8 +24,9 @@ multi-session concurrency, automatic payment/subscription management.
 
 - `sidecar/internal/rpc` — JSON-RPC 2.0 over NDJSON stdio. Note `maxLineBytes = 10 MiB`.
 - `desktop/src/renderer/public/worklets/pcm-worklet.js` — 16 kHz mono PCM16, 20 ms frames.
-- `desktop/src/renderer/voice/voiceController.ts` — microphone capture and IPC
-  streaming; extract a shared `MicCapture` from it instead of duplicating the worklet setup.
+- `desktop/src/renderer/live/liveController.ts` — microphone capture through the
+  shared AudioWorklet (`public/worklets/pcm-worklet.js`), WebAudio playback and
+  session-event handling for the Dive Bar.
 - `sidecar/internal/desktop.Bridge` — active-window metadata, capture, input,
   `WaitForChange`; the sidecar should own screen capture for Live mode.
 - `sidecar/internal/tools.Registry` — tool schemas and execution.
@@ -281,8 +283,8 @@ mode is explicitly added later.
 2. **P1 Qwen WS**: real adapter handshake/session.update/audio/text + state; no video/tools.
 3. **P2 frames + tools**: FrameScheduler + ToolBridge + policy/approval/journal; add
    Gemini as second adapter to prove the abstraction is not Qwen-shaped.
-4. **P3**: SeedRealtime (2 FPS, role=tool), OpenAI Realtime (24k resample, image items),
-   cost meter, fallback to local STT, optional local MiniCPM-o.
+4. **P3**: additional providers (SeedRealtime, OpenAI Realtime, local MiniCPM-o), cost
+   meter and provider-specific extensions.
 5. **Tests**: mock adapter contract tests; golden event fixtures from official docs;
    RPC integration tests; renderer LiveController tests; no real provider keys in CI.
 
