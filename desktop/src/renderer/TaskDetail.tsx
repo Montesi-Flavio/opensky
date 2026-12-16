@@ -336,24 +336,27 @@ export default function TaskDetail({
     return () => observer.disconnect();
   }, [replayActive, previewFrameUrl, previewFrame?.path, frameImageTick]);
 
+  // The effect below depends on the step id and count, not on progress.steps: that
+  // array is rebuilt whenever the parent renders, which restarted the timer.
+  const replayStepCount = progress.steps.length;
+  const replayStepId = progress.steps[Math.min(replayIndex, replayStepCount - 1)]?.id;
+
   useEffect(() => {
     if (!replayActive || replayPaused || replayDone) {
       return;
     }
-    const steps = progress.steps;
-    if (steps.length === 0) {
+    if (!replayStepId) {
       setReplayDone(true);
       return;
     }
-    const step = steps[Math.min(replayIndex, steps.length - 1)];
-    if (step && selectedStepId !== step.id) {
+    if (selectedStepId !== replayStepId) {
       clearFollow();
       setPinnedFramePath(null);
-      setSelectedStepId(step.id);
+      setSelectedStepId(replayStepId);
       return;
     }
     const timer = window.setTimeout(() => {
-      if (replayIndex + 1 >= steps.length) {
+      if (replayIndex + 1 >= replayStepCount) {
         setReplayDone(true);
       } else {
         setReplayIndex((value) => value + 1);
@@ -365,7 +368,8 @@ export default function TaskDetail({
     replayPaused,
     replayDone,
     replayIndex,
-    progress.steps,
+    replayStepId,
+    replayStepCount,
     selectedStepId,
   ]);
 
@@ -396,10 +400,20 @@ export default function TaskDetail({
     setReplayIndex(0);
   }
 
+  // A replay moves to the step the user picks; otherwise it would put its own
+  // selection straight back.
+  function seekReplay(stepId: string) {
+    const index = progress.steps.findIndex((step) => step.id === stepId);
+    if (replayActive && index >= 0) {
+      setReplayIndex(index);
+    }
+  }
+
   function handleSelectStep(stepId: string) {
     clearFollow();
     setPinnedFramePath(null);
     setSelectedStepId(stepId);
+    seekReplay(stepId);
   }
 
   function handleToggleStep(stepId: string) {
@@ -415,6 +429,7 @@ export default function TaskDetail({
     const step = progress.steps.find((candidate) => candidate.frame?.path === path);
     if (step) {
       setSelectedStepId(step.id);
+      seekReplay(step.id);
     }
   }
 
