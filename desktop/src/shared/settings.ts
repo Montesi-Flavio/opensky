@@ -19,6 +19,7 @@ export interface AppSettings {
   liveModel: string;
   liveRegion: string;
   liveWorkspaceId: string;
+  liveVideoEnabled: boolean;
   liveOutputAudio: boolean;
   liveFps: number;
   policy: PolicyMode;
@@ -72,6 +73,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveModel: '',
   liveRegion: 'cn-beijing',
   liveWorkspaceId: '',
+  liveVideoEnabled: false,
   liveOutputAudio: false,
   liveFps: 1,
   policy: 'review',
@@ -135,6 +137,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     liveModel: asString(input.liveModel, DEFAULT_SETTINGS.liveModel).trim(),
     liveRegion: asString(input.liveRegion, DEFAULT_SETTINGS.liveRegion).trim() || DEFAULT_SETTINGS.liveRegion,
     liveWorkspaceId: asString(input.liveWorkspaceId, DEFAULT_SETTINGS.liveWorkspaceId).trim(),
+    liveVideoEnabled: asBoolean(input.liveVideoEnabled, DEFAULT_SETTINGS.liveVideoEnabled),
     liveOutputAudio: asBoolean(input.liveOutputAudio, DEFAULT_SETTINGS.liveOutputAudio),
     liveFps: asPositiveInt(input.liveFps, DEFAULT_SETTINGS.liveFps),
     policy,

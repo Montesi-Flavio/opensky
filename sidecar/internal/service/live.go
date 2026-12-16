@@ -44,6 +44,9 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if s.live == nil {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "live mode is unavailable"}
 	}
+	if len(cfg.Tools) == 0 && s.registry != nil {
+		cfg.Tools = s.registry.Definitions()
+	}
 	result, err := s.live.Start(cfg)
 	if err != nil {
 		return live.StartResult{}, mapLiveError(err)

@@ -546,3 +546,7 @@ body {
   text-transform: uppercase;
   color: var(--bar-muted);
 }
+
+.bar-live-approval {
+  margin-top: 2px;
+}

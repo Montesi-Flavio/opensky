@@ -87,6 +87,7 @@ export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
     'liveModel',
     'liveRegion',
     'liveWorkspaceId',
+    'liveVideoEnabled',
     'liveOutputAudio',
     'liveFps',
   ],

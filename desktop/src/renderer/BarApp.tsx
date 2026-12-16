@@ -107,6 +107,15 @@ export default function BarApp() {
   const [liveState, setLiveState] = useState<LiveState>('idle');
   const [liveTranscript, setLiveTranscript] = useState('');
   const [liveReply, setLiveReply] = useState('');
+  const [liveToolStatus, setLiveToolStatus] = useState<string | null>(null);
+  const [liveApproval, setLiveApproval] = useState<{
+    requestId: string;
+    callId?: string;
+    name: string;
+    input?: unknown;
+    reason?: string;
+  } | null>(null);
+  const [confirmingLiveApproval, setConfirmingLiveApproval] = useState(false);
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmingApproval, setConfirmingApproval] = useState(false);
@@ -217,6 +226,8 @@ export default function BarApp() {
     setLocalError(null);
     setLiveTranscript('');
     setLiveReply('');
+    setLiveToolStatus(null);
+    setLiveApproval(null);
     liveInputRef.current = '';
     try {
       const snapshot = await window.dive.getSettings();
@@ -231,7 +242,10 @@ export default function BarApp() {
         region: snapshot.settings.liveRegion || undefined,
         workspaceId: snapshot.settings.liveWorkspaceId || undefined,
         outputAudio: false,
-        video: { enabled: false },
+        video: {
+          enabled: snapshot.settings.liveVideoEnabled,
+          fps: snapshot.settings.liveFps,
+        },
       });
     } catch (error) {
       setLocalError(errorMessage(error));
@@ -240,11 +254,31 @@ export default function BarApp() {
 
   async function stopLive(): Promise<void> {
     setLocalError(null);
+    setLiveToolStatus(null);
+    setLiveApproval(null);
     await liveRef.current?.stop();
   }
 
   async function interruptLive(): Promise<void> {
     await liveRef.current?.interrupt();
+  }
+
+  async function handleLiveApproval(allow: boolean): Promise<void> {
+    const approval = liveApproval;
+    if (!approval || confirmingLiveApproval) {
+      return;
+    }
+    setConfirmingLiveApproval(true);
+    setLocalError(null);
+    try {
+      await window.dive.confirm(approval.requestId, allow);
+      setLiveApproval(null);
+      setLiveToolStatus(allow ? `Approved ${approval.name}` : `Denied ${approval.name}`);
+    } catch (error) {
+      setLocalError(errorMessage(error));
+    } finally {
+      setConfirmingLiveApproval(false);
+    }
   }
 
   function handleLiveEvent(event: LiveEvent): void {
@@ -266,6 +300,38 @@ export default function BarApp() {
       if (event.final && event.text) {
         setLiveReply(event.text);
       }
+      return;
+    }
+    if (event.type === 'approval_request' && event.requestId) {
+      const name = event.name || 'action';
+      setLiveApproval({
+        requestId: event.requestId,
+        callId: event.callId,
+        name,
+        input: event.input,
+        reason: event.reason,
+      });
+      setLiveToolStatus(`Approval needed · ${name}`);
+      return;
+    }
+    if (event.type === 'tool_call') {
+      setLiveToolStatus(`Running ${event.name || 'tool'}…`);
+      return;
+    }
+    if (event.type === 'tool_result') {
+      setLiveApproval((current) =>
+        !current || !event.callId || current.callId === event.callId ? null : current,
+      );
+      setLiveToolStatus(`${event.name || 'Tool'} ${event.ok ? 'done' : 'failed'}`);
+      return;
+    }
+    if (event.type === 'turn_end') {
+      setLiveToolStatus(null);
+      return;
+    }
+    if (event.type === 'closed') {
+      setLiveApproval(null);
+      setLiveToolStatus(null);
       return;
     }
     if (event.type === 'error') {
@@ -786,6 +852,45 @@ export default function BarApp() {
               <div className="bar-live-line">
                 <span className="bar-live-role">Dive</span>
                 <span>{liveReply}</span>
+              </div>
+            )}
+            {liveToolStatus && (
+              <div className="bar-live-line">
+                <span className="bar-live-role">Tool</span>
+                <span>{liveToolStatus}</span>
+              </div>
+            )}
+            {liveApproval && (
+              <div className="bar-review bar-live-approval">
+                <div className="bar-review-head">
+                  <span className="bar-dot dot-reviewing" />
+                  <span className="bar-review-title">
+                    Approve live action · {liveApproval.name}
+                  </span>
+                </div>
+                {liveApproval.reason && (
+                  <div className="bar-review-reason">{liveApproval.reason}</div>
+                )}
+                <div className="bar-review-actions">
+                  <button
+                    type="button"
+                    className="bar-review-deny"
+                    data-bar-control="true"
+                    disabled={confirmingLiveApproval}
+                    onClick={() => void handleLiveApproval(false)}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    className="bar-review-allow"
+                    data-bar-control="true"
+                    disabled={confirmingLiveApproval}
+                    onClick={() => void handleLiveApproval(true)}
+                  >
+                    {confirmingLiveApproval ? 'Confirming…' : 'Allow'}
+                  </button>
+                </div>
               </div>
             )}
           </div>

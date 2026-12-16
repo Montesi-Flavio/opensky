@@ -54,8 +54,9 @@ func (a *QwenAdapter) Info() live.ProviderInfo {
 			Transports:   []string{"websocket"},
 			AudioInRates: []int{qwenInputAudioRate},
 			AudioOut:     false, // P1: text replies only
-			VideoMode:    live.VideoModeNone,
-			ToolCalling:  false, // P2: tools are enabled once ToolBridge exists
+			VideoMode:    live.VideoModeFrames,
+			MaxFPS:       1,
+			ToolCalling:  true,
 			VADModes:     []string{"server"},
 			KeepAlive:    "none",
 		},
@@ -113,12 +114,13 @@ func (a *QwenAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink)
 
 	sessCtx, cancel := context.WithCancel(ctx)
 	session := &qwenSession{
-		cfg:    cfg,
-		ctx:    sessCtx,
-		cancel: cancel,
-		conn:   conn,
-		sink:   sink,
-		done:   make(chan struct{}),
+		cfg:       cfg,
+		ctx:       sessCtx,
+		cancel:    cancel,
+		conn:      conn,
+		sink:      sink,
+		toolNames: make(map[string]string),
+		done:      make(chan struct{}),
 	}
 
 	watchStop := context.AfterFunc(sessCtx, func() {
@@ -193,6 +195,9 @@ type qwenSession struct {
 	conn   *websocket.Conn
 	sink   live.Sink
 
+	audioSeen atomic.Bool
+	toolNames map[string]string
+
 	writeMu sync.Mutex
 	closing atomic.Bool
 	once    sync.Once
@@ -211,12 +216,20 @@ type qwenEnvelope struct {
 	Arguments  string          `json:"arguments,omitempty"`
 	Error      *qwenError      `json:"error,omitempty"`
 	Response   *qwenResponse   `json:"response,omitempty"`
+	Item       *qwenItem       `json:"item,omitempty"`
 	Part       json.RawMessage `json:"part,omitempty"`
 }
 
 type qwenResponse struct {
 	ID     string `json:"id"`
 	Status string `json:"status"`
+}
+
+type qwenItem struct {
+	ID     string `json:"id"`
+	Type   string `json:"type"`
+	Name   string `json:"name"`
+	CallID string `json:"call_id"`
 }
 
 type qwenError struct {
@@ -280,6 +293,24 @@ func qwenSessionUpdate(cfg live.Config) map[string]any {
 		session["turn_detection"] = nil
 	default:
 		session["turn_detection"] = map[string]any{"type": "server_vad"}
+	}
+	if len(cfg.Tools) > 0 {
+		tools := make([]map[string]any, 0, len(cfg.Tools))
+		for _, tool := range cfg.Tools {
+			parameters := tool.InputSchema
+			if parameters == nil {
+				parameters = map[string]any{"type": "object", "properties": map[string]any{}}
+			}
+			tools = append(tools, map[string]any{
+				"type": "function",
+				"function": map[string]any{
+					"name":        tool.Name,
+					"description": tool.Description,
+					"parameters":  parameters,
+				},
+			})
+		}
+		session["tools"] = tools
 	}
 	return map[string]any{"type": "session.update", "session": session}
 }
@@ -473,7 +504,29 @@ func (s *qwenSession) handleEventData(data []byte) {
 				Final:      true,
 			})
 		}
+	case "response.output_item.added", "response.output_item.done":
+		if env.Item != nil {
+			name := env.Item.Name
+			if name == "" && env.Name != "" {
+				name = env.Name
+			}
+			if name != "" {
+				if env.Item.CallID != "" {
+					s.toolNames[env.Item.CallID] = name
+				}
+				if env.Item.ID != "" {
+					s.toolNames[env.Item.ID] = name
+				}
+			}
+		}
 	case "response.function_call_arguments.done":
+		name := env.Name
+		if name == "" && env.CallID != "" {
+			name = s.toolNames[env.CallID]
+		}
+		if name == "" && env.ItemID != "" {
+			name = s.toolNames[env.ItemID]
+		}
 		args := json.RawMessage(strings.TrimSpace(env.Arguments))
 		if len(args) == 0 {
 			args = json.RawMessage("{}")
@@ -485,7 +538,7 @@ func (s *qwenSession) handleEventData(data []byte) {
 			Type:      live.EventToolCall,
 			ItemID:    env.ItemID,
 			CallID:    env.CallID,
-			Name:      env.Name,
+			Name:      name,
 			Arguments: args,
 		})
 	case "response.done":
@@ -535,14 +588,32 @@ func (s *qwenSession) SendAudio(_ context.Context, frame live.AudioFrame) error 
 	if frame.SampleRate != 0 && frame.SampleRate != qwenInputAudioRate {
 		return fmt.Errorf("%w: qwen expects 16 kHz PCM input", live.ErrUnsupported)
 	}
-	return s.sendJSON(map[string]any{
+	if err := s.sendJSON(map[string]any{
 		"type":  "input_audio_buffer.append",
 		"audio": base64.StdEncoding.EncodeToString(frame.PCM),
-	})
+	}); err != nil {
+		return err
+	}
+	s.audioSeen.Store(true)
+	return nil
 }
 
-func (s *qwenSession) SendFrame(_ context.Context, _ live.ImageFrame) error {
-	return fmt.Errorf("%w: qwen video input is not enabled in this build", live.ErrUnsupported)
+func (s *qwenSession) SendFrame(_ context.Context, frame live.ImageFrame) error {
+	if len(frame.JPEG) == 0 {
+		return fmt.Errorf("%w: empty image frame", live.ErrInvalid)
+	}
+	// Qwen WebSocket requires at least one audio append before the first image.
+	if !s.audioSeen.Load() {
+		return nil
+	}
+	encoded := base64.StdEncoding.EncodeToString(frame.JPEG)
+	if len(encoded) > 256*1024 {
+		return fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit", live.ErrInvalid)
+	}
+	return s.sendJSON(map[string]any{
+		"type":  "input_image_buffer.append",
+		"image": encoded,
+	})
 }
 
 func (s *qwenSession) SendText(_ context.Context, text string) error {

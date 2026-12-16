@@ -125,7 +125,22 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 		baseCancel:  baseCancel,
 	}
 	svc.voice = newVoiceManager(cfg, baseCtx)
-	svc.live = live.NewManager(live.NewRegistry(live.NewMockAdapter()), baseCtx)
+	svc.live = live.NewManager(
+		live.NewRegistry(live.NewMockAdapter()),
+		baseCtx,
+		live.WithDependencies(live.Dependencies{
+			Bridge:   bridge,
+			Tools:    registry,
+			Approver: svc.approver,
+			PolicyConfig: policy.Config{
+				Mode:              policy.Mode(cfg.Policy),
+				MaxActions:        cfg.MaxActions,
+				MinActionInterval: cfg.MinActionInterval,
+			},
+			DataDir:     cfg.DataDir,
+			SettleDelay: tools.DefaultActionSettle,
+		}),
+	)
 	return svc
 }
 

@@ -21,6 +21,7 @@ const (
 type Manager struct {
 	registry *Registry
 	baseCtx  context.Context
+	deps     Dependencies
 
 	mu          sync.Mutex
 	nextSession int
@@ -49,14 +50,28 @@ type session struct {
 	lastSeq int
 }
 
-func NewManager(registry *Registry, baseCtx context.Context) *Manager {
+type ManagerOption func(*Manager)
+
+func WithDependencies(deps Dependencies) ManagerOption {
+	return func(m *Manager) {
+		m.deps = deps.withDefaults()
+	}
+}
+
+func NewManager(registry *Registry, baseCtx context.Context, opts ...ManagerOption) *Manager {
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
 	if registry == nil {
 		registry = NewRegistry()
 	}
-	return &Manager{registry: registry, baseCtx: baseCtx}
+	m := &Manager{registry: registry, baseCtx: baseCtx}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(m)
+		}
+	}
+	return m
 }
 
 func (m *Manager) Registry() *Registry {
@@ -227,6 +242,8 @@ func (m *Manager) run(sess *session) {
 		return
 	}
 
+	runtime := m.startRuntime(sess, providerSession)
+
 	m.emitSession(sess, Event{Type: EventState, State: StateReady})
 	m.emitSession(sess, Event{Type: EventState, State: StateListening})
 
@@ -261,6 +278,13 @@ func (m *Manager) run(sess *session) {
 			})
 		}
 		m.emitSession(sess, Event{Type: EventState, State: StateClosing})
+		sess.cancel()
+		if runtime != nil {
+			runtime.Close()
+		}
+		if m.deps.Approver != nil {
+			m.deps.Approver.ClearTask(sess.id)
+		}
 		closeCtx, cancel := context.WithTimeout(context.Background(), closeGraceTimeout)
 		_ = providerSession.Close(closeCtx)
 		cancel()
@@ -268,6 +292,7 @@ func (m *Manager) run(sess *session) {
 		m.clearActive(sess)
 	}
 
+	pendingTools := 0
 	for {
 		select {
 		case <-sess.ctx.Done():
@@ -307,9 +332,34 @@ func (m *Manager) run(sess *session) {
 			m.emit(ev)
 			switch ev.Type {
 			case EventToolCall:
+				pendingTools++
 				m.emitSession(sess, Event{Type: EventState, State: StateActing})
+				if runtime == nil || runtime.toolBridge == nil {
+					m.emitSession(sess, Event{
+						Type:      EventError,
+						Code:      ErrorTool,
+						Message:   "tool execution is not configured",
+						Retryable: true,
+					})
+				} else if err := runtime.toolBridge.Enqueue(ev); err != nil {
+					m.emitSession(sess, Event{
+						Type:      EventError,
+						Code:      ErrorTool,
+						Message:   "enqueue tool call: " + err.Error(),
+						Retryable: true,
+					})
+				}
+			case EventToolResult:
+				if pendingTools > 0 {
+					pendingTools--
+				}
+				if pendingTools == 0 {
+					m.emitSession(sess, Event{Type: EventState, State: StateThinking})
+				}
 			case EventTurnEnd:
-				m.emitSession(sess, Event{Type: EventState, State: StateListening})
+				if pendingTools == 0 {
+					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+				}
 			case EventError:
 				if !ev.Retryable && fatalErrorCode(ev.Code) {
 					closeSession("provider_error", false, "", nil)

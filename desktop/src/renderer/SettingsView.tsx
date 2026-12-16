@@ -847,6 +847,18 @@ export default function SettingsView({
                 )}
               </div>
               {selectedLiveProvider && (
+                <div className="settings-live-video">
+                  <ToggleField
+                    field="liveVideoEnabled"
+                    label="Share active window with the Live model"
+                    hint="When enabled, the sidecar captures the active window at about 1 FPS and sends JPEG frames to the provider. Frames are not written to disk. Screen content leaves this machine while Live is active."
+                    checked={Boolean(currentForm.liveVideoEnabled)}
+                    disabled={selectedLiveProvider.capabilities.videoMode === 'none'}
+                    onChange={(checked) => update('liveVideoEnabled', checked)}
+                  />
+                </div>
+              )}
+              {selectedLiveProvider && (
                 <div className="settings-field-hint">
                   Capabilities: {selectedLiveProvider.capabilities.videoMode || 'audio only'} ·{' '}
                   {selectedLiveProvider.capabilities.toolCalling ? 'tools enabled' : 'audio + text (P1)'}.

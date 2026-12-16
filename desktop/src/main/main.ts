@@ -69,6 +69,7 @@ const EXTERNAL_LINK_HOSTS = new Set([
   'github.com',
   'bailian.console.aliyun.com',
   'help.aliyun.com',
+  'aistudio.google.com',
 ]);
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;

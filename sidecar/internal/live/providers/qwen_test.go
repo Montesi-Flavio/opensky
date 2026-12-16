@@ -13,6 +13,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
 
 func TestQwenEndpoint(t *testing.T) {
@@ -146,6 +147,11 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 		BaseURL:      wsURL,
 		APIKey:       "test-key",
 		Instructions: "Be concise.",
+		Tools: []model.ToolDefinition{{
+			Name:        "click",
+			Description: "Click a point",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		}},
 	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -179,6 +185,18 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 	}
 	if sessionCfg["instructions"] != "Be concise." {
 		t.Fatalf("unexpected instructions: %#v", sessionCfg["instructions"])
+	}
+	tools, _ := sessionCfg["tools"].([]any)
+	if len(tools) != 1 {
+		t.Fatalf("expected one tool in session.update, got %#v", sessionCfg["tools"])
+	}
+	toolEntry, _ := tools[0].(map[string]any)
+	if toolEntry["type"] != "function" {
+		t.Fatalf("unexpected tool entry: %#v", toolEntry)
+	}
+	fn, _ := toolEntry["function"].(map[string]any)
+	if fn["name"] != "click" || fn["description"] != "Click a point" {
+		t.Fatalf("unexpected function tool: %#v", fn)
 	}
 
 	pcm := make([]byte, 640)
@@ -247,8 +265,68 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 	if cancelMsg := <-clientMsgs; cancelMsg["type"] != "response.cancel" {
 		t.Fatalf("unexpected interrupt message: %#v", cancelMsg)
 	}
-	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: []byte{1}}); err == nil {
-		t.Fatal("SendFrame should be unsupported in P1")
+	frameJPEG := []byte{0xff, 0xd8, 0xff, 0xd9}
+	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
+		t.Fatalf("SendFrame: %v", err)
+	}
+	frameMsg := <-clientMsgs
+	if frameMsg["type"] != "input_image_buffer.append" {
+		t.Fatalf("unexpected frame message: %#v", frameMsg)
+	}
+	gotJPEG, err := base64.StdEncoding.DecodeString(frameMsg["image"].(string))
+	if err != nil || string(gotJPEG) != string(frameJPEG) {
+		t.Fatalf("frame not forwarded intact: err=%v data=%v", err, gotJPEG)
+	}
+}
+
+func TestQwenToolEventNameMapping(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "response.output_item.added",
+			"item": map[string]any{
+				"id":      "item_1",
+				"type":    "function_call",
+				"name":    "click",
+				"call_id": "call_1",
+			},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":      "response.function_call_arguments.done",
+			"item_id":   "item_1",
+			"call_id":   "call_1",
+			"arguments": `{"x":100,"y":200}`,
+		})
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventToolCall || ev.CallID != "call_1" || ev.Name != "click" {
+			t.Fatalf("unexpected tool call event: %+v", ev)
+		}
+		if string(ev.Arguments) != `{"x":100,"y":200}` {
+			t.Fatalf("unexpected arguments: %s", ev.Arguments)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tool call event")
 	}
 }
 

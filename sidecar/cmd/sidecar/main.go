@@ -184,6 +184,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	svc := service.New(cfg, activeModel, activeBridge, journal)
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
+	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
 	svc.SetVoiceTranscriber(activeSTT)
 	srv := buildServer(stdin, stdout, svc)
 
