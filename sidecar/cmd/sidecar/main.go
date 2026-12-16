@@ -23,6 +23,7 @@ import (
 	macosbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/macos"
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/anthropic"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/openai"
@@ -182,6 +183,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	svc := service.New(cfg, activeModel, activeBridge, journal)
+	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.SetVoiceTranscriber(activeSTT)
 	srv := buildServer(stdin, stdout, svc)
 

@@ -1,0 +1,343 @@
+package providers
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gorilla/websocket"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
+)
+
+func TestQwenEndpoint(t *testing.T) {
+	cases := []struct {
+		name    string
+		cfg     live.Config
+		want    string
+		wantErr bool
+	}{
+		{
+			name: "beijing default",
+			cfg:  live.Config{APIKey: "k", WorkspaceID: "ws-1", Model: "qwen3.8-omni-flash-realtime"},
+			want: "wss://ws-1.cn-beijing.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime",
+		},
+		{
+			name: "singapore",
+			cfg:  live.Config{APIKey: "k", WorkspaceID: "ws-1", Region: "cn-singapore", Model: "qwen3.5-omni-plus-realtime"},
+			want: "wss://ws-1.ap-southeast-1.maas.aliyuncs.com/api-ws/v1/realtime?model=qwen3.5-omni-plus-realtime",
+		},
+		{
+			name: "base url override",
+			cfg:  live.Config{APIKey: "k", BaseURL: "ws://127.0.0.1:1234/api-ws/v1/realtime", Model: "qwen3.8-omni-flash-realtime"},
+			want: "ws://127.0.0.1:1234/api-ws/v1/realtime?model=qwen3.8-omni-flash-realtime",
+		},
+		{name: "missing key", cfg: live.Config{WorkspaceID: "ws-1"}, wantErr: true},
+		{name: "missing workspace", cfg: live.Config{APIKey: "k"}, wantErr: true},
+		{name: "bad workspace", cfg: live.Config{APIKey: "k", WorkspaceID: "bad/ws"}, wantErr: true},
+		{name: "bad region", cfg: live.Config{APIKey: "k", WorkspaceID: "ws-1", Region: "mars"}, wantErr: true},
+		{name: "bad model", cfg: live.Config{APIKey: "k", WorkspaceID: "ws-1", Model: "bad model"}, wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := qwenEndpoint(tc.cfg)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("expected error, got %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("qwenEndpoint: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("qwenEndpoint = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestQwenHandshakeAudioFlow(t *testing.T) {
+	clientMsgs := make(chan map[string]any, 32)
+	serverReady := make(chan struct{})
+	var seenModel, seenAuth string
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenModel = r.URL.Query().Get("model")
+		seenAuth = r.Header.Get("Authorization")
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Errorf("upgrade: %v", err)
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created", "session": map[string]any{"id": "sess_1"}})
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			t.Errorf("read session.update: %v", err)
+			return
+		}
+		var update map[string]any
+		if err := json.Unmarshal(data, &update); err != nil {
+			t.Errorf("unmarshal session.update: %v", err)
+			return
+		}
+		clientMsgs <- update
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		close(serverReady)
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			clientMsgs <- msg
+			switch msg["type"] {
+			case "input_audio_buffer.append":
+				_ = conn.WriteJSON(map[string]any{
+					"type":    "conversation.item.input_audio_transcription.delta",
+					"item_id": "item_1",
+					"delta":   "你好",
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type":       "conversation.item.input_audio_transcription.completed",
+					"item_id":    "item_1",
+					"transcript": "你好世界",
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type":    "response.text.delta",
+					"item_id": "item_2",
+					"delta":   "收到",
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type":    "response.text.done",
+					"item_id": "item_2",
+					"text":    "收到",
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type":     "response.done",
+					"response": map[string]any{"id": "resp_1", "status": "completed"},
+				})
+			}
+		}
+	}))
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 64)
+	adapter := NewQwenAdapter()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	start := time.Now()
+	session, err := adapter.Open(ctx, live.Config{
+		Provider:     "qwen",
+		Model:        "qwen3.8-omni-flash-realtime",
+		Region:       "cn-beijing",
+		WorkspaceID:  "ws-test",
+		BaseURL:      wsURL,
+		APIKey:       "test-key",
+		Instructions: "Be concise.",
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("handshake took too long: %s", time.Since(start))
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	select {
+	case <-serverReady:
+	case <-time.After(time.Second):
+		t.Fatal("server handshake did not complete")
+	}
+	if seenAuth != "Bearer test-key" || seenModel != "qwen3.8-omni-flash-realtime" {
+		t.Fatalf("server saw auth=%q model=%q", seenAuth, seenModel)
+	}
+
+	update := <-clientMsgs
+	if update["type"] != "session.update" {
+		t.Fatalf("first client message = %#v", update)
+	}
+	sessionCfg, _ := update["session"].(map[string]any)
+	modalities, _ := sessionCfg["modalities"].([]any)
+	if len(modalities) != 1 || modalities[0] != "text" {
+		t.Fatalf("unexpected modalities: %#v", sessionCfg["modalities"])
+	}
+	turn, _ := sessionCfg["turn_detection"].(map[string]any)
+	if turn["type"] != "server_vad" {
+		t.Fatalf("unexpected turn_detection: %#v", sessionCfg["turn_detection"])
+	}
+	if sessionCfg["instructions"] != "Be concise." {
+		t.Fatalf("unexpected instructions: %#v", sessionCfg["instructions"])
+	}
+
+	pcm := make([]byte, 640)
+	for i := range pcm {
+		pcm[i] = byte(i)
+	}
+	if err := session.SendAudio(ctx, live.AudioFrame{PCM: pcm, SampleRate: 16000}); err != nil {
+		t.Fatalf("SendAudio: %v", err)
+	}
+	appendMsg := <-clientMsgs
+	if appendMsg["type"] != "input_audio_buffer.append" {
+		t.Fatalf("unexpected client message: %#v", appendMsg)
+	}
+	gotPCM, err := base64.StdEncoding.DecodeString(appendMsg["audio"].(string))
+	if err != nil || string(gotPCM) != string(pcm) {
+		t.Fatalf("audio not forwarded intact: err=%v len=%d", err, len(gotPCM))
+	}
+
+	wantTypes := []string{live.EventInputTranscript, live.EventInputTranscript, live.EventOutputText, live.EventOutputText, live.EventTurnEnd}
+	for i, want := range wantTypes {
+		select {
+		case ev := <-events:
+			if ev.Type != want {
+				t.Fatalf("event %d type = %q, want %q (%+v)", i, ev.Type, want, ev)
+			}
+			switch i {
+			case 0:
+				if ev.Final || ev.Text != "你好" || ev.Role != "user" {
+					t.Fatalf("unexpected partial transcript: %+v", ev)
+				}
+			case 1:
+				if !ev.Final || ev.Text != "你好世界" {
+					t.Fatalf("unexpected final transcript: %+v", ev)
+				}
+			case 2:
+				if ev.Delta != "收到" {
+					t.Fatalf("unexpected text delta: %+v", ev)
+				}
+			case 3:
+				if !ev.Final || ev.Text != "收到" {
+					t.Fatalf("unexpected text done: %+v", ev)
+				}
+			case 4:
+				if ev.Reason != "completed" {
+					t.Fatalf("unexpected turn end: %+v", ev)
+				}
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("timed out waiting for event %d (%s)", i, want)
+		}
+	}
+
+	if err := session.SendText(ctx, "typed input"); err != nil {
+		t.Fatalf("SendText: %v", err)
+	}
+	item := <-clientMsgs
+	if item["type"] != "conversation.item.create" {
+		t.Fatalf("unexpected SendText message: %#v", item)
+	}
+	if resp := <-clientMsgs; resp["type"] != "response.create" {
+		t.Fatalf("unexpected response.create message: %#v", resp)
+	}
+	if err := session.Interrupt(ctx); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	if cancelMsg := <-clientMsgs; cancelMsg["type"] != "response.cancel" {
+		t.Fatalf("unexpected interrupt message: %#v", cancelMsg)
+	}
+	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: []byte{1}}); err == nil {
+		t.Fatal("SendFrame should be unsupported in P1")
+	}
+}
+
+func TestQwenHandshakeErrorEvent(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{
+			"type":  "error",
+			"error": map[string]any{"code": "invalid_api_key", "message": "bad api key"},
+		})
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	_, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "bad", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(live.Event) {}))
+	var openErr *live.OpenError
+	if !asOpenError(err, &openErr) || openErr.Code != live.ErrorAuth {
+		t.Fatalf("Open err = %v, want auth OpenError", err)
+	}
+}
+
+func TestQwenHTTPUnauthorized(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	_, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "bad", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(live.Event) {}))
+	var openErr *live.OpenError
+	if !asOpenError(err, &openErr) || openErr.Code != live.ErrorAuth {
+		t.Fatalf("Open err = %v, want auth OpenError", err)
+	}
+}
+
+func TestQwenRuntimeErrorEvent(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":  "error",
+			"error": map[string]any{"code": "rate_limit_exceeded", "message": "too many requests"},
+		})
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventError || ev.Code != live.ErrorQuota || !ev.Retryable {
+			t.Fatalf("unexpected error event: %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for error event")
+	}
+}
+
+func asOpenError(err error, target **live.OpenError) bool {
+	if err == nil {
+		return false
+	}
+	openErr, ok := err.(*live.OpenError)
+	if !ok {
+		return false
+	}
+	*target = openErr
+	return true
+}

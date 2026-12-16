@@ -207,11 +207,19 @@ func (m *Manager) run(sess *session) {
 			m.emitSession(sess, Event{Type: EventState, State: StateClosing})
 			m.emitSession(sess, Event{Type: EventClosed, Reason: "stopped"})
 		} else {
+			code := ErrorConnect
+			retryable := false
+			if openErr, ok := err.(*OpenError); ok {
+				if openErr.Code != "" {
+					code = openErr.Code
+				}
+				retryable = openErr.Retryable
+			}
 			m.emitSession(sess, Event{
 				Type:      EventError,
-				Code:      ErrorConnect,
+				Code:      code,
 				Message:   err.Error(),
-				Retryable: false,
+				Retryable: retryable,
 			})
 			m.emitSession(sess, Event{Type: EventClosed, Reason: "connect_failed"})
 		}
@@ -302,8 +310,22 @@ func (m *Manager) run(sess *session) {
 				m.emitSession(sess, Event{Type: EventState, State: StateActing})
 			case EventTurnEnd:
 				m.emitSession(sess, Event{Type: EventState, State: StateListening})
+			case EventError:
+				if !ev.Retryable && fatalErrorCode(ev.Code) {
+					closeSession("provider_error", false, "", nil)
+					return
+				}
 			}
 		}
+	}
+}
+
+func fatalErrorCode(code string) bool {
+	switch code {
+	case ErrorAuth, ErrorQuota, ErrorNetwork, ErrorProtocol, ErrorTimeout, ErrorMedia, ErrorConnect, ErrorInternal:
+		return true
+	default:
+		return false
 	}
 }
 

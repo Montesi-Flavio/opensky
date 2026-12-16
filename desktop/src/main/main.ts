@@ -64,7 +64,12 @@ import type {
 } from '../shared/rpc';
 
 const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewing']);
-const EXTERNAL_LINK_HOSTS = new Set(['icodehq.vercel.app', 'github.com']);
+const EXTERNAL_LINK_HOSTS = new Set([
+  'icodehq.vercel.app',
+  'github.com',
+  'bailian.console.aliyun.com',
+  'help.aliyun.com',
+]);
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;
 const BAR_MIN_HEIGHT = 64;
@@ -1367,6 +1372,7 @@ function settingsSnapshot(): SettingsSnapshot {
       currentSettings,
       resolveWhisperPaths(pathOptions()),
       secretStore?.hasApiKey() ?? false,
+      secretStore?.hasLiveApiKey() ?? false,
     ),
     dataDir,
   };
@@ -1414,12 +1420,22 @@ function registerIpc(): void {
       throw new Error('Cannot change settings while a task or voice session is active');
     }
     let secretUpdate: SaveSecretUpdate | undefined;
-    if (rawSecret && typeof rawSecret === 'object' && 'apiKey' in rawSecret) {
-      const apiKey = (rawSecret as { apiKey?: unknown }).apiKey;
-      if (apiKey === null) {
-        secretUpdate = { apiKey: null };
-      } else if (typeof apiKey === 'string' && apiKey.trim()) {
-        secretUpdate = { apiKey: apiKey.trim() };
+    if (rawSecret && typeof rawSecret === 'object') {
+      const record = rawSecret as Record<string, unknown>;
+      const next: SaveSecretUpdate = {};
+      for (const key of ['apiKey', 'liveApiKey'] as const) {
+        if (!(key in record)) {
+          continue;
+        }
+        const value = record[key];
+        if (value === null) {
+          next[key] = null;
+        } else if (typeof value === 'string' && value.trim()) {
+          next[key] = value.trim();
+        }
+      }
+      if (Object.keys(next).length > 0) {
+        secretUpdate = next;
       }
     }
     const sender = event.sender;
@@ -1434,6 +1450,11 @@ function registerIpc(): void {
         requireSecrets().clearApiKey();
       } else if (typeof secretUpdate?.apiKey === 'string') {
         requireSecrets().setApiKey(secretUpdate.apiKey);
+      }
+      if (secretUpdate?.liveApiKey === null) {
+        requireSecrets().clearLiveApiKey();
+      } else if (typeof secretUpdate?.liveApiKey === 'string') {
+        requireSecrets().setLiveApiKey(secretUpdate.liveApiKey);
       }
       saveSettingsFile(settingsFile, next);
       sendProgress('restarting');
@@ -1975,6 +1996,12 @@ function startSidecar(): void {
     childEnv.ICODE_DIVE_API_KEY = apiKey;
   } else {
     delete childEnv.ICODE_DIVE_API_KEY;
+  }
+  const liveApiKey = secretStore?.getLiveApiKey() ?? null;
+  if (liveApiKey) {
+    childEnv.ICODE_DIVE_LIVE_API_KEY = liveApiKey;
+  } else {
+    delete childEnv.ICODE_DIVE_LIVE_API_KEY;
   }
   createClient(args, childEnv);
 }

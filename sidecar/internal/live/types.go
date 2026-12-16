@@ -53,9 +53,10 @@ const (
 )
 
 var (
-	ErrBusy     = errors.New("live: a session is already active")
-	ErrNotFound = errors.New("live: session not found")
-	ErrInvalid  = errors.New("live: invalid configuration")
+	ErrBusy        = errors.New("live: a session is already active")
+	ErrNotFound    = errors.New("live: session not found")
+	ErrInvalid     = errors.New("live: invalid configuration")
+	ErrUnsupported = errors.New("live: unsupported capability")
 )
 
 // Usage is the normalized per-turn/session usage report for UI and budgets.
@@ -137,6 +138,7 @@ type Config struct {
 	Model        string                 `json:"model,omitempty"`
 	Region       string                 `json:"region,omitempty"`
 	WorkspaceID  string                 `json:"workspaceId,omitempty"`
+	BaseURL      string                 `json:"-"`
 	APIKey       string                 `json:"-"`
 	Instructions string                 `json:"instructions,omitempty"`
 	Tools        []model.ToolDefinition `json:"-"`
@@ -189,4 +191,28 @@ type StartResult struct {
 	Model        string       `json:"model,omitempty"`
 	State        string       `json:"state"`
 	Capabilities Capabilities `json:"capabilities"`
+}
+
+// OpenError lets an adapter report a normalized connect/handshake failure.
+type OpenError struct {
+	Code      string
+	Message   string
+	Retryable bool
+}
+
+func (e *OpenError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	if e.Message == "" {
+		return e.Code
+	}
+	return e.Code + ": " + e.Message
+}
+
+func (e *OpenError) ErrorCode() string {
+	if e == nil {
+		return ""
+	}
+	return e.Code
 }
