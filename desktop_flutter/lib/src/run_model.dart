@@ -257,6 +257,53 @@ String describeToolCall(String name, Object? input, {required bool active}) {
   }
 }
 
+/// What an approval asks to do, e.g. `Type "hello"` or `Press Ctrl+S`.
+String describeApprovalAction(String name, Object? input) {
+  final tool = (name.isEmpty ? 'tool' : name).trim().toLowerCase();
+  final record = _recordOf(input);
+  switch (tool) {
+    case 'observe':
+      return 'Look at the screen';
+    case 'observe_region':
+      return 'Look closer';
+    case 'click':
+      final button = (_str(record?['button']) ?? 'left').trim().toLowerCase();
+      final count = _num(record?['count']) ?? 1;
+      if (count == 2) return 'Double-click';
+      if (button == 'right') return 'Right-click';
+      if (button == 'middle') return 'Middle-click';
+      return 'Click';
+    case 'type':
+      final text = _compact(_str(record?['text']) ?? '');
+      return text.isEmpty ? 'Type' : 'Type "$text"';
+    case 'press':
+      final keys = _keysLabel(record);
+      return keys.isEmpty ? 'Press keys' : 'Press $keys';
+    case 'scroll':
+      final direction = _compact(_str(record?['direction']) ?? '', 16).toLowerCase();
+      return direction.isEmpty ? 'Scroll' : 'Scroll $direction';
+    case 'drag':
+      return 'Drag';
+    case 'open_url':
+      return 'Open ${_displayUrl(_str(record?['url']))}';
+    case 'open_app':
+      return 'Open ${_displayPath(_str(record?['path']))}';
+    case 'wait_for_change':
+      return 'Wait for the screen to change';
+    case 'plan':
+      return 'Update the plan';
+    case 'mark':
+      final label = _compact(_str(record?['label']) ?? '', 32);
+      return label.isEmpty ? 'Mark the screen' : 'Mark "$label"';
+    case 'done':
+      return 'Finish';
+    case 'fail':
+      return 'Report a problem';
+    default:
+      return 'Run ${name.isEmpty ? 'tool' : name}';
+  }
+}
+
 int? _eventTime(RunEventRecord record) {
   final timestamp = record.event.timestamp;
   if (timestamp != null && timestamp.isNotEmpty) {

@@ -38,6 +38,7 @@ class AppSettings {
     this.policy = 'review',
     this.autoSubmitVoice = true,
     this.pttEnabled = true,
+    this.contentProtection = true,
   });
 
   /// Like `normalizeSettings`: unknown or invalid values fall back to defaults.
@@ -79,6 +80,7 @@ class AppSettings {
       policy: oneOf('policy', policyModes, d.policy),
       autoSubmitVoice: flag('autoSubmitVoice', d.autoSubmitVoice),
       pttEnabled: flag('pttEnabled', d.pttEnabled),
+      contentProtection: flag('contentProtection', d.contentProtection),
     );
   }
 
@@ -97,6 +99,9 @@ class AppSettings {
   final bool autoSubmitVoice;
   final bool pttEnabled;
 
+  /// Keeps the app's windows out of screenshots and screen sharing.
+  final bool contentProtection;
+
   Map<String, Object> toJson() => {
         'version': 1,
         'provider': provider,
@@ -113,6 +118,7 @@ class AppSettings {
         'policy': policy,
         'autoSubmitVoice': autoSubmitVoice,
         'pttEnabled': pttEnabled,
+        'contentProtection': contentProtection,
       };
 
   AppSettings copyWith({
@@ -130,6 +136,7 @@ class AppSettings {
     String? policy,
     bool? autoSubmitVoice,
     bool? pttEnabled,
+    bool? contentProtection,
   }) =>
       AppSettings(
         provider: provider ?? this.provider,
@@ -146,6 +153,7 @@ class AppSettings {
         policy: policy ?? this.policy,
         autoSubmitVoice: autoSubmitVoice ?? this.autoSubmitVoice,
         pttEnabled: pttEnabled ?? this.pttEnabled,
+        contentProtection: contentProtection ?? this.contentProtection,
       );
 
   /// Same checks as `validateSettings`; returns an error message or null.
@@ -264,6 +272,11 @@ String? _env(Map<String, String> env, String name) {
   if (ptt != null) {
     effective = effective.copyWith(pttEnabled: ptt.toLowerCase() != 'off');
     overrides.add('ICODE_DIVE_PTT');
+  }
+  final disableCapture = _env(env, 'ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
+  if (disableCapture != null) {
+    effective = effective.copyWith(contentProtection: disableCapture != '1');
+    overrides.add('ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
   }
   if (effective.sttProvider == 'auto') {
     effective = effective.copyWith(sttProvider: whisper != null ? 'local-whisper' : 'mock');

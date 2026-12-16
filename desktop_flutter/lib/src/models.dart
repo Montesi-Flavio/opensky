@@ -156,6 +156,48 @@ class PttEvent {
   String get action => _string(data, 'action') ?? '';
 }
 
+/// `window.active` result. The rect is in physical screen pixels.
+class WindowInfo {
+  const WindowInfo({
+    required this.id,
+    this.title,
+    this.x = 0,
+    this.y = 0,
+    this.width = 0,
+    this.height = 0,
+    this.dpiScale,
+  });
+
+  static WindowInfo? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    final json = asJsonMap(raw);
+    final id = _string(json, 'id')?.trim() ?? '';
+    if (id.isEmpty) return null;
+    final rect = json['rect'] is Map ? asJsonMap(json['rect']) : const <String, dynamic>{};
+    num n(String key) => rect[key] is num && (rect[key] as num).isFinite ? rect[key] as num : 0;
+    final scale = json['dpiScale'];
+    return WindowInfo(
+      id: id,
+      title: _string(json, 'title'),
+      x: n('x').toDouble(),
+      y: n('y').toDouble(),
+      width: n('width').toDouble(),
+      height: n('height').toDouble(),
+      dpiScale: scale is num ? scale.toDouble() : null,
+    );
+  }
+
+  final String id;
+  final String? title;
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+  final double? dpiScale;
+
+  bool get hasRect => width > 0 && height > 0;
+}
+
 class SidecarStatus {
   const SidecarStatus({required this.alive, this.pid, this.message});
 

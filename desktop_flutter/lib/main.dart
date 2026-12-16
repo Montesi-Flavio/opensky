@@ -1,16 +1,24 @@
-import 'dart:async';
 import 'dart:io' show Platform;
-import 'dart:ui' show AppExitResponse;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'src/app_controller.dart';
+import 'src/console/console_page.dart';
 import 'src/paths.dart';
+import 'src/popups/bar_app.dart';
+import 'src/popups/overlay_app.dart';
+import 'src/popups/pill_app.dart';
+import 'src/popups/popup_common.dart';
 import 'src/settings.dart';
+import 'src/shell/native_shell.dart';
+import 'src/shell/popup_channel.dart';
+import 'src/shell/shell_controller.dart';
 import 'src/sidecar_client.dart';
 import 'src/theme.dart';
-import 'src/ui/home_page.dart';
 
+/// The Console engine. It owns the sidecar, the voice pipeline and every
+/// popup window, like Electron's main process. Quitting goes through the tray
+/// menu (ShellController.shutdownAndQuit); closing the Console hides it.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final paths = await resolveDivePaths();
@@ -27,39 +35,41 @@ Future<void> main() async {
       env: Platform.environment,
     ),
   );
-  runApp(DiveApp(controller: controller));
-  unawaited(controller.init());
+  final shell = ShellController(app: controller, shell: MethodChannelShell());
+  runApp(DiveConsoleApp(controller: controller, shell: shell));
+  await controller.init();
+  await shell.start();
 }
 
-class DiveApp extends StatefulWidget {
-  const DiveApp({super.key, required this.controller});
+/// Dive Bar popup engine.
+@pragma('vm:entry-point')
+void barMain(List<String> args) {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(PopupRoot(title: 'Dive Bar', child: BarApp(channel: PopupChannel())));
+}
+
+/// Confirm Pill popup engine.
+@pragma('vm:entry-point')
+void pillMain(List<String> args) {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(PopupRoot(title: 'Confirm Pill', child: PillApp(channel: PopupChannel())));
+}
+
+/// Dive Overlay popup engine (one per display).
+@pragma('vm:entry-point')
+void overlayMain(List<String> args) {
+  WidgetsFlutterBinding.ensureInitialized();
+  runApp(PopupRoot(title: 'Dive Overlay', child: OverlayApp(channel: PopupChannel())));
+}
+
+class DiveConsoleApp extends StatelessWidget {
+  const DiveConsoleApp({super.key, required this.controller, required this.shell});
 
   final AppController controller;
+  final ShellController shell;
 
-  @override
-  State<DiveApp> createState() => _DiveAppState();
-}
-
-class _DiveAppState extends State<DiveApp> {
-  late final AppLifecycleListener _lifecycle;
-
-  @override
-  void initState() {
-    super.initState();
-    // Closing the window asks to exit: stop the sidecar first, like Electron's
-    // before-quit handler. The sidecar also exits on its own when stdin closes.
-    _lifecycle = AppLifecycleListener(onExitRequested: () async {
-      await widget.controller.shutdown();
-      return AppExitResponse.exit;
-    });
-  }
-
-  @override
-  void dispose() {
-    _lifecycle.dispose();
-    widget.controller.dispose();
-    super.dispose();
-  }
+  Future<void> _save(AppSettings next, void Function(String stage, [String? message]) onProgress) =>
+      shell.saveSettings(next, onProgress: onProgress);
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +77,15 @@ class _DiveAppState extends State<DiveApp> {
       title: 'iCode Dive',
       debugShowCheckedModeBanner: false,
       theme: buildDiveTheme(),
-      home: HomePage(controller: widget.controller),
+      home: Scaffold(
+        body: ConsolePage(
+          app: controller,
+          commands: shell.consoleCommands,
+          confirm: shell.confirm,
+          saveSettings: _save,
+          pttSupported: Platform.isWindows,
+        ),
+      ),
     );
   }
 }

@@ -1,0 +1,157 @@
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme.dart';
+
+/// App root for a transparent popup window.
+class PopupRoot extends StatelessWidget {
+  const PopupRoot({super.key, required this.title, required this.child});
+
+  final String title;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = buildDiveTheme();
+    return MaterialApp(
+      title: title,
+      debugShowCheckedModeBanner: false,
+      color: Colors.transparent,
+      theme: theme.copyWith(
+        scaffoldBackgroundColor: Colors.transparent,
+        canvasColor: Colors.transparent,
+      ),
+      home: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+/// Lays [child] out at its natural height and reports it, so the window can
+/// be sized to the content (like the ResizeObserver in the Electron popups).
+class NaturalHeight extends StatelessWidget {
+  const NaturalHeight({super.key, required this.onHeight, required this.child});
+
+  final ValueChanged<double> onHeight;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return OverflowBox(
+      alignment: Alignment.topCenter,
+      minHeight: 0,
+      maxHeight: double.infinity,
+      child: _SizeReporter(onHeight: onHeight, child: child),
+    );
+  }
+}
+
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({required this.onHeight, super.child});
+
+  final ValueChanged<double> onHeight;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderSizeReporter(onHeight);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSizeReporter renderObject) {
+    renderObject.onHeight = onHeight;
+  }
+}
+
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onHeight);
+
+  ValueChanged<double> onHeight;
+  double? _last;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final height = size.height.ceilToDouble();
+    if (height > 0 && height != _last) {
+      _last = height;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onHeight(height));
+    }
+  }
+}
+
+/// A dot that fades in and out.
+class PulsingDot extends StatefulWidget {
+  const PulsingDot({
+    super.key,
+    required this.color,
+    this.size = 7,
+    this.pulse = false,
+    this.period = const Duration(milliseconds: 1000),
+    this.glow,
+  });
+
+  final Color color;
+  final double size;
+  final bool pulse;
+  final Duration period;
+  final Color? glow;
+
+  @override
+  State<PulsingDot> createState() => _PulsingDotState();
+}
+
+class _PulsingDotState extends State<PulsingDot> with SingleTickerProviderStateMixin {
+  late final AnimationController _controller =
+      AnimationController(vsync: this, duration: widget.period);
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(PulsingDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.period != widget.period) _controller.duration = widget.period;
+    _sync();
+  }
+
+  void _sync() {
+    if (widget.pulse && !_controller.isAnimating) {
+      _controller.repeat();
+    } else if (!widget.pulse && _controller.isAnimating) {
+      _controller.stop();
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dot = Container(
+      width: widget.size,
+      height: widget.size,
+      decoration: BoxDecoration(
+        color: widget.color,
+        shape: BoxShape.circle,
+        boxShadow: widget.glow == null ? null : [BoxShadow(color: widget.glow!, blurRadius: 8)],
+      ),
+    );
+    if (!widget.pulse) return dot;
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, child) {
+        // 1 → 0.4 → 1, like the CSS keyframes.
+        final t = _controller.value;
+        final opacity = 1 - 0.6 * (t < 0.5 ? t * 2 : (1 - t) * 2);
+        return Opacity(opacity: opacity, child: child);
+      },
+      child: dot,
+    );
+  }
+}
+
+const popupFontFallback = ['Segoe UI', 'Inter'];

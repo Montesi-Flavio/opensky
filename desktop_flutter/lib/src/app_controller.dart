@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 
 import 'keep_awake.dart';
 import 'models.dart';
-import 'paths.dart';
 import 'settings.dart';
 import 'sidecar_client.dart';
 import 'voice_controller.dart';
@@ -13,17 +12,40 @@ import 'voice_controller.dart';
 typedef SidecarFactory = SidecarClient Function(List<String> args);
 
 class TimelineEntry {
-  const TimelineEntry(this.id, this.event, this.time);
+  const TimelineEntry(this.id, this.event, this.time, this.receivedAt);
 
   final int id;
   final RunEvent event;
   final String time;
+
+  /// Milliseconds since epoch.
+  final int receivedAt;
 }
 
-/// UI state and actions for the desktop shell.
+/// Lets the desktop shell (Dive Bar, pill, overlays, tray) follow the
+/// sidecar. Port of the event fan-out in desktop/src/main/main.ts.
+mixin AppHooks {
+  void onRunEvent(RunEvent event) {}
+  void onSidecarStatus(SidecarStatus status) {}
+  void onVoiceEvent(VoiceEvent event) {}
+
+  /// Returns true when the shell handled the push-to-talk event.
+  bool onPttEvent(PttEvent event) => false;
+
+  /// Returns true when the shell handled the transcript.
+  bool onTranscript(String text) => false;
+  void onVoiceError(String message) {}
+
+  /// The sidecar was restarted and the run state cleared.
+  void onRuntimeReset() {}
+  void onConfigChanged() {}
+}
+
+/// Sidecar wiring and the Console's live-task state.
 ///
 /// Port of the state in desktop/src/renderer/App.tsx plus the sidecar wiring
-/// in desktop/src/main/main.ts.
+/// in desktop/src/main/main.ts. Window management lives in
+/// [ShellController](shell/shell_controller.dart).
 class AppController extends ChangeNotifier {
   AppController({
     required this._sidecarFactory,
@@ -34,7 +56,7 @@ class AppController extends ChangeNotifier {
     WhisperPaths? Function()? whisperResolver,
     bool? isWindows,
     KeepAwake? keepAwake,
-  })  : _env = environment ?? Platform.environment,
+  })  : env = environment ?? Platform.environment,
         _whisperResolver = whisperResolver ?? (() => null),
         _isWindows = isWindows ?? Platform.isWindows,
         _keepAwake = keepAwake ?? KeepAwake() {
@@ -44,7 +66,7 @@ class AppController extends ChangeNotifier {
       client: requireClient,
       onState: _onVoiceState,
       onTranscript: (text, _) => _onTranscript(text),
-      onError: (message, [_]) => _setError(message),
+      onError: (message, [_]) => _onVoiceError(message),
     );
   }
 
@@ -61,19 +83,21 @@ class AppController extends ChangeNotifier {
 
   /// Where settings are saved; null keeps them in memory only.
   final String? settingsPath;
-  final Map<String, String> _env;
+
+  /// The process environment (settings overrides come from it).
+  final Map<String, String> env;
   final WhisperPaths? Function() _whisperResolver;
   final bool _isWindows;
   final KeepAwake _keepAwake;
   late final VoiceController voice;
-  final inputController = TextEditingController();
   final _subscriptions = <StreamSubscription<Object?>>[];
   SidecarClient? _client;
 
+  /// Set by the desktop shell.
+  AppHooks? hooks;
+
   /// Saved settings (settings.json), before environment overrides.
   late AppSettings settings;
-  ModelCheckResult? modelCheck;
-  bool checkingModel = false;
   bool restarting = false;
 
   bool sidecarAlive = false;
@@ -81,19 +105,16 @@ class AppController extends ChangeNotifier {
   ConfigView? config;
   SidecarState taskState = SidecarState.idle;
   String? activeTaskId;
+
+  /// The prompt of the live task.
+  String taskPrompt = '';
   final List<TimelineEntry> timeline = [];
-  List<String> plan = const [];
   final Map<String, RunEvent> approvals = {};
-  final Set<String> confirming = {};
-  String? latestFramePath;
-  RunEvent? frameMeta;
   bool submitting = false;
-  String? error;
   VoiceState voiceState = VoiceState.idle;
 
   int _nextEntryId = 1;
   bool _taskBusy = false;
-  bool _micHeld = false;
   bool _disposed = false;
   bool _shuttingDown = false;
 
@@ -101,14 +122,9 @@ class AppController extends ChangeNotifier {
       _runningStates.contains(taskState) ||
       (activeTaskId != null && taskState == SidecarState.idle);
 
-  /// The latest frame, if it lies inside the sidecar's data directory.
-  File? get latestFrameFile {
-    final path = latestFramePath;
-    if (path == null || !isInsideDir(path, dataDir)) {
-      return null;
-    }
-    return File(path);
-  }
+  /// Whether the Console has a live task to show.
+  bool get hasLive =>
+      activeTaskId != null || timeline.isNotEmpty || _runningStates.contains(taskState);
 
   bool get voiceBusy => voiceState != VoiceState.idle;
 
@@ -123,7 +139,7 @@ class AppController extends ChangeNotifier {
   }
 
   SettingsSnapshot get settingsSnapshot =>
-      buildSettingsSnapshot(settings, _env, _whisperResolver());
+      buildSettingsSnapshot(settings, env, _whisperResolver());
 
   Future<void> init() async {
     final client = _startSidecar();
@@ -145,17 +161,12 @@ class AppController extends ChangeNotifier {
     }, onError: (_) {
       // Status comes from the process manager.
     }));
-    unawaited(client.getConfig().then((value) {
-      config = value;
-      _notify();
-    }, onError: (_) {
-      // The sidecar may still be starting.
-    }));
   }
 
   @visibleForTesting
   void handleEvent(RunEvent event) {
-    timeline.add(TimelineEntry(_nextEntryId++, event, _clock(DateTime.now())));
+    final now = DateTime.now();
+    timeline.add(TimelineEntry(_nextEntryId++, event, _clock(now), now.millisecondsSinceEpoch));
     if (timeline.length > maxTimelineEntries) {
       timeline.removeRange(0, timeline.length - maxTimelineEntries);
     }
@@ -165,15 +176,6 @@ class AppController extends ChangeNotifier {
         final state = event.state;
         if (state != null) {
           taskState = state;
-        }
-      case 'plan_updated':
-        plan = event.items ?? const [];
-      case 'frame':
-        final path = event.path;
-        if (path != null && path.isNotEmpty) {
-          _evictFrame(latestFramePath);
-          latestFramePath = path;
-          frameMeta = event;
         }
       case 'approval_request':
         final requestId = event.requestId;
@@ -198,139 +200,85 @@ class AppController extends ChangeNotifier {
         }
     }
     _notify();
+    hooks?.onRunEvent(event);
   }
 
-  Future<void> submitInput() async {
-    if (inputController.text.trim().isEmpty || isRunning || submitting) {
-      return;
-    }
-    await submitTaskText(inputController.text);
-  }
-
-  Future<bool> submitTaskText(String rawText) async {
+  /// Submits a task. Throws [SidecarException] when it was not accepted.
+  Future<String> submitTaskText(String rawText) async {
     final text = rawText.trim();
     if (text.isEmpty) {
-      return false;
+      throw SidecarException('Task is empty');
     }
     if (isRunning || submitting || _taskBusy) {
-      _setError('A task is already running');
-      return false;
+      throw SidecarException('A task is already running');
     }
     submitting = true;
     _taskBusy = true;
-    error = null;
-    timeline.clear();
-    plan = const [];
-    approvals.clear();
-    _evictFrame(latestFramePath);
-    latestFramePath = null;
-    frameMeta = null;
-    taskState = SidecarState.idle;
-    activeTaskId = null;
     _notify();
     try {
       final result = await requireClient().submitTask(text);
       if (!result.accepted) {
         _taskBusy = false;
-        error = 'task was not accepted';
-        return false;
+        throw SidecarException('Task was not accepted');
       }
+      // Like the Console's CONSOLE_TASK handler: keep only this task's events.
       activeTaskId = result.taskId;
-      inputController.clear();
-      return true;
+      taskPrompt = text;
+      timeline.removeWhere((entry) => entry.event.taskId != result.taskId);
+      approvals.clear();
+      taskState = SidecarState.idle;
+      return result.taskId;
+    } on SidecarException {
+      _taskBusy = false;
+      rethrow;
     } on Object catch (err) {
       _taskBusy = false;
-      error = '$err';
-      activeTaskId = null;
-      taskState = SidecarState.idle;
-      return false;
+      throw SidecarException('$err');
     } finally {
       submitting = false;
       _notify();
     }
   }
 
-  Future<void> stopTask() async {
-    _setError(null);
-    try {
-      await requireClient().stopTask();
-    } on Object catch (err) {
-      _setError('$err');
-    }
-  }
+  Future<void> stopTask() => requireClient().stopTask();
 
-  Future<void> confirm(String requestId, bool allow) async {
-    confirming.add(requestId);
-    error = null;
-    _notify();
-    try {
-      await requireClient().confirm(requestId, allow);
-    } on Object catch (err) {
-      error = '$err';
-    } finally {
-      confirming.remove(requestId);
-      _notify();
-    }
-  }
-
+  /// Starts a voice session. Throws [SidecarException] when it cannot.
   Future<void> startVoice() async {
     if (!sidecarAlive) {
-      _setError('Sidecar is not available');
-      return;
+      throw SidecarException('Runtime is offline');
     }
     if (_taskBusy || isRunning || submitting) {
-      _setError('A task is already running');
-      return;
+      throw SidecarException('A task is already running');
     }
-    _setError(null);
-    await voice.start();
-  }
-
-  void micPressed() {
     if (voiceState != VoiceState.idle) {
       return;
     }
-    _micHeld = true;
-    unawaited(startVoice());
+    await voice.start();
   }
 
-  void micReleased() {
-    if (!_micHeld) {
-      return;
+  Future<void> stopVoice() async {
+    if (voiceState == VoiceState.listening) {
+      await voice.stop();
     }
-    _micHeld = false;
-    unawaited(voice.stop());
   }
 
-  void micCanceled() {
-    if (!_micHeld) {
-      return;
-    }
-    _micHeld = false;
-    unawaited(voice.cancel());
-  }
+  Future<void> cancelVoice() => voice.cancel();
 
-  Future<void> checkModel() async {
-    if (!sidecarAlive || checkingModel) {
-      return;
-    }
-    checkingModel = true;
-    error = null;
-    _notify();
-    try {
-      modelCheck = await requireClient().checkModel();
-    } on Object catch (err) {
-      modelCheck = null;
-      error = '$err';
-    } finally {
-      checkingModel = false;
-      _notify();
-    }
-  }
+  Future<List<RunMeta>> listRuns({int limit = 100}) => requireClient().listRuns(limit: limit);
+
+  Future<RunDetail> getRun(String runId) => requireClient().getRun(runId);
+
+  Future<void> clearRuns() => requireClient().clearRuns();
+
+  Future<ModelCheckResult> checkModel() => requireClient().checkModel();
 
   /// Validates and saves [next], then restarts the sidecar with it.
   /// Throws [SettingsException] or [SidecarException] with a message for the UI.
-  Future<void> saveSettings(AppSettings next) async {
+  /// [onProgress] gets `saving`, `restarting`, `ready` or `error`.
+  Future<void> saveSettings(
+    AppSettings next, {
+    void Function(String stage, [String? message])? onProgress,
+  }) async {
     final invalid = next.validate();
     if (invalid != null) {
       throw SettingsException(invalid);
@@ -338,12 +286,20 @@ class AppController extends ChangeNotifier {
     if (isRunning || submitting || _taskBusy || voiceBusy) {
       throw SettingsException('Cannot change settings while a task or voice session is active');
     }
-    final path = settingsPath;
-    if (path != null) {
-      await saveSettingsFile(path, next);
+    onProgress?.call('saving');
+    try {
+      final path = settingsPath;
+      if (path != null) {
+        await saveSettingsFile(path, next);
+      }
+      settings = next;
+      onProgress?.call('restarting');
+      await _restartSidecar();
+      onProgress?.call('ready');
+    } on Object catch (err) {
+      onProgress?.call('error', '$err');
+      rethrow;
     }
-    settings = next;
-    await _restartSidecar();
   }
 
   /// Releases the microphone and stops the sidecar. Safe to call twice.
@@ -357,10 +313,22 @@ class AppController extends ChangeNotifier {
     await _stopSidecar();
   }
 
+  Future<void> refreshConfig() async {
+    final client = _client;
+    if (client == null) return;
+    try {
+      config = await client.getConfig();
+      _notify();
+      hooks?.onConfigChanged();
+    } on Object {
+      // The sidecar may still be starting.
+    }
+  }
+
   SidecarClient _startSidecar() {
     final client = _sidecarFactory(buildSidecarArgs(
       settings: settings,
-      env: _env,
+      env: env,
       dataDir: dataDir,
       whisper: _whisperResolver(),
       isWindows: _isWindows,
@@ -390,11 +358,12 @@ class AppController extends ChangeNotifier {
     sidecarAlive = false;
     sidecarMessage = 'restarting sidecar…';
     _notify();
+    hooks?.onSidecarStatus(SidecarStatus(alive: false, message: sidecarMessage));
     try {
       await _stopSidecar();
       _resetRunState();
       config = null;
-      modelCheck = null;
+      hooks?.onRuntimeReset();
       final client = _startSidecar();
       sidecarMessage = 'restarting sidecar…';
       await client.start();
@@ -404,6 +373,7 @@ class AppController extends ChangeNotifier {
       _applyStatus(client.lastStatus);
       await _waitForPing(client);
       config = await client.getConfig();
+      hooks?.onConfigChanged();
     } finally {
       restarting = false;
       final client = _client;
@@ -434,16 +404,11 @@ class AppController extends ChangeNotifier {
 
   void _resetRunState() {
     _taskBusy = false;
-    error = null;
     timeline.clear();
-    plan = const [];
     approvals.clear();
-    confirming.clear();
-    _evictFrame(latestFramePath);
-    latestFramePath = null;
-    frameMeta = null;
     taskState = SidecarState.idle;
     activeTaskId = null;
+    taskPrompt = '';
   }
 
   @override
@@ -454,7 +419,6 @@ class AppController extends ChangeNotifier {
     }
     _subscriptions.clear();
     _keepAwake.set(false);
-    inputController.dispose();
     super.dispose();
   }
 
@@ -472,6 +436,10 @@ class AppController extends ChangeNotifier {
       unawaited(voice.cancel());
     }
     _notify();
+    hooks?.onSidecarStatus(status);
+    if (status.alive && config == null) {
+      unawaited(refreshConfig());
+    }
   }
 
   void _onVoiceEvent(VoiceEvent event) {
@@ -483,16 +451,22 @@ class AppController extends ChangeNotifier {
       }
     }
     voice.handleEvent(event);
+    hooks?.onVoiceEvent(event);
   }
 
   void _onPttEvent(PttEvent event) {
+    if (event.action == 'stop') {
+      _keepAwake.set(false);
+    }
+    if (hooks?.onPttEvent(event) ?? false) {
+      return;
+    }
     switch (event.action) {
       case 'pressed':
-        unawaited(startVoice());
+        unawaited(startVoice().catchError((Object err) => _onVoiceError('$err')));
       case 'released':
-        unawaited(voice.stop());
+        unawaited(stopVoice());
       case 'stop':
-        _keepAwake.set(false);
         unawaited(voice.cancel());
     }
   }
@@ -507,34 +481,21 @@ class AppController extends ChangeNotifier {
     if (trimmed.isEmpty) {
       return;
     }
-    inputController.text = trimmed;
-    error = null;
-    if (!settings.autoSubmitVoice) {
-      _notify();
+    if (hooks?.onTranscript(trimmed) ?? false) {
       return;
     }
-    if (_taskBusy || isRunning || submitting) {
-      _setError('A task is already running; the transcript is in the command bar.');
-      return;
+    if (settings.autoSubmitVoice && !(_taskBusy || isRunning || submitting)) {
+      unawaited(submitTaskText(trimmed).then((_) {}, onError: (Object err) => _onVoiceError('$err')));
     }
-    _notify();
-    unawaited(submitTaskText(trimmed));
   }
 
-  void _setError(String? message) {
-    error = message;
-    _notify();
+  void _onVoiceError(String message) {
+    hooks?.onVoiceError(message);
   }
 
   void _notify() {
     if (!_disposed) {
       notifyListeners();
-    }
-  }
-
-  static void _evictFrame(String? path) {
-    if (path != null) {
-      unawaited(FileImage(File(path)).evict());
     }
   }
 

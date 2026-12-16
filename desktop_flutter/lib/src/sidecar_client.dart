@@ -182,6 +182,11 @@ class SidecarClient {
 
   Future<void> stopTask() => request('stop', const <String, Object?>{});
 
+  /// The foreground window, in physical screen pixels.
+  Future<WindowInfo?> activeWindow() async => WindowInfo.tryParse(await request('window.active'));
+
+  Future<void> focusWindow(String windowId) => request('window.focus', {'windowId': windowId});
+
   Future<void> confirm(String requestId, bool allow) =>
       request('confirm.response', {'requestId': requestId, 'allow': allow});
 
