@@ -116,8 +116,9 @@ func projectContext(messages []model.Message, cfg ContextConfig) (out []model.Me
 		return messages, false, 0, initialEstimate
 	}
 
-	first := messages[0]
-	units := splitMessageUnits(messages[1:])
+	prefixLen := preservedPrefixLen(messages)
+	prefix := messages[:prefixLen]
+	units := splitMessageUnits(messages[prefixLen:])
 	if len(units) == 0 {
 		return messages, false, 0, initialEstimate
 	}
@@ -141,7 +142,7 @@ func projectContext(messages []model.Message, cfg ContextConfig) (out []model.Me
 		kept := units[olderCount:]
 
 		candidate := make([]model.Message, 0, len(messages))
-		candidate = append(candidate, first)
+		candidate = append(candidate, prefix...)
 		droppedMessages := 0
 		if len(older) > 0 {
 			for _, unit := range older {
@@ -293,18 +294,32 @@ func parseCompactedSummary(text string) (lines []string, rounds int) {
 	return lines, rounds
 }
 
+// preservedPrefixLen returns the count of leading messages that compaction and
+// trimming must never drop: any system prompt(s) plus the original task message.
+func preservedPrefixLen(messages []model.Message) int {
+	n := 0
+	for n < len(messages) && messages[n].Role == model.RoleSystem {
+		n++
+	}
+	if n < len(messages) {
+		n++
+	}
+	return n
+}
+
 func trimMessagesToBudget(messages []model.Message, maxTokens int) ([]model.Message, bool) {
 	if EstimateTokens(messages) <= maxTokens {
 		return messages, false
 	}
+	preserved := preservedPrefixLen(messages)
 	current := messages
 	trimmedAny := false
 	for _, limit := range []int{240, 100, 32} {
 		candidate := cloneMessages(current)
 		trimmed := false
 		for i := range candidate {
-			if i == 0 {
-				continue // always preserve the original task message
+			if i < preserved {
+				continue // always preserve the system prompt and original task
 			}
 			for j := range candidate[i].Parts {
 				part := &candidate[i].Parts[j]

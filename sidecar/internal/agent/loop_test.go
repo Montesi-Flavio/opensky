@@ -279,15 +279,45 @@ func TestLoopToolFailureContinuesToModel(t *testing.T) {
 		t.Fatalf("first request had %d tools, want 14", len(requests[0].Tools))
 	}
 	secondMessages := requests[1].Messages
-	if len(secondMessages) != 3 {
-		t.Fatalf("second request has %d messages, want 3: %+v", len(secondMessages), secondMessages)
+	if len(secondMessages) != 4 {
+		t.Fatalf("second request has %d messages, want 4: %+v", len(secondMessages), secondMessages)
 	}
-	last := secondMessages[2]
+	last := secondMessages[3]
 	if last.Role != model.RoleTool || len(last.Parts) != 1 || last.Parts[0].Type != "tool_result" {
 		t.Fatalf("unexpected second request tool message: %+v", last)
 	}
 	if last.Parts[0].Name != "missing_tool" || last.Parts[0].OK == nil || *last.Parts[0].OK || !strings.HasPrefix(last.Parts[0].Output, "error:") {
 		t.Fatalf("unexpected tool result part: %+v", last.Parts[0])
+	}
+}
+
+func TestLoopSendsComputerUseSystemPrompt(t *testing.T) {
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "done", Input: json.RawMessage(`{"summary":"ok"}`)},
+	}}
+	loop := newTestLoop(t, scripted, desktop.NewMockBridge(), nil, 0)
+
+	result, _ := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "open settings"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	requests := scripted.capturedRequests()
+	if len(requests) == 0 {
+		t.Fatal("model received no requests")
+	}
+	messages := requests[0].Messages
+	if len(messages) < 2 || messages[0].Role != model.RoleSystem || messages[1].Role != model.RoleUser {
+		t.Fatalf("unexpected initial messages: %+v", messages)
+	}
+	system := messages[0].Parts[0].Text
+	for _, want := range []string{"0-1000", "observe_region", "No visible change detected", "done", "fail"} {
+		if !strings.Contains(system, want) {
+			t.Fatalf("system prompt missing %q: %q", want, system)
+		}
+	}
+	if messages[1].Parts[0].Text != "open settings" {
+		t.Fatalf("unexpected task message: %+v", messages[1])
 	}
 }
 

@@ -101,8 +101,17 @@ func TestRunGuardNoChangeAndReset(t *testing.T) {
 		}
 	}
 	sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no})
-	if sig == nil || sig.Reason != "no_change" {
-		t.Fatalf("fourth no-change guard = %+v, want no_change", sig)
+	if sig == nil || sig.Reason != "no_change" || !sig.Recoverable {
+		t.Fatalf("fourth no-change guard = %+v, want recoverable no_change", sig)
+	}
+	// The warning resets the counter so the model can recover.
+	for i := 0; i < 3; i++ {
+		if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
+			t.Fatalf("after warning no-change guard %d = %+v, want nil", i+1, sig)
+		}
+	}
+	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig == nil || sig.Reason != "no_change" {
+		t.Fatalf("second no-change cycle guard = %+v, want no_change", sig)
 	}
 
 	// A read-only observation that changed also resets the counter.
@@ -202,7 +211,7 @@ func TestLoopGuardNoChange(t *testing.T) {
 	loop := newLoopWithOptions(t, scripted, bridge)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "click around"})
-	if result.FinishReason != FinishGuard || !strings.Contains(result.Error, "no visible change") {
+	if result.FinishReason != FinishDone {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	if actions := bridge.Actions(); len(actions) != 4 {
@@ -214,8 +223,12 @@ func TestLoopGuardNoChange(t *testing.T) {
 	if guardIdx < 0 {
 		t.Fatalf("missing no_change guard event: %+v", events)
 	}
-	if events[len(events)-1].Type != EventRunEnd || events[len(events)-1].FinishReason != FinishGuard {
+	if events[len(events)-1].Type != EventRunEnd || events[len(events)-1].FinishReason != FinishDone {
 		t.Fatalf("unexpected final events: %+v", events[len(events)-2:])
+	}
+	requests := scripted.capturedRequests()
+	if len(requests) < 6 || !hasTextPart(requests[5].Messages, "Guard warning:") {
+		t.Fatalf("model did not receive the no-change recovery hint: %+v", requests)
 	}
 }
 

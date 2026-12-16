@@ -534,12 +534,15 @@ export function buildRunProgress(
         }
         break;
       }
-      case 'guard':
+      case 'guard': {
+        const reason = event.reason || 'guard';
+        const detail = event.text?.trim();
         notices.push({
           kind: 'guard',
-          text: event.reason || event.text || 'Guard triggered',
+          text: detail ? `${reason} · ${detail}` : reason,
         });
         break;
+      }
       case 'context_compacted':
         notices.push({
           kind: 'context_compacted',

@@ -99,7 +99,10 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		return nil
 	}
 
-	messages := []model.Message{model.TextMessage(model.RoleUser, task.Text)}
+	messages := []model.Message{
+		model.TextMessage(model.RoleSystem, computerUseSystemPrompt),
+		model.TextMessage(model.RoleUser, task.Text),
+	}
 	guard := newRunGuard(l.guard)
 
 	if err := emit(Event{Type: EventState, State: StatePlanning}); err != nil {
@@ -185,6 +188,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 
 		toolMessages := make([]model.Message, 0, len(resp.ToolCalls))
 		var latestFrame *desktop.Frame
+		var recoveryHint string
 		executingStateEmitted := false
 
 		for _, call := range resp.ToolCalls {
@@ -355,7 +359,15 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 			}
 			if !task.DryRun {
 				if signal := guard.recordOutcome(call, toolResult); signal != nil {
-					return l.finishGuard(emit, result, signal)
+					if !signal.Recoverable {
+						return l.finishGuard(emit, result, signal)
+					}
+					if err := emit(Event{Type: EventGuard, Reason: signal.Reason, Text: signal.Message}); err != nil {
+						result.FinishReason = FinishError
+						result.Error = "event emission failed: " + err.Error()
+						return result
+					}
+					recoveryHint = noChangeRecoveryHint
 				}
 			}
 
@@ -394,6 +406,9 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		if latestFrame != nil {
 			demoteOldImages(messages)
 			messages = append(messages, observationMessage(latestFrame))
+		}
+		if recoveryHint != "" {
+			messages = append(messages, model.TextMessage(model.RoleUser, recoveryHint))
 		}
 	}
 

@@ -132,6 +132,26 @@ func TestProjectContextCompactsAndKeepsLatestImage(t *testing.T) {
 	checkToolPairing(t, out)
 }
 
+func TestProjectContextKeepsSystemPromptAndTask(t *testing.T) {
+	history := buildHistory(5, 0, true)
+	messages := append([]model.Message{model.TextMessage(model.RoleSystem, "SYSTEM PROMPT")}, history...)
+	cfg := ContextConfig{MaxTokens: 300, KeepRecentUnits: 2}
+
+	out, compacted, dropped, _ := projectContext(messages, cfg)
+	if !compacted || dropped == 0 {
+		t.Fatalf("expected compaction: compacted=%v dropped=%d", compacted, dropped)
+	}
+	if len(out) < 2 || out[0].Role != model.RoleSystem || out[0].Parts[0].Text != "SYSTEM PROMPT" {
+		t.Fatalf("system prompt was not preserved: %+v", out)
+	}
+	if out[1].Role != model.RoleUser || out[1].Parts[0].Text != "original task text" {
+		t.Fatalf("task message was not preserved after the system prompt: %+v", out)
+	}
+	if compactedSummaryText(out) == "" {
+		t.Fatalf("missing compacted summary: %+v", out)
+	}
+}
+
 func TestProjectContextPreservesFailureEvidence(t *testing.T) {
 	messages := buildHistory(4, 1, false)
 	cfg := ContextConfig{MaxTokens: 200, KeepRecentUnits: 1}

@@ -46,8 +46,9 @@ func normalizeGuardConfig(cfg GuardConfig) GuardConfig {
 }
 
 type guardSignal struct {
-	Reason  string
-	Message string
+	Reason      string
+	Message     string
+	Recoverable bool
 }
 
 type runGuard struct {
@@ -122,9 +123,12 @@ func (g *runGuard) recordOutcome(call model.ToolCall, result tools.ToolResult) *
 		}
 		g.noChangeCount++
 		if g.noChangeCount >= g.cfg.NoChangeThreshold {
+			count := g.noChangeCount
+			g.noChangeCount = 0
 			return &guardSignal{
-				Reason:  "no_change",
-				Message: fmt.Sprintf("no visible change after %d side-effect actions", g.noChangeCount),
+				Reason:      "no_change",
+				Message:     fmt.Sprintf("no visible change after %d side-effect actions", count),
+				Recoverable: true,
 			}
 		}
 		return nil
