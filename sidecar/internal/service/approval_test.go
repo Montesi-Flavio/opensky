@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 )
 
 func assertServiceErrorCode(t *testing.T, err error, want string) {
@@ -23,7 +23,7 @@ func assertServiceErrorCode(t *testing.T, err error, want string) {
 func TestApprovalBrokerConfirmAllowAndDeny(t *testing.T) {
 	broker := newApprovalBroker(time.Second)
 
-	pending, err := broker.Prepare(agent.ApprovalRequest{
+	pending, err := broker.Prepare(approval.Request{
 		TaskID:     "task_1",
 		ToolCallID: "call_1",
 		ToolName:   "click",
@@ -45,7 +45,7 @@ func TestApprovalBrokerConfirmAllowAndDeny(t *testing.T) {
 		t.Fatalf("decision = %+v, want allowed", decision)
 	}
 
-	pending2, err := broker.Prepare(agent.ApprovalRequest{TaskID: "task_1", ToolName: "type"})
+	pending2, err := broker.Prepare(approval.Request{TaskID: "task_1", ToolName: "type"})
 	if err != nil {
 		t.Fatalf("Prepare second: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestApprovalBrokerConfirmAllowAndDeny(t *testing.T) {
 
 func TestApprovalBrokerTimeout(t *testing.T) {
 	broker := newApprovalBroker(20 * time.Millisecond)
-	pending, err := broker.Prepare(agent.ApprovalRequest{TaskID: "task_1", ToolName: "click"})
+	pending, err := broker.Prepare(approval.Request{TaskID: "task_1", ToolName: "click"})
 	if err != nil {
 		t.Fatalf("Prepare(): %v", err)
 	}
@@ -87,7 +87,7 @@ func TestApprovalBrokerTimeout(t *testing.T) {
 
 func TestApprovalBrokerContextCancel(t *testing.T) {
 	broker := newApprovalBroker(time.Second)
-	pending, err := broker.Prepare(agent.ApprovalRequest{TaskID: "task_1", ToolName: "click"})
+	pending, err := broker.Prepare(approval.Request{TaskID: "task_1", ToolName: "click"})
 	if err != nil {
 		t.Fatalf("Prepare(): %v", err)
 	}
@@ -103,11 +103,11 @@ func TestApprovalBrokerContextCancel(t *testing.T) {
 
 func TestApprovalBrokerClearTask(t *testing.T) {
 	broker := newApprovalBroker(time.Second)
-	pending1, err := broker.Prepare(agent.ApprovalRequest{TaskID: "task_1", ToolName: "click"})
+	pending1, err := broker.Prepare(approval.Request{TaskID: "task_1", ToolName: "click"})
 	if err != nil {
 		t.Fatalf("Prepare task1: %v", err)
 	}
-	pending2, err := broker.Prepare(agent.ApprovalRequest{TaskID: "task_2", ToolName: "click"})
+	pending2, err := broker.Prepare(approval.Request{TaskID: "task_2", ToolName: "click"})
 	if err != nil {
 		t.Fatalf("Prepare task2: %v", err)
 	}

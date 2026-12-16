@@ -53,7 +53,7 @@ func (a *QwenAdapter) Info() live.ProviderInfo {
 		Capabilities: live.Capabilities{
 			Transports:   []string{"websocket"},
 			AudioInRates: []int{qwenInputAudioRate},
-			AudioOut:     false, // P1: text replies only
+			AudioOut:     true,
 			VideoMode:    live.VideoModeFrames,
 			MaxFPS:       1,
 			ToolCalling:  true,

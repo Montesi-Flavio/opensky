@@ -26,6 +26,7 @@ type Manager struct {
 	mu          sync.Mutex
 	nextSession int
 	active      *session
+	activeRunID string
 
 	sinkMu sync.RWMutex
 	sink   func(Event) error
@@ -83,6 +84,17 @@ func (m *Manager) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.active != nil
+}
+
+// ActiveRunID returns the Console run id for the active session, if recording
+// is enabled and the session has connected.
+func (m *Manager) ActiveRunID() string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.active == nil {
+		return ""
+	}
+	return m.activeRunID
 }
 
 func (m *Manager) RegisterAdapter(adapter Adapter) {
@@ -243,6 +255,13 @@ func (m *Manager) run(sess *session) {
 	}
 
 	runtime := m.startRuntime(sess, providerSession)
+	if runtime != nil && runtime.runID != "" {
+		m.mu.Lock()
+		if m.active == sess {
+			m.activeRunID = runtime.runID
+		}
+		m.mu.Unlock()
+	}
 
 	m.emitSession(sess, Event{Type: EventState, State: StateReady})
 	m.emitSession(sess, Event{Type: EventState, State: StateListening})
@@ -280,6 +299,11 @@ func (m *Manager) run(sess *session) {
 		m.emitSession(sess, Event{Type: EventState, State: StateClosing})
 		sess.cancel()
 		if runtime != nil {
+			errText := ""
+			if err != nil {
+				errText = err.Error()
+			}
+			runtime.finish(reason, errText)
 			runtime.Close()
 		}
 		if m.deps.Approver != nil {
@@ -306,6 +330,9 @@ func (m *Manager) run(sess *session) {
 			}
 			return
 		case text := <-sess.textCh:
+			if runtime != nil {
+				runtime.noteUserText(text)
+			}
 			if err := providerSession.SendText(sess.ctx, text); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -328,6 +355,9 @@ func (m *Manager) run(sess *session) {
 		case ev := <-sess.eventsCh:
 			if ev.SessionID == "" {
 				ev.SessionID = sess.id
+			}
+			if runtime != nil {
+				runtime.recordEvent(ev)
 			}
 			m.emit(ev)
 			switch ev.Type {
@@ -356,6 +386,10 @@ func (m *Manager) run(sess *session) {
 				if pendingTools == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateThinking})
 				}
+			case EventOutputText, EventOutputAudio:
+				if pendingTools == 0 {
+					m.emitSession(sess, Event{Type: EventState, State: StateSpeaking})
+				}
 			case EventTurnEnd:
 				if pendingTools == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateListening})
@@ -383,6 +417,7 @@ func (m *Manager) clearActive(sess *session) {
 	m.mu.Lock()
 	if m.active == sess {
 		m.active = nil
+		m.activeRunID = ""
 	}
 	m.mu.Unlock()
 }

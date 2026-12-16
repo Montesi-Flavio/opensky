@@ -47,7 +47,7 @@
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.2.0.** The Go sidecar, native desktop bridges for Windows, Linux X11 and macOS, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, Live realtime mode with Qwen-Omni-Realtime and Gemini Live (audio, optional active-window frames, policy-gated tool calls), floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi, tray and per-OS installer packaging are working. Download a release or build from source.
+**Status: v0.2.0 architecture update.** iCode Dive is now a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
@@ -93,15 +93,14 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 ## Why iCode Dive?
 
-- **Local-first, not cloud-locked.** Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint works, including local runtimes such as Ollama, vLLM and LM Studio. Cloud providers are opt-in configuration. The built-in mock model keeps development and tests fully offline.
+- **One realtime model, end to end.** Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over a single realtime session. No whisper pipeline, no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.
 - **Safe by default.** Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards. Run history is written locally as JSONL and frames.
 - **Approval where your eyes are.** Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. Actions without an anchor stay in the Dive Bar. A per-display overlay rings the target and draws drag lines.
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
-- **Dry-run preview and replay.** Try a live dry run from Onboarding's Safety step: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.
-- **Voice-first, locally.** Hold `Ctrl+Shift+Space` to talk. AudioWorklet capture, energy VAD trimming and a managed local `whisper-server` keep speech on your machine; an OpenAI-compatible STT endpoint remains available if you configure one.
-- **Live realtime mode.** Start a realtime session from the Dive Bar with Qwen-Omni-Realtime or Gemini Live: stream microphone audio and optional active-window frames, receive live transcripts and tool calls, and keep the same policy, approvals and local journal. A deterministic mock provider keeps development and tests offline.
+- **History replay.** Saved realtime sessions replay step by step with frame-local target highlights; replay is renderer-only and never executes tools.
+- **Realtime voice + vision.** Press the mic in the Dive Bar or type to start a session. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. `Interrupt` stops playback, `Stop` or `Esc` ends the session. No whisper and no separate text-planning model are used.
 - **Agent voice.** One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.
-- **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
+- **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, realtime session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
 - **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are encrypted with OS secure storage and never exposed through RPC or logs.
 
@@ -118,7 +117,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <sub>First-run Onboarding can run a live dry-run preview; side-effect actions raise a target-anchored Confirm Pill with countdown, Deny and Allow.</sub>
+  <sub>First-run Onboarding connects the realtime model and checks runtime, screen and microphone access; side-effect actions raise a target-anchored Confirm Pill with countdown, Deny and Allow.</sub>
 </p>
 
 <p align="center">
@@ -155,23 +154,22 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Dry-run policy** — `dry-run`, `review` and `auto` modes with per-action limits, rate limits, single-use request IDs and loop guards. Dry-run mode keeps read-only observation working while blocking side-effect execution.
 - **Content protection** — Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default. Toggle in **Settings → Privacy & Logs**. The Onboarding window is intentionally not protected so setup remains visible over remote desktop.
 
-### Dry-run preview and history replay
+### History and replay
 
-- **Onboarding dry run** — the Safety step hides Setup briefly, observes the foreground window once, asks the selected model to plan actions, draws planned clicks on the target overlay, and restores Setup with a summary such as `Planned 1 step. Nothing was clicked or typed.` No approval prompts, execution, journal or run history are created, and temporary preview frames are removed when the preview ends.
-- **Replay dry-run** — saved task details include a renderer-only playback with Pause/Resume/Stop, frame-local target rings and labels (`Would click`), and a final `Replayed N steps. Nothing was clicked or typed.` banner. It never creates a new run or executes tools.
-- **Readable task steps** — sidecar events aggregate into human steps with status badges (`active`, `waiting`, `planned`, `done`, `failed`, `denied`, `stopped`), durations, approval wait time, expandable input/result/raw events and step-linked frame previews in live and history views.
+- **Replay** — saved session details include a renderer-only playback with Pause/Resume/Stop and frame-local target highlights. It never creates a new run or executes tools.
+- **Readable session steps** — tool events aggregate into human steps with status badges, durations, approval wait time, expandable input/result/raw events and step-linked frame previews.
 
 ### Console workspace and settings
 
-- **Unified Console** — sidebar with task search, Today / Yesterday / Earlier grouping, a pinned current task and saved history with inline Clear history confirmation. Live and history details share one component: steps, frame strip, plan, notices, Copy log, Copy JSONL and Open run folder.
-- **Eight grouped Settings sections** — General, Model & Protocol, Voice, Approval & Safety, Desktop & Bridge, Shortcuts, Privacy & Logs and About. Encrypted API key status with Change/Remove, dirty-section indicators, inline **Check model**, Discard/Save with Saving → Restarting runtime → Saved progress, and a live content-protection toggle.
-- **Dive Bar, Console and tray** — single-instance lock, close-to-tray with tray menu (Show Dive Bar / Open Console / Stop / Quit), and persistent `settings.json` with sidecar restart. Settings never store secrets.
+- **Unified Console** — sidebar with session search, Today / Yesterday / Earlier grouping and saved history with inline Clear history confirmation. Session details show steps, Copy log, Copy JSONL, Open run folder and renderer-only replay.
+- **Five grouped Settings sections** — Model, Approval & Safety, Desktop & Bridge, Privacy & Logs and About. Encrypted API key status with Remove, provider cards and guided setup, dirty-section indicators, Discard/Save with Saving → Restarting runtime → Saved progress, and a content-protection toggle.
+- **Dive Bar, Console and tray** — single-instance lock, close-to-tray with tray menu (Show Dive Bar / Open Console / Quit), and persistent `settings.json` with sidecar restart. Settings never store secrets.
 
-### Local and cloud models
+### Realtime model
 
-- **Generic protocols** — streaming OpenAI-compatible Chat Completions and Anthropic-compatible Messages clients handle text, tool calls and the latest frame as image input. Choose the protocol, base URL, model, API key and Anthropic auth options; nothing is hardcoded to one vendor or provider preset.
-- **Connectivity check** — `model.check` reports availability, known vision capability and latency without exposing credentials.
-- **Stream integrity** — both clients treat a stream that ends without a finish/stop reason or terminator as an error instead of accepting a truncated or empty reply.
+- **Qwen-Omni-Realtime** — WebSocket adapter with `session.update`, microphone audio, `input_image_buffer` JPEG frames, input/output transcription, tool calls and PCM16 24 kHz spoken replies. Needs an API key and workspace-scoped domain (Workspace ID).
+- **Gemini Live** — WebSocket adapter with setup handshake, realtime audio/text/video input, input/output transcription, tool calls and spoken replies. Needs an API key.
+- **Harness instructions and tools** — the sidecar injects the shared harness prompt, available tool schemas and the active policy mode into every session. Tool calls still pass through the same policy, approval and journal path.
 
 ### Agent voice
 
@@ -182,19 +180,18 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 ### Desktop bridge and evaluation
 
 - **Native desktop bridge** — active-window capture, window bounds, Per-Monitor DPI coordinate mapping, mouse / keyboard / scroll / drag input, and URL/app launching. Actions target the observed active window; an active-window mismatch is rejected rather than clicking the wrong app.
-- **Evaluation harness** — `dive-eval`, a Win32 fixture app and 10 fixed tasks under `tests/tasks/` covering clicks, typing, lists, scroll, drag, replace, guards and failure paths.
-- **Preview sessions** — isolated dry-run preview sessions reuse the real model loop and observe tool while intercepting side-effecting tools as planned steps; they write no run files.
+- **Session history** — every realtime session writes `run.json`, `journal.jsonl` and optional frames under the local data directory; Console replay never executes tools.
 
-### Voice and local speech-to-text
+### Realtime session
 
-- **Push-to-talk** — AudioWorklet capture of 16 kHz mono PCM16, energy-based VAD trimming, WAV encoding and transcription; transcript auto-submit is configurable. Global `Ctrl+Shift+Space` hold-to-talk and `Esc × 2` emergency stop.
-- **Managed local whisper.cpp** — sidecar-managed `whisper-server` child process with background model loading, health checks, startup timeout and clean shutdown. A cross-platform fetch script pins whisper.cpp artifacts with SHA256 verification.
-- **Pluggable STT** — `mock`, `local-whisper`, or an external `openai-compatible` endpoint.
+- **One audio source, no whisper** — microphone audio is streamed as 16 kHz mono PCM16 frames via AudioWorklet and straight to the realtime model. Spoken replies are decoded from PCM and played through WebAudio; `Interrupt` and `Stop` cut playback immediately.
+- **Input flexibility** — press the mic to talk or type in the Dive Bar; typed text is sent to the same realtime session. Sessions can start without microphone access for text-only use.
+- **Session recording** — transcripts, tool calls, approval events and errors are written to local run history; raw audio is not saved by default.
 
 ### Onboarding and packaging
 
-- **First-run Onboarding** — a 520×600 setup flow for model connection and check, runtime / screen capture / microphone checks, a push-to-talk test with text-only fallback, approval policy selection, dry-run preview and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → General reopens the guide.
-- **Installer packaging** — electron-builder NSIS installer for Windows x64 bundles the compiled sidecar, whisper.cpp runtime and base model, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md`. A packaged smoke run checks sidecar ping, bundled whisper discovery, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
+- **First-run Onboarding** — provider selection with guided credentials, runtime / screen capture / microphone checks, approval policy selection and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → About reopens the guide.
+- **Installer packaging** — electron-builder NSIS installer for Windows x64 bundles the compiled sidecar, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md` (no whisper runtime or model). A packaged smoke run checks sidecar ping, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
 
 ## Privacy by default
 
@@ -202,14 +199,12 @@ iCode Dive has no hosted account service, no analytics SDK and no telemetry endp
 
 | Path | When | What leaves the machine | Where |
 |---|---|---|---|
-| **Model request** | A task, dry-run preview or **Check model** | Task text, conversation context, tool results and the latest active-window frame image | The endpoint you configured — a local URL stays local; a cloud provider receives it under your agreement with that provider |
-| **Local speech-to-text** | Voice input with `local-whisper` | Recorded audio is processed by the local `whisper-server` child process | Your machine |
-| **External speech-to-text** | Only if you configure `openai-compatible` STT | Recorded speech audio | The STT endpoint you configured |
-| **Asset download** | Only when you run `fetch-whisper.mjs` | Standard HTTPS request for pinned whisper.cpp/model artifacts | GitHub Releases or source hosts |
+| **Realtime session** | While a realtime session is active | Microphone audio, optional active-window JPEG frames, text/tool results | The configured realtime provider (Qwen / Gemini) under your agreement with that provider |
+| **Typed input** | When you send text in the Dive Bar | Text and session context | The configured realtime provider |
 
 - API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to `settings.json`, returned through RPC, rendered back into the UI, or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.
-- Active-window capture is the default observation boundary; iCode Dive does not stream the whole desktop or microphone continuously.
-- The `mock` model and mock STT provider keep development, onboarding checks and E2E tests fully offline.
+- Active-window capture is the default observation boundary; iCode Dive does not stream the whole desktop. Microphone audio and screen frames are sent only while a realtime session is active.
+- The `mock` realtime provider keeps development, tests and packaged smoke fully offline.
 - If privacy behavior ever changes, it will be opt-in, off by default and recorded in the changelog.
 
 ## Architecture
@@ -237,8 +232,8 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 │                   → execute → observe        │
 │  context budget   thumbnails, latest frame,  │
 │                   compaction summaries        │
-│  model clients    OpenAI-compatible,         │
-│                   Anthropic-compatible, mock │
+│  realtime         Qwen-Omni-Realtime,        │
+│                   Gemini Live, mock provider │
 │  tools            observe, observe_region,   │
 │                   wait_for_change, plan,     │
 │                   mark, click, type, press,  │
@@ -249,21 +244,19 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 │  desktop bridge   native capture and input   │
 │                   or mock                    │
 │  storage          run.json, journal.jsonl,   │
-│                   JPEG frames; preview temp  │
-│  voice            VAD/WAV, whisper.cpp, STT  │
+│                   JPEG frames                │
+│  session          audio in/out, frames,      │
+│                   tool bridge, journal       │
 └──────────────────────────────────────────────┘
 ```
 
-### How a task runs
+### How a session runs
 
-1. **Submit** from the Dive Bar by typing or releasing push-to-talk. Electron hands focus back to the target window before calling `task.submit`.
-2. **Plan** — the model receives the task, recent history and the latest frame. It returns text or tool calls through the configured streaming protocol.
-3. **Gate** — the policy engine allows read-only tools, may require approval for side effects, or denies/limits actions. Review approvals are delivered as events; the UI raises a Confirm Pill or Bar approval card and returns a single-use `confirm.response`.
-4. **Act** — the sidecar verifies the active window still matches the observation, runs pre-action waits, executes the tool through the desktop bridge and emits structured events (`tool_call`, `state`, `frame`, `tool_result`, `plan_updated`, `mark`, `approval_request`, `approval_resolved`, `run_end`).
-5. **Remember** — only thumbnails and the latest frame stay in model context; older rounds compact into summaries, carrying earlier summaries and failure evidence forward across repeated compaction.
-6. **Record** — every event is written to the run journal; settings, copy log, JSONL export and history replay read from local data.
-
-Preview sessions use the same loop with a dry-run task: read-only tools run normally, side-effecting tools are intercepted as planned steps, approvals are never requested, no journal or run metadata is written, and temporary frames are cleaned before `preview.end`.
+1. **Start** — press the mic in the Dive Bar or type a message. Electron calls `live.start`; the sidecar opens the realtime provider session with the shared harness instructions, tool schemas and current policy mode.
+2. **Stream** — AudioWorklet captures 16 kHz mono PCM16 frames and sends them through `live.audio`; optional active-window frames go through the sidecar frame scheduler. The model answers with text, spoken PCM audio and/or tool calls.
+3. **Gate** — every tool call passes through the policy engine. Review approvals are delivered as events; the UI raises a Confirm Pill or Bar approval card and returns a single-use `confirm.response`.
+4. **Act** — the sidecar verifies observations, executes tools through the desktop bridge and sends `tool_result` back to the model; the overlay draws target rings and drag lines.
+5. **Record** — transcripts, tool events, approvals and errors are written to the unified run journal under `runs/<id>/`; Console history and renderer-only replay read from local data. Audio is played through WebAudio and not saved by default.
 
 ### Security and trust boundaries
 
@@ -304,8 +297,6 @@ npm run build
 npm start
 
 # 3. Platform package + packaged smoke (run on the target OS)
-cd ..
-node sidecar/scripts/fetch-whisper.mjs --platform <win32-x64|linux-x64|darwin-arm64|darwin-x64> --model base
 cd desktop
 npm run package -- --platform <win|linux|mac> --arch <x64|arm64>
 # Windows x64: release/iCode-Dive-<version>-win-x64-setup.exe + smoke-bar.png
@@ -326,35 +317,17 @@ Local E2E probe scripts currently live outside the repository because they need 
 
 </details>
 
-### Model configuration
+### Realtime model configuration
 
-Configure the planning model in **Onboarding** or **Settings → Model & Protocol**:
+Configure the model in **Onboarding** or **Settings → Model**:
 
-- **Protocol** — `OpenAI-compatible` (Chat Completions) or `Anthropic-compatible` (Messages). There are no provider presets; enter the endpoint details yourself.
-- **Base URL** — the full API base URL for the selected protocol.
-- **Model** — the model identifier exposed by that endpoint.
-- **API key** — pasted directly into the password field and encrypted with OS secure storage. It is never written to `settings.json`, logs, command-line arguments, or returned back to the renderer. Changing or removing it is done from the same screen.
-- **Anthropic-compatible options** — auth scheme (`x-api-key` or `bearer`) and Anthropic version (`2023-06-01` by default).
-- Local or private-network OpenAI-compatible servers (for example Ollama, vLLM or LM Studio on this machine or your LAN) can leave the API key empty; use a vision-capable model since the latest active-window frame is sent as image input.
-- First-run Onboarding appears for fresh profiles until completed. **Check connection** saves the model settings and API key, restarts the sidecar, and calls `model.check` to report availability, vision capability and latency.
-- **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage (`secrets.json` ciphertext), and restarts the sidecar on save.
-
-### Voice configuration
-
-Local transcription is the default path once whisper assets are present:
-
-```bash
-# Windows x64: downloads the pinned whisper.cpp build + base model
-# Linux/macOS: builds whisper-server from the pinned source with cmake
-node sidecar/scripts/fetch-whisper.mjs --model base
-
-# The desktop app auto-detects sidecar/bin/whisper/manifest.json and starts
-# the sidecar with --stt-provider local-whisper. Manual invocation:
-#   --stt-provider local-whisper --whisper-bin <path> --whisper-model <path>
-#   --whisper-threads 0 (auto) --stt-language auto|zh|en
-```
-
-External OpenAI-compatible speech-to-text can be selected in **Settings → Voice**; enter its base URL and model there. Local whisper.cpp remains the recommended default and works offline once the fetch script has populated `sidecar/bin/whisper`.
+- **Provider** — choose Qwen-Omni-Realtime or Gemini Live (providers come from the running sidecar).
+- **API key** — stored encrypted with OS secure storage (`secrets.json` ciphertext), passed only to the sidecar process, and never returned to the renderer or logs.
+- **Qwen Workspace ID** — copy the `ws-...` workspace-scoped domain id from Alibaba Cloud Bailian; region defaults to Beijing (Singapore optional). Pasting the workspace URL also works.
+- **Model / Region** — defaults are preselected; adjust under Advanced.
+- **Options** — `Speak replies aloud` (default on) plays PCM audio replies; `Let the model see my screen` streams the active window at about 1 FPS (off by default for privacy).
+- First-run Onboarding appears for fresh profiles until completed; Settings → About reopens the guide.
+- **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage, and restarts the sidecar on save.
 
 ### CI and releases
 
@@ -365,7 +338,7 @@ External OpenAI-compatible speech-to-text can be selected in **Settings → Voic
 
 - **Sidecar** — Linux runs `go mod tidy -diff`, `gofmt`, `go vet`, `go test -race ./...`, `go build ./cmd/...` and cross-platform `go vet`; Windows runs `go vet`, `go test` and `go build`; macOS runs x64 and arm64 with `-race`.
 - **Desktop build** — Linux runs `npm ci`, `npm run typecheck`, `npm run build` and uploads the output; Windows compiles the sidecar via `npm run build:sidecar`, verifies the bundle and uploads it.
-- **Windows installer** — fetches and caches pinned whisper.cpp artifacts, builds the NSIS installer with `npm run package`, runs the packaged smoke and uploads `windows-installer` (setup exe, blockmap, smoke screenshot).
+- **Windows installer** — builds the NSIS installer with `npm run package`, runs the packaged smoke and uploads `windows-installer` (setup exe, blockmap, smoke screenshot).
 - **CI gate** — aggregates required jobs so branch protection only needs one required status check.
 
 `.github/workflows/release.yml` runs on `v*` tags or manual dispatch of an existing tag: it checks that the tag matches `desktop/package.json`, calls `ci.yml` via `workflow_call`, downloads the installer artifact and publishes a GitHub Release (prerelease for hyphenated versions).
@@ -377,9 +350,8 @@ Dependabot checks npm (`desktop`), Go (`sidecar`) and GitHub Actions weekly.
 ## Repository layout
 
 ```text
-sidecar/        Go runtime, desktop bridges, tools, policy, model clients, eval and fixture app
+sidecar/        Go runtime, realtime providers, desktop bridges, tools, policy and history
 desktop/        Electron + React + TypeScript UI shell, preload bridges and electron-builder packaging
-tests/tasks/    10 fixed evaluation task definitions
 assets/         Logo, branding and README screenshots
 .github/        CI, release workflow, Dependabot and PR template
 ```
@@ -387,13 +359,12 @@ assets/         Logo, branding and README screenshots
 <details>
 <summary><strong>Sidecar and desktop internals</strong></summary>
 
-- `sidecar/internal/agent` — loop, structured events, context budget, compaction and loop guards.
-- `sidecar/internal/model` — OpenAI-compatible and Anthropic-compatible streaming clients, mock model and connectivity checks.
+- `sidecar/internal/live` — realtime session manager, provider adapters, frame scheduler, tool bridge, run recorder and mock provider.
 - `sidecar/internal/tools` — observation, coordinate actions and terminal tools; `policy` holds mode evaluation, limits and approval requests.
-- `sidecar/internal/service` — task lifecycle, preview sessions, approvals, run history, voice sessions and shutdown.
-- `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing and native/mock implementations; `cmd/fixture-app` is the evaluation target.
-- `sidecar/internal/voice` — AudioWorklet protocol helpers, VAD/WAV encoding, whisper.cpp process manager and OpenAI-compatible STT client.
-- `sidecar/scripts/fetch-whisper.mjs` — pinned cross-platform whisper.cpp/model fetch with checksums.
+- `sidecar/internal/service` — realtime session lifecycle, approvals, run history and shutdown.
+- `sidecar/internal/approval` — shared approval request/decision types used by policy-gated tools.
+- `sidecar/internal/model` — tool-call and tool-definition wire types.
+- `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing and native/mock implementations.
 - `desktop/src/main` — Electron windows, sidecar lifecycle, focus restoration, Confirm Pill, Overlay, settings persistence, IPC and packaged smoke.
 - `desktop/src/preload` — named API bridges for main window, Dive Bar, Overlay and Confirm Pill.
 - `desktop/src/renderer` — React apps for Console, Dive Bar, Onboarding, Overlay and Confirm Pill; shared components for task details, steps and settings.
@@ -422,7 +393,6 @@ Internal test and packaging switches (not user configuration; model protocol, en
 | Variable | Purpose |
 |---|---|
 | `ICODE_DIVE_BRIDGE` | Desktop bridge selection for tests: `windows`, `mock`, or `auto` |
-| `ICODE_DIVE_PTT` | Set `off` to disable the global push-to-talk hook in automated runs |
 | `ICODE_DIVE_SKIP_ONBOARDING=1` | Skip the first-run setup window for fresh profiles |
 | `ICODE_DIVE_SMOKE=1` | Run the packaged smoke test at startup |
 | `ICODE_DIVE_CONFIRM_TIMEOUT_MS` | Override Confirm Pill timeout in tests (clamped 1s–5m) |

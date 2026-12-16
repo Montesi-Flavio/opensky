@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -42,13 +42,13 @@ type fakeApprover struct {
 	allow      bool
 	block      bool
 	cancelled  bool
-	request    agent.ApprovalRequest
+	request    approval.Request
 	requestID  string
 	mu         sync.Mutex
 	prepareErr error
 }
 
-func (f *fakeApprover) Prepare(req agent.ApprovalRequest) (*agent.PendingApproval, error) {
+func (f *fakeApprover) Prepare(req approval.Request) (*approval.Pending, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.prepareErr != nil {
@@ -58,14 +58,14 @@ func (f *fakeApprover) Prepare(req agent.ApprovalRequest) (*agent.PendingApprova
 	if f.requestID == "" {
 		f.requestID = "apr_test"
 	}
-	return &agent.PendingApproval{
+	return &approval.Pending{
 		RequestID: f.requestID,
-		Wait: func(ctx context.Context) (agent.ApprovalDecision, error) {
+		Wait: func(ctx context.Context) (approval.Decision, error) {
 			if f.block {
 				<-ctx.Done()
-				return agent.ApprovalDecision{}, ctx.Err()
+				return approval.Decision{}, ctx.Err()
 			}
-			return agent.ApprovalDecision{Allowed: f.allow, Reason: "test decision"}, nil
+			return approval.Decision{Allowed: f.allow, Reason: "test decision"}, nil
 		},
 		Cancel: func() {
 			f.mu.Lock()

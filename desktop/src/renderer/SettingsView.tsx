@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ConfigView, LiveProviderInfo, ModelCheckResult } from '../shared/rpc';
-import { modelConnectionError } from '../shared/settings';
+import type { ConfigView, LiveProviderInfo } from '../shared/rpc';
 import type {
   AppSettings,
   SettingsSaveProgress,
@@ -19,8 +18,7 @@ interface SettingsViewProps {
   activeGroup: SettingsGroupId;
   platform: string;
   sidecarAlive: boolean;
-  running: boolean;
-  voiceBusy: boolean;
+  running?: boolean;
   config: ConfigView | null;
   onDirtyGroupsChange: (groups: SettingsGroupId[]) => void;
   onSaved: (snapshot: SettingsSnapshot) => void;
@@ -30,23 +28,32 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function formatCheck(result: ModelCheckResult): string {
-  if (!result.ok) {
-    return result.detail ? `check failed · ${result.detail}` : 'check failed';
-  }
-  const parts = [result.available ? 'available' : 'unavailable'];
-  parts.push(
-    result.vision === true ? 'vision' : result.vision === false ? 'no vision' : 'vision unknown',
-  );
-  parts.push(`${result.latencyMs}ms`);
-  return parts.join(' · ');
-}
-
 function platformLabel(platform: string): string {
   if (platform === 'win32') return 'Windows';
   if (platform === 'darwin') return 'macOS';
   if (platform === 'linux') return 'Linux';
   return platform;
+}
+
+const LIVE_SETTING_FIELDS: (keyof AppSettings)[] = [
+  'liveProvider',
+  'liveModel',
+  'liveRegion',
+  'liveWorkspaceId',
+  'liveVideoEnabled',
+  'liveSpeakReplies',
+  'liveFps',
+];
+
+function normalizeWorkspaceIdInput(value: string): string {
+  const match = value.match(/ws-[A-Za-z0-9-]+/i);
+  return match ? match[0] : value;
+}
+
+function liveProviderSummary(providerId: string): string {
+  if (providerId === 'qwen') return 'Alibaba Cloud · API key + Workspace ID';
+  if (providerId === 'gemini') return 'Google AI Studio · API key only';
+  return 'Realtime voice + vision model';
 }
 
 interface SettingsFieldProps {
@@ -105,21 +112,12 @@ function ToggleField({
   );
 }
 
-const SHORTCUTS: { keys: string[]; label: string; note?: string }[] = [
-  { keys: ['Ctrl', 'Shift', 'Space'], label: 'Push to talk', note: 'Windows global hook' },
-  { keys: ['Ctrl', 'Alt', 'Space'], label: 'Show and focus the Dive Bar' },
-  { keys: ['Enter'], label: 'Allow', note: 'Confirm Pill focused' },
-  { keys: ['Esc'], label: 'Deny', note: 'Confirm Pill focused' },
-  { keys: ['Esc', 'Esc'], label: 'Emergency stop', note: 'Double-press while running' },
-];
-
 export default function SettingsView({
   snapshot,
   activeGroup,
   platform,
   sidecarAlive,
-  running,
-  voiceBusy,
+  running = false,
   config,
   onDirtyGroupsChange,
   onSaved,
@@ -128,14 +126,8 @@ export default function SettingsView({
   const [saving, setSaving] = useState(false);
   const [saveStage, setSaveStage] = useState<SettingsSaveStage | 'idle'>('idle');
   const [saveMessage, setSaveMessage] = useState<string | undefined>(undefined);
-  const [checking, setChecking] = useState(false);
-  const [checkResult, setCheckResult] = useState<ModelCheckResult | null>(null);
-  const [checkError, setCheckError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
-  const [apiKeyInput, setApiKeyInput] = useState('');
-  const [showApiKey, setShowApiKey] = useState(false);
-  const [clearApiKey, setClearApiKey] = useState(false);
   const [liveKeyInput, setLiveKeyInput] = useState('');
   const [showLiveKey, setShowLiveKey] = useState(false);
   const [clearLiveKey, setClearLiveKey] = useState(false);
@@ -148,9 +140,6 @@ export default function SettingsView({
       return;
     }
     setForm({ ...snapshot.settings });
-    setApiKeyInput('');
-    setShowApiKey(false);
-    setClearApiKey(false);
     setLiveKeyInput('');
     setShowLiveKey(false);
     setClearLiveKey(false);
@@ -177,7 +166,7 @@ export default function SettingsView({
     return () => {
       active = false;
     };
-  }, [sidecarAlive]);
+  }, [sidecarAlive, snapshot?.settings.liveProvider]);
 
   useEffect(() => {
     const off = window.dive.onSettingsSaveProgress((progress: SettingsSaveProgress) => {
@@ -195,21 +184,17 @@ export default function SettingsView({
     return off;
   }, []);
 
-  const secretDirty = apiKeyInput.trim() !== '' || clearApiKey;
   const liveSecretDirty = liveKeyInput.trim() !== '' || clearLiveKey;
   const dirtyGroupList = useMemo(() => {
     if (!form || !snapshot) {
       return [];
     }
     const groups = computeDirtyGroups(snapshot.settings, form);
-    if (secretDirty && !groups.includes('model')) {
+    if (liveSecretDirty && !groups.includes('model')) {
       groups.push('model');
     }
-    if (liveSecretDirty && !groups.includes('voice')) {
-      groups.push('voice');
-    }
     return groups;
-  }, [form, snapshot, secretDirty, liveSecretDirty]);
+  }, [form, snapshot, liveSecretDirty]);
 
   useEffect(() => {
     onDirtyGroupsChange(dirtyGroupList);
@@ -233,14 +218,36 @@ export default function SettingsView({
   }
 
   const currentForm = form ?? { ...snapshot.settings };
-  const whisperAvailable = snapshot.whisper.available;
-  const pttSupported = platform === 'win32';
   const dirty = dirtyGroupList.length > 0;
   const selectedLiveProvider = liveProviders.find(
     (provider) => provider.id === currentForm.liveProvider,
   );
   const liveModels = selectedLiveProvider?.models ?? [];
   const isQwenLive = currentForm.liveProvider === 'qwen';
+  const liveKeyReady =
+    (snapshot.liveApiKeyConfigured && !clearLiveKey) ||
+    (liveKeyInput.trim() !== '' && !clearLiveKey);
+  const liveWorkspaceReady = !isQwenLive || currentForm.liveWorkspaceId.trim() !== '';
+  const liveFormDirty =
+    LIVE_SETTING_FIELDS.some((field) => currentForm[field] !== snapshot.settings[field]) ||
+    liveKeyInput.trim() !== '' ||
+    clearLiveKey;
+  const liveStatusTone = !currentForm.liveProvider
+    ? 'idle'
+    : !liveKeyReady || !liveWorkspaceReady
+      ? 'warn'
+      : liveFormDirty
+        ? 'warn'
+        : 'ready';
+  const liveStatusText = !currentForm.liveProvider
+    ? 'Choose a provider to get started.'
+    : !liveKeyReady
+      ? 'Paste your API key below to continue.'
+      : !liveWorkspaceReady
+        ? 'Add your Workspace ID from Bailian — it starts with ws-.'
+        : liveFormDirty
+          ? 'Almost done — click Save changes at the bottom to apply this setup.'
+          : 'Ready. Open the Dive Bar and press the mic.';
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => ({ ...previous, ...currentForm, [key]: value }));
@@ -267,22 +274,19 @@ export default function SettingsView({
   }
 
   function handleDiscard() {
-    setForm({ ...snapshot!.settings });
-    setApiKeyInput('');
-    setShowApiKey(false);
-    setClearApiKey(false);
+    if (!snapshot) return;
+    setForm({ ...snapshot.settings });
     setLiveKeyInput('');
     setShowLiveKey(false);
     setClearLiveKey(false);
     setError(null);
     setSaveStage('idle');
     setSaveMessage(undefined);
-    setCheckError(null);
     setFolderError(null);
   }
 
   async function handleSave() {
-    if (!form || saving || running || voiceBusy || !dirty) {
+    if (!form || saving || running || !dirty) {
       return;
     }
     savingRef.current = true;
@@ -291,13 +295,7 @@ export default function SettingsView({
     setSaveMessage(undefined);
     setError(null);
     try {
-      const secret: { apiKey?: string | null; liveApiKey?: string | null } = {};
-      const key = apiKeyInput.trim();
-      if (clearApiKey) {
-        secret.apiKey = null;
-      } else if (key) {
-        secret.apiKey = key;
-      }
+      const secret: { liveApiKey?: string | null } = {};
       const liveKey = liveKeyInput.trim();
       if (clearLiveKey) {
         secret.liveApiKey = null;
@@ -309,14 +307,9 @@ export default function SettingsView({
         Object.keys(secret).length > 0 ? secret : undefined,
       );
       setForm({ ...next.settings });
-      setApiKeyInput('');
-      setShowApiKey(false);
-      setClearApiKey(false);
       setLiveKeyInput('');
       setShowLiveKey(false);
       setClearLiveKey(false);
-      setCheckResult(null);
-      setCheckError(null);
       setSaveStage('ready');
       onSaved(next);
     } catch (err) {
@@ -325,32 +318,6 @@ export default function SettingsView({
     } finally {
       savingRef.current = false;
       setSaving(false);
-    }
-  }
-
-  async function handleCheck() {
-    if (!sidecarAlive || checking || !snapshot) {
-      return;
-    }
-    const connectionError = modelConnectionError(
-      snapshot.settings.provider,
-      snapshot.settings.baseUrl,
-      snapshot.apiKeyConfigured,
-    );
-    if (connectionError) {
-      setCheckResult(null);
-      setCheckError(connectionError);
-      return;
-    }
-    setChecking(true);
-    setCheckError(null);
-    try {
-      setCheckResult(await window.dive.checkModel());
-    } catch (err) {
-      setCheckResult(null);
-      setCheckError(errorMessage(err));
-    } finally {
-      setChecking(false);
     }
   }
 
@@ -364,10 +331,9 @@ export default function SettingsView({
   }
 
   const group = SETTINGS_GROUPS.find((item) => item.id === activeGroup) ?? SETTINGS_GROUPS[0];
-
   let saveStatusText = 'Changes are saved. Saving restarts the sidecar.';
-  if (running || voiceBusy) {
-    saveStatusText = 'Wait for the active task or voice session to finish before saving.';
+  if (running) {
+    saveStatusText = 'Wait for the active realtime session to finish before saving.';
   } else if (saving) {
     saveStatusText =
       saveStage === 'restarting'
@@ -382,8 +348,7 @@ export default function SettingsView({
   } else if (dirty) {
     saveStatusText = 'Unsaved changes';
   }
-  const saveDisabled = !form || saving || running || voiceBusy || !dirty;
-  const checkBlockedByDirty = dirty;
+  const saveDisabled = !form || saving || running || !dirty;
 
   return (
     <div className="settings-view" data-settings-group={activeGroup}>
@@ -397,498 +362,269 @@ export default function SettingsView({
 
         {error && <div className="error-banner">{error}</div>}
 
-        {activeGroup === 'general' && (
-          <div className="settings-stack">
-            <section className="settings-card">
-              <div className="settings-card-title">Behavior</div>
-              <ToggleField
-                field="autoSubmitVoice"
-                label="Automatically submit voice transcripts"
-                hint="Send a finished voice transcript to the harness as soon as recording stops."
-                checked={Boolean(currentForm.autoSubmitVoice)}
-                onChange={(checked) => update('autoSubmitVoice', checked)}
-              />
-            </section>
-            <section className="settings-card">
-              <div className="settings-card-title">Runtime at a glance</div>
-              <div className="settings-summary-grid">
-                <div>
-                  <span className="task-meta-label">Protocol</span>
-                  <span>{snapshot.settings.provider}</span>
-                </div>
-                <div>
-                  <span className="task-meta-label">Model</span>
-                  <span>{snapshot.settings.model || '—'}</span>
-                </div>
-                <div>
-                  <span className="task-meta-label">Policy</span>
-                  <span>{snapshot.settings.policy}</span>
-                </div>
-                <div>
-                  <span className="task-meta-label">Speech-to-text</span>
-                  <span>{snapshot.settings.sttProvider}</span>
-                </div>
-              </div>
-              <div className="settings-field-hint">
-                Current saved runtime configuration. API keys are stored with OS encryption, never in settings.json.
-              </div>
-            </section>
-            <section className="settings-card">
-              <div className="settings-card-title">Setup guide</div>
-              <div className="settings-field-hint">
-                Re-run the model, environment, voice and safety walkthrough. Finishing returns to
-                the Dive Bar.
-              </div>
-              <div className="settings-check-row">
-                <button
-                  type="button"
-                  className="small-button"
-                  data-action="open-onboarding"
-                  disabled={running || voiceBusy}
-                  onClick={() => window.dive.openOnboarding()}
-                >
-                  Open setup guide
-                </button>
-              </div>
-            </section>
-          </div>
-        )}
-
         {activeGroup === 'model' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Provider</div>
-              <div className="settings-form-grid">
-                <SettingsField label="Protocol" field="provider">
-                  <select
-                    data-setting="provider"
-                    value={currentForm.provider === 'mock' ? '' : String(currentForm.provider)}
-                    onChange={(event) =>
-                      update('provider', event.target.value as AppSettings['provider'])
-                    }
-                  >
-                    {currentForm.provider === 'mock' && (
-                      <option value="" disabled>
-                        Select protocol
-                      </option>
-                    )}
-                    <option value="openai-compatible">OpenAI-compatible</option>
-                    <option value="anthropic-compatible">Anthropic-compatible</option>
-                  </select>
-                </SettingsField>
-                <SettingsField label="Base URL" field="baseUrl">
-                  <input
-                    type="text"
-                    data-setting="baseUrl"
-                    value={String(currentForm.baseUrl)}
-                    placeholder="https://api.example.com/v1"
-                    onChange={(event) => update('baseUrl', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField label="Model" field="model">
-                  <input
-                    type="text"
-                    data-setting="model"
-                    value={String(currentForm.model)}
-                    placeholder="model-name"
-                    onChange={(event) => update('model', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField
-                  label="API key"
-                  hint="Encrypted with OS secure storage on this device. Never written to settings.json, logs, or shown again."
-                >
-                  <div className="settings-secret-status" data-api-key-status={clearApiKey ? 'clearing' : snapshot.apiKeyConfigured ? 'configured' : 'missing'}>
-                    {clearApiKey
-                      ? 'Saved key will be removed when you save.'
-                      : snapshot.apiKeyConfigured
-                        ? 'Configured securely'
-                        : 'Not configured'}
-                  </div>
-                  <div className="settings-secret-row">
-                    <input
-                      type={showApiKey ? 'text' : 'password'}
-                      data-setting="apiKey"
-                      value={apiKeyInput}
-                      autoComplete="off"
-                      placeholder={
-                        snapshot.apiKeyConfigured
-                          ? '•••••••• saved securely — enter a new key to replace'
-                          : 'Paste your API key'
-                      }
-                      onChange={(event) => {
-                        setApiKeyInput(event.target.value);
-                        if (event.target.value) setClearApiKey(false);
-                      }}
-                    />
-                    <button
-                      type="button"
-                      className="small-button"
-                      data-action="toggle-api-key"
-                      onClick={() => setShowApiKey((value) => !value)}
-                    >
-                      {showApiKey ? 'Hide' : 'Show'}
-                    </button>
-                    {snapshot.apiKeyConfigured && !clearApiKey && (
-                      <button
-                        type="button"
-                        className="small-button"
-                        data-action="clear-api-key"
-                        onClick={() => {
-                          setClearApiKey(true);
-                          setApiKeyInput('');
-                        }}
-                      >
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                </SettingsField>
-                {currentForm.provider === 'anthropic-compatible' && (
-                  <>
-                    <SettingsField label="Auth scheme (Anthropic)" field="authScheme">
-                      <select
-                        data-setting="authScheme"
-                        value={String(currentForm.authScheme)}
-                        onChange={(event) =>
-                          update('authScheme', event.target.value as AppSettings['authScheme'])
-                        }
-                      >
-                        <option value="x-api-key">x-api-key</option>
-                        <option value="bearer">bearer</option>
-                      </select>
-                    </SettingsField>
-                    <SettingsField label="Anthropic version" field="anthropicVersion">
-                      <input
-                        type="text"
-                        data-setting="anthropicVersion"
-                        value={String(currentForm.anthropicVersion)}
-                        onChange={(event) => update('anthropicVersion', event.target.value)}
-                      />
-                    </SettingsField>
-                  </>
-                )}
-                <SettingsField label="Max output tokens" field="maxTokens">
-                  <input
-                    type="number"
-                    min={1}
-                    data-setting="maxTokens"
-                    value={Number(currentForm.maxTokens)}
-                    onChange={(event) => update('maxTokens', Number(event.target.value))}
-                  />
-                </SettingsField>
-              </div>
-            </section>
-
-            <section className="settings-card">
-              <div className="settings-card-title">Connection check</div>
-              <div className="settings-check-row">
-                <button
-                  type="button"
-                  className="small-button"
-                  data-action="check-model"
-                  onClick={() => void handleCheck()}
-                  disabled={!sidecarAlive || checking || saving}
-                >
-                  {checking ? 'Checking…' : 'Check current model'}
-                </button>
-                {checkResult && (
-                  <span
-                    className={`model-check-result ${checkResult.ok && checkResult.available ? 'ok' : 'fail'}`}
-                    title={checkResult.detail ?? ''}
-                  >
-                    {formatCheck(checkResult)}
-                  </span>
-                )}
-                {checkError && <span className="model-check-result fail">{checkError}</span>}
-              </div>
+              <div className="settings-card-title">Realtime model</div>
               <div className="settings-field-hint">
-                {checkBlockedByDirty
-                  ? 'Save changes first to test the new settings. Check tests the currently running runtime.'
-                  : 'Checks the currently running runtime configuration without saving.'}
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeGroup === 'voice' && (
-          <div className="settings-stack">
-            <section className="settings-card">
-              <div className="settings-card-title">Speech-to-text</div>
-              <div className="settings-form-grid">
-                <SettingsField
-                  label="STT provider"
-                  field="sttProvider"
-                >
-                  <select
-                    data-setting="sttProvider"
-                    value={String(currentForm.sttProvider)}
-                    onChange={(event) =>
-                      update('sttProvider', event.target.value as AppSettings['sttProvider'])
-                    }
-                  >
-                    <option value="auto">auto (local whisper when available)</option>
-                    <option value="mock">mock</option>
-                    <option value="local-whisper" disabled={!whisperAvailable}>
-                      local-whisper{whisperAvailable ? '' : ' (not installed)'}
-                    </option>
-                    <option value="openai-compatible">openai-compatible</option>
-                  </select>
-                </SettingsField>
-                <SettingsField
-                  label="Language"
-                  field="sttLanguage"
-                  hint="auto, zh, en, or another language code supported by the STT model."
-                >
-                  <input
-                    type="text"
-                    data-setting="sttLanguage"
-                    value={String(currentForm.sttLanguage)}
-                    placeholder="auto / zh / en"
-                    onChange={(event) => update('sttLanguage', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField
-                  label="STT base URL"
-                  field="sttBaseUrl"
-                  hint="Only used for the openai-compatible STT provider."
-                >
-                  <input
-                    type="text"
-                    data-setting="sttBaseUrl"
-                    value={String(currentForm.sttBaseUrl)}
-                    placeholder="http://127.0.0.1:8080/v1"
-                    onChange={(event) => update('sttBaseUrl', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField
-                  label="STT model"
-                  field="sttModel"
-                  hint="Only used for the openai-compatible STT provider."
-                >
-                  <input
-                    type="text"
-                    data-setting="sttModel"
-                    value={String(currentForm.sttModel)}
-                    placeholder="whisper-large-v3-turbo"
-                    onChange={(event) => update('sttModel', event.target.value)}
-                  />
-                </SettingsField>
-              </div>
-            </section>
-
-            <section className="settings-card">
-              <div className="settings-card-title">Local whisper.cpp</div>
-              {snapshot.whisper.available ? (
-                <div className="settings-summary-grid">
-                  <div>
-                    <span className="task-meta-label">Status</span>
-                    <span className="ev-ok">available</span>
-                  </div>
-                  <div>
-                    <span className="task-meta-label">Model</span>
-                    <span className="ev-mono">{snapshot.whisper.model ?? '—'}</span>
-                  </div>
-                  <div className="settings-summary-wide">
-                    <span className="task-meta-label">Binary</span>
-                    <span className="ev-mono">{snapshot.whisper.binary ?? '—'}</span>
-                  </div>
-                </div>
-              ) : (
-                <div className="settings-field-hint">
-                  Not installed. Run <span className="ev-mono">node sidecar/scripts/fetch-whisper.mjs --model base</span>{' '}
-                  to download the managed whisper.cpp server and model.
-                </div>
-              )}
-            </section>
-
-            <section className="settings-card">
-              <div className="settings-card-title">Live mode (realtime)</div>
-              <div className="settings-field-hint">
-                Live mode streams microphone audio to a realtime model for low-latency
-                conversation. P1 sends audio and text only; screen frames and desktop actions
-                are not enabled yet. Microphone audio leaves this machine while Live is running.
+                One realtime model drives everything: audio, optional active-window frames and
+                policy-gated tool calls. There is no separate whisper or text-planning model.
               </div>
               {liveProvidersError && <div className="error-banner">{liveProvidersError}</div>}
-              <div className="settings-form-grid">
-                <SettingsField
-                  label="Live provider"
-                  field="liveProvider"
-                  hint="Providers come from the running sidecar (live.providers.list)."
-                >
-                  <select
-                    data-setting="liveProvider"
-                    value={String(currentForm.liveProvider)}
-                    onChange={(event) => selectLiveProvider(event.target.value)}
-                  >
-                    <option value="">Not configured</option>
-                    {currentForm.liveProvider &&
-                      !liveProviders.some((provider) => provider.id === currentForm.liveProvider) && (
-                        <option value={String(currentForm.liveProvider)}>
-                          {String(currentForm.liveProvider)}
-                        </option>
-                      )}
-                    {liveProviders.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.name}
-                      </option>
-                    ))}
-                  </select>
-                </SettingsField>
-                <SettingsField label="Live model" field="liveModel">
-                  <select
-                    data-setting="liveModel"
-                    value={String(currentForm.liveModel)}
-                    disabled={liveModels.length === 0}
-                    onChange={(event) => update('liveModel', event.target.value)}
-                  >
-                    {liveModels.length === 0 && (
-                      <option value={String(currentForm.liveModel)}>
-                        {currentForm.liveModel || 'Select a provider first'}
-                      </option>
-                    )}
-                    {currentForm.liveModel &&
-                      liveModels.length > 0 &&
-                      !liveModels.some((model) => model.id === currentForm.liveModel) && (
-                        <option value={String(currentForm.liveModel)}>
-                          {String(currentForm.liveModel)}
-                        </option>
-                      )}
-                    {liveModels.map((model) => (
-                      <option key={model.id} value={model.id}>
-                        {model.label || model.id}
-                      </option>
-                    ))}
-                  </select>
-                </SettingsField>
-                {isQwenLive && (
-                  <>
-                    <SettingsField label="Region" field="liveRegion">
-                      <select
-                        data-setting="liveRegion"
-                        value={String(currentForm.liveRegion)}
-                        onChange={(event) => update('liveRegion', event.target.value)}
+
+              <div className="live-provider-section">
+                <div className="live-step-label">1. Choose a provider</div>
+                <div className="live-provider-grid" role="radiogroup" aria-label="Realtime provider">
+                  {liveProviders.map((provider) => {
+                    const selected = currentForm.liveProvider === provider.id;
+                    return (
+                      <label
+                        key={provider.id}
+                        className={`live-provider-card${selected ? ' is-selected' : ''}`}
                       >
-                        <option value="cn-beijing">Beijing (cn-beijing)</option>
-                        <option value="cn-singapore">Singapore (cn-singapore)</option>
-                      </select>
-                    </SettingsField>
-                    <SettingsField
-                      label="Workspace ID"
-                      field="liveWorkspaceId"
-                      hint="Required for Qwen-Omni-Realtime. Use the workspace-specific domain from the Bailian console."
-                    >
-                      <input
-                        type="text"
-                        data-setting="liveWorkspaceId"
-                        value={String(currentForm.liveWorkspaceId)}
-                        placeholder="ws-xxxxxxxx"
-                        onChange={(event) => update('liveWorkspaceId', event.target.value)}
-                      />
-                    </SettingsField>
-                  </>
-                )}
-                {selectedLiveProvider && (
-                  <SettingsField
-                    label="Live API key"
-                    hint="Encrypted with OS secure storage. Injected into the sidecar as ICODE_DIVE_LIVE_API_KEY; never written to settings.json or logs."
-                  >
-                    <div
-                      className="settings-secret-status"
-                      data-live-api-key-status={
-                        clearLiveKey ? 'clearing' : snapshot.liveApiKeyConfigured ? 'configured' : 'missing'
-                      }
-                    >
-                      {clearLiveKey
-                        ? 'Saved live key will be removed when you save.'
-                        : snapshot.liveApiKeyConfigured
-                          ? 'Configured securely'
-                          : 'Not configured'}
-                    </div>
-                    <div className="settings-secret-row">
-                      <input
-                        type={showLiveKey ? 'text' : 'password'}
-                        data-setting="liveApiKey"
-                        value={liveKeyInput}
-                        autoComplete="off"
-                        placeholder={
-                          snapshot.liveApiKeyConfigured
-                            ? '•••••••• saved securely — enter a new key to replace'
-                            : 'Paste the live provider API key'
-                        }
-                        onChange={(event) => {
-                          setLiveKeyInput(event.target.value);
-                          if (event.target.value) setClearLiveKey(false);
-                        }}
-                      />
+                        <input
+                          type="radio"
+                          name="liveProvider"
+                          value={provider.id}
+                          data-setting="liveProvider"
+                          checked={selected}
+                          onChange={() => selectLiveProvider(provider.id)}
+                        />
+                        <span className="live-provider-card-copy">
+                          <span className="live-provider-card-name">{provider.name}</span>
+                          <span className="live-provider-card-meta">
+                            {liveProviderSummary(provider.id)}
+                          </span>
+                        </span>
+                        <span className="live-provider-card-radio" aria-hidden="true" />
+                      </label>
+                    );
+                  })}
+                  {currentForm.liveProvider && !selectedLiveProvider && (
+                    <div className="live-provider-card is-selected is-unknown">
+                      <span className="live-provider-card-copy">
+                        <span className="live-provider-card-name">{String(currentForm.liveProvider)}</span>
+                        <span className="live-provider-card-meta">Saved provider (unavailable)</span>
+                      </span>
                       <button
                         type="button"
                         className="small-button"
-                        data-action="toggle-live-api-key"
-                        onClick={() => setShowLiveKey((value) => !value)}
+                        onClick={() => selectLiveProvider('')}
                       >
-                        {showLiveKey ? 'Hide' : 'Show'}
+                        Clear
                       </button>
-                      {snapshot.liveApiKeyConfigured && !clearLiveKey && (
+                    </div>
+                  )}
+                </div>
+                {liveProviders.length === 0 && sidecarAlive && !liveProvidersError && (
+                  <div className="settings-field-hint">Loading providers…</div>
+                )}
+              </div>
+
+              {selectedLiveProvider && (
+                <>
+                  <div className="live-setup-guide">
+                    <div className="live-setup-guide-head">
+                      <span className="live-setup-guide-title">
+                        How to connect {selectedLiveProvider.name}
+                      </span>
+                      <div className="live-setup-guide-links">
+                        {selectedLiveProvider.consoleUrl && (
+                          <button
+                            type="button"
+                            className="settings-link-button"
+                            data-action="open-live-console"
+                            onClick={() =>
+                              void window.dive.openExternal(selectedLiveProvider.consoleUrl as string)
+                            }
+                          >
+                            Open console ↗
+                          </button>
+                        )}
+                        {selectedLiveProvider.docsUrl && (
+                          <button
+                            type="button"
+                            className="settings-link-button"
+                            data-action="open-live-docs"
+                            onClick={() =>
+                              void window.dive.openExternal(selectedLiveProvider.docsUrl as string)
+                            }
+                          >
+                            Setup docs ↗
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    {isQwenLive ? (
+                      <ol className="live-setup-steps">
+                        <li>Open the Bailian console, go to <strong>API Key</strong>, and copy a key.</li>
+                        <li>
+                          Copy your <strong>Workspace ID</strong> — it starts with{' '}
+                          <span className="ev-mono">ws-</span> and appears in the console URL or
+                          workspace selector.
+                        </li>
+                        <li>
+                          Paste both below. Region stays <strong>Beijing</strong> unless your
+                          workspace is in Singapore (change it under Advanced).
+                        </li>
+                      </ol>
+                    ) : (
+                      <ol className="live-setup-steps">
+                        <li>Open Google AI Studio, create an API key, and copy it.</li>
+                        <li>Paste it below. No workspace ID or region is needed.</li>
+                      </ol>
+                    )}
+                  </div>
+
+                  <div className="live-credentials">
+                    <SettingsField
+                      label="API key"
+                      hint="Encrypted and stored on this device. Only sent to the selected provider during a session."
+                    >
+                      <div
+                        className="settings-secret-status"
+                        data-live-api-key-status={
+                          clearLiveKey ? 'clearing' : snapshot.liveApiKeyConfigured ? 'configured' : 'missing'
+                        }
+                      >
+                        {clearLiveKey
+                          ? 'Saved key will be removed when you save.'
+                          : liveKeyInput.trim()
+                            ? 'New key — click Save changes to store it.'
+                            : snapshot.liveApiKeyConfigured
+                              ? 'Saved securely'
+                              : 'Not configured yet'}
+                      </div>
+                      <div className="settings-secret-row">
+                        <input
+                          type={showLiveKey ? 'text' : 'password'}
+                          data-setting="liveApiKey"
+                          value={liveKeyInput}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={
+                            snapshot.liveApiKeyConfigured
+                              ? '•••••••• saved securely — enter a new key to replace'
+                              : 'Paste your API key'
+                          }
+                          onChange={(event) => {
+                            setLiveKeyInput(event.target.value);
+                            if (event.target.value) setClearLiveKey(false);
+                          }}
+                        />
                         <button
                           type="button"
                           className="small-button"
-                          data-action="clear-live-api-key"
-                          onClick={() => {
-                            setClearLiveKey(true);
-                            setLiveKeyInput('');
-                          }}
+                          data-action="toggle-live-api-key"
+                          onClick={() => setShowLiveKey((value) => !value)}
                         >
-                          Remove
+                          {showLiveKey ? 'Hide' : 'Show'}
                         </button>
+                        {snapshot.liveApiKeyConfigured && !clearLiveKey && (
+                          <button
+                            type="button"
+                            className="small-button"
+                            data-action="clear-live-api-key"
+                            onClick={() => {
+                              setClearLiveKey(true);
+                              setLiveKeyInput('');
+                            }}
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </SettingsField>
+
+                    {isQwenLive && (
+                      <SettingsField
+                        label="Workspace ID"
+                        field="liveWorkspaceId"
+                        hint="Starts with ws-. Copy it from Bailian; you can also paste the workspace URL."
+                      >
+                        <input
+                          type="text"
+                          data-setting="liveWorkspaceId"
+                          value={String(currentForm.liveWorkspaceId)}
+                          placeholder="ws-xxxxxxxx"
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) =>
+                            update('liveWorkspaceId', normalizeWorkspaceIdInput(event.target.value))
+                          }
+                        />
+                      </SettingsField>
+                    )}
+                  </div>
+
+                  <div className={`live-readiness is-${liveStatusTone}`} data-live-readiness={liveStatusTone}>
+                    <span className="live-readiness-dot" aria-hidden="true" />
+                    <span>{liveStatusText}</span>
+                  </div>
+
+                  <details className="live-advanced">
+                    <summary>Advanced options — model{isQwenLive ? ' & region' : ''}</summary>
+                    <div className="settings-form-grid">
+                      <SettingsField label="Model" field="liveModel">
+                        <select
+                          data-setting="liveModel"
+                          value={String(currentForm.liveModel)}
+                          disabled={liveModels.length === 0}
+                          onChange={(event) => update('liveModel', event.target.value)}
+                        >
+                          {liveModels.length === 0 && (
+                            <option value={String(currentForm.liveModel)}>
+                              {currentForm.liveModel || 'Select a provider first'}
+                            </option>
+                          )}
+                          {currentForm.liveModel &&
+                            liveModels.length > 0 &&
+                            !liveModels.some((model) => model.id === currentForm.liveModel) && (
+                              <option value={String(currentForm.liveModel)}>
+                                {String(currentForm.liveModel)}
+                              </option>
+                            )}
+                          {liveModels.map((model) => (
+                            <option key={model.id} value={model.id}>
+                              {model.label || model.id}
+                            </option>
+                          ))}
+                        </select>
+                      </SettingsField>
+                      {isQwenLive && (
+                        <SettingsField label="Region" field="liveRegion">
+                          <select
+                            data-setting="liveRegion"
+                            value={String(currentForm.liveRegion)}
+                            onChange={(event) => update('liveRegion', event.target.value)}
+                          >
+                            <option value="cn-beijing">Beijing (cn-beijing)</option>
+                            <option value="cn-singapore">Singapore (cn-singapore)</option>
+                          </select>
+                        </SettingsField>
                       )}
                     </div>
-                  </SettingsField>
-                )}
-              </div>
-              {selectedLiveProvider && (
-                <div className="settings-live-video">
-                  <ToggleField
-                    field="liveVideoEnabled"
-                    label="Share active window with the Live model"
-                    hint="When enabled, the sidecar captures the active window at about 1 FPS and sends JPEG frames to the provider. Frames are not written to disk. Screen content leaves this machine while Live is active."
-                    checked={Boolean(currentForm.liveVideoEnabled)}
-                    disabled={selectedLiveProvider.capabilities.videoMode === 'none'}
-                    onChange={(checked) => update('liveVideoEnabled', checked)}
-                  />
-                </div>
-              )}
-              {selectedLiveProvider && (
-                <div className="settings-field-hint">
-                  Capabilities: {selectedLiveProvider.capabilities.videoMode || 'audio only'} ·{' '}
-                  {selectedLiveProvider.capabilities.toolCalling ? 'tools enabled' : 'audio + text (P1)'}.
-                  {selectedLiveProvider.docsUrl && (
-                    <>
-                      {' '}
-                      <button
-                        type="button"
-                        className="settings-link-button"
-                        data-action="open-live-docs"
-                        onClick={() => void window.dive.openExternal(selectedLiveProvider.docsUrl as string)}
-                      >
-                        Open docs
-                      </button>
-                    </>
-                  )}
-                  {selectedLiveProvider.consoleUrl && (
-                    <>
-                      {' '}
-                      <button
-                        type="button"
-                        className="settings-link-button"
-                        data-action="open-live-console"
-                        onClick={() => void window.dive.openExternal(selectedLiveProvider.consoleUrl as string)}
-                      >
-                        Open console
-                      </button>
-                    </>
-                  )}
-                </div>
+                  </details>
+
+                  <div className="settings-live-options">
+                    <ToggleField
+                      field="liveSpeakReplies"
+                      label="Speak replies aloud"
+                      hint="Streams the model's voice answer through your speakers. Use headphones if you hear echo."
+                      checked={Boolean(currentForm.liveSpeakReplies)}
+                      disabled={!selectedLiveProvider.capabilities.audioOut}
+                      onChange={(checked) => update('liveSpeakReplies', checked)}
+                    />
+                    <ToggleField
+                      field="liveVideoEnabled"
+                      label="Let the model see my screen"
+                      hint="Sends the active window at about 1 FPS while a session is running. Frames are not written to disk."
+                      checked={Boolean(currentForm.liveVideoEnabled)}
+                      disabled={selectedLiveProvider.capabilities.videoMode === 'none'}
+                      onChange={(checked) => update('liveVideoEnabled', checked)}
+                    />
+                  </div>
+                </>
               )}
             </section>
           </div>
@@ -898,47 +634,20 @@ export default function SettingsView({
           <div className="settings-stack">
             <section className="settings-card">
               <div className="settings-card-title">Side-effect policy</div>
-              <div className="settings-form-grid">
-                <SettingsField
-                  label="Policy mode"
-                  field="policy"
+              <SettingsField label="Policy mode" field="policy">
+                <select
+                  data-setting="policy"
+                  value={String(currentForm.policy)}
+                  onChange={(event) => update('policy', event.target.value as AppSettings['policy'])}
                 >
-                  <select
-                    data-setting="policy"
-                    value={String(currentForm.policy)}
-                    onChange={(event) =>
-                      update('policy', event.target.value as AppSettings['policy'])
-                    }
-                  >
-                    <option value="review">review — ask before every side-effect action</option>
-                    <option value="auto">
-                      auto — run safe actions, ask for sensitive ones
-                    </option>
-                    <option value="dry-run">dry-run — plan only, never act</option>
-                  </select>
-                </SettingsField>
-              </div>
-              <div className="policy-explainer">
-                <div className={`policy-option ${currentForm.policy === 'review' ? 'active' : ''}`}>
-                  <strong>review</strong>
-                  <span>Every side-effect action waits for Allow in the Confirm Pill or Dive Bar.</span>
-                </div>
-                <div className={`policy-option ${currentForm.policy === 'auto' ? 'active' : ''}`}>
-                  <strong>auto</strong>
-                  <span>Routine actions run; sensitive shortcuts such as Win or Alt+F4 still ask first.</span>
-                </div>
-                <div className={`policy-option ${currentForm.policy === 'dry-run' ? 'active' : ''}`}>
-                  <strong>dry-run</strong>
-                  <span>The harness plans and observes, but side-effect actions are always denied.</span>
-                </div>
-              </div>
-            </section>
-            <section className="settings-card">
-              <div className="settings-card-title">Confirmation surfaces</div>
+                  <option value="review">Review — ask before side effects</option>
+                  <option value="auto">Auto — run routine actions</option>
+                  <option value="dry-run">Dry-run — plan without acting</option>
+                </select>
+              </SettingsField>
               <div className="settings-field-hint">
-                Approvals appear in the target-anchored Confirm Pill, inline in the Dive Bar, and as a
-                fallback card in the Console. The Confirm Pill countdown defaults to 30 seconds and
-                pauses while hovered.
+                Every tool call from the realtime model goes through this policy, the approval
+                card/Confirm Pill, action limits and the local journal.
               </div>
             </section>
           </div>
@@ -947,7 +656,7 @@ export default function SettingsView({
         {activeGroup === 'desktop' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Runtime environment</div>
+              <div className="settings-card-title">Runtime</div>
               <div className="settings-summary-grid">
                 <div>
                   <span className="task-meta-label">Platform</span>
@@ -962,49 +671,9 @@ export default function SettingsView({
                   <span>Active window (foreground)</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Runtime mode</span>
-                  <span>{config?.mode ?? '—'}</span>
+                  <span className="task-meta-label">Policy</span>
+                  <span>{config?.policy ?? currentForm.policy}</span>
                 </div>
-              </div>
-            </section>
-          </div>
-        )}
-
-        {activeGroup === 'shortcuts' && (
-          <div className="settings-stack">
-            <section className="settings-card">
-              <div className="settings-card-title">Push to talk</div>
-              <ToggleField
-                field="pttEnabled"
-                label="Enable global push-to-talk"
-                hint={
-                  pttSupported
-                    ? 'Hold Ctrl+Shift+Space to record from anywhere.'
-                    : 'Global push-to-talk is available when the desktop bridge supports it.'
-                }
-                checked={Boolean(currentForm.pttEnabled)}
-                disabled={!pttSupported}
-                onChange={(checked) => update('pttEnabled', checked)}
-              />
-            </section>
-            <section className="settings-card">
-              <div className="settings-card-title">Keyboard reference</div>
-              <div className="shortcut-list">
-                {SHORTCUTS.map((shortcut) => (
-                  <div className="shortcut-row" key={shortcut.label}>
-                    <span className="shortcut-label">
-                      {shortcut.label}
-                      {shortcut.note && (
-                        <span className="shortcut-note">{shortcut.note}</span>
-                      )}
-                    </span>
-                    <span className="shortcut-keys">
-                      {shortcut.keys.map((key) => (
-                        <kbd key={key}>{key}</kbd>
-                      ))}
-                    </span>
-                  </div>
-                ))}
               </div>
             </section>
           </div>
@@ -1017,7 +686,7 @@ export default function SettingsView({
               <ToggleField
                 field="contentProtection"
                 label="Exclude iCode Dive windows from screen capture"
-                hint="Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and screen-sharing tools. Turn off for demos, recording, or remote troubleshooting."
+                hint="Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and screen-sharing tools."
                 checked={Boolean(currentForm.contentProtection)}
                 onChange={(checked) => update('contentProtection', checked)}
               />
@@ -1041,8 +710,8 @@ export default function SettingsView({
                 </div>
                 {folderError && <div className="error-banner">{folderError}</div>}
                 <div className="settings-field-hint">
-                  Run metadata, journals and screenshots stay on this machine. Clear history from the
-                  Tasks sidebar when you want to remove saved runs.
+                  Session metadata, journals and frames stay on this machine. Clear history from the
+                  Tasks sidebar when you want to remove saved sessions.
                 </div>
               </div>
             </section>
@@ -1077,21 +746,21 @@ export default function SettingsView({
                     icodehq/icode-dive
                   </button>
                 </div>
-                <div>
-                  <span className="task-meta-label">Website</span>
-                  <button
-                    type="button"
-                    className="settings-link-button"
-                    data-action="open-website"
-                    onClick={() => void window.dive.openExternal('https://icodehq.vercel.app/')}
-                  >
-                    icodehq.vercel.app
-                  </button>
-                </div>
               </div>
               <div className="settings-field-hint">
-                Local-first, cross-platform computer-use runtime. API keys are encrypted with OS
-                secure storage; settings are stored in userData/settings.json.
+                Realtime-only computer-use harness: one realtime model handles audio, screen frames
+                and tools; the sidecar keeps policy, approvals and local history.
+              </div>
+              <div className="settings-check-row">
+                <button
+                  type="button"
+                  className="small-button"
+                  data-action="open-onboarding"
+                  disabled={running}
+                  onClick={() => window.dive.openOnboarding()}
+                >
+                  Open setup guide
+                </button>
               </div>
             </section>
           </div>

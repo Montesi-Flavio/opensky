@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -220,7 +220,7 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 	if b.deps.Approver == nil {
 		return false, "approval required but no approval handler is configured", nil
 	}
-	pending, err := b.deps.Approver.Prepare(agent.ApprovalRequest{
+	pending, err := b.deps.Approver.Prepare(approval.Request{
 		TaskID:     b.sessionID,
 		ToolCallID: call.ID,
 		ToolName:   call.Name,

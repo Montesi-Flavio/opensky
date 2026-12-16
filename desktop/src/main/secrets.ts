@@ -9,86 +9,26 @@ interface StoredEntry {
 
 interface StoredSecrets {
   version: 1;
-  providerApiKey?: StoredEntry;
   liveApiKey?: StoredEntry;
 }
 
-type SecretName = 'providerApiKey' | 'liveApiKey';
-
 /**
- * Stores provider and live API keys encrypted with Electron safeStorage
+ * Stores the realtime provider API key encrypted with Electron safeStorage
  * (DPAPI on Windows, Keychain on macOS, OS keyring/libsecret on Linux). The
  * plaintext key is never written to disk, returned to the renderer, or logged.
  */
 export class SecretStore {
   constructor(private readonly filePath: string) {}
 
-  hasApiKey(): boolean {
-    return this.entry('providerApiKey') !== null;
-  }
-
-  getApiKey(): string | null {
-    return this.decryptEntry(this.entry('providerApiKey'));
-  }
-
-  setApiKey(key: string): void {
-    this.setEntry('providerApiKey', key);
-  }
-
-  clearApiKey(): void {
-    this.setEntry('providerApiKey', null);
-  }
-
   hasLiveApiKey(): boolean {
-    return this.entry('liveApiKey') !== null;
+    return this.entry() !== null;
   }
 
   getLiveApiKey(): string | null {
-    return this.decryptEntry(this.entry('liveApiKey'));
+    return this.decryptEntry(this.entry());
   }
 
   setLiveApiKey(key: string): void {
-    this.setEntry('liveApiKey', key);
-  }
-
-  clearLiveApiKey(): void {
-    this.setEntry('liveApiKey', null);
-  }
-
-  private entry(name: SecretName): StoredEntry | null {
-    const stored = this.read();
-    return stored[name] ?? null;
-  }
-
-  private decryptEntry(entry: StoredEntry | null): string | null {
-    if (!entry) {
-      return null;
-    }
-    if (!safeStorage.isEncryptionAvailable()) {
-      return null;
-    }
-    try {
-      const value = safeStorage.decryptString(Buffer.from(entry.encrypted, 'base64')).trim();
-      return value || null;
-    } catch {
-      return null;
-    }
-  }
-
-  private setEntry(name: SecretName, key: string | null): void {
-    const stored = this.read();
-    const next: StoredSecrets = { version: 1 };
-    if (stored.providerApiKey) {
-      next.providerApiKey = stored.providerApiKey;
-    }
-    if (stored.liveApiKey) {
-      next.liveApiKey = stored.liveApiKey;
-    }
-    if (key === null) {
-      delete next[name];
-      this.write(next);
-      return;
-    }
     const trimmed = key.trim();
     if (!trimmed) {
       throw new Error('API key must not be empty');
@@ -100,8 +40,30 @@ export class SecretStore {
       throw new Error('OS secure storage is not available on this system');
     }
     const encrypted = safeStorage.encryptString(trimmed).toString('base64');
-    next[name] = { encrypted, updatedAt: new Date().toISOString() };
-    this.write(next);
+    this.write({
+      version: 1,
+      liveApiKey: { encrypted, updatedAt: new Date().toISOString() },
+    });
+  }
+
+  clearLiveApiKey(): void {
+    this.write({ version: 1 });
+  }
+
+  private entry(): StoredEntry | null {
+    return this.read().liveApiKey ?? null;
+  }
+
+  private decryptEntry(entry: StoredEntry | null): string | null {
+    if (!entry || !safeStorage.isEncryptionAvailable()) {
+      return null;
+    }
+    try {
+      const value = safeStorage.decryptString(Buffer.from(entry.encrypted, 'base64')).trim();
+      return value || null;
+    } catch {
+      return null;
+    }
   }
 
   private read(): StoredSecrets {
@@ -110,23 +72,21 @@ export class SecretStore {
       if (!raw || typeof raw !== 'object') {
         return { version: 1 };
       }
-      const record = raw as Record<string, unknown>;
-      const result: StoredSecrets = { version: 1 };
-      for (const name of ['providerApiKey', 'liveApiKey'] as SecretName[]) {
-        const entry = record[name];
-        if (!entry || typeof entry !== 'object') {
-          continue;
-        }
-        const value = entry as Record<string, unknown>;
-        if (typeof value.encrypted !== 'string' || !value.encrypted) {
-          continue;
-        }
-        result[name] = {
+      const entry = (raw as Record<string, unknown>).liveApiKey;
+      if (!entry || typeof entry !== 'object') {
+        return { version: 1 };
+      }
+      const value = entry as Record<string, unknown>;
+      if (typeof value.encrypted !== 'string' || !value.encrypted) {
+        return { version: 1 };
+      }
+      return {
+        version: 1,
+        liveApiKey: {
           encrypted: value.encrypted,
           updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : '',
-        };
-      }
-      return result;
+        },
+      };
     } catch {
       return { version: 1 };
     }

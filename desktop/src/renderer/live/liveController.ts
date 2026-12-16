@@ -14,6 +14,12 @@ interface CaptureResources {
   gain: GainNode;
 }
 
+interface PlaybackResources {
+  context: AudioContext;
+  sources: Set<AudioBufferSourceNode>;
+  nextStartTime: number;
+}
+
 function errorMessage(error: unknown): string {
   if (error instanceof Error) {
     return error.message;
@@ -31,6 +37,30 @@ function encodeBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
+function decodePcm16Base64(base64: string): Float32Array | null {
+  let binary: string;
+  try {
+    binary = atob(base64);
+  } catch {
+    return null;
+  }
+  const sampleCount = Math.floor(binary.length / 2);
+  if (sampleCount <= 0) {
+    return null;
+  }
+  const samples = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i++) {
+    const lo = binary.charCodeAt(i * 2);
+    const hi = binary.charCodeAt(i * 2 + 1);
+    let value = (hi << 8) | lo;
+    if (value & 0x8000) {
+      value -= 0x10000;
+    }
+    samples[i] = value / 32768;
+  }
+  return samples;
+}
+
 /**
  * Renderer-side controller for a unified Live session. It opens the session
  * through the sidecar RPC, streams 16 kHz PCM16 microphone frames via the
@@ -40,6 +70,7 @@ export class LiveController {
   private state: LiveState = 'idle';
   private sessionId: string | null = null;
   private capture: CaptureResources | null = null;
+  private playback: PlaybackResources | null = null;
   private starting = false;
   private acceptingFrames = false;
   private seq = 0;
@@ -57,7 +88,7 @@ export class LiveController {
     return this.sessionId;
   }
 
-  async start(params: LiveStartParams): Promise<void> {
+  async start(params: LiveStartParams, options?: { captureAudio?: boolean }): Promise<void> {
     if (this.disposed) {
       return;
     }
@@ -68,13 +99,16 @@ export class LiveController {
     this.starting = true;
     this.seq = 0;
     this.earlyEvents = [];
+    this.stopPlayback();
     this.setState('connecting');
 
     try {
       const started = await window.dive.liveStart(params);
       this.sessionId = started.sessionId;
       this.setState(started.state);
-      await this.setupCapture();
+      if (options?.captureAudio !== false) {
+        await this.setupCapture();
+      }
     } catch (error) {
       const sessionId = this.sessionId;
       this.sessionId = null;
@@ -103,6 +137,7 @@ export class LiveController {
     const sessionId = this.sessionId;
     this.starting = false;
     this.earlyEvents = [];
+    this.stopPlayback();
     await this.cleanupLocalCapture();
     if (sessionId) {
       try {
@@ -118,6 +153,7 @@ export class LiveController {
   }
 
   async interrupt(): Promise<void> {
+    this.stopPlayback();
     const sessionId = this.sessionId;
     if (!sessionId) {
       return;
@@ -150,6 +186,7 @@ export class LiveController {
     const sessionId = this.sessionId;
     this.sessionId = null;
     this.acceptingFrames = false;
+    this.stopPlayback();
     void this.cleanupLocalCapture().then(() => {
       if (sessionId) {
         return window.dive.liveStop(sessionId).catch(() => undefined);
@@ -174,12 +211,16 @@ export class LiveController {
       return;
     }
 
+    if (event.type === 'output_audio' && event.pcm) {
+      this.playAudio(event.pcm, event.sampleRate ?? 24000);
+    }
     if (event.type === 'state' && event.state) {
       this.setState(event.state);
     } else if (event.type === 'error') {
       this.callbacks.onError(event.message || event.error || 'Live session failed');
     } else if (event.type === 'closed') {
       this.sessionId = null;
+      this.stopPlayback();
       void this.cleanupLocalCapture();
       this.setState('idle');
     }
@@ -314,6 +355,81 @@ export class LiveController {
     if (this.pendingFrames.size > 0) {
       await Promise.allSettled([...this.pendingFrames]);
       this.pendingFrames.clear();
+    }
+  }
+
+  private ensurePlayback(): PlaybackResources | null {
+    if (this.playback && this.playback.context.state !== 'closed') {
+      return this.playback;
+    }
+    try {
+      const context = new AudioContext();
+      const playback: PlaybackResources = {
+        context,
+        sources: new Set<AudioBufferSourceNode>(),
+        nextStartTime: 0,
+      };
+      this.playback = playback;
+      return playback;
+    } catch {
+      return null;
+    }
+  }
+
+  private playAudio(pcmBase64: string, sampleRate: number): void {
+    const samples = decodePcm16Base64(pcmBase64);
+    if (!samples) {
+      return;
+    }
+    const playback = this.ensurePlayback();
+    if (!playback) {
+      return;
+    }
+    try {
+      if (playback.context.state === 'suspended') {
+        void playback.context.resume().catch(() => undefined);
+      }
+      const rate = Number.isFinite(sampleRate) && sampleRate > 0 ? Math.round(sampleRate) : 24000;
+      const buffer = playback.context.createBuffer(1, samples.length, rate);
+      buffer.getChannelData(0).set(samples);
+      const source = playback.context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(playback.context.destination);
+      const now = playback.context.currentTime;
+      if (playback.nextStartTime < now + 0.02) {
+        playback.nextStartTime = now + 0.04;
+      }
+      const startAt = playback.nextStartTime;
+      source.start(startAt);
+      playback.nextStartTime = startAt + buffer.duration;
+      playback.sources.add(source);
+      source.onended = () => {
+        playback.sources.delete(source);
+      };
+    } catch {
+      // Audio playback is best-effort; the text transcript still updates.
+    }
+  }
+
+  private stopPlayback(): void {
+    const playback = this.playback;
+    this.playback = null;
+    if (!playback) {
+      return;
+    }
+    for (const source of playback.sources) {
+      try {
+        source.onended = null;
+        source.stop();
+      } catch {
+        // ignore stop errors
+      }
+    }
+    playback.sources.clear();
+    try {
+      void playback.context.close().catch(() => undefined);
+    } catch {
+      // ignore close errors
     }
   }
 

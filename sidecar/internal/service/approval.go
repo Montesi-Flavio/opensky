@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 )
 
 type approvalBroker struct {
@@ -18,7 +18,7 @@ type approvalBroker struct {
 
 type pendingApproval struct {
 	taskID   string
-	decision chan agent.ApprovalDecision
+	decision chan approval.Decision
 }
 
 func newApprovalBroker(timeout time.Duration) *approvalBroker {
@@ -31,18 +31,18 @@ func newApprovalBroker(timeout time.Duration) *approvalBroker {
 	}
 }
 
-func (b *approvalBroker) Prepare(req agent.ApprovalRequest) (*agent.PendingApproval, error) {
+func (b *approvalBroker) Prepare(req approval.Request) (*approval.Pending, error) {
 	b.mu.Lock()
 	b.next++
 	id := fmt.Sprintf("apr_%d", b.next)
 	pending := &pendingApproval{
 		taskID:   req.TaskID,
-		decision: make(chan agent.ApprovalDecision, 1),
+		decision: make(chan approval.Decision, 1),
 	}
 	b.pending[id] = pending
 	b.mu.Unlock()
 
-	wait := func(ctx context.Context) (agent.ApprovalDecision, error) {
+	wait := func(ctx context.Context) (approval.Decision, error) {
 		if ctx == nil {
 			ctx = context.Background()
 		}
@@ -53,9 +53,9 @@ func (b *approvalBroker) Prepare(req agent.ApprovalRequest) (*agent.PendingAppro
 		case decision := <-pending.decision:
 			return decision, nil
 		case <-ctx.Done():
-			return agent.ApprovalDecision{}, ctx.Err()
+			return approval.Decision{}, ctx.Err()
 		case <-timer.C:
-			return agent.ApprovalDecision{
+			return approval.Decision{
 				Allowed: false,
 				Reason:  "approval timed out",
 			}, nil
@@ -64,7 +64,7 @@ func (b *approvalBroker) Prepare(req agent.ApprovalRequest) (*agent.PendingAppro
 	cancel := func() {
 		b.remove(id)
 	}
-	return &agent.PendingApproval{
+	return &approval.Pending{
 		RequestID: id,
 		Wait:      wait,
 		Cancel:    cancel,
@@ -84,7 +84,7 @@ func (b *approvalBroker) Confirm(requestID string, allow bool) error {
 			Message: fmt.Sprintf("approval request %q not found", requestID),
 		}
 	}
-	decision := agent.ApprovalDecision{Allowed: allow}
+	decision := approval.Decision{Allowed: allow}
 	if !allow {
 		decision.Reason = "user denied the action"
 	}

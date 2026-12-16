@@ -228,21 +228,6 @@ jobs:
         with:
           go-version-file: sidecar/go.mod
           cache: false
-      - name: Cache whisper.cpp runtime
-        uses: actions/cache@v6
-        with:
-          path: sidecar/bin/whisper
-          key: whisper-win32-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
-      - name: Fetch whisper.cpp runtime
-        shell: pwsh
-        run: |
-          $output = & node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base 2>&1 | Out-String
-          Write-Output $output
-          if ($LASTEXITCODE -ne 0) {
-            $escaped = ($output -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A')
-            Write-Output "::error title=Fetch whisper failed::$escaped"
-            exit 1
-          }
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
@@ -271,9 +256,6 @@ jobs:
           $required = @(
             'release/win-unpacked/iCode Dive.exe',
             'release/win-unpacked/resources/sidecar/icode-dive-sidecar.exe',
-            'release/win-unpacked/resources/whisper/manifest.json',
-            'release/win-unpacked/resources/whisper/win32-x64/whisper-server.exe',
-            'release/win-unpacked/resources/whisper/models/ggml-base-q5_1.bin',
             'release/win-unpacked/resources/LICENSE',
             'release/win-unpacked/resources/THIRD_PARTY_NOTICES.md',
             'release/win-unpacked/resources/icon.png',
@@ -318,13 +300,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake build-essential xvfb unzip libgtk-3-0 libnss3 libasound2 libgbm1 libxss1
-      - name: Cache whisper.cpp runtime
-        uses: actions/cache@v6
-        with:
-          path: sidecar/bin/whisper
-          key: whisper-linux-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
-      - name: Fetch whisper.cpp runtime
-        run: node sidecar/scripts/fetch-whisper.mjs --platform linux-x64 --model base
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
@@ -336,9 +311,6 @@ jobs:
         run: |
           test -s release/linux-unpacked/icode-dive
           test -s release/linux-unpacked/resources/sidecar/icode-dive-sidecar
-          test -s release/linux-unpacked/resources/whisper/manifest.json
-          test -s release/linux-unpacked/resources/whisper/linux-x64/whisper-server
-          test -s release/linux-unpacked/resources/whisper/models/ggml-base-q5_1.bin
           test -s release/smoke-bar-linux-x64.png
           test "$(find release -maxdepth 1 -name '*.AppImage' | wc -l)" -gt 0
       - uses: actions/upload-artifact@v7
@@ -360,10 +332,8 @@ jobs:
         include:
           - runner: macos-26-intel
             arch: x64
-            whisper: darwin-x64
           - runner: macos-26
             arch: arm64
-            whisper: darwin-arm64
     steps:
       - uses: actions/checkout@v7
         with:
@@ -379,13 +349,6 @@ jobs:
           cache: true
       - name: Ensure cmake
         run: command -v cmake >/dev/null || brew install cmake
-      - name: Cache whisper.cpp runtime
-        uses: actions/cache@v6
-        with:
-          path: sidecar/bin/whisper
-          key: whisper-${{ matrix.whisper }}-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
-      - name: Fetch whisper.cpp runtime
-        run: node sidecar/scripts/fetch-whisper.mjs --platform ${{ matrix.whisper }} --model base
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
