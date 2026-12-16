@@ -86,7 +86,7 @@
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
       Star on GitHub
     </a>
-    <p class="stars">The computer-use harness · cross-platform · Apache-2.0 · build from source today</p>
+    <p class="stars">The computer-use harness · cross-platform · Apache-2.0 · releases and source builds</p>
     <div class="hero-media">
       <img src="assets/demo/demo.gif" alt="iCode Dive demo: type a goal in the Dive Bar, review the Confirm Pill, execute, verify and inspect readable steps in Console" width="1200" height="920" loading="eager">
     </div>
@@ -98,7 +98,7 @@
     <p><b>Freefall is a 30-minute macOS assistant. Opensky is an Electron wrapper. localdive is a local audio assistant. iCode Dive is the harness they are not.</b> It owns the runtime, policy engine, approvals, session journal, replay and evaluation instead of bolting them around a single chat window.</p>
 
     <h2 id="build">Build from source</h2>
-    <p>Requirements: Go 1.26+, Node.js 24+ and Git. The Go harness builds and runs on Windows, Linux and macOS. Installer packaging is handled per OS — the example below shows the repository's current NSIS build flow; native Linux and macOS packaging are in progress.</p>
+    <p>Requirements: Go 1.26+, Node.js 24+ and Git. The Go harness builds and runs on Windows, Linux and macOS. Installer packaging is handled per OS — Windows NSIS, Linux AppImage and macOS DMG builds are produced in CI; the example below shows the Windows NSIS flow.</p>
 <pre><code><span class="c"># 1. Sidecar tests and Windows cross-build</span>
 cd sidecar
 go test ./...

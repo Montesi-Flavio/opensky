@@ -89,7 +89,7 @@
     <p><b>Freefall 是 30 分钟的 macOS 助手；Opensky 是 Electron 包装器；localdive 是本地语音助手。iCode Dive 是它们不是的那个 harness。</b>它把运行时、策略引擎、审批、会话日志、回放和评估握在自己手里，而不是围绕一个聊天窗口打补丁。</p>
 
     <h2>如何从源码运行</h2>
-    <p>需要 Go 1.26+、Node.js 24+ 和 Git。Go harness 在 Windows、Linux、macOS 上都能构建运行；安装包按平台分别处理，下方示例展示仓库当前的 NSIS 构建流程，Linux/macOS 原生打包在进行中。</p>
+    <p>需要 Go 1.26+、Node.js 24+ 和 Git。Go harness 在 Windows、Linux、macOS 上都能构建运行；安装包按平台分别处理：Windows NSIS、Linux AppImage、macOS DMG 均在 CI 中构建，下方示例展示 Windows NSIS 流程。</p>
 <pre><code>cd sidecar
 go test ./...
 GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar

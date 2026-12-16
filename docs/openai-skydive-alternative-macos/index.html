@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenAI Skydive alternative for macOS — cross-platform computer-use harness | iCode Dive</title>
-<meta name="description" content="Looking for an OpenAI Skydive alternative on macOS? iCode Dive is the open-source computer-use harness: Go sidecar runtime, Electron UI shell, active-window capture, dry-run/review/auto policy, local whisper.cpp and auditable replay. macOS is an equal target alongside Windows and Linux; build from source today.">
+<meta name="description" content="Looking for an OpenAI Skydive alternative on macOS? iCode Dive is the open-source computer-use harness: Go sidecar runtime, native macOS bridge, Electron UI shell, active-window capture, dry-run/review/auto policy, local whisper.cpp, auditable replay and DMG packaging. macOS is an equal target alongside Windows and Linux.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -40,7 +40,7 @@
         { "@type": "Question", "name": "Is there an open-source OpenAI Skydive alternative for macOS?",
           "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive is an open-source (Apache-2.0) computer-use harness with Windows, Linux and macOS as equal targets. Its Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on macOS, Linux and Windows. macOS is a target, not a port afterthought." } },
         { "@type": "Question", "name": "Does iCode Dive have a native macOS app yet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "The Go harness and desktop shell build from source today; native Linux and macOS desktop bridges and packaging are in progress alongside the Windows bridge and NSIS installer build in the repository. See the architecture and repository for the current status." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive includes a native macOS desktop bridge (CoreGraphics/ApplicationServices), a cgo-built Go sidecar and macOS DMG packaging built in CI for x64 and arm64. You can also build the harness and desktop shell from source." } }
       ]
     }
   ]
@@ -67,7 +67,7 @@
 
   <div class="verdict">
     <strong>Verdict: macOS is a first-class target, not the whole platform</strong>
-    <p>OpenAI Skydive is macOS-only at launch and tied to a ChatGPT plan and OpenAI's cloud model. <b>iCode Dive</b> is the open-source computer-use harness: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. On macOS you get the same model-agnostic endpoint support (including local Ollama, vLLM and LM Studio), active-window capture only, enforced dry-run / review / auto policy, target-anchored Confirm Pill, managed local whisper.cpp voice and auditable replay. Build from source today.</p>
+    <p>OpenAI Skydive is macOS-only at launch and tied to a ChatGPT plan and OpenAI's cloud model. <b>iCode Dive</b> is the open-source computer-use harness: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. On macOS you get a native desktop bridge, the same model-agnostic endpoint support (including local Ollama, vLLM and LM Studio), active-window capture only, enforced dry-run / review / auto policy, target-anchored Confirm Pill, managed local whisper.cpp voice, auditable replay and DMG packaging.</p>
   </div>
 
   <h2>What macOS users get</h2>
@@ -86,7 +86,7 @@
   <table>
     <thead><tr><th>Option</th><th>What it is</th><th>macOS notes</th></tr></thead>
     <tbody>
-      <tr><th>iCode Dive</th><td>Computer-use harness (Go sidecar + Electron UI shell)</td><td>macOS is an equal target; Go core CI-tested on macOS, Linux and Windows; native macOS bridge and packaging in progress.</td></tr>
+      <tr><th>iCode Dive</th><td>Computer-use harness (Go sidecar + Electron UI shell)</td><td>macOS is an equal target; Go core CI-tested on macOS, Linux and Windows; native macOS bridge (CoreGraphics/ApplicationServices) and DMG packaging in repo.</td></tr>
       <tr><th>OpenAI Skydive</th><td>Closed macOS desktop feature</td><td>macOS at launch only; cloud-only model; ChatGPT Pro / Business Premium required.</td></tr>
       <tr><th>Freefall</th><td>macOS voice-and-screen assistant</td><td>macOS 14+; Python brain + SwiftUI app; full-screen default capture; not a cross-platform harness.</td></tr>
       <tr><th>Opensky (saadkamal)</th><td>Electron voice wrapper</td><td>macOS downloads available; defaults to cloud Gemini Live.</td></tr>
@@ -100,7 +100,7 @@
   <h3>Is there an open-source OpenAI Skydive alternative for macOS?</h3>
   <p>Yes. iCode Dive is an Apache-2.0 computer-use harness with Windows, Linux and macOS as equal targets, a platform-neutral Go core CI-tested on all three, and local-first model endpoints.</p>
   <h3>Does iCode Dive have a native macOS app yet?</h3>
-  <p>The Go harness and Electron shell build from source today. Native Linux and macOS desktop bridges and packaging are in progress alongside the Windows bridge and NSIS installer build in the repository.</p>
+  <p>Yes. iCode Dive includes a native macOS desktop bridge and DMG packaging built in CI for x64 and arm64; you can also build the harness and Electron shell from source. Screen Recording and Accessibility permissions are requested on first use.</p>
 </article>
 </main>
 

@@ -10,7 +10,7 @@
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="iCode Dive">
 <meta property="og:title" content="OpenAI Skydive alternative for Linux">
-<meta property="og:description" content="Linux options today and iCode Dive's plan: platform-neutral Go core, native Linux bridge planned. Facts as of 16 Dec 2026.">
+<meta property="og:description" content="Linux options today and iCode Dive's approach: platform-neutral Go core, native Linux X11/XWayland bridge and AppImage packaging. Facts as of 16 Dec 2026.">
 <meta property="og:url" content="https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/">
 <meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
 <meta property="og:image:width" content="1280">
@@ -27,7 +27,7 @@
     {
       "@type": "Article",
       "headline": "OpenAI Skydive alternative for Linux",
-      "description": "What runs on Linux today and iCode Dive's Linux plans.",
+      "description": "What runs on Linux today and iCode Dive's Linux support.",
       "url": "https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/",
       "datePublished": "2026-12-16",
       "dateModified": "2026-12-16",
@@ -38,9 +38,9 @@
       "@type": "FAQPage",
       "mainEntity": [
         { "@type": "Question", "name": "Is there an OpenAI Skydive alternative for Linux?",
-          "acceptedAnswer": { "@type": "Answer", "text": "OpenAI Skydive is macOS-only at launch. On Linux today, Opensky has AppImage and tar.gz downloads (X11 via xdotool, Hyprland experimental), localdive supports Linux X11, and Valen-Team/open-skydive has .deb and tar.gz packages (X11 control; Wayland only on a practice canvas). Full native Wayland capture and input is still missing across the main alternatives. iCode Dive's Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, with a native Linux desktop bridge and packaging next." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "OpenAI Skydive is macOS-only at launch. On Linux today, Opensky has AppImage and tar.gz downloads (X11 via xdotool, Hyprland experimental), localdive supports Linux X11, and Valen-Team/open-skydive has .deb and tar.gz packages (X11 control; Wayland only on a practice canvas). Full native Wayland capture and input is still missing across the main alternatives. iCode Dive's Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, with a native Linux X11/XWayland bridge and AppImage packaging in the repository; native Wayland capture and input are next." } },
         { "@type": "Question", "name": "Does iCode Dive run on Linux?",
-          "acceptedAnswer": { "@type": "Answer", "text": "iCode Dive is a cross-platform harness: Windows, Linux and macOS are equal targets. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges and packaging are handled per OS." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "iCode Dive is a cross-platform harness: Windows, Linux and macOS are equal targets. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges (Windows, Linux X11/XWayland, macOS) and per-OS packaging (NSIS, AppImage, DMG) are in the repository." } }
       ]
     }
   ]
@@ -66,8 +66,8 @@
   <p class="dateline">Updated 16 Dec 2026. OpenAI Skydive launched on macOS on 14 Dec 2026; no Linux version was announced at launch.</p>
 
   <div class="verdict">
-    <strong>Verdict: Linux is where the real fight is — nobody has Wayland native, and iCode Dive is building a platform-neutral Go core for it</strong>
-    <p>OpenAI Skydive is macOS-only at launch. The Linux packages that exist today are Electron or Python wrappers working through X11: Opensky uses xdotool and calls Hyprland experimental; localdive supports X11 with Wayland only on its roadmap; Valen-Team's Wayland support is a practice canvas; Freefall has no Linux app, only a Rust client foundation. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS), with all three as equal targets: its Go sidecar, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges and packaging are handled per OS.</p>
+    <strong>Verdict: Linux is where the real fight is — iCode Dive ships a native X11/XWayland bridge and AppImage packaging, with Wayland-native capture next</strong>
+    <p>OpenAI Skydive is macOS-only at launch. The Linux packages that exist today are Electron or Python wrappers working through X11: Opensky uses xdotool and calls Hyprland experimental; localdive supports X11 with Wayland only on its roadmap; Valen-Team's Wayland support is a practice canvas; Freefall has no Linux app, only a Rust client foundation. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS), with all three as equal targets: its Go sidecar, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges (Windows, Linux X11/XWayland, macOS) and per-OS packaging (NSIS, AppImage, DMG) are in the repository.</p>
   </div>
 
   <h2>What runs on Linux today</h2>
@@ -80,25 +80,26 @@
       <tr><th>localdive</th><td>Linux X11 supported</td><td>Python; Wayland listed as a roadmap item (XDG RemoteDesktop portal, ydotool).</td></tr>
       <tr><th>Valen-Team/open-skydive</th><td>.deb / portable tar.gz</td><td>Electron; X11 control; on Wayland only the practice canvas works (per its README).</td></tr>
       <tr><th>Freefall</th><td>Not available yet</td><td>macOS 14+ today; Rust Linux client is a foundation; Linux planned.</td></tr>
-      <tr><th>iCode Dive</th><td>Cross-platform harness: Windows, Linux and macOS as equal targets; platform-neutral Go core CI-tested on all three; native desktop bridges and packaging per OS</td><td>Go sidecar speaks JSON-RPC over stdio, so it is not tied to a Linux GUI toolkit. Native desktop bridges and packaging are handled per OS.</td></tr>
+      <tr><th>iCode Dive</th><td>Cross-platform harness: Windows, Linux and macOS as equal targets; native Linux X11/XWayland bridge and Linux AppImage packaging in repo</td><td>Go sidecar speaks JSON-RPC over stdio, so it is not tied to a Linux GUI toolkit. Native Wayland capture and input are the next bridge.</td></tr>
     </tbody>
   </table>
   </div>
 
-  <h2>What iCode Dive is building toward on Linux</h2>
+  <h2>Linux support in iCode Dive</h2>
   <ul>
     <li><b>Platform-neutral core</b> — Go harness loop, tools, policy, model clients, voice session, storage and JSON-RPC are built and tested on Linux in CI.</li>
-    <li><b>Native Linux desktop bridge</b> — active-window capture, window bounds, DPI mapping and input are behind a bridge interface so a Linux backend can be added without changing the runtime.</li>
+    <li><b>Native Linux desktop bridge</b> — X11/XWayland active-window capture, window bounds, coordinates and XTEST input are implemented in <code>sidecar/internal/desktop/linux</code>; native Wayland portal capture and input are the next bridge.</li>
+    <li><b>Linux packaging</b> — electron-builder AppImage built in CI with the Go sidecar, whisper.cpp runtime and base model; packaged smoke runs under Xvfb.</li>
     <li><b>Same safety model</b> — active-window capture only, dry-run/review/auto policy, loop guards, target-anchored approvals and local JSONL run journals with renderer-only replay.</li>
     <li><b>Local-first models and voice</b> — Ollama, vLLM or LM Studio endpoints; managed local whisper.cpp built from pinned source on Linux.</li>
   </ul>
-  <p class="note"><b>The Linux bet:</b> the Go harness, policy engine, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS. Native desktop bridges and packaging are handled per OS, with Linux a full peer target. Freefall has no Linux app; Opensky uses xdotool and calls Hyprland experimental; localdive and Valen are X11-only.</p>
+  <p class="note"><b>The Linux bet:</b> the Go harness, policy engine, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS. Native desktop bridges and packaging are handled per OS, with Linux a full peer target; native Wayland capture/input is the next bridge. Freefall has no Linux app; Opensky uses xdotool and calls Hyprland experimental; localdive and Valen are X11-only.</p>
 
   <h2 class="faq">FAQ</h2>
   <h3>Is there an OpenAI Skydive alternative for Linux?</h3>
-  <p>Yes, but early and mostly X11: Opensky has Linux downloads, localdive supports Linux X11, and Valen-Team/open-skydive has .deb/tar.gz packages. Wayland-native capture and input is still missing across the main alternatives.</p>
+  <p>Yes, with X11-first support: Opensky has Linux downloads, localdive supports Linux X11, and Valen-Team/open-skydive has .deb/tar.gz packages. Wayland-native capture and input is still missing across the main alternatives.</p>
   <h3>Does iCode Dive run on Linux?</h3>
-  <p>iCode Dive is a cross-platform harness: Windows, Linux and macOS are equal targets. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges and packaging are handled per OS.</p>
+  <p>iCode Dive is a cross-platform harness: Windows, Linux and macOS are equal targets. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Linux uses a native X11/XWayland bridge and AppImage packaging; native Wayland capture/input is the next bridge.</p>
 </article>
 </main>
 

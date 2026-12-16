@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenAI Skydive alternative for Wayland — desktop automation without X11 limits | iCode Dive</title>
-<meta name="description" content="Wayland is where open-source OpenAI Skydive alternatives are weakest: most Linux packages are X11-only or experimental on Wayland. iCode Dive is a cross-platform computer-use harness with a platform-neutral Go core CI-tested on Linux, Windows and macOS, active-window capture, enforced policy, local whisper.cpp and auditable replay; native Linux bridge and packaging are next.">
+<meta name="description" content="Wayland is where open-source OpenAI Skydive alternatives are weakest: most Linux packages are X11-only or experimental on Wayland. iCode Dive is a cross-platform computer-use harness with a platform-neutral Go core CI-tested on Linux, Windows and macOS, a native Linux X11/XWayland bridge, AppImage packaging, enforced policy, local whisper.cpp and auditable replay; native Wayland capture and input are next.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -38,9 +38,9 @@
       "@type": "FAQPage",
       "mainEntity": [
         { "@type": "Question", "name": "Is there an OpenAI Skydive alternative for Wayland?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not with full native Wayland capture and input yet. As of 16 Dec 2026, Opensky is Electron with X11 via xdotool and experimental Hyprland support; localdive supports X11 and lists Wayland on its roadmap; Valen-Team/open-skydive supports X11 control and only a practice canvas on Wayland; Freefall has no Linux app. iCode Dive is a cross-platform harness with a platform-neutral Go core CI-tested on Linux; a native Linux desktop bridge (Wayland/X11) and packaging are next." } },
+          "acceptedAnswer": { "@type": "Answer", "text": "Not with full native Wayland capture and input yet. As of 16 Dec 2026, Opensky is Electron with X11 via xdotool and experimental Hyprland support; localdive supports X11 and lists Wayland on its roadmap; Valen-Team/open-skydive supports X11 control and only a practice canvas on Wayland; Freefall has no Linux app. iCode Dive is a cross-platform harness with a platform-neutral Go core CI-tested on Linux, a native Linux X11/XWayland bridge and AppImage packaging in the repository; native Wayland capture and input are next." } },
         { "@type": "Question", "name": "Does iCode Dive work on Wayland today?",
-          "acceptedAnswer": { "@type": "Answer", "text": "The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS. The desktop bridge is the platform-specific part; a native Linux bridge covering Wayland/X11 and Linux packaging are the next milestone." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Under X11 or XWayland, yes: iCode Dive ships a native Linux X11/XWayland bridge and AppImage packaging. Native Wayland capture and input (portal-based) are the next bridge. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS." } }
       ]
     }
   ]
@@ -66,8 +66,8 @@
   <p class="dateline">Updated 16 Dec 2026. OpenAI Skydive is macOS-only at launch; Linux is where the open-source alternatives still have a real gap.</p>
 
   <div class="verdict">
-    <strong>Verdict: nobody owns Wayland-native desktop automation yet — iCode Dive is building the harness for it</strong>
-    <p>Wayland's security model is a feature and a problem for computer-use agents: apps cannot freely read other windows or inject input through legacy X11 APIs. The existing Linux packages mostly work through X11, with Wayland support limited to a practice canvas, a roadmap item, or experimental compositor hacks. <b>iCode Dive</b> splits the problem the right way: a platform-neutral Go harness for the loop, tools, policy, approvals, model clients, voice, storage, replay and evaluation, with the platform-specific capture/input behind a desktop bridge interface. Windows, Linux and macOS are equal targets; Linux is CI-tested and a native Linux desktop bridge (Wayland/X11) is next.</p>
+    <strong>Verdict: nobody owns Wayland-native desktop automation yet — iCode Dive ships the X11/XWayland bridge and Linux packaging, and is building the Wayland bridge next</strong>
+    <p>Wayland's security model is a feature and a problem for computer-use agents: apps cannot freely read other windows or inject input through legacy X11 APIs. The existing Linux packages mostly work through X11, with Wayland support limited to a practice canvas, a roadmap item, or experimental compositor hacks. <b>iCode Dive</b> splits the problem the right way: a platform-neutral Go harness for the loop, tools, policy, approvals, model clients, voice, storage, replay and evaluation, with the platform-specific capture/input behind a desktop bridge interface. Windows, Linux and macOS are equal targets; Linux is CI-tested, ships a native X11/XWayland bridge and AppImage packaging, and native Wayland capture/input are next.</p>
   </div>
 
   <h2>Wayland status across the alternatives (16 Dec 2026)</h2>
@@ -80,7 +80,7 @@
       <tr><th>localdive</th><td>Linux X11 supported; Wayland listed as a roadmap item (XDG RemoteDesktop portal, ydotool).</td></tr>
       <tr><th>Valen-Team/open-skydive</th><td>.deb / portable tar.gz; X11 control; on Wayland only the practice canvas works.</td></tr>
       <tr><th>Freefall</th><td>No Linux app; Rust Linux client is a foundation; Linux planned.</td></tr>
-      <tr><th>iCode Dive</th><td>Platform-neutral Go harness CI-tested on Linux; native Linux desktop bridge (Wayland/X11) and packaging next.</td></tr>
+      <tr><th>iCode Dive</th><td>Platform-neutral Go harness CI-tested on Linux; native Linux X11/XWayland bridge and AppImage packaging in repo; native Wayland capture/input next.</td></tr>
     </tbody>
   </table>
   </div>
@@ -88,18 +88,18 @@
   <h2>How iCode Dive approaches Wayland</h2>
   <ul>
     <li><b>Keep the harness portable.</b> The loop, tools, policy engine, approvals, context budget, model clients, voice session, storage, replay and JSON-RPC boundary do not depend on X11 or a GUI toolkit.</li>
-    <li><b>Put Wayland behind an interface.</b> Capture, window bounds, DPI mapping and input sit behind the desktop bridge interface; a Linux backend can be added without changing policy, storage, tool schemas or evaluation.</li>
+    <li><b>Keep Wayland behind an interface.</b> Capture, window bounds, DPI mapping and input sit behind the desktop bridge interface; the X11/XWayland bridge is implemented and a native Wayland backend can follow without changing policy, storage, tool schemas or evaluation.</li>
     <li><b>Design for portal-based capture and input.</b> The Linux bridge is expected to use desktop portals / PipeWire for capture and a native input path, not legacy X11-only tricks.</li>
     <li><b>Keep the safety model.</b> Active-window capture only, dry-run / review / auto policy, per-action and rate limits, loop guards, single-use approvals, target-anchored Confirm Pill, Esc twice stop, local JSONL journal and renderer-only replay.</li>
     <li><b>Local-first model and speech path.</b> Ollama, vLLM or LM Studio endpoints and managed local whisper.cpp built from pinned source on Linux.</li>
   </ul>
-  <p class="note"><b>Roadmap:</b> the Go harness is CI-tested on Linux today; the native Linux desktop bridge and packaging are next. When they land, Wayland and X11 will be first-class in the same harness, not a separate fork.</p>
+  <p class="note"><b>Roadmap:</b> the Go harness is CI-tested on Linux and ships a native X11/XWayland bridge and AppImage packaging. Native Wayland capture and input are the next bridge, behind the same interface so Wayland and X11 stay first-class in the same harness, not a separate fork.</p>
 
   <h2 class="faq">FAQ</h2>
   <h3>Is there an OpenAI Skydive alternative for Wayland?</h3>
-  <p>Not with full native Wayland capture and input yet. Most current Linux packages are X11-first; iCode Dive's platform-neutral Go harness is CI-tested on Linux and its native Linux desktop bridge (Wayland/X11) is next.</p>
+  <p>Not with full native Wayland capture and input yet. Most current Linux packages are X11-first; iCode Dive's platform-neutral Go harness is CI-tested on Linux and ships a native X11/XWayland bridge with AppImage packaging. Native Wayland capture and input are the next bridge.</p>
   <h3>Does iCode Dive work on Wayland today?</h3>
-  <p>The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS. The desktop bridge is platform-specific; a native Linux bridge and packaging are the next milestone.</p>
+  <p>Under X11 or XWayland, yes: iCode Dive ships a native Linux X11/XWayland bridge and Linux AppImage packaging. On a native Wayland session, XWayland apps work through that bridge; native Wayland capture and input are the next milestone.</p>
 </article>
 </main>
 

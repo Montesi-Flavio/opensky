@@ -10,7 +10,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Status: v0.1.0 pre-1.0" src="https://img.shields.io/badge/status-pre--1.0-orange?style=flat">
+  <img alt="Version: v0.1.0" src="https://img.shields.io/badge/version-v0.1.0-08C?style=flat">
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@ iCode Dive is an open-source computer-use harness: a floating Dive Bar, an on-de
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.1.0 (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. Build from source today.
+**Status: v0.1.0.** The Go sidecar, native desktop bridges for Windows, Linux X11 and macOS, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and per-OS installer packaging are working. Download a release or build from source.
 
 ## Why iCode Dive?
 
@@ -215,19 +215,19 @@ Preview sessions use the same loop with a dry-run task: read-only tools run norm
 
 ## Install
 
-Build from source today. The `release.yml` workflow builds a GitHub Release installer when a matching `v<package.json version>` tag is pushed; local builds produce the same NSIS installer with `npm run package`.
+Download the latest release for Windows, Linux or macOS from GitHub Releases. The `release.yml` workflow builds Windows NSIS, Linux AppImage and macOS DMG (x64/arm64) packages when a matching `v<package.json version>` tag is pushed; local builds on the target OS produce the same artifacts with `npm run package`.
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/releases"><img alt="GitHub Releases" src="https://img.shields.io/badge/releases-coming%20soon-2b3440?style=flat"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases"><img alt="GitHub Releases" src="https://img.shields.io/github/v/release/icodehq/icode-dive?style=flat&color=08C"></a>
   <a href="#build-from-source"><img alt="Build from source" src="https://img.shields.io/badge/build-from%20source-08C?style=flat"></a>
 </p>
 
-Unsigned Windows builds trigger SmartScreen on first launch. CI signs and verifies Authenticode when `WINDOWS_CSC_LINK` and `WINDOWS_CSC_KEY_PASSWORD` are configured.
+Unsigned Windows and macOS builds warn on first launch. CI signs and verifies Windows Authenticode when `WINDOWS_CSC_LINK` and `WINDOWS_CSC_KEY_PASSWORD` are configured.
 
 <details>
 <summary><strong>Build from source</strong></summary>
 
-**Requirements:** Go 1.26+, Node.js 24+ (`.nvmrc` pins 24) and Git. Packaging the Windows installer works on Windows or from WSL2.
+**Requirements:** Go 1.26+, Node.js 24+ (`.nvmrc` pins 24) and Git. Packaging now targets Windows (NSIS), Linux (AppImage) and macOS (DMG) on their native OS; the Windows installer also works from WSL2.
 
 ```bash
 # 1. Sidecar tests and Windows cross-build
@@ -242,14 +242,15 @@ npm run typecheck
 npm run build
 npm start
 
-# 3. Windows x64 NSIS installer + packaged smoke
+# 3. Platform package + packaged smoke (run on the target OS)
 cd ..
-node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
+node sidecar/scripts/fetch-whisper.mjs --platform <win32-x64|linux-x64|darwin-arm64|darwin-x64> --model base
 cd desktop
-npm run package -- --platform win --arch x64
-# Outputs:
-#   release/iCode-Dive-<version>-win-x64-setup.exe
-#   release/smoke-bar.png
+npm run package -- --platform <win|linux|mac> --arch <x64|arm64>
+# Windows x64: release/iCode-Dive-<version>-win-x64-setup.exe + smoke-bar.png
+# Linux x64:   release/iCode-Dive-<version>-linux-x64.AppImage + smoke-bar-linux-x64.png
+# macOS:       release/iCode-Dive-<version>-mac-<arch>.dmg + smoke-bar-mac-<arch>.png
+# Linux headless CI wraps the command with: xvfb-run -a npm run package ...
 ```
 
 From WSL without a Windows Go toolchain, cross-build the sidecar first and skip the rebuild step inside packaging:
@@ -376,7 +377,7 @@ Internal test and packaging switches (not user configuration; model protocol, en
 - One active task at a time; no concurrent task queue.
 - Screenshot-per-step loop rather than live video/audio streaming, so latency depends on the model and endpoint.
 - No published OSWorld 2.1 score yet; the checked-in evaluation fixture is a 10-task smoke/eval set.
-- Pre-1.0: settings schema, run storage format and UI may still change; unsigned builds warn on first launch.
+- Settings schema, run storage format and UI may still change; unsigned builds warn on first launch.
 
 ## iCode Dive compared
 
@@ -386,7 +387,7 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 |---|---|---|---|---|
 | What it is | Computer-use harness (Go sidecar runtime + disposable UI shell) | Closed macOS app | macOS voice-and-screen assistant | Electron voice wrapper |
 | License | Apache-2.0 | Closed source | MIT | MIT |
-| Status | Build from source today; cross-platform (Windows, Linux, macOS) | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
+| Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
 | Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
 | Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
 | Models | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |

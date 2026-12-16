@@ -6,8 +6,7 @@ as security-sensitive until proven otherwise.
 
 ## Supported versions
 
-iCode Dive is pre-1.0. Security fixes land on `master`; there are no maintained
-release branches yet.
+Security fixes land on `master`; there are no maintained release branches yet.
 
 ## Reporting a vulnerability
 

@@ -75,9 +75,11 @@ one Go sidecar. The boundary between them is JSON-RPC 2.0 over NDJSON stdio.
 The Go harness, tools, policy, model clients, voice session, storage and RPC layer
 are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are
 per OS and sit behind `sidecar/internal/desktop` interfaces; Windows, Linux and macOS
-are equal targets. The repository currently includes the Windows desktop bridge, a
-Win32 fixture app and an NSIS installer build; native Linux and macOS desktop bridges
-and packaging are in progress.
+are equal targets. Native bridges live in `internal/desktop/windows` (Win32),
+`internal/desktop/linux` (X11/XWayland via XTEST) and `internal/desktop/macos`
+(CoreGraphics/ApplicationServices). Packaging builds Windows NSIS, Linux AppImage and
+macOS DMG (x64 and arm64) artifacts in CI; native Wayland capture and input are the
+remaining Linux bridge work.
 
 ## How a task runs
 

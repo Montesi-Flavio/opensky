@@ -41,8 +41,9 @@ against the model's own claim.
   `--report`, `--policy`, `--approve`, `--task-timeout`, `--provider`, `--base-url`,
   `--model` and `--api-key-env`.
 
-The fixture app and packaged smoke path are Windows-first in the current repository;
-the Go eval package and sidecar tests run on Windows, Linux and macOS in CI.
+The fixture app is a Win32 app; packaged smoke and installer packaging run per OS
+(Windows NSIS, Linux AppImage, macOS DMG), while the Go eval package and sidecar
+tests run on Windows, Linux and macOS in CI.
 
 ## Metrics to report
 

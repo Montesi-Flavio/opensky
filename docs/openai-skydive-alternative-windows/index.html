@@ -42,7 +42,7 @@
         { "@type": "Question", "name": "Does iCode Dive support Windows?",
           "acceptedAnswer": { "@type": "Answer", "text": "Yes — iCode Dive is a cross-platform harness (Windows, Linux and macOS) with a native Windows desktop bridge. The repository includes a Win32 fixture app, 10 fixed evaluation tasks, a managed local whisper.cpp runtime and an electron-builder NSIS installer. Build from source and run npm run package; signing and Authenticode verification are wired in CI when credentials are configured." } },
         { "@type": "Question", "name": "Does iCode Dive run on Linux or macOS?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not as packaged desktop apps yet. The Go sidecar, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS; native Linux and macOS bridges and packaging are planned." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive supports all three platforms with native desktop bridges and per-OS packaging: Windows NSIS, Linux AppImage (X11/XWayland) and macOS DMG (x64/arm64), built and tested in CI. Native Wayland capture and input are the next Linux bridge." } }
       ]
     }
   ]
@@ -69,7 +69,7 @@
 
   <div class="verdict">
     <strong>Verdict: Windows is a full peer in a cross-platform harness</strong>
-    <p>OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI plus a split-out Rust client foundation. Opensky ships an Electron installer but defaults to cloud Gemini Live. localdive supports Windows through Python UI Automation and is still alpha. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS) with a native Windows desktop bridge: active-window capture, Per-Monitor DPI input mapping, a Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, dry-run / review / auto policy with loop guards, target-anchored Confirm Pill, local JSONL audit with replay and an NSIS installer pipeline. Build it from source and test it today.</p>
+    <p>OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI plus a split-out Rust client foundation. Opensky ships an Electron installer but defaults to cloud Gemini Live. localdive supports Windows through Python UI Automation and is still alpha. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS) with native desktop bridges for Windows, Linux X11/XWayland and macOS: active-window capture, Per-Monitor DPI input mapping, a Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, dry-run / review / auto policy with loop guards, target-anchored Confirm Pill, local JSONL audit with replay, and per-OS NSIS / AppImage / DMG packaging in CI.</p>
   </div>
 
   <h2>What runs on Windows today</h2>
@@ -78,7 +78,7 @@
     <thead><tr><th>Project</th><th>Windows status (16 Dec 2026)</th><th>Notes</th></tr></thead>
     <tbody>
       <tr><th>OpenAI Skydive</th><td>Pending at launch</td><td>macOS only at launch.</td></tr>
-      <tr><th>iCode Dive</th><td>Cross-platform computer-use harness; Windows, Linux and macOS as equal targets; native Windows bridge and NSIS installer build in repo</td><td>Go sidecar + Electron UI, active-window capture, dry-run/review/auto, Confirm Pill, local whisper.cpp, Win32 fixture app and 10 fixed eval tasks.</td></tr>
+      <tr><th>iCode Dive</th><td>Cross-platform computer-use harness; Windows, Linux and macOS as equal targets; native Windows, Linux X11/XWayland and macOS bridges; NSIS, AppImage and DMG packaging in repo</td><td>Go sidecar + Electron UI, active-window capture, dry-run/review/auto, Confirm Pill, local whisper.cpp, Win32 fixture app and 10 fixed eval tasks.</td></tr>
       <tr><th>Opensky (saadkamal)</th><td>Windows 0.6.3 installer available</td><td>Electron/JavaScript; default Gemini Live, ChatGPT/Codex sign-in, OpenAI Realtime, OpenRouter or local Ollama.</td></tr>
       <tr><th>localdive</th><td>Windows supported (UIAutomation)</td><td>Python; local decision-model stack with Deixis pointer; alpha.</td></tr>
       <tr><th>Valen-Team/open-skydive</th><td>Windows .exe installer</td><td>Electron; its README says installation and control have not been tested on Windows (as of 15 Dec 2026).</td></tr>
@@ -87,7 +87,7 @@
   </table>
   </div>
 
-  <h2>What iCode Dive is building for Windows</h2>
+  <h2>Windows support in iCode Dive</h2>
   <ul>
     <li><b>Native desktop bridge</b> — active-window capture, window bounds, Per-Monitor DPI coordinate mapping, mouse/keyboard/scroll/drag input, and URL/app launching.</li>
     <li><b>Windows packaging</b> — electron-builder NSIS installer for Windows x64 bundling the compiled Go sidecar, whisper.cpp runtime and base model, icon, LICENSE and THIRD_PARTY_NOTICES.md; packaged smoke test in CI.</li>
@@ -103,7 +103,7 @@
   <h3>Does iCode Dive support Windows?</h3>
   <p>Yes. iCode Dive is a cross-platform harness (Windows, Linux and macOS) with a native Windows desktop bridge; the installer build and Win32 evaluation fixture are in the repository.</p>
   <h3>Does iCode Dive run on Linux or macOS?</h3>
-  <p>Not as packaged desktop apps yet. The platform-neutral Go core is CI-tested on Linux, Windows and macOS; native bridges and packaging for those platforms are planned.</p>
+  <p>Yes. Linux ships a native X11/XWayland bridge and AppImage packaging; macOS ships a native bridge and DMG packaging (x64 and arm64). All three platforms are tested in CI; native Wayland capture and input are the next Linux bridge.</p>
 </article>
 </main>
 
