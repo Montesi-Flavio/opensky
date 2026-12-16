@@ -52,6 +52,7 @@ function normalizeWorkspaceIdInput(value: string): string {
 function providerSummary(providerId: string): string {
   if (providerId === 'qwen') return 'Alibaba Cloud · API key + Workspace ID';
   if (providerId === 'gemini') return 'Google AI Studio · API key only';
+  if (providerId === 'mock') return 'Built-in offline test provider · no key needed';
   return 'Realtime model';
 }
 
@@ -197,7 +198,7 @@ export default function OnboardingApp() {
     if (!form || providers.length === 0 || form.liveProvider) {
       return;
     }
-    const first = providers[0];
+    const first = providers.find((provider) => provider.id !== 'mock') ?? providers[0];
     const model = first.models.find((item) => item.default)?.id ?? first.models[0]?.id ?? '';
     setForm((previous) =>
       previous ? { ...previous, liveProvider: first.id, liveModel: model } : previous,
@@ -220,8 +221,12 @@ export default function OnboardingApp() {
     );
   }
 
+  const orderedProviders = [...providers].sort(
+    (left, right) => Number(left.id === 'mock') - Number(right.id === 'mock'),
+  );
   const selectedProvider = providers.find((provider) => provider.id === form.liveProvider);
   const isQwen = form.liveProvider === 'qwen';
+  const isMock = form.liveProvider === 'mock';
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => (previous ? { ...previous, [key]: value } : previous));
@@ -295,7 +300,7 @@ export default function OnboardingApp() {
     if (!form.liveProvider) {
       return 'Choose a provider to continue.';
     }
-    if (!snapshot.liveApiKeyConfigured && !liveKeyInput.trim()) {
+    if (!isMock && !snapshot.liveApiKeyConfigured && !liveKeyInput.trim()) {
       return 'Paste your API key to continue.';
     }
     if (form.liveProvider === 'qwen' && !form.liveWorkspaceId.trim()) {
@@ -453,7 +458,7 @@ export default function OnboardingApp() {
               <div className="onboarding-card-title">Realtime model</div>
               {providersError && <div className="onboarding-error">{providersError}</div>}
               <div className="onboarding-form-grid">
-                {providers.map((provider) => {
+                {orderedProviders.map((provider) => {
                   const selected = form.liveProvider === provider.id;
                   return (
                     <button
@@ -477,7 +482,9 @@ export default function OnboardingApp() {
 
               {selectedProvider && (
                 <div className="onboarding-hint">
-                  {isQwen ? (
+                  {isMock ? (
+                    <>Mock Live is built in for offline testing — no credentials or network needed.</>
+                  ) : isQwen ? (
                     <>In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).</>
                   ) : (
                     <>Create an API key in Google AI Studio. No workspace or region is needed.</>
@@ -506,7 +513,7 @@ export default function OnboardingApp() {
                 </div>
               )}
 
-              {selectedProvider && (
+              {selectedProvider && !isMock && (
                 <div className="onboarding-form-grid">
                   <Field
                     label="API key"

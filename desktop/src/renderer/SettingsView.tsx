@@ -53,6 +53,7 @@ function normalizeWorkspaceIdInput(value: string): string {
 function liveProviderSummary(providerId: string): string {
   if (providerId === 'qwen') return 'Alibaba Cloud · API key + Workspace ID';
   if (providerId === 'gemini') return 'Google AI Studio · API key only';
+  if (providerId === 'mock') return 'Built-in offline test provider · no key needed';
   return 'Realtime voice + vision model';
 }
 
@@ -224,7 +225,12 @@ export default function SettingsView({
   );
   const liveModels = selectedLiveProvider?.models ?? [];
   const isQwenLive = currentForm.liveProvider === 'qwen';
+  const isMockLive = currentForm.liveProvider === 'mock';
+  const orderedLiveProviders = [...liveProviders].sort(
+    (left, right) => Number(left.id === 'mock') - Number(right.id === 'mock'),
+  );
   const liveKeyReady =
+    isMockLive ||
     (snapshot.liveApiKeyConfigured && !clearLiveKey) ||
     (liveKeyInput.trim() !== '' && !clearLiveKey);
   const liveWorkspaceReady = !isQwenLive || currentForm.liveWorkspaceId.trim() !== '';
@@ -241,7 +247,11 @@ export default function SettingsView({
         : 'ready';
   const liveStatusText = !currentForm.liveProvider
     ? 'Choose a provider to get started.'
-    : !liveKeyReady
+    : isMockLive
+      ? liveFormDirty
+        ? 'Almost done — click Save changes at the bottom to apply this setup.'
+        : 'Ready. Open the Dive Bar and press the mic.'
+      : !liveKeyReady
       ? 'Paste your API key below to continue.'
       : !liveWorkspaceReady
         ? 'Add your Workspace ID from Bailian — it starts with ws-.'
@@ -375,7 +385,7 @@ export default function SettingsView({
               <div className="live-provider-section">
                 <div className="live-step-label">1. Choose a provider</div>
                 <div className="live-provider-grid" role="radiogroup" aria-label="Realtime provider">
-                  {liveProviders.map((provider) => {
+                  {orderedLiveProviders.map((provider) => {
                     const selected = currentForm.liveProvider === provider.id;
                     return (
                       <label
@@ -455,7 +465,12 @@ export default function SettingsView({
                         )}
                       </div>
                     </div>
-                    {isQwenLive ? (
+                    {isMockLive ? (
+                      <ol className="live-setup-steps">
+                        <li>Built-in offline provider for development and smoke tests.</li>
+                        <li>No API key, workspace or network needed — just press the mic or type in the Dive Bar.</li>
+                      </ol>
+                    ) : isQwenLive ? (
                       <ol className="live-setup-steps">
                         <li>Open the Bailian console, go to <strong>API Key</strong>, and copy a key.</li>
                         <li>
@@ -477,6 +492,12 @@ export default function SettingsView({
                   </div>
 
                   <div className="live-credentials">
+                    {isMockLive && (
+                      <div className="settings-field-hint">
+                        No credentials are needed for Mock Live. Select Qwen or Gemini when you are ready to connect a real model.
+                      </div>
+                    )}
+                    {!isMockLive && (
                     <SettingsField
                       label="API key"
                       hint="Encrypted and stored on this device. Only sent to the selected provider during a session."
@@ -535,6 +556,7 @@ export default function SettingsView({
                         )}
                       </div>
                     </SettingsField>
+                    )}
 
                     {isQwenLive && (
                       <SettingsField
