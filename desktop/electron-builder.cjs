@@ -32,14 +32,14 @@ module.exports = {
     uninstallDisplayName: 'iCode Dive',
   },
   mac: {
-    target: [{ target: 'dmg', arch: ['x64', 'arm64'] }],
+    target: [{ target: 'dmg' }],
     category: 'public.app-category.utilities',
     icon: 'icon.png',
     artifactName: 'iCode-Dive-${version}-mac-${arch}.${ext}',
     identity: null,
   },
   linux: {
-    target: [{ target: 'AppImage', arch: ['x64'] }],
+    target: [{ target: 'AppImage' }],
     executableName: 'icode-dive',
     category: 'Utility',
     icon: 'icon.png',

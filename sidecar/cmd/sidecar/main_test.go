@@ -1030,7 +1030,7 @@ func TestConfigGetIncludesBaseURLWithoutSecrets(t *testing.T) {
 
 func TestRunRejectsUnknownProvider(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--provider", "missing"}, strings.NewReader(""), &stdout, &stderr)
+	code := run([]string{"--provider", "missing", "--bridge", "mock"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("run() exit code = %d, want 2", code)
 	}

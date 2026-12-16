@@ -181,7 +181,10 @@ function verifyOutput() {
       fail('electron-builder did not produce a Linux AppImage');
     }
   } else {
-    const appBundle = findDirRecursive(releaseDir, (_full, name) => name === 'iCode Dive.app');
+    const preferred = path.join(releaseDir, arch === 'arm64' ? 'mac-arm64' : 'mac', 'iCode Dive.app');
+    const appBundle = fs.existsSync(preferred)
+      ? preferred
+      : findDirRecursive(releaseDir, (_full, name) => name === 'iCode Dive.app');
     if (!appBundle) {
       fail('electron-builder did not produce iCode Dive.app');
     }
