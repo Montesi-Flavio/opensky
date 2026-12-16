@@ -23,6 +23,14 @@
 </p>
 
 <p align="center">
+  <img src="assets/screenshots/demo.gif" alt="iCode Dive demo: Dive Bar task, Confirm Pill review, completed Console steps" width="960" />
+</p>
+
+<p align="center">
+  <sub>Demo recorded with the offline scripted demo model and mock desktop bridge; real tasks use your configured vision model and native desktop bridge.</sub>
+</p>
+
+<p align="center">
   <img src="assets/screenshots/console-history.png" alt="iCode Dive Console showing a task's readable steps, frame preview, plan, raw events, and saved task history" width="960" />
 </p>
 
@@ -386,7 +394,7 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client | — | MCP server (stdio + local HTTP) | Not found in app code (15 Dec 2026) |
 
-Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
+Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
 
 ## Documentation
 

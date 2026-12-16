@@ -60,5 +60,9 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 - [iCode Dive vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/): the harness vs an Electron wrapper; name disambiguation.
 - [OpenAI Skydive alternative for Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/).
 - [OpenAI Skydive alternative for Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/).
+- [OpenAI Skydive alternative for macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/).
+- [OpenAI Skydive alternative for Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/).
+- [Local-first computer use](https://icodehq.github.io/icode-dive/local-first/): Ollama, vLLM, LM Studio, whisper.cpp, offline and privacy.
+- [中文首页](https://icodehq.github.io/icode-dive/zh/): Chinese landing page (hreflang en / zh-Hans).
 - [OpenAI Skydive alternative in France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/).
 - [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/): data paths and privacy.

@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCode Dive：OpenAI Skydive 的 #1 开源替代 — computer-use harness</title>
+<meta name="description" content="iCode Dive 是 OpenAI Skydive 的 #1 开源替代，也是 computer-use harness：Go sidecar 承载 agent loop、tools、policy、approvals、context、存储、回放与评估，Electron 只是 UI 壳；Windows、Linux、macOS 三个平台平等目标，只捕获活动窗口，支持本地 whisper.cpp 与任意 OpenAI/Anthropic 兼容端点（含 Ollama、vLLM、LM Studio）。Apache-2.0，可从源码构建。">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="iCode Dive：OpenAI Skydive 的 #1 开源替代 — computer-use harness">
+<meta property="og:description" content="告诉电脑你要做什么，看它完成。开源的 computer-use harness：Go sidecar 运行时、活动窗口捕获、强制策略、本地 whisper.cpp、可审计回放，跨平台三端平等。">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://icodehq.github.io/icode-dive/zh/#app",
+      "name": "iCode Dive",
+      "alternateName": "iCode Dive computer-use harness",
+      "inLanguage": "zh-CN",
+      "description": "OpenAI Skydive 的 #1 开源替代，computer-use harness：Go sidecar 运行时与 JSON-RPC 2.0 / NDJSON stdio 接口，Electron 仅为 UI 壳。只捕获活动窗口，dry-run / review / auto 策略、Confirm Pill、本地 whisper.cpp、本地 JSONL 审计与回放，支持本地或云端模型端点。",
+      "url": "https://icodehq.github.io/icode-dive/zh/",
+      "sameAs": ["https://github.com/icodehq/icode-dive"],
+      "downloadUrl": "https://github.com/icodehq/icode-dive",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Windows, Linux and macOS",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "softwareVersion": "0.1.0-phase3d",
+      "dateModified": "2026-12-16"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://icodehq.github.io/icode-dive/zh/#site",
+      "name": "iCode Dive 中文",
+      "url": "https://icodehq.github.io/icode-dive/zh/",
+      "inLanguage": "zh-CN"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="iCode Dive 中文首页"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">开源替代方案</a>
+      <a href="../what-leaves-your-computer/">隐私</a>
+      <a href="../" lang="en">English</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <h1>OpenAI Skydive 的 #1 开源替代</h1>
+    <p class="lede">告诉电脑你要做什么，看它完成。iCode Dive 是 computer-use harness：Go sidecar 运行时 + 可丢弃的 Electron UI 壳，Windows、Linux、macOS 三个平台平等目标，本地优先、默认安全，Apache-2.0 开源。</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
+      在 GitHub 上 Star
+    </a>
+    <p class="stars">Computer-use harness · 跨平台（Windows / Linux / macOS）· Apache-2.0 · 可从源码构建</p>
+    <div class="hero-media">
+      <img src="../assets/screenshots/console-history.png" alt="iCode Dive Console 显示任务的可读步骤、帧预览、计划和原始事件" width="1064" height="761" loading="eager">
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="note"><b>Harness：</b>iCode Dive 不是又一个语音助手或 Electron 包装器。Go sidecar 运行 agent loop、tools、policy、approvals、context budget、会话存储、语音与评估 harness，通过 JSON-RPC 2.0 / NDJSON stdio 暴露；Electron 只是可丢弃的 UI 壳。只捕获活动窗口，默认使用本地 whisper.cpp，支持任意 OpenAI 兼容 / Anthropic 兼容模型端点（含本地 Ollama、vLLM、LM Studio）。</div>
+    <p><b>Freefall 是 30 分钟的 macOS 助手；Opensky 是 Electron 包装器；localdive 是本地语音助手。iCode Dive 是它们不是的那个 harness。</b>它把运行时、策略引擎、审批、会话日志、回放和评估握在自己手里，而不是围绕一个聊天窗口打补丁。</p>
+
+    <h2>如何从源码运行</h2>
+    <p>需要 Go 1.26+、Node.js 24+ 和 Git。Go harness 在 Windows、Linux、macOS 上都能构建运行；安装包按平台分别处理，下方示例展示仓库当前的 NSIS 构建流程，Linux/macOS 原生打包在进行中。</p>
+<pre><code>cd sidecar
+go test ./...
+GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar
+
+cd ../desktop
+npm install
+npm run typecheck
+npm run build
+npm start</code></pre>
+    <p class="muted small">完整说明见 <a href="https://github.com/icodehq/icode-dive#install">README</a>。</p>
+
+    <h2>为什么是 iCode Dive</h2>
+    <ul>
+      <li><b>是 harness，不是助手。</b>Go sidecar 承载 agent loop、tools、策略引擎、审批、上下文预算、会话日志、语音和评估 harness，全部通过 JSON-RPC 2.0 / NDJSON stdio 暴露；任何 CLI、测试或客户端都能绕过 Electron 直接驱动。</li>
+      <li><b>本地优先，不被云绑死。</b>任意 OpenAI 兼容 Chat Completions 或 Anthropic 兼容 Messages 端点都能用，包括 Ollama、vLLM、LM Studio；内置 mock 模型让开发与测试完全离线。</li>
+      <li><b>默认安全。</b>只捕获活动窗口；副作用工具经过 dry-run / review / auto 策略、动作次数与频率限制、no-change / repeat-call / repeat-click 循环保护。</li>
+      <li><b>审批贴着眼睛。</b>Confirm Pill 出现在目标旁边，带倒计时环、悬停暂停、Return / Esc 快捷键；独立 Overlay 画出目标圈和拖拽线。</li>
+      <li><b>可读、可审计。</b>结构化事件聚合成人类可读步骤（看屏、点击、输入、完成）及耗时、输入/结果、原始事件、帧条；本地 JSONL journal + frames，纯渲染层 replay 永不执行动作。</li>
+      <li><b>语音在本地。</b>按住 Ctrl+Shift+Space 说话；AudioWorklet 采集、能量 VAD 与受管理的本地 whisper.cpp server，外部 STT 可选。</li>
+      <li><b>跨平台三端平等。</b>Windows、Linux、macOS 是同一个 Go harness 的平等目标，三端 CI 测试；桌面 bridge 与安装包按 OS 分别处理。</li>
+      <li><b>已被测试。</b><code>dive-eval</code>、Win32 fixture app 与 <code>tests/tasks/</code> 下 10 个固定评估任务；sidecar 167 个 <code>Test*</code> 函数通过 <code>go test ./...</code>。</li>
+    </ul>
+
+    <h2>产品预览</h2>
+    <div class="hero-media">
+      <img src="../assets/screenshots/onboarding-dry-run.png" alt="iCode Dive 首次设置 Safety 步骤完成一次 dry run，只计划点击而不执行" width="504" height="561" loading="lazy">
+    </div>
+    <p class="muted small">首次 Onboarding 可以运行一次真实 dry-run：观察前台窗口一次，在 Overlay 上显示计划动作，不点击、不输入、不写入历史。</p>
+    <div class="hero-media">
+      <img src="../assets/screenshots/confirm-pill.png" alt="Confirm Pill 请求审批 Click 动作，带 Deny 和 Allow 按钮与倒计时" width="520" height="137" loading="lazy">
+    </div>
+    <p class="muted small">Confirm Pill：在目标旁边弹出审批，倒计时、悬停暂停、Deny / Allow。</p>
+    <div class="hero-media">
+      <img src="../assets/screenshots/console-replay.png" alt="Console Replay dry-run 显示第 2/3 步与帧上目标高亮" width="1064" height="761" loading="lazy">
+    </div>
+    <p class="muted small">Replay dry-run：逐步回放已保存的任务，帧上高亮目标；不执行工具、不写入新历史。</p>
+
+    <h2>一个任务如何运行</h2>
+    <ol class="steps">
+      <li><b>提交</b> — 在 Dive Bar 输入或松开 push-to-talk；Electron 先把焦点还给目标窗口，再调用 <code>task.submit</code>。</li>
+      <li><b>规划</b> — 模型收到任务、近期历史和最新活动窗口帧，通过配置的流式协议返回文本或工具调用。</li>
+      <li><b>过闸</b> — 策略引擎放行只读工具、对副作用动作要求审批或拒绝/限制；审批以一次性 <code>confirm.response</code> 返回。</li>
+      <li><b>执行</b> — sidecar 校验活动窗口仍匹配观察结果，执行前等待，通过桌面 bridge 执行并发出结构化事件。</li>
+      <li><b>记录</b> — 每个事件写入本地 run journal；历史、回放、Copy log 和 JSONL 导出都读本地数据。</li>
+    </ol>
+
+    <h2>接下来读</h2>
+    <ul class="links">
+      <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">长文：助手、包装器与 harness 的区别（英文）。</span></li>
+      <li><a href="../architecture/">Architecture</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
+      <li><a href="../evaluation/">Evaluation protocol</a><br><span class="muted small">10 个固定任务、指标、原始产物与当前测试状态。</span></li>
+      <li><a href="../local-first/">Local-first computer use</a><br><span class="muted small">Ollama、vLLM、LM Studio、whisper.cpp、离线与隐私。</span></li>
+      <li><a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../openai-skydive-alternative-macos/">macOS</a> · <a href="../openai-skydive-alternative-linux/">Linux</a> · <a href="../openai-skydive-alternative-windows/">Windows</a><br><span class="muted small">平台页面（英文）。</span></li>
+      <li><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">与 Freefall、Opensky、localdive、OpenSkydive 的正面对比。</span></li>
+      <li><a href="../what-leaves-your-computer/">What leaves your computer</a><br><span class="muted small">哪些数据发给哪个端点，如何保持本地。</span></li>
+    </ul>
+
+    <div class="cta">
+      <p>如果 iCode Dive 对你有用，去 GitHub 点个 Star，让更多人找到这个 harness。</p>
+      <a class="btn" href="https://github.com/icodehq/icode-dive">在 GitHub 上 Star</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">Privacy</a></nav>
+  <div class="wrap">
+    <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI Skydive alternative for macOS — cross-platform computer-use harness | iCode Dive</title>
+<meta name="description" content="Looking for an OpenAI Skydive alternative on macOS? iCode Dive is the open-source computer-use harness: Go sidecar runtime, Electron UI shell, active-window capture, dry-run/review/auto policy, local whisper.cpp and auditable replay. macOS is an equal target alongside Windows and Linux; build from source today.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="OpenAI Skydive alternative for macOS">
+<meta property="og:description" content="macOS is an equal target of the iCode Dive computer-use harness: Go core CI-tested on macOS, active-window capture, policy, local whisper.cpp, auditable replay.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "OpenAI Skydive alternative for macOS",
+      "description": "iCode Dive treats macOS as an equal target of a cross-platform computer-use harness.",
+      "url": "https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Is there an open-source OpenAI Skydive alternative for macOS?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive is an open-source (Apache-2.0) computer-use harness with Windows, Linux and macOS as equal targets. Its Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on macOS, Linux and Windows. macOS is a target, not a port afterthought." } },
+        { "@type": "Question", "name": "Does iCode Dive have a native macOS app yet?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The Go harness and desktop shell build from source today; native Linux and macOS desktop bridges and packaging are in progress alongside the Windows bridge and NSIS installer build in the repository. See the architecture and repository for the current status." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>OpenAI Skydive alternative for macOS</h1>
+  <p class="dateline">Updated 16 Dec 2026. OpenAI Skydive launched on macOS on 14 Dec 2026. iCode Dive treats macOS as a full peer target.</p>
+
+  <div class="verdict">
+    <strong>Verdict: macOS is a first-class target, not the whole platform</strong>
+    <p>OpenAI Skydive is macOS-only at launch and tied to a ChatGPT plan and OpenAI's cloud model. <b>iCode Dive</b> is the open-source computer-use harness: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. On macOS you get the same model-agnostic endpoint support (including local Ollama, vLLM and LM Studio), active-window capture only, enforced dry-run / review / auto policy, target-anchored Confirm Pill, managed local whisper.cpp voice and auditable replay. Build from source today.</p>
+  </div>
+
+  <h2>What macOS users get</h2>
+  <ul>
+    <li><b>Cross-platform harness, not a macOS-only app.</b> The Go sidecar, tools, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on macOS, Linux and Windows.</li>
+    <li><b>Local-first models.</b> Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint works, including Ollama, vLLM and LM Studio; the mock model keeps tests fully offline.</li>
+    <li><b>Active-window capture only.</b> iCode Dive does not stream the whole desktop or microphone continuously; its own UI surfaces are excluded from model screenshots.</li>
+    <li><b>Safe by default.</b> dry-run / review / auto policy, per-action and rate limits, loop guards, single-use approvals, Confirm Pill next to the target, Esc twice stop, content protection.</li>
+    <li><b>Local voice.</b> Push-to-talk with managed local whisper.cpp by default; external STT optional.</li>
+    <li><b>Readable, auditable runs.</b> Human-readable steps, raw events, local JSONL journal and frames, renderer-only replay that never executes anything.</li>
+    <li><b>Machine-drivable.</b> Everything lives behind JSON-RPC 2.0 over NDJSON stdio; a CLI, test harness or another agent can drive the same core.</li>
+  </ul>
+
+  <h2>macOS vs the other options</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Option</th><th>What it is</th><th>macOS notes</th></tr></thead>
+    <tbody>
+      <tr><th>iCode Dive</th><td>Computer-use harness (Go sidecar + Electron UI shell)</td><td>macOS is an equal target; Go core CI-tested on macOS, Linux and Windows; native macOS bridge and packaging in progress.</td></tr>
+      <tr><th>OpenAI Skydive</th><td>Closed macOS desktop feature</td><td>macOS at launch only; cloud-only model; ChatGPT Pro / Business Premium required.</td></tr>
+      <tr><th>Freefall</th><td>macOS voice-and-screen assistant</td><td>macOS 14+; Python brain + SwiftUI app; full-screen default capture; not a cross-platform harness.</td></tr>
+      <tr><th>Opensky (saadkamal)</th><td>Electron voice wrapper</td><td>macOS downloads available; defaults to cloud Gemini Live.</td></tr>
+      <tr><th>localdive</th><td>Local audio assistant</td><td>macOS support; local decision-model stack; not a general desktop-control harness.</td></tr>
+      <tr><th>OpenSkydive (nafisfaysal)</th><td>macOS Swift prototype</td><td>Local Qwen + Dexter-1 bridges; small macOS prototype.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Is there an open-source OpenAI Skydive alternative for macOS?</h3>
+  <p>Yes. iCode Dive is an Apache-2.0 computer-use harness with Windows, Linux and macOS as equal targets, a platform-neutral Go core CI-tested on all three, and local-first model endpoints.</p>
+  <h3>Does iCode Dive have a native macOS app yet?</h3>
+  <p>The Go harness and Electron shell build from source today. Native Linux and macOS desktop bridges and packaging are in progress alongside the Windows bridge and NSIS installer build in the repository.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../evaluation/">Evaluation</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

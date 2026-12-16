@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local-first computer use: Ollama, vLLM, LM Studio and whisper.cpp | iCode Dive</title>
+<meta name="description" content="iCode Dive is a local-first computer-use harness: any OpenAI-compatible or Anthropic-compatible endpoint (Ollama, vLLM, LM Studio), managed local whisper.cpp voice, active-window capture, enforced dry-run/review/auto policy, local JSONL audit and replay. No account, no telemetry.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/local-first/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="Local-first computer use with Ollama, vLLM and whisper.cpp">
+<meta property="og:description" content="Bring your own local model endpoint and local speech-to-text. Active-window capture, enforced policy, auditable runs, no account, no telemetry.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/local-first/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "Local-first computer use with Ollama, vLLM and whisper.cpp",
+      "description": "iCode Dive local-first model endpoints, local whisper.cpp voice, active-window capture, policy, audit and privacy.",
+      "url": "https://icodehq.github.io/icode-dive/local-first/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Does iCode Dive work fully offline?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, with a local model endpoint such as Ollama, vLLM or LM Studio, local whisper.cpp speech-to-text, and typed input instead of voice. The built-in mock model keeps development, onboarding checks and end-to-end tests fully offline. Downloading whisper.cpp/model artifacts needs network access once." } },
+        { "@type": "Question", "name": "Which local model servers does iCode Dive support?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Any OpenAI-compatible Chat Completions server or Anthropic-compatible Messages server, including Ollama, vLLM and LM Studio. Choose the protocol, base URL, model name and optional API key in Onboarding or Settings → Model & Protocol." } },
+        { "@type": "Question", "name": "What stays on my machine?",
+          "acceptedAnswer": { "@type": "Answer", "text": "With local endpoints, task text, conversation context, tool results and active-window frames go to that local endpoint and stay on your machine. Local whisper.cpp processes speech locally. Settings, run journals and frames stay in the local app data directory. No account, no analytics SDK, no telemetry." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>Local-first computer use</h1>
+  <p class="dateline">Updated 16 Dec 2026. Local-first is the default path, not a checkbox: bring your own model endpoint and local speech-to-text.</p>
+
+  <div class="verdict">
+    <strong>Verdict: your machine, your model endpoint, your speech stack</strong>
+    <p>iCode Dive is a local-first computer-use harness. Point it at any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint — including <b>Ollama</b>, <b>vLLM</b> and <b>LM Studio</b> — or a cloud provider you choose. Voice input uses a managed local <b>whisper.cpp</b> server by default. Only the active window is captured, side-effect actions pass through dry-run / review / auto policy, and every run is recorded locally as JSONL and frames. No account, no analytics SDK, no telemetry.</p>
+  </div>
+
+  <h2>Bring your own model</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Endpoint type</th><th>Examples</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><th>OpenAI-compatible Chat Completions</th><td>Ollama, vLLM, LM Studio, hosted OpenAI-compatible providers</td><td>Configure protocol, base URL, model and optional API key in Onboarding or Settings → Model &amp; Protocol.</td></tr>
+      <tr><th>Anthropic-compatible Messages</th><td>Anthropic-compatible endpoints, including local or hosted gateways</td><td>Supports x-api-key or bearer auth and the Anthropic version header.</td></tr>
+      <tr><th>Mock model</th><td>Built-in offline provider</td><td>Deterministic scripted model for tests, onboarding checks and offline development.</td></tr>
+      <tr><th>Vision input</th><td>Any vision-capable model</td><td>The latest active-window frame is sent as image input; use a vision-capable model for screen tasks.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">Model settings are stored in <code>settings.json</code>; API keys are encrypted with OS secure storage and never written to settings, RPC or logs. See <a href="../what-leaves-your-computer/">What leaves your computer</a>.</p>
+
+  <h2>Local voice by default</h2>
+  <ul>
+    <li><b>Push-to-talk</b> — hold <code>Ctrl+Shift+Space</code>; AudioWorklet capture of 16 kHz mono PCM16, energy VAD trimming and WAV encoding.</li>
+    <li><b>Managed whisper.cpp</b> — the sidecar starts and supervises a local <code>whisper-server</code> child process with health checks, startup timeout and clean shutdown; whisper.cpp artifacts are pinned and SHA256-verified.</li>
+    <li><b>Pluggable STT</b> — <code>mock</code>, <code>local-whisper</code>, or an external OpenAI-compatible endpoint you configure.</li>
+    <li><b>Text-only fallback</b> — type tasks in the Dive Bar with no microphone or speech model.</li>
+  </ul>
+
+  <h2>Local safety and audit</h2>
+  <ul>
+    <li><b>Active-window capture only</b> — no continuous whole-desktop or microphone streaming; own UI surfaces are excluded from model screenshots.</li>
+    <li><b>Policy in the runtime</b> — dry-run / review / auto, per-action and rate limits, loop guards, single-use time-bounded approvals and a target-anchored Confirm Pill.</li>
+    <li><b>Local journal and replay</b> — readable steps, raw events, <code>journal.jsonl</code> and frames in the local app data directory; renderer-only replay never executes anything.</li>
+    <li><b>No account, no telemetry</b> — no hosted account service, analytics SDK or telemetry endpoint.</li>
+  </ul>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Does iCode Dive work fully offline?</h3>
+  <p>Yes, with a local model endpoint, local whisper.cpp speech-to-text, and typed input if you do not want a microphone. Whisper artifacts download needs network access once; the mock model needs no network.</p>
+  <h3>Which local model servers does iCode Dive support?</h3>
+  <p>Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages server, including Ollama, vLLM and LM Studio.</p>
+  <h3>What stays on my machine?</h3>
+  <p>With local endpoints, task text, context, tool results and active-window frames go to that local endpoint and stay on your machine. Speech is processed locally by whisper.cpp. Settings, journals and frames stay in the local data directory. No account and no telemetry.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../evaluation/">Evaluation</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>
