@@ -264,7 +264,7 @@ func typeText(ctx context.Context, text string) error {
 		return nil
 	}
 
-	for _, r := range text {
+	for _, r := range normalizeNewlines(text) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}

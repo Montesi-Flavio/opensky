@@ -56,6 +56,12 @@ func normalizeKeyName(name string) string {
 	return strings.ToLower(strings.TrimSpace(name))
 }
 
+// normalizeNewlines turns Windows line endings into one newline, so that each
+// line break in typed text presses Enter once.
+func normalizeNewlines(text string) string {
+	return strings.ReplaceAll(text, "\r\n", "\n")
+}
+
 func lookupKey(name string) (virtualKey, error) {
 	normalized := normalizeKeyName(name)
 	if normalized == "" {
