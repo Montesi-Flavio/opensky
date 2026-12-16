@@ -109,6 +109,119 @@ export interface VoiceCancelResult {
   ok: boolean;
 }
 
+export type LiveState =
+  | 'connecting'
+  | 'ready'
+  | 'listening'
+  | 'speaking'
+  | 'thinking'
+  | 'acting'
+  | 'idle'
+  | 'closing'
+  | 'closed';
+
+export interface LiveCapabilities {
+  transports?: string[];
+  audioInRates?: number[];
+  audioOut?: boolean;
+  videoMode?: 'frames' | 'image_items' | 'none' | string;
+  maxFps?: number;
+  maxImages?: number;
+  toolCalling?: boolean;
+  parallelTools?: boolean;
+  vadModes?: string[];
+  maxContext?: number;
+  inactivityLimitMs?: number;
+  keepAlive?: string;
+}
+
+export interface LiveModelInfo {
+  id: string;
+  label?: string;
+  default?: boolean;
+}
+
+export interface LiveProviderInfo {
+  id: string;
+  name: string;
+  region?: string;
+  models: LiveModelInfo[];
+  capabilities: LiveCapabilities;
+  docsUrl?: string;
+  consoleUrl?: string;
+  experimental?: boolean;
+}
+
+export interface LiveProvidersResult {
+  providers: LiveProviderInfo[];
+}
+
+export interface LiveVideoConfig {
+  enabled?: boolean;
+  fps?: number;
+  maxWidth?: number;
+  quality?: number;
+}
+
+export interface LiveStartParams {
+  provider: string;
+  model?: string;
+  region?: string;
+  workspaceId?: string;
+  instructions?: string;
+  vadMode?: string;
+  outputAudio?: boolean;
+  video?: LiveVideoConfig;
+}
+
+export interface LiveStartResult {
+  sessionId: string;
+  provider: string;
+  model?: string;
+  state: LiveState;
+  capabilities: LiveCapabilities;
+}
+
+export interface LiveUsage {
+  inputTokens?: number;
+  outputTokens?: number;
+  audioMs?: number;
+  images?: number;
+  estimatedCostCny?: number;
+}
+
+export interface LiveEvent {
+  type: string;
+  sessionId?: string;
+  timestamp?: string;
+  state?: LiveState;
+  itemId?: string;
+  role?: string;
+  text?: string;
+  delta?: string;
+  final?: boolean;
+  callId?: string;
+  name?: string;
+  arguments?: unknown;
+  ok?: boolean;
+  output?: string;
+  error?: string;
+  pcm?: string;
+  sampleRate?: number;
+  usage?: LiveUsage;
+  code?: string;
+  message?: string;
+  retryable?: boolean;
+  reason?: string;
+  requestId?: string;
+  input?: unknown;
+}
+
+export interface LiveStopResult {
+  ok: boolean;
+  sessionId?: string;
+}
+
 export interface PingResult {
   pong: boolean;
   version: string;
@@ -246,4 +359,17 @@ export interface DiveApi {
   voiceCancel(sessionId: string): Promise<VoiceCancelResult>;
   onVoiceEvent(listener: (event: VoiceEvent) => void): () => void;
   onPttEvent(listener: (event: PttEvent) => void): () => void;
+  listLiveProviders(): Promise<LiveProvidersResult>;
+  liveStart(params: LiveStartParams): Promise<LiveStartResult>;
+  liveAudio(
+    sessionId: string,
+    seq: number,
+    pcmBase64: string,
+    sampleRate?: number,
+    timestampMs?: number,
+  ): Promise<{ ok: boolean }>;
+  liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
+  liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
+  liveStop(sessionId: string): Promise<LiveStopResult>;
+  onLiveEvent(listener: (event: LiveEvent) => void): () => void;
 }

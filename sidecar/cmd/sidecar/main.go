@@ -22,6 +22,8 @@ import (
 	linuxbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/linux"
 	macosbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/macos"
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/anthropic"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/openai"
@@ -181,6 +183,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	svc := service.New(cfg, activeModel, activeBridge, journal)
+	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
+	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
 	svc.SetVoiceTranscriber(activeSTT)
 	srv := buildServer(stdin, stdout, svc)
 
@@ -506,6 +510,9 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 	svc.SetVoiceSink(func(ev voice.Event) error {
 		return srv.Notify("voice.event", ev)
 	})
+	svc.SetLiveSink(func(ev live.Event) error {
+		return srv.Notify("live.event", ev)
+	})
 
 	srv.Handle("ping", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.Ping(), nil
@@ -710,6 +717,116 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return result, nil
 	})
 
+	srv.Handle("live.providers.list", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
+		return map[string]any{"providers": svc.ListLiveProviders()}, nil
+	})
+
+	srv.Handle("live.start", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			Provider     string `json:"provider"`
+			Model        string `json:"model"`
+			Region       string `json:"region"`
+			WorkspaceID  string `json:"workspaceId"`
+			Instructions string `json:"instructions"`
+			VADMode      string `json:"vadMode"`
+			OutputAudio  bool   `json:"outputAudio"`
+			Video        struct {
+				Enabled  bool    `json:"enabled"`
+				FPS      float64 `json:"fps"`
+				MaxWidth int     `json:"maxWidth"`
+				Quality  int     `json:"quality"`
+			} `json:"video"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StartLive(live.Config{
+			Provider:     p.Provider,
+			Model:        p.Model,
+			Region:       p.Region,
+			WorkspaceID:  p.WorkspaceID,
+			APIKey:       os.Getenv("ICODE_DIVE_LIVE_API_KEY"),
+			Instructions: p.Instructions,
+			VADMode:      p.VADMode,
+			OutputAudio:  p.OutputAudio,
+			Video: live.VideoConfig{
+				Enabled:  p.Video.Enabled,
+				FPS:      p.Video.FPS,
+				MaxWidth: p.Video.MaxWidth,
+				Quality:  p.Video.Quality,
+			},
+		})
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("live.audio", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID   string `json:"sessionId"`
+			Seq         int    `json:"seq"`
+			PCM         string `json:"pcm"`
+			SampleRate  int    `json:"sampleRate"`
+			TimestampMs int64  `json:"timestampMs"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(p.SessionID) == "" {
+			return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "sessionId is required"}
+		}
+		raw, err := base64.StdEncoding.DecodeString(p.PCM)
+		if err != nil {
+			return nil, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "pcm must be base64"}
+		}
+		if err := svc.AppendLiveAudio(p.SessionID, p.Seq, raw, p.SampleRate, p.TimestampMs); err != nil {
+			return nil, toRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	})
+
+	srv.Handle("live.text", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+			Text      string `json:"text"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := svc.SendLiveText(p.SessionID, p.Text); err != nil {
+			return nil, toRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	})
+
+	srv.Handle("live.interrupt", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		if err := svc.InterruptLive(p.SessionID); err != nil {
+			return nil, toRPCError(err)
+		}
+		return map[string]any{"ok": true}, nil
+	})
+
+	srv.Handle("live.stop", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			SessionID string `json:"sessionId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StopLive(p.SessionID)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
 	srv.Handle("confirm.response", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
 		var p struct {
 			RequestID string `json:"requestId"`
@@ -751,6 +868,10 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeVoiceBusy, Message: svcErr.Message, Data: data}
 		case service.CodeVoiceNotFound:
 			return &rpc.Error{Code: rpc.CodeVoiceNotFound, Message: svcErr.Message, Data: data}
+		case service.CodeLiveBusy:
+			return &rpc.Error{Code: rpc.CodeLiveBusy, Message: svcErr.Message, Data: data}
+		case service.CodeLiveNotFound:
+			return &rpc.Error{Code: rpc.CodeLiveNotFound, Message: svcErr.Message, Data: data}
 		case service.CodeRunNotFound:
 			return &rpc.Error{Code: rpc.CodeRunNotFound, Message: svcErr.Message, Data: data}
 		case service.CodePreviewNotFound:

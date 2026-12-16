@@ -49,7 +49,7 @@ func (s *Service) StartPreview(text string, sink func(previewID string, ev agent
 	}
 
 	s.mu.Lock()
-	if s.active != nil || s.preview != nil {
+	if s.active != nil || s.preview != nil || (s.live != nil && s.live.Active()) {
 		s.mu.Unlock()
 		return PreviewStartResult{}, &Error{Code: CodeTaskBusy, Message: "a task is already running"}
 	}

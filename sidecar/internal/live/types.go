@@ -1,0 +1,218 @@
+package live
+
+import (
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/model"
+)
+
+// States reported by the live controller.
+const (
+	StateConnecting = "connecting"
+	StateReady      = "ready"
+	StateListening  = "listening"
+	StateSpeaking   = "speaking"
+	StateThinking   = "thinking"
+	StateActing     = "acting"
+	StateIdle       = "idle"
+	StateClosing    = "closing"
+	StateClosed     = "closed"
+)
+
+// Normalized event types emitted on the live.event notification.
+const (
+	EventState           = "state"
+	EventInputTranscript = "input_transcript"
+	EventOutputText      = "output_text"
+	EventOutputAudio     = "output_audio"
+	EventToolCall        = "tool_call"
+	EventToolResult      = "tool_result"
+	EventApprovalRequest = "approval_request"
+	EventTurnEnd         = "turn_end"
+	EventUsage           = "usage"
+	EventError           = "error"
+	EventClosed          = "closed"
+)
+
+// Normalized error categories.
+const (
+	ErrorAuth       = "auth"
+	ErrorQuota      = "quota"
+	ErrorNetwork    = "network"
+	ErrorProtocol   = "protocol"
+	ErrorTimeout    = "timeout"
+	ErrorMedia      = "media"
+	ErrorTool       = "tool"
+	ErrorConnect    = "connect"
+	ErrorInternal   = "internal"
+	VideoModeFrames = "frames"
+	VideoModeItems  = "image_items"
+	VideoModeNone   = "none"
+)
+
+var (
+	ErrBusy        = errors.New("live: a session is already active")
+	ErrNotFound    = errors.New("live: session not found")
+	ErrInvalid     = errors.New("live: invalid configuration")
+	ErrUnsupported = errors.New("live: unsupported capability")
+)
+
+// Usage is the normalized per-turn/session usage report for UI and budgets.
+type Usage struct {
+	InputTokens      int     `json:"inputTokens,omitempty"`
+	OutputTokens     int     `json:"outputTokens,omitempty"`
+	AudioMs          int     `json:"audioMs,omitempty"`
+	Images           int     `json:"images,omitempty"`
+	EstimatedCostCny float64 `json:"estimatedCostCny,omitempty"`
+}
+
+// Event is the provider-neutral event delivered to clients as live.event.
+type Event struct {
+	Type       string          `json:"type"`
+	SessionID  string          `json:"sessionId,omitempty"`
+	Timestamp  string          `json:"timestamp,omitempty"`
+	State      string          `json:"state,omitempty"`
+	ItemID     string          `json:"itemId,omitempty"`
+	Role       string          `json:"role,omitempty"`
+	Text       string          `json:"text,omitempty"`
+	Delta      string          `json:"delta,omitempty"`
+	Final      bool            `json:"final,omitempty"`
+	CallID     string          `json:"callId,omitempty"`
+	Name       string          `json:"name,omitempty"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
+	OK         *bool           `json:"ok,omitempty"`
+	Output     string          `json:"output,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	PCM        []byte          `json:"pcm,omitempty"`
+	SampleRate int             `json:"sampleRate,omitempty"`
+	Usage      *Usage          `json:"usage,omitempty"`
+	Code       string          `json:"code,omitempty"`
+	Message    string          `json:"message,omitempty"`
+	Retryable  bool            `json:"retryable,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	RequestID  string          `json:"requestId,omitempty"`
+	Input      json.RawMessage `json:"input,omitempty"`
+}
+
+// AudioFrame is canonical microphone audio: PCM16 mono 16 kHz, usually 20 ms.
+type AudioFrame struct {
+	PCM         []byte
+	SampleRate  int
+	Channels    int
+	Seq         int
+	TimestampMs int64
+}
+
+// ImageFrame is a canonical JPEG screen frame produced by the sidecar.
+type ImageFrame struct {
+	JPEG        []byte
+	Width       int
+	Height      int
+	TimestampMs int64
+	WindowID    string
+	Hash        string
+}
+
+// ToolResult is the provider-neutral tool result matched back by CallID.
+type ToolResult struct {
+	CallID string `json:"callId"`
+	Name   string `json:"name,omitempty"`
+	OK     bool   `json:"ok"`
+	Output string `json:"output,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// VideoConfig controls screen frame scheduling for a live session.
+type VideoConfig struct {
+	Enabled  bool    `json:"enabled"`
+	FPS      float64 `json:"fps,omitempty"`
+	MaxWidth int     `json:"maxWidth,omitempty"`
+	Quality  int     `json:"quality,omitempty"`
+}
+
+// Config is the provider-neutral live session configuration.
+type Config struct {
+	Provider     string                 `json:"provider"`
+	Model        string                 `json:"model,omitempty"`
+	Region       string                 `json:"region,omitempty"`
+	WorkspaceID  string                 `json:"workspaceId,omitempty"`
+	BaseURL      string                 `json:"-"`
+	APIKey       string                 `json:"-"`
+	Instructions string                 `json:"instructions,omitempty"`
+	Tools        []model.ToolDefinition `json:"-"`
+	VADMode      string                 `json:"vadMode,omitempty"`
+	OutputAudio  bool                   `json:"outputAudio,omitempty"`
+	Video        VideoConfig            `json:"video,omitempty"`
+	MaxDuration  time.Duration          `json:"-"`
+}
+
+// ModelInfo describes one model exposed by a provider.
+type ModelInfo struct {
+	ID      string `json:"id"`
+	Label   string `json:"label,omitempty"`
+	Default bool   `json:"default,omitempty"`
+}
+
+// Capabilities is the provider-neutral feature/isolation descriptor used by the
+// controller and UI to decide scheduling, controls and limits.
+type Capabilities struct {
+	Transports        []string `json:"transports,omitempty"`
+	AudioInRates      []int    `json:"audioInRates,omitempty"`
+	AudioOut          bool     `json:"audioOut,omitempty"`
+	VideoMode         string   `json:"videoMode,omitempty"`
+	MaxFPS            float64  `json:"maxFps,omitempty"`
+	MaxImages         int      `json:"maxImages,omitempty"`
+	ToolCalling       bool     `json:"toolCalling,omitempty"`
+	ParallelTools     bool     `json:"parallelTools,omitempty"`
+	VADModes          []string `json:"vadModes,omitempty"`
+	MaxContext        int      `json:"maxContext,omitempty"`
+	InactivityLimitMs int64    `json:"inactivityLimitMs,omitempty"`
+	KeepAlive         string   `json:"keepAlive,omitempty"`
+}
+
+// ProviderInfo is returned by live.providers.list and used by Settings/onboarding.
+type ProviderInfo struct {
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Region       string       `json:"region,omitempty"`
+	Models       []ModelInfo  `json:"models"`
+	Capabilities Capabilities `json:"capabilities"`
+	DocsURL      string       `json:"docsUrl,omitempty"`
+	ConsoleURL   string       `json:"consoleUrl,omitempty"`
+	Experimental bool         `json:"experimental,omitempty"`
+}
+
+// StartResult is returned by live.start.
+type StartResult struct {
+	SessionID    string       `json:"sessionId"`
+	Provider     string       `json:"provider"`
+	Model        string       `json:"model,omitempty"`
+	State        string       `json:"state"`
+	Capabilities Capabilities `json:"capabilities"`
+}
+
+// OpenError lets an adapter report a normalized connect/handshake failure.
+type OpenError struct {
+	Code      string
+	Message   string
+	Retryable bool
+}
+
+func (e *OpenError) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	if e.Message == "" {
+		return e.Code
+	}
+	return e.Code + ": " + e.Message
+}
+
+func (e *OpenError) ErrorCode() string {
+	if e == nil {
+		return ""
+	}
+	return e.Code
+}

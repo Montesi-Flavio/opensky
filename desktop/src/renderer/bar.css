@@ -519,3 +519,34 @@ body {
   opacity: 0.5;
   cursor: default;
 }
+
+.bar-live-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
+.bar-live-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 0 2px 0 16px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--bar-text);
+  word-break: break-word;
+}
+
+.bar-live-role {
+  flex: none;
+  padding-top: 1px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--bar-muted);
+}
+
+.bar-live-approval {
+  margin-top: 2px;
+}

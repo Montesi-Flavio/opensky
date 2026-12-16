@@ -15,6 +15,13 @@ export interface AppSettings {
   sttBaseUrl: string;
   sttModel: string;
   sttLanguage: string;
+  liveProvider: string;
+  liveModel: string;
+  liveRegion: string;
+  liveWorkspaceId: string;
+  liveVideoEnabled: boolean;
+  liveOutputAudio: boolean;
+  liveFps: number;
   policy: PolicyMode;
   autoSubmitVoice: boolean;
   pttEnabled: boolean;
@@ -39,12 +46,15 @@ export interface SettingsSnapshot {
   settings: AppSettings;
   whisper: WhisperStatus;
   apiKeyConfigured: boolean;
+  liveApiKeyConfigured: boolean;
   dataDir?: string;
 }
 
 export interface SaveSecretUpdate {
   /** A non-empty string replaces the stored key; null removes it. */
   apiKey?: string | null;
+  /** Optional live-provider API key (same set/clear semantics as apiKey). */
+  liveApiKey?: string | null;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -59,6 +69,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
   sttBaseUrl: '',
   sttModel: '',
   sttLanguage: '',
+  liveProvider: '',
+  liveModel: '',
+  liveRegion: 'cn-beijing',
+  liveWorkspaceId: '',
+  liveVideoEnabled: false,
+  liveOutputAudio: false,
+  liveFps: 1,
   policy: 'review',
   autoSubmitVoice: true,
   pttEnabled: true,
@@ -116,6 +133,13 @@ export function normalizeSettings(raw: unknown): AppSettings {
     sttBaseUrl: asString(input.sttBaseUrl, DEFAULT_SETTINGS.sttBaseUrl).trim(),
     sttModel: asString(input.sttModel, DEFAULT_SETTINGS.sttModel).trim(),
     sttLanguage: asString(input.sttLanguage, DEFAULT_SETTINGS.sttLanguage).trim(),
+    liveProvider: asString(input.liveProvider, DEFAULT_SETTINGS.liveProvider).trim().toLowerCase(),
+    liveModel: asString(input.liveModel, DEFAULT_SETTINGS.liveModel).trim(),
+    liveRegion: asString(input.liveRegion, DEFAULT_SETTINGS.liveRegion).trim() || DEFAULT_SETTINGS.liveRegion,
+    liveWorkspaceId: asString(input.liveWorkspaceId, DEFAULT_SETTINGS.liveWorkspaceId).trim(),
+    liveVideoEnabled: asBoolean(input.liveVideoEnabled, DEFAULT_SETTINGS.liveVideoEnabled),
+    liveOutputAudio: asBoolean(input.liveOutputAudio, DEFAULT_SETTINGS.liveOutputAudio),
+    liveFps: asPositiveInt(input.liveFps, DEFAULT_SETTINGS.liveFps),
     policy,
     autoSubmitVoice: asBoolean(input.autoSubmitVoice, DEFAULT_SETTINGS.autoSubmitVoice),
     pttEnabled: asBoolean(input.pttEnabled, DEFAULT_SETTINGS.pttEnabled),
@@ -136,6 +160,12 @@ export function validateSettings(settings: AppSettings): string | null {
   }
   if (!AUTH_SCHEMES.has(settings.authScheme)) {
     return `unsupported auth scheme: ${settings.authScheme}`;
+  }
+  if (settings.liveProvider.length > 64 || settings.liveWorkspaceId.length > 128) {
+    return 'live provider settings are too long';
+  }
+  if (!Number.isFinite(settings.liveFps) || settings.liveFps <= 0 || settings.liveFps > 60) {
+    return 'liveFps must be between 0 and 60';
   }
   if (!settings.anthropicVersion.trim()) {
     return 'anthropicVersion must not be empty';

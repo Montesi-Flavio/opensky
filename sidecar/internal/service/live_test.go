@@ -1,0 +1,103 @@
+package service
+
+import (
+	"testing"
+	"time"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/config"
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/model"
+)
+
+func TestServiceLiveMockFlow(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	svc := New(cfg, model.NewMockModel(), desktop.NewMockBridge(), nil)
+	defer func() {
+		if err := svc.Shutdown(2 * time.Second); err != nil {
+			t.Fatalf("Shutdown: %v", err)
+		}
+	}()
+
+	events := make(chan live.Event, 128)
+	svc.SetLiveSink(func(ev live.Event) error {
+		events <- ev
+		return nil
+	})
+
+	providers := svc.ListLiveProviders()
+	if len(providers) != 1 || providers[0].ID != "mock" {
+		t.Fatalf("unexpected providers: %+v", providers)
+	}
+
+	start, err := svc.StartLive(live.Config{Provider: "mock"})
+	if err != nil {
+		t.Fatalf("StartLive: %v", err)
+	}
+	if start.SessionID != "live_1" {
+		t.Fatalf("start session = %q", start.SessionID)
+	}
+	if _, err := svc.StartLive(live.Config{Provider: "mock"}); err == nil {
+		t.Fatal("second StartLive should fail")
+	} else {
+		assertServiceErrorCode(t, err, CodeLiveBusy)
+	}
+
+	waitEvent := func(match func(live.Event) bool) live.Event {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for {
+			select {
+			case ev := <-events:
+				if match(ev) {
+					return ev
+				}
+			case <-deadline:
+				t.Fatal("timed out waiting for live event")
+				return live.Event{}
+			}
+		}
+	}
+	waitEvent(func(ev live.Event) bool {
+		return ev.Type == live.EventState && ev.State == live.StateListening
+	})
+
+	if err := svc.SendLiveText(start.SessionID, "service hello"); err != nil {
+		t.Fatalf("SendLiveText: %v", err)
+	}
+	waitEvent(func(ev live.Event) bool {
+		return ev.Type == live.EventInputTranscript && ev.Final && ev.Text == "service hello"
+	})
+	waitEvent(func(ev live.Event) bool {
+		return ev.Type == live.EventOutputText && ev.Delta == "reply to: service hello"
+	})
+	waitEvent(func(ev live.Event) bool { return ev.Type == live.EventTurnEnd })
+
+	stop, err := svc.StopLive(start.SessionID)
+	if err != nil || !stop.OK {
+		t.Fatalf("StopLive = %+v, %v", stop, err)
+	}
+	waitEvent(func(ev live.Event) bool { return ev.Type == live.EventClosed })
+
+	if _, err := svc.StopLive("missing"); err == nil {
+		t.Fatal("StopLive unknown should fail")
+	} else {
+		assertServiceErrorCode(t, err, CodeLiveNotFound)
+	}
+	if err := svc.SendLiveText("missing", "x"); err == nil {
+		t.Fatal("SendLiveText unknown should fail")
+	} else {
+		assertServiceErrorCode(t, err, CodeLiveNotFound)
+	}
+	if err := svc.AppendLiveAudio("missing", 1, []byte{0, 0}, 16000, 0); err == nil {
+		t.Fatal("AppendLiveAudio unknown should fail")
+	} else {
+		assertServiceErrorCode(t, err, CodeLiveNotFound)
+	}
+	if _, err := svc.StartLive(live.Config{Provider: "missing"}); err == nil {
+		t.Fatal("StartLive unknown provider should fail")
+	} else {
+		assertServiceErrorCode(t, err, CodeInvalidParams)
+	}
+}

@@ -133,6 +133,11 @@ func (s *FileFrameStore) Resolve(frameID string) (desktop.Frame, error) {
 	return frame, nil
 }
 
+// ScaleToFit scales src to fit within maxDimension preserving aspect ratio.
+func ScaleToFit(src image.Image, maxDimension int) image.Image {
+	return scaleToFit(src, maxDimension)
+}
+
 func scaleToFit(src image.Image, maxDimension int) image.Image {
 	bounds := src.Bounds()
 	width, height := bounds.Dx(), bounds.Dy()

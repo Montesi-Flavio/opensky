@@ -41,11 +41,12 @@ export function buildSettingsSnapshot(
   settings: AppSettings,
   whisperPaths: WhisperPaths | null,
   apiKeyConfigured: boolean,
+  liveApiKeyConfigured = false,
 ): SettingsSnapshot {
   const whisper: WhisperStatus = whisperPaths
     ? { available: true, binary: whisperPaths.binary, model: whisperPaths.model }
     : { available: false };
-  return { settings, whisper, apiKeyConfigured };
+  return { settings, whisper, apiKeyConfigured, liveApiKeyConfigured };
 }
 
 export function validateRawSettings(raw: unknown): AppSettings {

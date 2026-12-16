@@ -36,6 +36,11 @@ import { CONFIRM_PILL_DEFAULT_MS } from '../shared/pill';
 import type {
   ConfirmResult,
   ConfigView,
+  LiveEvent,
+  LiveProvidersResult,
+  LiveStartParams,
+  LiveStartResult,
+  LiveStopResult,
   ModelCheckResult,
   PingResult,
   PreviewCancelResult,
@@ -59,7 +64,13 @@ import type {
 } from '../shared/rpc';
 
 const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewing']);
-const EXTERNAL_LINK_HOSTS = new Set(['icodehq.vercel.app', 'github.com']);
+const EXTERNAL_LINK_HOSTS = new Set([
+  'icodehq.vercel.app',
+  'github.com',
+  'bailian.console.aliyun.com',
+  'help.aliyun.com',
+  'aistudio.google.com',
+]);
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;
 const BAR_MIN_HEIGHT = 64;
@@ -1239,6 +1250,12 @@ function sendEvent(event: RunEvent): void {
   }
 }
 
+function sendLiveEvent(event: LiveEvent): void {
+  barWindow?.webContents.send(IPC.LIVE_EVENT, event);
+  mainWindow?.webContents.send(IPC.LIVE_EVENT, event);
+  onboardingWindow?.webContents.send(IPC.LIVE_EVENT, event);
+}
+
 function sendVoiceEvent(event: VoiceEvent): void {
   barWindow?.webContents.send(IPC.VOICE_EVENT, event);
   mainWindow?.webContents.send(IPC.VOICE_EVENT, event);
@@ -1356,6 +1373,7 @@ function settingsSnapshot(): SettingsSnapshot {
       currentSettings,
       resolveWhisperPaths(pathOptions()),
       secretStore?.hasApiKey() ?? false,
+      secretStore?.hasLiveApiKey() ?? false,
     ),
     dataDir,
   };
@@ -1403,12 +1421,22 @@ function registerIpc(): void {
       throw new Error('Cannot change settings while a task or voice session is active');
     }
     let secretUpdate: SaveSecretUpdate | undefined;
-    if (rawSecret && typeof rawSecret === 'object' && 'apiKey' in rawSecret) {
-      const apiKey = (rawSecret as { apiKey?: unknown }).apiKey;
-      if (apiKey === null) {
-        secretUpdate = { apiKey: null };
-      } else if (typeof apiKey === 'string' && apiKey.trim()) {
-        secretUpdate = { apiKey: apiKey.trim() };
+    if (rawSecret && typeof rawSecret === 'object') {
+      const record = rawSecret as Record<string, unknown>;
+      const next: SaveSecretUpdate = {};
+      for (const key of ['apiKey', 'liveApiKey'] as const) {
+        if (!(key in record)) {
+          continue;
+        }
+        const value = record[key];
+        if (value === null) {
+          next[key] = null;
+        } else if (typeof value === 'string' && value.trim()) {
+          next[key] = value.trim();
+        }
+      }
+      if (Object.keys(next).length > 0) {
+        secretUpdate = next;
       }
     }
     const sender = event.sender;
@@ -1423,6 +1451,11 @@ function registerIpc(): void {
         requireSecrets().clearApiKey();
       } else if (typeof secretUpdate?.apiKey === 'string') {
         requireSecrets().setApiKey(secretUpdate.apiKey);
+      }
+      if (secretUpdate?.liveApiKey === null) {
+        requireSecrets().clearLiveApiKey();
+      } else if (typeof secretUpdate?.liveApiKey === 'string') {
+        requireSecrets().setLiveApiKey(secretUpdate.liveApiKey);
       }
       saveSettingsFile(settingsFile, next);
       sendProgress('restarting');
@@ -1691,6 +1724,70 @@ function registerIpc(): void {
       sessionId: typeof sessionId === 'string' ? sessionId : '',
     }),
   );
+  ipcMain.handle(IPC.LIVE_PROVIDERS_LIST, () =>
+    requireClient().request<LiveProvidersResult>('live.providers.list'),
+  );
+  ipcMain.handle(IPC.LIVE_START, (_event, params: LiveStartParams) => {
+    if (!params || typeof params !== 'object' || typeof params.provider !== 'string' || !params.provider.trim()) {
+      throw new Error('live.start requires a provider');
+    }
+    return requireClient().request<LiveStartResult>('live.start', {
+      provider: params.provider.trim(),
+      model: typeof params.model === 'string' ? params.model.trim() : undefined,
+      region: typeof params.region === 'string' ? params.region.trim() : undefined,
+      workspaceId: typeof params.workspaceId === 'string' ? params.workspaceId.trim() : undefined,
+      instructions: typeof params.instructions === 'string' ? params.instructions : undefined,
+      vadMode: typeof params.vadMode === 'string' ? params.vadMode : undefined,
+      outputAudio: params.outputAudio === true,
+      video: params.video,
+    });
+  });
+  ipcMain.handle(
+    IPC.LIVE_AUDIO,
+    (
+      _event,
+      sessionId: string,
+      seq: number,
+      pcmBase64: string,
+      sampleRate?: number,
+      timestampMs?: number,
+    ) => {
+      if (typeof sessionId !== 'string' || !sessionId || typeof pcmBase64 !== 'string') {
+        throw new Error('invalid live.audio parameters');
+      }
+      if (pcmBase64.length > 2_000_000) {
+        throw new Error('live audio frame is too large');
+      }
+      requireClient().notify('live.audio', {
+        sessionId,
+        seq: Number.isFinite(seq) ? Math.trunc(seq) : 0,
+        pcm: pcmBase64,
+        sampleRate: Number.isFinite(sampleRate) ? Math.trunc(sampleRate as number) : 16000,
+        timestampMs: Number.isFinite(timestampMs) ? Math.trunc(timestampMs as number) : Date.now(),
+      });
+      return { ok: true };
+    },
+  );
+  ipcMain.handle(IPC.LIVE_TEXT, (_event, sessionId: string, text: string) => {
+    if (typeof sessionId !== 'string' || !sessionId || typeof text !== 'string' || !text.trim()) {
+      throw new Error('live.text requires sessionId and text');
+    }
+    return requireClient().request<{ ok: boolean }>('live.text', {
+      sessionId,
+      text: text.trim(),
+    });
+  });
+  ipcMain.handle(IPC.LIVE_INTERRUPT, (_event, sessionId: string) => {
+    if (typeof sessionId !== 'string' || !sessionId) {
+      throw new Error('live.interrupt requires sessionId');
+    }
+    return requireClient().request<{ ok: boolean }>('live.interrupt', { sessionId });
+  });
+  ipcMain.handle(IPC.LIVE_STOP, (_event, sessionId: string) =>
+    requireClient().request<LiveStopResult>('live.stop', {
+      sessionId: typeof sessionId === 'string' ? sessionId : '',
+    }),
+  );
   ipcMain.handle(IPC.FRAME_DATA_URL, async (_event, framePath: string) => {
     if (!framePath || !dataDir || !isInsideDir(framePath, dataDir)) {
       return null;
@@ -1877,6 +1974,7 @@ function createClient(args: string[], env: NodeJS.ProcessEnv): void {
   newClient.on('event', sendEvent);
   newClient.on('status', sendStatus);
   newClient.on('voice', sendVoiceEvent);
+  newClient.on('live', sendLiveEvent);
   newClient.on('ptt', sendPttEvent);
   newClient.on('previewEvent', sendPreviewEvent);
   newClient.on('previewEnd', handlePreviewEnd);
@@ -1899,6 +1997,12 @@ function startSidecar(): void {
     childEnv.ICODE_DIVE_API_KEY = apiKey;
   } else {
     delete childEnv.ICODE_DIVE_API_KEY;
+  }
+  const liveApiKey = secretStore?.getLiveApiKey() ?? null;
+  if (liveApiKey) {
+    childEnv.ICODE_DIVE_LIVE_API_KEY = liveApiKey;
+  } else {
+    delete childEnv.ICODE_DIVE_LIVE_API_KEY;
   }
   createClient(args, childEnv);
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ConfigView, ModelCheckResult } from '../shared/rpc';
+import type { ConfigView, LiveProviderInfo, ModelCheckResult } from '../shared/rpc';
 import { modelConnectionError } from '../shared/settings';
 import type {
   AppSettings,
@@ -136,6 +136,11 @@ export default function SettingsView({
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showApiKey, setShowApiKey] = useState(false);
   const [clearApiKey, setClearApiKey] = useState(false);
+  const [liveKeyInput, setLiveKeyInput] = useState('');
+  const [showLiveKey, setShowLiveKey] = useState(false);
+  const [clearLiveKey, setClearLiveKey] = useState(false);
+  const [liveProviders, setLiveProviders] = useState<LiveProviderInfo[]>([]);
+  const [liveProvidersError, setLiveProvidersError] = useState<string | null>(null);
   const savingRef = useRef(false);
 
   useEffect(() => {
@@ -146,7 +151,33 @@ export default function SettingsView({
     setApiKeyInput('');
     setShowApiKey(false);
     setClearApiKey(false);
+    setLiveKeyInput('');
+    setShowLiveKey(false);
+    setClearLiveKey(false);
   }, [snapshot]);
+
+  useEffect(() => {
+    if (!sidecarAlive) {
+      return;
+    }
+    let active = true;
+    window.dive
+      .listLiveProviders()
+      .then((result) => {
+        if (active) {
+          setLiveProviders(result.providers ?? []);
+          setLiveProvidersError(null);
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setLiveProvidersError(errorMessage(err));
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [sidecarAlive]);
 
   useEffect(() => {
     const off = window.dive.onSettingsSaveProgress((progress: SettingsSaveProgress) => {
@@ -165,6 +196,7 @@ export default function SettingsView({
   }, []);
 
   const secretDirty = apiKeyInput.trim() !== '' || clearApiKey;
+  const liveSecretDirty = liveKeyInput.trim() !== '' || clearLiveKey;
   const dirtyGroupList = useMemo(() => {
     if (!form || !snapshot) {
       return [];
@@ -173,8 +205,11 @@ export default function SettingsView({
     if (secretDirty && !groups.includes('model')) {
       groups.push('model');
     }
+    if (liveSecretDirty && !groups.includes('voice')) {
+      groups.push('voice');
+    }
     return groups;
-  }, [form, snapshot, secretDirty]);
+  }, [form, snapshot, secretDirty, liveSecretDirty]);
 
   useEffect(() => {
     onDirtyGroupsChange(dirtyGroupList);
@@ -201,9 +236,30 @@ export default function SettingsView({
   const whisperAvailable = snapshot.whisper.available;
   const pttSupported = platform === 'win32';
   const dirty = dirtyGroupList.length > 0;
+  const selectedLiveProvider = liveProviders.find(
+    (provider) => provider.id === currentForm.liveProvider,
+  );
+  const liveModels = selectedLiveProvider?.models ?? [];
+  const isQwenLive = currentForm.liveProvider === 'qwen';
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => ({ ...previous, ...currentForm, [key]: value }));
+    setSaveStage('idle');
+    setSaveMessage(undefined);
+    setError(null);
+    setFolderError(null);
+  }
+
+  function selectLiveProvider(providerId: string) {
+    const provider = liveProviders.find((item) => item.id === providerId);
+    const defaultModel =
+      provider?.models.find((model) => model.default)?.id ?? provider?.models[0]?.id ?? '';
+    setForm((previous) => ({
+      ...(previous ?? currentForm),
+      ...currentForm,
+      liveProvider: providerId,
+      liveModel: defaultModel,
+    }));
     setSaveStage('idle');
     setSaveMessage(undefined);
     setError(null);
@@ -215,6 +271,9 @@ export default function SettingsView({
     setApiKeyInput('');
     setShowApiKey(false);
     setClearApiKey(false);
+    setLiveKeyInput('');
+    setShowLiveKey(false);
+    setClearLiveKey(false);
     setError(null);
     setSaveStage('idle');
     setSaveMessage(undefined);
@@ -232,13 +291,30 @@ export default function SettingsView({
     setSaveMessage(undefined);
     setError(null);
     try {
+      const secret: { apiKey?: string | null; liveApiKey?: string | null } = {};
       const key = apiKeyInput.trim();
-      const secret = clearApiKey ? { apiKey: null } : key ? { apiKey: key } : undefined;
-      const next = await window.dive.saveSettings(form, secret);
+      if (clearApiKey) {
+        secret.apiKey = null;
+      } else if (key) {
+        secret.apiKey = key;
+      }
+      const liveKey = liveKeyInput.trim();
+      if (clearLiveKey) {
+        secret.liveApiKey = null;
+      } else if (liveKey) {
+        secret.liveApiKey = liveKey;
+      }
+      const next = await window.dive.saveSettings(
+        form,
+        Object.keys(secret).length > 0 ? secret : undefined,
+      );
       setForm({ ...next.settings });
       setApiKeyInput('');
       setShowApiKey(false);
       setClearApiKey(false);
+      setLiveKeyInput('');
+      setShowLiveKey(false);
+      setClearLiveKey(false);
       setCheckResult(null);
       setCheckError(null);
       setSaveStage('ready');
@@ -622,6 +698,196 @@ export default function SettingsView({
                 <div className="settings-field-hint">
                   Not installed. Run <span className="ev-mono">node sidecar/scripts/fetch-whisper.mjs --model base</span>{' '}
                   to download the managed whisper.cpp server and model.
+                </div>
+              )}
+            </section>
+
+            <section className="settings-card">
+              <div className="settings-card-title">Live mode (realtime)</div>
+              <div className="settings-field-hint">
+                Live mode streams microphone audio to a realtime model for low-latency
+                conversation. P1 sends audio and text only; screen frames and desktop actions
+                are not enabled yet. Microphone audio leaves this machine while Live is running.
+              </div>
+              {liveProvidersError && <div className="error-banner">{liveProvidersError}</div>}
+              <div className="settings-form-grid">
+                <SettingsField
+                  label="Live provider"
+                  field="liveProvider"
+                  hint="Providers come from the running sidecar (live.providers.list)."
+                >
+                  <select
+                    data-setting="liveProvider"
+                    value={String(currentForm.liveProvider)}
+                    onChange={(event) => selectLiveProvider(event.target.value)}
+                  >
+                    <option value="">Not configured</option>
+                    {currentForm.liveProvider &&
+                      !liveProviders.some((provider) => provider.id === currentForm.liveProvider) && (
+                        <option value={String(currentForm.liveProvider)}>
+                          {String(currentForm.liveProvider)}
+                        </option>
+                      )}
+                    {liveProviders.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.name}
+                      </option>
+                    ))}
+                  </select>
+                </SettingsField>
+                <SettingsField label="Live model" field="liveModel">
+                  <select
+                    data-setting="liveModel"
+                    value={String(currentForm.liveModel)}
+                    disabled={liveModels.length === 0}
+                    onChange={(event) => update('liveModel', event.target.value)}
+                  >
+                    {liveModels.length === 0 && (
+                      <option value={String(currentForm.liveModel)}>
+                        {currentForm.liveModel || 'Select a provider first'}
+                      </option>
+                    )}
+                    {currentForm.liveModel &&
+                      liveModels.length > 0 &&
+                      !liveModels.some((model) => model.id === currentForm.liveModel) && (
+                        <option value={String(currentForm.liveModel)}>
+                          {String(currentForm.liveModel)}
+                        </option>
+                      )}
+                    {liveModels.map((model) => (
+                      <option key={model.id} value={model.id}>
+                        {model.label || model.id}
+                      </option>
+                    ))}
+                  </select>
+                </SettingsField>
+                {isQwenLive && (
+                  <>
+                    <SettingsField label="Region" field="liveRegion">
+                      <select
+                        data-setting="liveRegion"
+                        value={String(currentForm.liveRegion)}
+                        onChange={(event) => update('liveRegion', event.target.value)}
+                      >
+                        <option value="cn-beijing">Beijing (cn-beijing)</option>
+                        <option value="cn-singapore">Singapore (cn-singapore)</option>
+                      </select>
+                    </SettingsField>
+                    <SettingsField
+                      label="Workspace ID"
+                      field="liveWorkspaceId"
+                      hint="Required for Qwen-Omni-Realtime. Use the workspace-specific domain from the Bailian console."
+                    >
+                      <input
+                        type="text"
+                        data-setting="liveWorkspaceId"
+                        value={String(currentForm.liveWorkspaceId)}
+                        placeholder="ws-xxxxxxxx"
+                        onChange={(event) => update('liveWorkspaceId', event.target.value)}
+                      />
+                    </SettingsField>
+                  </>
+                )}
+                {selectedLiveProvider && (
+                  <SettingsField
+                    label="Live API key"
+                    hint="Encrypted with OS secure storage. Injected into the sidecar as ICODE_DIVE_LIVE_API_KEY; never written to settings.json or logs."
+                  >
+                    <div
+                      className="settings-secret-status"
+                      data-live-api-key-status={
+                        clearLiveKey ? 'clearing' : snapshot.liveApiKeyConfigured ? 'configured' : 'missing'
+                      }
+                    >
+                      {clearLiveKey
+                        ? 'Saved live key will be removed when you save.'
+                        : snapshot.liveApiKeyConfigured
+                          ? 'Configured securely'
+                          : 'Not configured'}
+                    </div>
+                    <div className="settings-secret-row">
+                      <input
+                        type={showLiveKey ? 'text' : 'password'}
+                        data-setting="liveApiKey"
+                        value={liveKeyInput}
+                        autoComplete="off"
+                        placeholder={
+                          snapshot.liveApiKeyConfigured
+                            ? '•••••••• saved securely — enter a new key to replace'
+                            : 'Paste the live provider API key'
+                        }
+                        onChange={(event) => {
+                          setLiveKeyInput(event.target.value);
+                          if (event.target.value) setClearLiveKey(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="toggle-live-api-key"
+                        onClick={() => setShowLiveKey((value) => !value)}
+                      >
+                        {showLiveKey ? 'Hide' : 'Show'}
+                      </button>
+                      {snapshot.liveApiKeyConfigured && !clearLiveKey && (
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="clear-live-api-key"
+                          onClick={() => {
+                            setClearLiveKey(true);
+                            setLiveKeyInput('');
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </SettingsField>
+                )}
+              </div>
+              {selectedLiveProvider && (
+                <div className="settings-live-video">
+                  <ToggleField
+                    field="liveVideoEnabled"
+                    label="Share active window with the Live model"
+                    hint="When enabled, the sidecar captures the active window at about 1 FPS and sends JPEG frames to the provider. Frames are not written to disk. Screen content leaves this machine while Live is active."
+                    checked={Boolean(currentForm.liveVideoEnabled)}
+                    disabled={selectedLiveProvider.capabilities.videoMode === 'none'}
+                    onChange={(checked) => update('liveVideoEnabled', checked)}
+                  />
+                </div>
+              )}
+              {selectedLiveProvider && (
+                <div className="settings-field-hint">
+                  Capabilities: {selectedLiveProvider.capabilities.videoMode || 'audio only'} ·{' '}
+                  {selectedLiveProvider.capabilities.toolCalling ? 'tools enabled' : 'audio + text (P1)'}.
+                  {selectedLiveProvider.docsUrl && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="settings-link-button"
+                        data-action="open-live-docs"
+                        onClick={() => void window.dive.openExternal(selectedLiveProvider.docsUrl as string)}
+                      >
+                        Open docs
+                      </button>
+                    </>
+                  )}
+                  {selectedLiveProvider.consoleUrl && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="settings-link-button"
+                        data-action="open-live-console"
+                        onClick={() => void window.dive.openExternal(selectedLiveProvider.consoleUrl as string)}
+                      >
+                        Open console
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </section>

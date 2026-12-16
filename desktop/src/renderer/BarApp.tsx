@@ -5,8 +5,9 @@ import type {
   PointerEvent as ReactPointerEvent,
 } from 'react';
 import type { BarPhase, BarState, ConsoleSection } from '../shared/bar';
-import type { VoiceState } from '../shared/rpc';
+import type { LiveEvent, LiveState, VoiceState } from '../shared/rpc';
 import { VoiceController } from './voice/voiceController';
+import { LiveController } from './live/liveController';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -103,6 +104,18 @@ function StopIcon() {
 export default function BarApp() {
   const [state, setState] = useState<BarState | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceState>('idle');
+  const [liveState, setLiveState] = useState<LiveState>('idle');
+  const [liveTranscript, setLiveTranscript] = useState('');
+  const [liveReply, setLiveReply] = useState('');
+  const [liveToolStatus, setLiveToolStatus] = useState<string | null>(null);
+  const [liveApproval, setLiveApproval] = useState<{
+    requestId: string;
+    callId?: string;
+    name: string;
+    input?: unknown;
+    reason?: string;
+  } | null>(null);
+  const [confirmingLiveApproval, setConfirmingLiveApproval] = useState(false);
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmingApproval, setConfirmingApproval] = useState(false);
@@ -112,6 +125,9 @@ export default function BarApp() {
   const stateRef = useRef<BarState | null>(null);
   const phaseRef = useRef<BarPhase>('offline');
   const voiceRef = useRef<VoiceController | null>(null);
+  const liveRef = useRef<LiveController | null>(null);
+  const liveStateRef = useRef<LiveState>('idle');
+  const liveInputRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
   const micHeldRef = useRef(false);
@@ -119,8 +135,10 @@ export default function BarApp() {
   const focusInputOnIdleRef = useRef(false);
 
   const phase = phaseOf(state, voiceState);
+  const liveActive = liveState !== 'idle' && liveState !== 'closed';
   stateRef.current = state;
   phaseRef.current = phase;
+  liveStateRef.current = liveState;
 
   function focusInput(): void {
     requestAnimationFrame(() => {
@@ -170,6 +188,9 @@ export default function BarApp() {
     if (submitLockRef.current) {
       return;
     }
+    if (liveStateRef.current !== 'idle' && liveStateRef.current !== 'closed') {
+      return;
+    }
     const current = stateRef.current;
     if (!current || !current.sidecarAlive) {
       setLocalError('Runtime is offline');
@@ -184,6 +205,138 @@ export default function BarApp() {
     }
     setLocalError(null);
     await voiceRef.current?.start();
+  }
+
+  async function startLive(): Promise<void> {
+    const current = stateRef.current;
+    if (!current || !current.sidecarAlive) {
+      setLocalError('Runtime is offline');
+      return;
+    }
+    if (phaseRef.current === 'working' || phaseRef.current === 'reviewing') {
+      setLocalError('A task is already running');
+      return;
+    }
+    if (voiceRef.current && voiceRef.current.currentState !== 'idle') {
+      return;
+    }
+    if (liveStateRef.current !== 'idle' && liveStateRef.current !== 'closed') {
+      return;
+    }
+    setLocalError(null);
+    setLiveTranscript('');
+    setLiveReply('');
+    setLiveToolStatus(null);
+    setLiveApproval(null);
+    liveInputRef.current = '';
+    try {
+      const snapshot = await window.dive.getSettings();
+      const provider = snapshot.settings.liveProvider.trim();
+      if (!provider) {
+        setLocalError('Configure Live mode in Settings first');
+        return;
+      }
+      await liveRef.current?.start({
+        provider,
+        model: snapshot.settings.liveModel || undefined,
+        region: snapshot.settings.liveRegion || undefined,
+        workspaceId: snapshot.settings.liveWorkspaceId || undefined,
+        outputAudio: false,
+        video: {
+          enabled: snapshot.settings.liveVideoEnabled,
+          fps: snapshot.settings.liveFps,
+        },
+      });
+    } catch (error) {
+      setLocalError(errorMessage(error));
+    }
+  }
+
+  async function stopLive(): Promise<void> {
+    setLocalError(null);
+    setLiveToolStatus(null);
+    setLiveApproval(null);
+    await liveRef.current?.stop();
+  }
+
+  async function interruptLive(): Promise<void> {
+    await liveRef.current?.interrupt();
+  }
+
+  async function handleLiveApproval(allow: boolean): Promise<void> {
+    const approval = liveApproval;
+    if (!approval || confirmingLiveApproval) {
+      return;
+    }
+    setConfirmingLiveApproval(true);
+    setLocalError(null);
+    try {
+      await window.dive.confirm(approval.requestId, allow);
+      setLiveApproval(null);
+      setLiveToolStatus(allow ? `Approved ${approval.name}` : `Denied ${approval.name}`);
+    } catch (error) {
+      setLocalError(errorMessage(error));
+    } finally {
+      setConfirmingLiveApproval(false);
+    }
+  }
+
+  function handleLiveEvent(event: LiveEvent): void {
+    if (event.type === 'input_transcript') {
+      const chunk = event.text || event.delta || '';
+      if (event.final) {
+        setLiveTranscript(chunk || liveInputRef.current);
+        liveInputRef.current = '';
+      } else if (chunk) {
+        liveInputRef.current = event.delta && !event.text ? liveInputRef.current + chunk : chunk;
+        setLiveTranscript(liveInputRef.current);
+      }
+      return;
+    }
+    if (event.type === 'output_text') {
+      if (event.delta) {
+        setLiveReply((previous) => previous + event.delta);
+      }
+      if (event.final && event.text) {
+        setLiveReply(event.text);
+      }
+      return;
+    }
+    if (event.type === 'approval_request' && event.requestId) {
+      const name = event.name || 'action';
+      setLiveApproval({
+        requestId: event.requestId,
+        callId: event.callId,
+        name,
+        input: event.input,
+        reason: event.reason,
+      });
+      setLiveToolStatus(`Approval needed · ${name}`);
+      return;
+    }
+    if (event.type === 'tool_call') {
+      setLiveToolStatus(`Running ${event.name || 'tool'}…`);
+      return;
+    }
+    if (event.type === 'tool_result') {
+      setLiveApproval((current) =>
+        !current || !event.callId || current.callId === event.callId ? null : current,
+      );
+      setLiveToolStatus(`${event.name || 'Tool'} ${event.ok ? 'done' : 'failed'}`);
+      return;
+    }
+    if (event.type === 'turn_end') {
+      setLiveToolStatus(null);
+      return;
+    }
+    if (event.type === 'closed') {
+      setLiveApproval(null);
+      setLiveToolStatus(null);
+      return;
+    }
+    if (event.type === 'error') {
+      setLocalError(event.message || event.error || 'Live session failed');
+    }
   }
 
   function stopVoice(): void {
@@ -234,12 +387,28 @@ export default function BarApp() {
     });
     voiceRef.current = controller;
 
+    const liveController = new LiveController({
+      onState: (next) => {
+        setLiveState(next);
+        if (next === 'listening') {
+          setLocalError(null);
+        }
+        if (next === 'idle' || next === 'closed') {
+          liveInputRef.current = '';
+        }
+      },
+      onEvent: (event) => handleLiveEvent(event),
+      onError: (message) => setLocalError(message),
+    });
+    liveRef.current = liveController;
+
     const offState = window.diveBar.onState((next) => setState(next));
     void window.diveBar
       .getState()
       .then((initial) => setState(initial))
       .catch(() => undefined);
     const offVoice = window.dive.onVoiceEvent((event) => controller.handleEvent(event));
+    const offLive = window.dive.onLiveEvent((event) => liveController.handleEvent(event));
     const offPtt = window.dive.onPttEvent((event) => {
       if (event.action === 'pressed') {
         void startVoice();
@@ -258,11 +427,16 @@ export default function BarApp() {
     return () => {
       offState();
       offVoice();
+      offLive();
       offPtt();
       offFocus();
       controller.dispose();
+      liveController.dispose();
       if (voiceRef.current === controller) {
         voiceRef.current = null;
+      }
+      if (liveRef.current === liveController) {
+        liveRef.current = null;
       }
     };
   }, []);
@@ -337,6 +511,10 @@ export default function BarApp() {
       if (voiceRef.current && voiceRef.current.currentState !== 'idle') {
         void voiceRef.current.cancel();
       }
+      const liveState = liveStateRef.current;
+      if (liveState !== 'idle' && liveState !== 'closed') {
+        void liveRef.current?.stop();
+      }
     }
   }, [state?.sidecarAlive]);
 
@@ -371,6 +549,11 @@ export default function BarApp() {
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Escape') {
+      return;
+    }
+    if (liveActive) {
+      event.preventDefault();
+      void stopLive();
       return;
     }
     if (phase === 'listening' || phase === 'transcribing') {
@@ -456,10 +639,11 @@ export default function BarApp() {
     window.diveBar.openConsole(section);
   }
 
-  const composerVisible = phase === 'idle' || phase === 'listening' || phase === 'transcribing';
-  const workingVisible = phase === 'working';
-  const reviewingVisible = phase === 'reviewing';
-  const resultVisible = phase === 'done' || phase === 'stopped' || phase === 'error';
+  const composerVisible =
+    !liveActive && (phase === 'idle' || phase === 'listening' || phase === 'transcribing');
+  const workingVisible = !liveActive && phase === 'working';
+  const reviewingVisible = !liveActive && phase === 'reviewing';
+  const resultVisible = !liveActive && (phase === 'done' || phase === 'stopped' || phase === 'error');
   const approval = state?.task.approval ?? null;
   const approvalAction =
     approval?.action || state?.task.approvalName || 'this action';
@@ -591,12 +775,124 @@ export default function BarApp() {
               <span className="bar-identity-text">{identityText}</span>
             </span>
             <span className="bar-identity-right">
-              {phase === 'listening'
-                ? 'Listening…'
-                : phase === 'transcribing'
-                  ? 'Transcribing…'
-                  : shortcutText}
+              {phase === 'listening' ? (
+                'Listening…'
+              ) : phase === 'transcribing' ? (
+                'Transcribing…'
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="bar-link"
+                    data-bar-control="true"
+                    title="Start Live mode"
+                    disabled={!state?.sidecarAlive}
+                    onClick={() => void startLive()}
+                  >
+                    Live
+                  </button>
+                  <span> · {shortcutText}</span>
+                </>
+              )}
             </span>
+          </div>
+        )}
+
+        {liveActive && (
+          <div className="bar-live-panel">
+            <div className="bar-status-row">
+              <span
+                className={`bar-dot dot-${
+                  liveState === 'listening' || liveState === 'ready' ? 'listening' : 'working'
+                }`}
+              />
+              <span className="bar-status-text">
+                {liveState === 'connecting'
+                  ? 'Connecting Live…'
+                  : liveState === 'ready'
+                    ? 'Live ready…'
+                    : liveState === 'thinking'
+                      ? 'Thinking…'
+                      : liveState === 'acting'
+                        ? 'Acting…'
+                        : liveState === 'speaking'
+                          ? 'Speaking…'
+                          : liveState === 'closing'
+                            ? 'Closing…'
+                            : 'Live · listening…'}
+              </span>
+              <button
+                type="button"
+                className="bar-link"
+                data-bar-control="true"
+                disabled={!state?.sidecarAlive}
+                onClick={() => void interruptLive()}
+              >
+                Interrupt
+              </button>
+              <button
+                type="button"
+                className="bar-stop bar-stop-pill"
+                data-bar-control="true"
+                title="Stop Live"
+                aria-label="Stop Live"
+                onClick={() => void stopLive()}
+              >
+                <StopIcon />
+                <span>Stop</span>
+              </button>
+            </div>
+            {liveTranscript && (
+              <div className="bar-live-line">
+                <span className="bar-live-role">You</span>
+                <span>{liveTranscript}</span>
+              </div>
+            )}
+            {liveReply && (
+              <div className="bar-live-line">
+                <span className="bar-live-role">Dive</span>
+                <span>{liveReply}</span>
+              </div>
+            )}
+            {liveToolStatus && (
+              <div className="bar-live-line">
+                <span className="bar-live-role">Tool</span>
+                <span>{liveToolStatus}</span>
+              </div>
+            )}
+            {liveApproval && (
+              <div className="bar-review bar-live-approval">
+                <div className="bar-review-head">
+                  <span className="bar-dot dot-reviewing" />
+                  <span className="bar-review-title">
+                    Approve live action · {liveApproval.name}
+                  </span>
+                </div>
+                {liveApproval.reason && (
+                  <div className="bar-review-reason">{liveApproval.reason}</div>
+                )}
+                <div className="bar-review-actions">
+                  <button
+                    type="button"
+                    className="bar-review-deny"
+                    data-bar-control="true"
+                    disabled={confirmingLiveApproval}
+                    onClick={() => void handleLiveApproval(false)}
+                  >
+                    Deny
+                  </button>
+                  <button
+                    type="button"
+                    className="bar-review-allow"
+                    data-bar-control="true"
+                    disabled={confirmingLiveApproval}
+                    onClick={() => void handleLiveApproval(true)}
+                  >
+                    {confirmingLiveApproval ? 'Confirming…' : 'Allow'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
