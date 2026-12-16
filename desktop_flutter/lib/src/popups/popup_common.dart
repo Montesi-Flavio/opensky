@@ -29,10 +29,14 @@ class PopupRoot extends StatelessWidget {
 /// Lays [child] out at its natural height and reports it, so the window can
 /// be sized to the content (like the ResizeObserver in the Electron popups).
 class NaturalHeight extends StatelessWidget {
-  const NaturalHeight({super.key, required this.onHeight, required this.child});
+  const NaturalHeight({super.key, required this.onHeight, required this.child, this.boundaryKey});
 
   final ValueChanged<double> onHeight;
   final Widget child;
+
+  /// When set, the content is wrapped in a RepaintBoundary with this key, so
+  /// it can be rendered to an image at its natural size.
+  final GlobalKey? boundaryKey;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +44,10 @@ class NaturalHeight extends StatelessWidget {
       alignment: Alignment.topCenter,
       minHeight: 0,
       maxHeight: double.infinity,
-      child: _SizeReporter(onHeight: onHeight, child: child),
+      child: _SizeReporter(
+        onHeight: onHeight,
+        child: boundaryKey == null ? child : RepaintBoundary(key: boundaryKey, child: child),
+      ),
     );
   }
 }

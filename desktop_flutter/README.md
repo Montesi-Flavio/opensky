@@ -82,7 +82,24 @@ flutter analyze
 flutter test
 
 # Release build; the sidecar is copied to build/windows/x64/runner/Release/sidecar/
+# (and whisper to whisper/ when sidecar/bin/whisper was fetched)
 flutter build windows --release
+```
+
+### Smoke test
+
+`tool/smoke.ps1` checks a release build the way `desktop/scripts/package.mjs`
+checks the Electron package: it starts the exe with `ICODE_DIVE_SMOKE=1`, the
+mock bridge and a throwaway profile (`--user-data-dir=`), and the app checks
+that the sidecar answers, that the Dive Bar exists and renders, and that
+whisper.cpp is there. It saves a PNG of the bar
+(`build/windows/x64/runner/smoke/smoke-bar.png`), prints `ICODE_DIVE_SMOKE_OK`
+or `ICODE_DIVE_SMOKE_FAILED: …` and exits with 0 or 1.
+
+```powershell
+node ..\sidecar\scripts\fetch-whisper.mjs --platform win32-x64 --model base   # once
+flutter build windows --release
+powershell -ExecutionPolicy Bypass -File tool\smoke.ps1
 ```
 
 ## Settings and history
@@ -101,7 +118,9 @@ Environment variables no longer override the saved model settings. Only these
 launch switches remain: `ICODE_DIVE_SIDECAR`, `ICODE_DIVE_BRIDGE`,
 `ICODE_DIVE_STT_PROVIDER`, `ICODE_DIVE_PTT=off`, `ICODE_DIVE_WHISPER_BIN`/`_MODEL`,
 `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1`, `ICODE_DIVE_SKIP_ONBOARDING=1` and
-`ICODE_DIVE_SMOKE=1` (both skip the setup guide). Local whisper is offered when its `manifest.json` points at an installed
+`ICODE_DIVE_SMOKE=1` (both skip the setup guide; the second runs the smoke test,
+with `ICODE_DIVE_SMOKE_SCREENSHOT=<png>`). `--user-data-dir=<folder>` uses
+another profile instead of `%APPDATA%`, with its own single-instance lock. Local whisper is offered when its `manifest.json` points at an installed
 binary and model, or when `ICODE_DIVE_WHISPER_BIN`/`_MODEL` are set. Release
 builds only look next to the exe (`sidecar/` and `whisper/`); debug builds use
 `../sidecar/bin/` of this repo.
@@ -126,8 +145,9 @@ Electron shell's `%APPDATA%\icode-dive-desktop\`.
 
 - Each popup is a separate process (see above), so the app uses more memory
   than one process with several windows would.
-- The release build bundles the sidecar but not whisper; copy
-  `sidecar/bin/whisper/` next to the exe as `whisper/` to use it.
+- There is no installer yet: upstream packages Electron with NSIS
+  (`electron-builder`); here the release folder is the app. The smoke test is
+  ported (`tool/smoke.ps1`).
 - Microphone capture uses the `record` plugin instead of WebRTC, so echo
   cancellation and noise suppression depend on the platform's capture stack.
 - Only the Windows runner is generated. `flutter create --platforms=linux,macos .`

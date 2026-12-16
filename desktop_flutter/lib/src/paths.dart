@@ -28,8 +28,21 @@ class DivePaths {
 
 String? _nonEmpty(String? value) => value == null || value.isEmpty ? null : value;
 
-Future<DivePaths> resolveDivePaths() async {
-  final support = await getApplicationSupportDirectory();
+/// The profile folder from `--user-data-dir=<path>` (Electron's switch, used by
+/// the smoke test for a throwaway profile), or null.
+String? userDataDirFromArgs(List<String> args) {
+  for (final arg in args) {
+    if (arg.startsWith('--user-data-dir=')) {
+      return _nonEmpty(arg.substring('--user-data-dir='.length).trim());
+    }
+  }
+  return null;
+}
+
+Future<DivePaths> resolveDivePaths({String? userDataDir}) async {
+  final support = userDataDir != null
+      ? await Directory(p.absolute(userDataDir)).create(recursive: true)
+      : await getApplicationSupportDirectory();
   final dataDir = p.join(support.path, 'data');
   await Directory(dataDir).create(recursive: true);
 
@@ -44,8 +57,7 @@ Future<DivePaths> resolveDivePaths() async {
   );
 }
 
-String get _sidecarExecutable =>
-    Platform.isWindows ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
+String get _sidecarExecutable => Platform.isWindows ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
 
 /// Candidate locations of a file the app depends on.
 ///

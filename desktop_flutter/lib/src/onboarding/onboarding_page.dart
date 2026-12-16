@@ -401,14 +401,24 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       final config = await app.requireClient().getConfig();
       app.config = config;
-      const label = 'Windows';
-      final bridge = config.bridge ?? 'windows';
-      screen = EnvCheck(
-        CheckState.ok,
-        bridge == 'mock'
-            ? '$label bridge ready (mock test bridge)'
-            : 'Active-window capture via $bridge bridge',
-      );
+      final platform = widget.platform;
+      final native = switch (platform) {
+        'win32' => (label: 'Windows', bridge: 'windows'),
+        'linux' => (label: 'Linux', bridge: 'linux'),
+        'darwin' => (label: 'macOS', bridge: 'macos'),
+        _ => null,
+      };
+      if (native == null) {
+        screen = EnvCheck(CheckState.warn, 'No native desktop bridge for $platform');
+      } else {
+        final bridge = config.bridge ?? native.bridge;
+        screen = EnvCheck(
+          CheckState.ok,
+          bridge == 'mock'
+              ? '${native.label} bridge ready (mock test bridge)'
+              : 'Active-window capture via $bridge bridge',
+        );
+      }
     } on Object catch (err) {
       screen = EnvCheck(CheckState.warn, '$err');
     }

@@ -23,9 +23,9 @@ import 'src/theme.dart';
 /// The Console engine. It owns the sidecar, the voice pipeline and every
 /// popup window, like Electron's main process. Quitting goes through the tray
 /// menu (ShellController.shutdownAndQuit); closing the Console hides it.
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
-  final paths = await resolveDivePaths();
+  final paths = await resolveDivePaths(userDataDir: userDataDirFromArgs(args));
   final controller = AppController(
     sidecarFactory: (args, environment) => SidecarClient(
       binaryPath: paths.sidecarBinary,
@@ -134,6 +134,11 @@ class DiveConsoleApp extends StatelessWidget {
                   key: ValueKey('onboarding-${session.id}'),
                   host: shell,
                   windowControls: shell,
+                  platform: switch (Platform.operatingSystem) {
+                    'windows' => 'win32',
+                    'macos' => 'darwin',
+                    final other => other,
+                  },
                 ),
             ],
           ),

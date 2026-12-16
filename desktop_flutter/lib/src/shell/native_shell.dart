@@ -183,8 +183,8 @@ abstract interface class DesktopShell {
   Future<void> showBalloon(String title, String content);
   Future<bool> registerHotkey(int id, {required int modifiers, required int key});
 
-  /// Closes the main window, which ends the process.
-  Future<void> quit();
+  /// Closes the main window, which ends the process with [exitCode].
+  Future<void> quit({int exitCode = 0});
 }
 
 class MethodChannelShell implements DesktopShell {
@@ -352,5 +352,5 @@ class MethodChannelShell implements DesktopShell {
       await _call<bool>('shell.hotkey', {'id': id, 'modifiers': modifiers, 'key': key}) ?? false;
 
   @override
-  Future<void> quit() => _call<bool>('shell.quit');
+  Future<void> quit({int exitCode = 0}) => _call<bool>('shell.quit', {'exitCode': exitCode});
 }

@@ -39,6 +39,9 @@ class DiveShell {
   // Registered message other instances post to the running one.
   static UINT SecondInstanceMessage();
 
+  // Exit code requested by shell.quit (the smoke test exits with 1 on failure).
+  static int ExitCode();
+
  private:
   void HandleCall(
       const std::string& method, const flutter::EncodableMap& args,

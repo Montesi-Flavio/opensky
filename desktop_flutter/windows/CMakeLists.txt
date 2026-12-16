@@ -116,3 +116,11 @@ if(EXISTS "${DIVE_SIDECAR_EXE}")
 else()
   message(WARNING "Sidecar not found at ${DIVE_SIDECAR_EXE}; the app will not be able to start it.")
 endif()
+
+# Bundle whisper.cpp when it was fetched (node sidecar/scripts/fetch-whisper.mjs).
+# Release builds read <bundle>/whisper/manifest.json.
+set(DIVE_WHISPER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../sidecar/bin/whisper")
+if(EXISTS "${DIVE_WHISPER_DIR}/manifest.json")
+  install(DIRECTORY "${DIVE_WHISPER_DIR}/" DESTINATION "${CMAKE_INSTALL_PREFIX}/whisper"
+    COMPONENT Runtime)
+endif()

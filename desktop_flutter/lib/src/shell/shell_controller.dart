@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show File, stderr, stdout;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -167,9 +168,12 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
 
   bool get contentProtectionEnabled => settingsContentProtection(app.settings, _env);
 
+  /// `ICODE_DIVE_SMOKE=1`: start, check the runtime and the Dive Bar, quit.
+  bool get smokeMode => _env['ICODE_DIVE_SMOKE'] == '1';
+
   /// First run, unless a launch switch skips it.
   bool get shouldShowOnboarding {
-    if (_env['ICODE_DIVE_SMOKE'] == '1' || _env['ICODE_DIVE_SKIP_ONBOARDING'] == '1') return false;
+    if (smokeMode || _env['ICODE_DIVE_SKIP_ONBOARDING'] == '1') return false;
     return !app.settings.onboardingComplete;
   }
 
@@ -201,6 +205,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       await _layoutConsole();
       await startDesktopUi();
     }
+    if (smokeMode) unawaited(runSmokeTest());
   }
 
   /// Tray, Dive Bar, active-window tracking and the global shortcut; held back
@@ -422,7 +427,68 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   @override
   void startDrag() => unawaited(shell.startDragMain());
 
-  Future<void> shutdownAndQuit() async {
+  Completer<Map<String, dynamic>>? _barCapture;
+
+  /// Asks the Dive Bar to save a PNG of itself at [path]. The bar renders it,
+  /// so it works with capture protection on (Electron: `capturePage`).
+  Future<void> captureBar(String path) async {
+    if (!barCreated || !barReady) throw StateError('Dive Bar UI did not render');
+    final capture = _barCapture = Completer<Map<String, dynamic>>();
+    _sendToBar('capture', {'path': path});
+    try {
+      final reply = await capture.future.timeout(
+        const Duration(seconds: 5),
+        onTimeout: () => {'ok': false, 'error': 'Dive Bar screenshot timed out'},
+      );
+      if (reply['ok'] != true) throw StateError('${reply['error'] ?? 'Dive Bar screenshot failed'}');
+    } finally {
+      if (identical(_barCapture, capture)) _barCapture = null;
+    }
+  }
+
+  /// Port of runSmokeTest in desktop/src/main/main.ts, used by
+  /// tool/smoke.ps1 on a release build: the runtime answers, the Dive Bar
+  /// exists and renders, whisper is bundled. Prints ICODE_DIVE_SMOKE_OK or
+  /// ICODE_DIVE_SMOKE_FAILED and quits with exit code 0 or 1.
+  Future<void> runSmokeTest() async {
+    final screenshotPath = (_env['ICODE_DIVE_SMOKE_SCREENSHOT'] ?? '').trim();
+    String? failure;
+    try {
+      await app.waitForRuntime(timeout: const Duration(seconds: 15));
+      if (!barCreated) throw StateError('Dive Bar window was not created');
+      if (app.settingsSnapshot.whisper == null) {
+        throw StateError('bundled whisper.cpp assets were not found');
+      }
+      for (var i = 0; i < 50 && !barReady; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (!barReady) throw StateError('Dive Bar UI did not render');
+      if (screenshotPath.isNotEmpty) {
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        await captureBar(screenshotPath);
+        final file = File(screenshotPath);
+        if (!file.existsSync() || file.lengthSync() == 0) {
+          throw StateError('Dive Bar screenshot was empty');
+        }
+      }
+    } on Object catch (err) {
+      failure = err is StateError ? err.message : '$err';
+    }
+    await _report(failure == null ? 'ICODE_DIVE_SMOKE_OK' : 'ICODE_DIVE_SMOKE_FAILED: $failure', failure != null);
+    await shutdownAndQuit(exitCode: failure == null ? 0 : 1);
+  }
+
+  static Future<void> _report(String line, bool error) async {
+    final sink = error ? stderr : stdout;
+    try {
+      sink.writeln(line);
+      await sink.flush().timeout(const Duration(seconds: 1));
+    } on Object {
+      // A GUI process may have no console; the exit code still tells.
+    }
+  }
+
+  Future<void> shutdownAndQuit({int exitCode = 0}) async {
     if (quitting) return;
     quitting = true;
     _clearResultTimer();
@@ -441,7 +507,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       barCreated = false;
     }
     await _events?.cancel();
-    await shell.quit();
+    await shell.quit(exitCode: exitCode);
   }
 
   // ---------------------------------------------------------------------------
@@ -1390,6 +1456,9 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       case 'ready':
         barReady = true;
         sendBarState(force: true);
+      case 'captured':
+        final capture = _barCapture;
+        if (capture != null && !capture.isCompleted) capture.complete(message);
       case 'resize':
         final height = message['height'];
         if (height is num) resizeBar(height.toDouble());

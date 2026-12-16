@@ -27,6 +27,7 @@ using flutter::EncodableValue;
 
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kQuitMessage = WM_APP + 2;
+int g_exit_code = 0;
 constexpr UINT kTaskMessage = WM_APP + 3;
 constexpr UINT kPopupIoMessage = WM_APP + 5;
 constexpr UINT kTrayMenuBase = 1000;
@@ -218,6 +219,10 @@ DiveShell::~DiveShell() {
 }
 
 // static
+int DiveShell::ExitCode() {
+  return g_exit_code;
+}
+
 UINT DiveShell::SecondInstanceMessage() {
   static UINT message = RegisterWindowMessage(L"iCodeDive.SecondInstance");
   return message;
@@ -490,6 +495,7 @@ void DiveShell::HandleCall(
     }
     result->Success(EncodableValue(ok));
   } else if (method == "shell.quit") {
+    g_exit_code = GetInt(args, "exitCode", 0);
     close_to_tray_ = false;
     PostMessage(main_window_, kQuitMessage, 0, 0);
     result->Success(EncodableValue(true));

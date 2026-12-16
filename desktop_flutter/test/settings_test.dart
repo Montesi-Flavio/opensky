@@ -3,11 +3,19 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
+import 'package:icode_dive_desktop/src/paths.dart';
 import 'package:icode_dive_desktop/src/secrets.dart';
 import 'package:icode_dive_desktop/src/settings.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
+  test('--user-data-dir selects a separate profile, as in Electron', () {
+    expect(userDataDirFromArgs(const []), isNull);
+    expect(userDataDirFromArgs(const ['--show-console']), isNull);
+    expect(userDataDirFromArgs(const ['--user-data-dir=']), isNull);
+    expect(userDataDirFromArgs(const ['--user-data-dir=C:/tmp/smoke profile']), 'C:/tmp/smoke profile');
+  });
+
   group('AppSettings.fromJson', () {
     test('fills defaults and drops invalid values', () {
       final settings = AppSettings.fromJson({

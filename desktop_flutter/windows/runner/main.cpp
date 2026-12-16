@@ -2,6 +2,9 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <functional>
+#include <string>
+
 #include "dive_shell.h"
 #include "flutter_window.h"
 #include "popup_process.h"
@@ -17,8 +20,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   // One instance at a time: a second launch asks the running one to show
   // the Dive Bar, as Electron's requestSingleInstanceLock does.
-  HANDLE instance_mutex =
-      ::CreateMutex(nullptr, TRUE, L"Local\\iCodeDiveFlutterSingleInstance");
+  // Like Electron's lock, it is per profile: a run with --user-data-dir (the
+  // smoke test) does not collide with the installed app.
+  std::wstring mutex_name = L"Local\\iCodeDiveFlutterSingleInstance";
+  for (const std::string& argument : command_line_arguments) {
+    if (argument.rfind("--user-data-dir=", 0) == 0) {
+      mutex_name += L"-" + std::to_wstring(std::hash<std::string>{}(argument));
+    }
+  }
+  HANDLE instance_mutex = ::CreateMutex(nullptr, TRUE, mutex_name.c_str());
   if (::GetLastError() == ERROR_ALREADY_EXISTS) {
     HWND existing = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"iCode Dive");
     if (existing) {
@@ -60,5 +70,5 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::ReleaseMutex(instance_mutex);
     ::CloseHandle(instance_mutex);
   }
-  return EXIT_SUCCESS;
+  return DiveShell::ExitCode();
 }

@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,6 +69,7 @@ class BarAppState extends State<BarApp> {
   final _stageKey = GlobalKey();
   final _detailsKey = GlobalKey();
   final _stopKey = GlobalKey();
+  final _captureKey = GlobalKey();
   StreamSubscription<Map<String, dynamic>>? _subscription;
 
   BarState? get state => _state;
@@ -104,6 +108,27 @@ class BarAppState extends State<BarApp> {
         _handleTranscript(message['text'] as String? ?? '');
       case 'error':
         setState(() => _localError = message['message'] as String?);
+      case 'capture':
+        unawaited(_capture(message['path'] as String? ?? ''));
+    }
+  }
+
+  /// Saves a PNG of the bar for the smoke test (Electron: capturePage).
+  Future<void> _capture(String path) async {
+    try {
+      if (path.isEmpty) throw ArgumentError('path is required');
+      final boundary = _captureKey.currentContext?.findRenderObject();
+      if (boundary is! RenderRepaintBoundary) throw StateError('Dive Bar UI did not render');
+      final image = await boundary.toImage(pixelRatio: View.of(context).devicePixelRatio);
+      final data = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      if (data == null || data.lengthInBytes == 0) throw StateError('Dive Bar screenshot was empty');
+      final file = File(path);
+      await file.parent.create(recursive: true);
+      await file.writeAsBytes(data.buffer.asUint8List(), flush: true);
+      widget.channel.send('captured', {'ok': true, 'bytes': data.lengthInBytes});
+    } on Object catch (err) {
+      widget.channel.send('captured', {'ok': false, 'error': err is StateError ? err.message : '$err'});
     }
   }
 
@@ -308,6 +333,7 @@ class BarAppState extends State<BarApp> {
         phase == BarPhase.done || phase == BarPhase.stopped || phase == BarPhase.error;
 
     return NaturalHeight(
+      boundaryKey: _captureKey,
       onHeight: (height) => widget.channel.send('resize', {'height': height}),
       child: Focus(
         onKeyEvent: _onKey,
