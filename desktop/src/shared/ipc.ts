@@ -18,6 +18,7 @@ export const IPC = {
   COPY_TEXT: 'dive:copy-text',
   SETTINGS_SAVE_PROGRESS: 'dive:settings-save-progress',
   ONBOARDING_OPEN: 'dive:onboarding-open',
+  ONBOARDING_FINISH: 'dive:onboarding-finish',
   PREVIEW_START: 'dive:preview-start',
   PREVIEW_CANCEL: 'dive:preview-cancel',
   PREVIEW_EVENT: 'dive:preview-event',
