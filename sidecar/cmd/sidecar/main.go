@@ -19,6 +19,8 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/agent"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	linuxbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/linux"
+	macosbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/macos"
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/anthropic"
@@ -60,7 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	whisperStartupTimeout := fs.Duration("whisper-startup-timeout", envDurationOrDefault("ICODE_DIVE_WHISPER_STARTUP_TIMEOUT", 30*time.Second), "maximum time to wait for whisper-server startup")
 	voiceMaxDuration := fs.Duration("voice-max-duration", defaults.VoiceMaxDuration, "maximum voice recording duration")
 	pttEnabled := fs.Bool("ptt", false, "enable the Windows global push-to-talk keyboard hook")
-	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, or windows")
+	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, windows, linux, or macos")
 	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", defaults.DataDir), "data directory for runs and frames")
 	policyFlag := fs.String("policy", envOrDefault("ICODE_DIVE_POLICY", defaults.Policy), "policy mode: dry-run, review, or auto")
 	maxDuration := fs.Duration("max-duration", defaults.MaxDuration, "maximum task duration (0 disables)")
@@ -267,10 +269,16 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 	switch normalized {
 	case config.BridgeAuto:
-		if runtime.GOOS == "windows" {
+		switch runtime.GOOS {
+		case "windows":
 			return resolveBridge(config.BridgeWindows)
+		case "linux":
+			return resolveBridge(config.BridgeLinux)
+		case "darwin":
+			return resolveBridge(config.BridgeMacOS)
+		default:
+			return "", nil, fmt.Errorf("%w: no automatic desktop bridge for %s", desktop.ErrUnsupportedPlatform, runtime.GOOS)
 		}
-		return config.BridgeMock, desktop.NewMockBridge(), nil
 	case config.BridgeMock:
 		return config.BridgeMock, desktop.NewMockBridge(), nil
 	case config.BridgeWindows:
@@ -279,8 +287,20 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 			return "", nil, err
 		}
 		return config.BridgeWindows, bridge, nil
+	case config.BridgeLinux:
+		bridge, err := linuxbridge.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeLinux, bridge, nil
+	case config.BridgeMacOS:
+		bridge, err := macosbridge.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeMacOS, bridge, nil
 	default:
-		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows)
+		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows, config.BridgeLinux, config.BridgeMacOS)
 	}
 }
 

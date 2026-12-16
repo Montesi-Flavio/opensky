@@ -603,7 +603,7 @@ func TestRunPingWithJournalFlag(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")
 
-	code := run([]string{"--journal", journalPath, "--max-steps", "5"}, input, &stdout, &stderr)
+	code := run([]string{"--journal", journalPath, "--max-steps", "5", "--bridge", "mock"}, input, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("run() exit code = %d, stderr = %s", code, stderr.String())
 	}

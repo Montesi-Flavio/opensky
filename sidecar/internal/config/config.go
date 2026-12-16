@@ -15,6 +15,8 @@ const (
 	BridgeAuto              = "auto"
 	BridgeMock              = "mock"
 	BridgeWindows           = "windows"
+	BridgeLinux             = "linux"
+	BridgeMacOS             = "macos"
 	Model                   = "mock-model"
 
 	PolicyDryRun = "dry-run"

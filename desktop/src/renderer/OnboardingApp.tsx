@@ -468,19 +468,23 @@ export default function OnboardingApp() {
     try {
       const nextConfig = await window.dive.getConfig();
       setConfig(nextConfig);
-      if (window.dive.platform === 'win32') {
-        const bridge = nextConfig.bridge ?? 'windows';
+      const platform = window.dive.platform;
+      if (platform === 'win32' || platform === 'linux' || platform === 'darwin') {
+        const bridge =
+          nextConfig.bridge ??
+          (platform === 'win32' ? 'windows' : platform === 'linux' ? 'linux' : 'macos');
+        const label = platform === 'win32' ? 'Windows' : platform === 'linux' ? 'Linux' : 'macOS';
         screen = {
           state: 'ok',
           detail:
             bridge === 'mock'
-              ? 'Windows bridge ready (mock test bridge)'
+              ? `${label} bridge ready (mock test bridge)`
               : `Active-window capture via ${bridge} bridge`,
         };
       } else {
         screen = {
           state: 'warn',
-          detail: `Native desktop bridge is Windows-first (${window.dive.platform})`,
+          detail: `No native desktop bridge for ${window.dive.platform}`,
         };
       }
     } catch (err) {
