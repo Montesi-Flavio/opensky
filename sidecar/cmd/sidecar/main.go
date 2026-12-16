@@ -731,6 +731,8 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeVoiceNotFound, Message: svcErr.Message, Data: data}
 		case service.CodeRunNotFound:
 			return &rpc.Error{Code: rpc.CodeRunNotFound, Message: svcErr.Message, Data: data}
+		case service.CodePreviewNotFound:
+			return &rpc.Error{Code: rpc.CodePreviewNotFound, Message: svcErr.Message, Data: data}
 		}
 	}
 	return &rpc.Error{

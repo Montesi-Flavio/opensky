@@ -447,6 +447,29 @@ func TestSidecarRPCMethodsAndErrors(t *testing.T) {
 	}
 }
 
+func TestSidecarPreviewCancelUnknownPreview(t *testing.T) {
+	svc := service.New(config.Default(), model.NewMockModel(), desktop.NewMockBridge(), nil)
+	defer svc.Shutdown(time.Second)
+
+	input := `{"jsonrpc":"2.0","id":1,"method":"preview.cancel","params":{"previewId":"preview-gone"}}`
+	var out bytes.Buffer
+	srv := buildServer(strings.NewReader(input), &out, svc)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve(): %v", err)
+	}
+
+	msgs := parseWireLines(t, out.String())
+	if len(msgs) != 1 || msgs[0].Error == nil {
+		t.Fatalf("want one error response, got: %s", out.String())
+	}
+	if msgs[0].Error.Code != rpc.CodePreviewNotFound {
+		t.Fatalf("error code = %d, want %d: %s", msgs[0].Error.Code, rpc.CodePreviewNotFound, out.String())
+	}
+	if code := errorDataCode(t, msgs[0].Error); code != service.CodePreviewNotFound {
+		t.Fatalf("error data code = %q, want %q", code, service.CodePreviewNotFound)
+	}
+}
+
 type blockingModel struct {
 	started chan struct{}
 	once    sync.Once
