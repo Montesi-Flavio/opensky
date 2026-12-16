@@ -158,9 +158,125 @@ export function validateSettings(settings: AppSettings): string | null {
   return null;
 }
 
+function parseIPv4(host: string): number[] | null {
+  const parts = host.split('.');
+  if (parts.length !== 4) {
+    return null;
+  }
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+    const value = Number(part);
+    if (value > 255) {
+      return null;
+    }
+    octets.push(value);
+  }
+  return octets;
+}
+
+function isPrivateIPv4([a, b, c, d]: number[]): boolean {
+  return (
+    (a === 0 && b === 0 && c === 0 && d === 0) ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+function parseIPv6(host: string): number[] | null {
+  let value = host.trim().toLowerCase();
+  if (value.startsWith('[') && value.endsWith(']')) {
+    value = value.slice(1, -1);
+  }
+  const zone = value.indexOf('%');
+  if (zone >= 0) {
+    value = value.slice(0, zone);
+  }
+  if (!value.includes(':')) {
+    return null;
+  }
+  const lastColon = value.lastIndexOf(':');
+  const tail = value.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const octets = parseIPv4(tail);
+    if (!octets) {
+      return null;
+    }
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    value = `${value.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+  const firstDouble = value.indexOf('::');
+  if (firstDouble >= 0 && value.indexOf('::', firstDouble + 1) >= 0) {
+    return null;
+  }
+  let groups: string[];
+  if (firstDouble >= 0) {
+    const left = value.slice(0, firstDouble);
+    const right = value.slice(firstDouble + 2);
+    const leftGroups = left ? left.split(':') : [];
+    const rightGroups = right ? right.split(':') : [];
+    const missing = 8 - leftGroups.length - rightGroups.length;
+    if (missing < 1) {
+      return null;
+    }
+    groups = [...leftGroups, ...Array<string>(missing).fill('0'), ...rightGroups];
+  } else {
+    groups = value.split(':');
+    if (groups.length !== 8) {
+      return null;
+    }
+  }
+  const hextets: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) {
+      return null;
+    }
+    hextets.push(parseInt(group, 16));
+  }
+  return hextets;
+}
+
+function isPrivateIPv6(hextets: number[]): boolean {
+  if (hextets.length !== 8) {
+    return false;
+  }
+  if (hextets.slice(0, 7).every((part) => part === 0) && hextets[7] === 1) {
+    return true;
+  }
+  if ((hextets[0] & 0xfe00) === 0xfc00) {
+    return true;
+  }
+  if ((hextets[0] & 0xffc0) === 0xfe80) {
+    return true;
+  }
+  if (hextets.slice(0, 5).every((part) => part === 0) && hextets[5] === 0xffff) {
+    const mapped = [hextets[6] >> 8, hextets[6] & 0xff, hextets[7] >> 8, hextets[7] & 0xff];
+    return isPrivateIPv4(mapped);
+  }
+  return false;
+}
+
 function isLocalHostname(hostname: string): boolean {
-  const host = hostname.trim().toLowerCase();
-  return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]' || host === '0.0.0.0';
+  let host = hostname.trim().toLowerCase();
+  if (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  if (host.includes(':')) {
+    const hextets = parseIPv6(host);
+    return hextets !== null && isPrivateIPv6(hextets);
+  }
+  const octets = parseIPv4(host);
+  if (octets) {
+    return isPrivateIPv4(octets);
+  }
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local');
 }
 
 export function isLocalEndpoint(baseUrl: string): boolean {

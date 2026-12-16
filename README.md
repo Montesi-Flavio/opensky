@@ -265,7 +265,7 @@ Configure the planning model in **Onboarding** or **Settings → Model & Protoco
 - **Model** — the model identifier exposed by that endpoint.
 - **API key** — pasted directly into the password field and encrypted with OS secure storage. It is never written to `settings.json`, logs, command-line arguments, or returned back to the renderer. Changing or removing it is done from the same screen.
 - **Anthropic-compatible options** — auth scheme (`x-api-key` or `bearer`) and Anthropic version (`2023-06-01` by default).
-- Local OpenAI-compatible servers (for example Ollama, vLLM or LM Studio) can leave the API key empty; use a vision-capable model since the latest active-window frame is sent as image input.
+- Local or private-network OpenAI-compatible servers (for example Ollama, vLLM or LM Studio on this machine or your LAN) can leave the API key empty; use a vision-capable model since the latest active-window frame is sent as image input.
 - First-run Onboarding appears for fresh profiles until completed. **Check connection** saves the model settings and API key, restarts the sidecar, and calls `model.check` to report availability, vision capability and latency.
 - **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage (`secrets.json` ciphertext), and restarts the sidecar on save.
 
