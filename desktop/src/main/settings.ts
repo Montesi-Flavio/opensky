@@ -49,6 +49,13 @@ export function buildSettingsSnapshot(
 }
 
 export function validateRawSettings(raw: unknown): AppSettings {
+  // normalizeSettings swaps an unusable number for the default, which suits an old
+  // settings file but would silently change what the user just typed. A value past
+  // the safe integer range is also one the sidecar cannot parse as a flag.
+  const maxTokens = (raw as { maxTokens?: unknown } | null | undefined)?.maxTokens;
+  if (maxTokens !== undefined && !(Number.isSafeInteger(maxTokens) && Number(maxTokens) > 0)) {
+    throw new Error('maxTokens must be a positive integer');
+  }
   const settings = normalizeSettings(raw);
   const error = validateSettings(settings);
   if (error) {
