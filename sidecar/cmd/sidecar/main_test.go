@@ -1088,3 +1088,34 @@ func TestRunProbeDesktopMock(t *testing.T) {
 		t.Fatalf("probe frame path %q is not under data dir %q", payload.Frame.Path, dataDir)
 	}
 }
+
+type slowCheckModel struct {
+	model.Model
+	delay time.Duration
+}
+
+func (m slowCheckModel) Check(context.Context) model.CheckResult {
+	time.Sleep(m.delay)
+	return model.CheckResult{OK: true}
+}
+
+func TestSidecarModelCheckDoesNotHoldBackLaterRequests(t *testing.T) {
+	slow := slowCheckModel{Model: model.NewMockModel(), delay: 300 * time.Millisecond}
+	svc := service.New(config.Default(), slow, desktop.NewMockBridge(), nil)
+	defer svc.Shutdown(time.Second)
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"model.check"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"stop"}`,
+	}, "\n")
+	var out bytes.Buffer
+	srv := buildServer(strings.NewReader(input), &out, svc)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve(): %v", err)
+	}
+
+	msgs := parseWireLines(t, out.String())
+	if len(msgs) != 2 || string(msgs[0].ID) != "2" || string(msgs[1].ID) != "1" {
+		t.Fatalf("want stop answered before the model check, got: %s", out.String())
+	}
+}

@@ -517,7 +517,7 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return map[string]bool{"ok": true}, nil
 	})
 
-	srv.Handle("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
+	srv.HandleAsync("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.CheckModel(ctx), nil
 	})
 
