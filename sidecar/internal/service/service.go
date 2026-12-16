@@ -14,6 +14,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/agent"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
@@ -66,6 +67,7 @@ type Service struct {
 	journal     store.Journal
 	approver    *approvalBroker
 	voice       *voiceManager
+	live        *live.Manager
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -123,6 +125,7 @@ func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.
 		baseCancel:  baseCancel,
 	}
 	svc.voice = newVoiceManager(cfg, baseCtx)
+	svc.live = live.NewManager(live.NewRegistry(live.NewMockAdapter()), baseCtx)
 	return svc
 }
 
@@ -186,7 +189,7 @@ func (s *Service) SubmitTask(text string, sink agent.EventSink) (SubmitResult, e
 	}
 
 	s.mu.Lock()
-	if s.active != nil || s.preview != nil {
+	if s.active != nil || s.preview != nil || (s.live != nil && s.live.Active()) {
 		s.mu.Unlock()
 		return SubmitResult{}, &Error{Code: CodeTaskBusy, Message: "a task is already running"}
 	}
@@ -390,6 +393,9 @@ func (s *Service) Shutdown(timeout time.Duration) error {
 		s.wg.Wait()
 		if s.voice != nil {
 			s.voice.Wait()
+		}
+		if s.live != nil {
+			s.live.Wait()
 		}
 		close(done)
 	}()

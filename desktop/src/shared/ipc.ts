@@ -52,4 +52,11 @@ export const IPC = {
   VOICE_CANCEL: 'dive:voice-cancel',
   VOICE_EVENT: 'dive:voice-event',
   PTT_EVENT: 'dive:ptt-event',
+  LIVE_PROVIDERS_LIST: 'dive:live-providers-list',
+  LIVE_START: 'dive:live-start',
+  LIVE_AUDIO: 'dive:live-audio',
+  LIVE_TEXT: 'dive:live-text',
+  LIVE_INTERRUPT: 'dive:live-interrupt',
+  LIVE_STOP: 'dive:live-stop',
+  LIVE_EVENT: 'dive:live-event',
 } as const;

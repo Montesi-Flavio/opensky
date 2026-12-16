@@ -5,6 +5,11 @@ import type {
   ConfigView,
   ConsoleTask,
   DiveApi,
+  LiveEvent,
+  LiveProvidersResult,
+  LiveStartParams,
+  LiveStartResult,
+  LiveStopResult,
   ModelCheckResult,
   PingResult,
   RunEvent,
@@ -108,6 +113,37 @@ const api: DiveApi = {
     const handler = (_event: Electron.IpcRendererEvent, pttEvent: PttEvent) => listener(pttEvent);
     ipcRenderer.on(IPC.PTT_EVENT, handler);
     return () => ipcRenderer.removeListener(IPC.PTT_EVENT, handler);
+  },
+  listLiveProviders: () =>
+    ipcRenderer.invoke(IPC.LIVE_PROVIDERS_LIST) as Promise<LiveProvidersResult>,
+  liveStart: (params: LiveStartParams) =>
+    ipcRenderer.invoke(IPC.LIVE_START, params) as Promise<LiveStartResult>,
+  liveAudio: (
+    sessionId: string,
+    seq: number,
+    pcmBase64: string,
+    sampleRate?: number,
+    timestampMs?: number,
+  ) =>
+    ipcRenderer.invoke(
+      IPC.LIVE_AUDIO,
+      sessionId,
+      seq,
+      pcmBase64,
+      sampleRate,
+      timestampMs,
+    ) as Promise<{ ok: boolean }>,
+  liveText: (sessionId: string, text: string) =>
+    ipcRenderer.invoke(IPC.LIVE_TEXT, sessionId, text) as Promise<{ ok: boolean }>,
+  liveInterrupt: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.LIVE_INTERRUPT, sessionId) as Promise<{ ok: boolean }>,
+  liveStop: (sessionId: string) =>
+    ipcRenderer.invoke(IPC.LIVE_STOP, sessionId) as Promise<LiveStopResult>,
+  onLiveEvent: (listener: (event: LiveEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, liveEvent: LiveEvent) =>
+      listener(liveEvent);
+    ipcRenderer.on(IPC.LIVE_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
   },
   onEvent: (listener: (event: RunEvent) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, event: RunEvent) => listener(event);

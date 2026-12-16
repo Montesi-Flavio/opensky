@@ -23,6 +23,8 @@ const (
 	CodeVoiceNotFound    = -32005
 	CodeRunNotFound      = -32006
 	CodePreviewNotFound  = -32007
+	CodeLiveBusy         = -32008
+	CodeLiveNotFound     = -32009
 )
 
 type Request struct {

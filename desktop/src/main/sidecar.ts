@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import type {
+  LiveEvent,
   PttEvent,
   PreviewEndPayload,
   PreviewEventPayload,
@@ -190,6 +191,10 @@ export class SidecarClient extends EventEmitter {
     }
     if (message.method === 'ptt.event' && message.params) {
       this.emit('ptt', message.params as PttEvent);
+      return;
+    }
+    if (message.method === 'live.event' && message.params) {
+      this.emit('live', message.params as LiveEvent);
       return;
     }
     if (message.method === 'preview.event' && message.params) {

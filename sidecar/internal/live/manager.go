@@ -1,0 +1,450 @@
+package live
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultAudioRate  = 16000
+	audioQueueSize    = 64
+	textQueueSize     = 8
+	eventQueueSize    = 256
+	closeGraceTimeout = 2 * time.Second
+)
+
+// Manager owns at most one active live session at a time.
+type Manager struct {
+	registry *Registry
+	baseCtx  context.Context
+
+	mu          sync.Mutex
+	nextSession int
+	active      *session
+
+	sinkMu sync.RWMutex
+	sink   func(Event) error
+
+	wg sync.WaitGroup
+}
+
+type session struct {
+	id      string
+	cfg     Config
+	adapter Adapter
+	ctx     context.Context
+	cancel  context.CancelFunc
+
+	audioCh     chan AudioFrame
+	textCh      chan string
+	interruptCh chan struct{}
+	eventsCh    chan Event
+	done        chan struct{}
+
+	// protected by Manager.mu
+	lastSeq int
+}
+
+func NewManager(registry *Registry, baseCtx context.Context) *Manager {
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	if registry == nil {
+		registry = NewRegistry()
+	}
+	return &Manager{registry: registry, baseCtx: baseCtx}
+}
+
+func (m *Manager) Registry() *Registry {
+	return m.registry
+}
+
+// Active reports whether a live session is currently registered.
+func (m *Manager) Active() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.active != nil
+}
+
+func (m *Manager) RegisterAdapter(adapter Adapter) {
+	m.registry.Register(adapter)
+}
+
+func (m *Manager) ListProviders() []ProviderInfo {
+	return m.registry.List()
+}
+
+func (m *Manager) SetSink(sink func(Event) error) {
+	m.sinkMu.Lock()
+	m.sink = sink
+	m.sinkMu.Unlock()
+}
+
+func (m *Manager) emit(ev Event) {
+	if ev.Timestamp == "" {
+		ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	m.sinkMu.RLock()
+	sink := m.sink
+	m.sinkMu.RUnlock()
+	if sink != nil {
+		_ = sink(ev)
+	}
+}
+
+func (m *Manager) emitSession(sess *session, ev Event) {
+	if ev.SessionID == "" {
+		ev.SessionID = sess.id
+	}
+	m.emit(ev)
+}
+
+// Start validates the provider/config, registers the session and starts the
+// adapter connection asynchronously. Connection progress is reported through
+// live.event.
+func (m *Manager) Start(cfg Config) (StartResult, error) {
+	cfg.Provider = strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if cfg.Provider == "" {
+		return StartResult{}, fmt.Errorf("%w: provider is required", ErrInvalid)
+	}
+	adapter, ok := m.registry.Get(cfg.Provider)
+	if !ok {
+		return StartResult{}, fmt.Errorf("%w: unknown provider %q", ErrInvalid, cfg.Provider)
+	}
+	info := adapter.Info()
+	cfg.Model = strings.TrimSpace(cfg.Model)
+	if cfg.Model == "" {
+		if len(info.Models) == 0 {
+			return StartResult{}, fmt.Errorf("%w: provider %q has no models", ErrInvalid, cfg.Provider)
+		}
+		cfg.Model = info.Models[0].ID
+		for _, model := range info.Models {
+			if model.Default {
+				cfg.Model = model.ID
+				break
+			}
+		}
+	}
+	if cfg.Region == "" {
+		cfg.Region = info.Region
+	}
+	if cfg.Video.FPS <= 0 {
+		cfg.Video.FPS = 1
+	}
+	if info.Capabilities.MaxFPS > 0 && cfg.Video.FPS > info.Capabilities.MaxFPS {
+		cfg.Video.FPS = info.Capabilities.MaxFPS
+	}
+	if info.Capabilities.VideoMode == VideoModeNone {
+		cfg.Video.Enabled = false
+	}
+
+	m.mu.Lock()
+	if m.active != nil {
+		m.mu.Unlock()
+		return StartResult{}, ErrBusy
+	}
+	m.nextSession++
+	id := fmt.Sprintf("live_%d", m.nextSession)
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if cfg.MaxDuration > 0 {
+		ctx, cancel = context.WithTimeout(m.baseCtx, cfg.MaxDuration)
+	} else {
+		ctx, cancel = context.WithCancel(m.baseCtx)
+	}
+	sess := &session{
+		id:          id,
+		cfg:         cfg,
+		adapter:     adapter,
+		ctx:         ctx,
+		cancel:      cancel,
+		audioCh:     make(chan AudioFrame, audioQueueSize),
+		textCh:      make(chan string, textQueueSize),
+		interruptCh: make(chan struct{}, 1),
+		eventsCh:    make(chan Event, eventQueueSize),
+		done:        make(chan struct{}),
+	}
+	m.active = sess
+	m.mu.Unlock()
+
+	m.emitSession(sess, Event{Type: EventState, State: StateConnecting})
+	m.wg.Add(1)
+	go m.run(sess)
+
+	return StartResult{
+		SessionID:    id,
+		Provider:     cfg.Provider,
+		Model:        cfg.Model,
+		State:        StateConnecting,
+		Capabilities: info.Capabilities,
+	}, nil
+}
+
+func (m *Manager) run(sess *session) {
+	defer m.wg.Done()
+	defer close(sess.done)
+	defer sess.cancel()
+
+	adapterSink := SinkFunc(func(ev Event) {
+		if ev.SessionID == "" {
+			ev.SessionID = sess.id
+		}
+		select {
+		case sess.eventsCh <- ev:
+		case <-sess.ctx.Done():
+		}
+	})
+
+	providerSession, err := sess.adapter.Open(sess.ctx, sess.cfg, adapterSink)
+	if err != nil {
+		if sess.ctx.Err() != nil {
+			m.emitSession(sess, Event{Type: EventState, State: StateClosing})
+			m.emitSession(sess, Event{Type: EventClosed, Reason: "stopped"})
+		} else {
+			m.emitSession(sess, Event{
+				Type:      EventError,
+				Code:      ErrorConnect,
+				Message:   err.Error(),
+				Retryable: false,
+			})
+			m.emitSession(sess, Event{Type: EventClosed, Reason: "connect_failed"})
+		}
+		m.clearActive(sess)
+		return
+	}
+
+	m.emitSession(sess, Event{Type: EventState, State: StateReady})
+	m.emitSession(sess, Event{Type: EventState, State: StateListening})
+
+	audioErrCh := make(chan error, 1)
+	go func() {
+		for {
+			select {
+			case <-sess.ctx.Done():
+				return
+			case frame, ok := <-sess.audioCh:
+				if !ok {
+					return
+				}
+				if err := providerSession.SendAudio(sess.ctx, frame); err != nil {
+					select {
+					case audioErrCh <- err:
+					default:
+					}
+					return
+				}
+			}
+		}
+	}()
+
+	closeSession := func(reason string, emitError bool, code string, err error) {
+		if emitError && err != nil {
+			m.emitSession(sess, Event{
+				Type:      EventError,
+				Code:      code,
+				Message:   err.Error(),
+				Retryable: false,
+			})
+		}
+		m.emitSession(sess, Event{Type: EventState, State: StateClosing})
+		closeCtx, cancel := context.WithTimeout(context.Background(), closeGraceTimeout)
+		_ = providerSession.Close(closeCtx)
+		cancel()
+		m.emitSession(sess, Event{Type: EventClosed, Reason: reason})
+		m.clearActive(sess)
+	}
+
+	for {
+		select {
+		case <-sess.ctx.Done():
+			closeSession("stopped", false, "", nil)
+			return
+		case err := <-audioErrCh:
+			if sess.ctx.Err() != nil {
+				closeSession("stopped", false, "", nil)
+			} else {
+				closeSession("audio_error", true, ErrorMedia, err)
+			}
+			return
+		case text := <-sess.textCh:
+			if err := providerSession.SendText(sess.ctx, text); err != nil {
+				m.emitSession(sess, Event{
+					Type:      EventError,
+					Code:      ErrorProtocol,
+					Message:   err.Error(),
+					Retryable: true,
+				})
+			}
+		case <-sess.interruptCh:
+			if err := providerSession.Interrupt(sess.ctx); err != nil {
+				m.emitSession(sess, Event{
+					Type:      EventError,
+					Code:      ErrorProtocol,
+					Message:   err.Error(),
+					Retryable: true,
+				})
+				continue
+			}
+			m.emitSession(sess, Event{Type: EventState, State: StateListening})
+		case ev := <-sess.eventsCh:
+			if ev.SessionID == "" {
+				ev.SessionID = sess.id
+			}
+			m.emit(ev)
+			switch ev.Type {
+			case EventToolCall:
+				m.emitSession(sess, Event{Type: EventState, State: StateActing})
+			case EventTurnEnd:
+				m.emitSession(sess, Event{Type: EventState, State: StateListening})
+			}
+		}
+	}
+}
+
+func (m *Manager) clearActive(sess *session) {
+	m.mu.Lock()
+	if m.active == sess {
+		m.active = nil
+	}
+	m.mu.Unlock()
+}
+
+func (m *Manager) activeSession(sessionID string) (*session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	active := m.active
+	if active == nil {
+		if strings.TrimSpace(sessionID) == "" {
+			return nil, nil
+		}
+		return nil, ErrNotFound
+	}
+	if id := strings.TrimSpace(sessionID); id != "" && active.id != id {
+		return nil, ErrNotFound
+	}
+	return active, nil
+}
+
+// AppendAudio enqueues one microphone frame. Frames are dropped (oldest first)
+// under backpressure so a slow provider never blocks the RPC loop.
+func (m *Manager) AppendAudio(sessionID string, seq int, pcm []byte, sampleRate int, timestampMs int64) error {
+	if len(pcm) == 0 {
+		return fmt.Errorf("%w: pcm is empty", ErrInvalid)
+	}
+	if len(pcm)%2 != 0 {
+		return fmt.Errorf("%w: pcm must contain complete int16 samples", ErrInvalid)
+	}
+	if sampleRate <= 0 {
+		sampleRate = defaultAudioRate
+	}
+
+	m.mu.Lock()
+	active := m.active
+	if active == nil || active.id != strings.TrimSpace(sessionID) {
+		m.mu.Unlock()
+		return ErrNotFound
+	}
+	if seq > 0 {
+		if seq <= active.lastSeq {
+			m.mu.Unlock()
+			return nil
+		}
+		active.lastSeq = seq
+	}
+	m.mu.Unlock()
+
+	frame := AudioFrame{
+		PCM:         append([]byte(nil), pcm...),
+		SampleRate:  sampleRate,
+		Channels:    1,
+		Seq:         seq,
+		TimestampMs: timestampMs,
+	}
+	select {
+	case active.audioCh <- frame:
+	default:
+		// Drop the oldest queued frame to keep the stream live.
+		select {
+		case <-active.audioCh:
+		default:
+		}
+		select {
+		case active.audioCh <- frame:
+		default:
+		}
+	}
+	return nil
+}
+
+func (m *Manager) SendText(sessionID, text string) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("%w: text is required", ErrInvalid)
+	}
+	active, err := m.activeSession(sessionID)
+	if err != nil {
+		return err
+	}
+	if active == nil {
+		return ErrNotFound
+	}
+	select {
+	case active.textCh <- text:
+		return nil
+	case <-active.ctx.Done():
+		return ErrNotFound
+	}
+}
+
+func (m *Manager) Interrupt(sessionID string) error {
+	active, err := m.activeSession(sessionID)
+	if err != nil {
+		return err
+	}
+	if active == nil {
+		return ErrNotFound
+	}
+	select {
+	case active.interruptCh <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
+func (m *Manager) Stop(sessionID string) error {
+	sessionID = strings.TrimSpace(sessionID)
+	m.mu.Lock()
+	active := m.active
+	if active == nil {
+		m.mu.Unlock()
+		if sessionID == "" {
+			return nil
+		}
+		return ErrNotFound
+	}
+	if sessionID != "" && active.id != sessionID {
+		m.mu.Unlock()
+		return ErrNotFound
+	}
+	m.mu.Unlock()
+
+	active.cancel()
+	select {
+	case <-active.done:
+	case <-time.After(closeGraceTimeout):
+	}
+	return nil
+}
+
+func (m *Manager) Wait() {
+	m.wg.Wait()
+}
+
+// ErrClosed can be returned by adapters when their underlying connection is closed.
+var ErrClosed = errors.New("live: session closed")
