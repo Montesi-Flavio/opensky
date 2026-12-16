@@ -174,10 +174,24 @@ func TestToolBridgeAutoAllowAndSendResult(t *testing.T) {
 	if window == nil || frame == nil {
 		t.Fatalf("tool bridge should ensure observation: %+v %+v", window, frame)
 	}
-	adapter.mu.Lock()
-	defer adapter.mu.Unlock()
-	if len(adapter.toolResults) != 1 || adapter.toolResults[0].CallID != "call_1" || !adapter.toolResults[0].OK {
-		t.Fatalf("unexpected adapter results: %+v", adapter.toolResults)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		adapter.mu.Lock()
+		results := append([]ToolResult(nil), adapter.toolResults...)
+		adapter.mu.Unlock()
+		if len(results) == 1 {
+			if results[0].CallID != "call_1" || !results[0].OK {
+				t.Fatalf("unexpected adapter results: %+v", results)
+			}
+			break
+		}
+		if len(results) > 1 {
+			t.Fatalf("unexpected adapter results: %+v", results)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for adapter tool result: %+v", results)
+		}
+		time.Sleep(time.Millisecond)
 	}
 	if len(journal.Entries()) == 0 {
 		t.Fatal("tool bridge should journal the result")

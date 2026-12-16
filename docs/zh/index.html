@@ -42,7 +42,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.1.1",
+      "softwareVersion": "0.2.0",
       "dateModified": "2026-12-16"
     },
     {
@@ -132,6 +132,7 @@ npm start</code></pre>
       <li><b>审批贴着眼睛。</b>Confirm Pill 出现在目标旁边，带倒计时环、悬停暂停、Return / Esc 快捷键；独立 Overlay 画出目标圈和拖拽线。</li>
       <li><b>可读、可审计。</b>结构化事件聚合成人类可读步骤（看屏、点击、输入、完成）及耗时、输入/结果、原始事件、帧条；本地 JSONL journal + frames，纯渲染层 replay 永不执行动作。</li>
       <li><b>语音优先，在本地。</b>按住 Ctrl+Shift+Space 说话；AudioWorklet 采集、能量 VAD 与受管理的本地 whisper.cpp server，外部 STT 可选。</li>
+      <li><b>Live 实时模式。</b>从 Dive Bar 启动 Qwen-Omni-Realtime 或 Gemini Live 实时会话：流式发送麦克风音频与可选的活动窗口画面，接收实时转写与经策略审批的工具调用，并写入本地 journal。</li>
       <li><b>Agent voice。</b>一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——沿用与桌面操作相同的策略引擎、审批、journal 和 replay。</li>
       <li><b>跨平台三端平等。</b>Windows、Linux、macOS 是同一个 Go harness 的平等目标，三端 CI 测试；桌面 bridge 与安装包按 OS 分别处理。</li>
       <li><b>已被测试。</b><code>dive-eval</code>、Win32 fixture app 与 <code>tests/tasks/</code> 下 10 个固定评估任务；sidecar 167 个 <code>Test*</code> 函数通过 <code>go test ./...</code>。</li>

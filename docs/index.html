@@ -39,7 +39,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.1.1",
+      "softwareVersion": "0.2.0",
       "featureList": [
         "Local-first: OpenAI-compatible and Anthropic-compatible endpoints, including Ollama, vLLM and LM Studio",
         "Active-window capture only; UI surfaces excluded from model screenshots",
@@ -47,6 +47,7 @@
         "Target-anchored Confirm Pill with countdown, hover-to-pause and Return/Esc keys",
         "Readable task steps, raw events, local JSONL run journal and renderer-only replay",
         "Local push-to-talk voice with managed whisper.cpp speech-to-text",
+        "Live realtime mode with Qwen-Omni-Realtime and Gemini Live: audio, optional active-window frames and policy-gated tool calls",
         "Agent voice: call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same voice-first harness loop",
         "Electron UI shell with all runtime logic in a Go sidecar over JSON-RPC 2.0 / NDJSON stdio",
         "No account, no analytics SDK, no telemetry; API keys in OS secure storage"
@@ -151,6 +152,7 @@ npm run package -- --platform win --arch x64</code></pre>
       <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
       <li><b>Dry-run preview and replay.</b> Run a live dry run from Onboarding: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.</li>
       <li><b>Voice-first, locally.</b> Hold <code>Ctrl+Shift+Space</code> to talk. AudioWorklet capture, energy VAD trimming and a managed local <code>whisper-server</code> keep speech on your machine; an OpenAI-compatible STT endpoint remains optional.</li>
+      <li><b>Live realtime mode.</b> Start a realtime session with Qwen-Omni-Realtime or Gemini Live directly from the Dive Bar: stream microphone audio and optional active-window frames, receive live transcripts and policy-gated tool calls, and keep the local journal.</li>
       <li><b>Agent voice.</b> One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.</li>
       <li><b>Agent-native architecture.</b> Electron is a pure UI shell. All runtime logic lives in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.</li>
       <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with desktop bridges and packaging handled per OS.</li>
