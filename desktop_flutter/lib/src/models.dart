@@ -88,6 +88,13 @@ class RunEvent {
   int? get droppedMessages => _int(data, 'droppedMessages');
   int? get estimatedTokens => _int(data, 'estimatedTokens');
 
+  /// Set on events of a dry-run preview (UI-4.2).
+  bool get dryRun => data['dryRun'] == true;
+
+  /// A tool call the model planned but that was not executed.
+  bool get planned => data['planned'] == true;
+  int? get plannedCount => _int(data, 'plannedCount');
+
   List<String>? get items {
     final value = data['items'];
     if (value is! List) {
@@ -204,6 +211,65 @@ class SidecarStatus {
   final bool alive;
   final int? pid;
   final String? message;
+}
+
+class PreviewStartResult {
+  const PreviewStartResult({required this.previewId, required this.accepted});
+
+  factory PreviewStartResult.fromJson(Map<String, dynamic> json) => PreviewStartResult(
+        previewId: _string(json, 'previewId') ?? '',
+        accepted: json['accepted'] == true,
+      );
+
+  final String previewId;
+  final bool accepted;
+}
+
+/// A `preview.event` notification: one event of a dry-run preview.
+class PreviewEvent {
+  const PreviewEvent({required this.previewId, required this.event});
+
+  factory PreviewEvent.fromJson(Map<String, dynamic> json) {
+    final event = json['event'];
+    return PreviewEvent(
+      previewId: _string(json, 'previewId') ?? '',
+      event: RunEvent(event is Map ? asJsonMap(event) : const {}),
+    );
+  }
+
+  final String previewId;
+  final RunEvent event;
+}
+
+/// A `preview.end` notification.
+class PreviewEnd {
+  const PreviewEnd({
+    required this.previewId,
+    this.dryRun = true,
+    this.plannedCount = 0,
+    this.summary,
+    this.error,
+    this.finishReason,
+    this.cancelled = false,
+  });
+
+  factory PreviewEnd.fromJson(Map<String, dynamic> json) => PreviewEnd(
+        previewId: _string(json, 'previewId') ?? '',
+        dryRun: json['dryRun'] != false,
+        plannedCount: _int(json, 'plannedCount') ?? 0,
+        summary: _string(json, 'summary'),
+        error: _string(json, 'error'),
+        finishReason: _string(json, 'finishReason'),
+        cancelled: json['cancelled'] == true,
+      );
+
+  final String previewId;
+  final bool dryRun;
+  final int plannedCount;
+  final String? summary;
+  final String? error;
+  final String? finishReason;
+  final bool cancelled;
 }
 
 class SubmitResult {

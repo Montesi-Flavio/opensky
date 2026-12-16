@@ -128,8 +128,6 @@ class ConsoleSidebar extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _brand(),
-          const SizedBox(height: 12),
           if (!settingsOpen) ...[
             _searchBox(),
             const SizedBox(height: 12),
@@ -143,51 +141,6 @@ class ConsoleSidebar extends StatelessWidget {
       ),
     );
   }
-
-  Widget _brand() => Padding(
-        padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-        child: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [DiveColors.accent, Color(0xFFA7F3D0)],
-                ),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Text(
-                '↗',
-                style: TextStyle(color: Color(0xFF052E2B), fontSize: 18, fontWeight: FontWeight.w700),
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'iCode Dive',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: DiveColors.text),
-                  ),
-                  Text(
-                    'computer-use runtime',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, color: DiveColors.muted),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      );
 
   Widget _searchBox() {
     return ListenableBuilder(

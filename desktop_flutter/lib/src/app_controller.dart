@@ -5,11 +5,16 @@ import 'package:flutter/widgets.dart';
 
 import 'keep_awake.dart';
 import 'models.dart';
+import 'secrets.dart';
 import 'settings.dart';
 import 'sidecar_client.dart';
 import 'voice_controller.dart';
 
-typedef SidecarFactory = SidecarClient Function(List<String> args);
+/// Starts a sidecar with [args] and the whole [environment] it runs with.
+typedef SidecarFactory = SidecarClient Function(
+  List<String> args,
+  Map<String, String> environment,
+);
 
 class TimelineEntry {
   const TimelineEntry(this.id, this.event, this.time, this.receivedAt);
@@ -32,13 +37,18 @@ mixin AppHooks {
   /// Returns true when the shell handled the push-to-talk event.
   bool onPttEvent(PttEvent event) => false;
 
-  /// Returns true when the shell handled the transcript.
-  bool onTranscript(String text) => false;
+  /// Returns true when the shell handled the transcript. [event] carries the
+  /// audio duration and processing time when the sidecar reported them.
+  bool onTranscript(String text, [VoiceEvent? event]) => false;
   void onVoiceError(String message) {}
 
   /// The sidecar was restarted and the run state cleared.
   void onRuntimeReset() {}
   void onConfigChanged() {}
+
+  /// A `preview.event` / `preview.end` notification of a dry-run preview.
+  void onPreviewEvent(PreviewEvent event) {}
+  void onPreviewEnd(PreviewEnd end) {}
 }
 
 /// Sidecar wiring and the Console's live-task state.
@@ -51,6 +61,7 @@ class AppController extends ChangeNotifier {
     required this._sidecarFactory,
     required this.dataDir,
     this.settingsPath,
+    this.secrets,
     AppSettings? settings,
     Map<String, String>? environment,
     WhisperPaths? Function()? whisperResolver,
@@ -65,7 +76,7 @@ class AppController extends ChangeNotifier {
     voice = VoiceController(
       client: requireClient,
       onState: _onVoiceState,
-      onTranscript: (text, _) => _onTranscript(text),
+      onTranscript: _onTranscript,
       onError: (message, [_]) => _onVoiceError(message),
     );
   }
@@ -84,8 +95,11 @@ class AppController extends ChangeNotifier {
   /// Where settings are saved; null keeps them in memory only.
   final String? settingsPath;
 
-  /// The process environment (settings overrides come from it).
+  /// The process environment (launch switches such as ICODE_DIVE_BRIDGE).
   final Map<String, String> env;
+
+  /// Where the provider API key is kept; null keeps no key.
+  final SecretStore? secrets;
   final WhisperPaths? Function() _whisperResolver;
   final bool _isWindows;
   final KeepAwake _keepAwake;
@@ -96,8 +110,9 @@ class AppController extends ChangeNotifier {
   /// Set by the desktop shell.
   AppHooks? hooks;
 
-  /// Saved settings (settings.json), before environment overrides.
+  /// Saved settings (settings.json); the sidecar runs with them.
   late AppSettings settings;
+  int? _sidecarPid;
   bool restarting = false;
 
   bool sidecarAlive = false;
@@ -128,6 +143,26 @@ class AppController extends ChangeNotifier {
 
   bool get voiceBusy => voiceState != VoiceState.idle;
 
+  /// Process id of the running sidecar, if it reported one.
+  int? get sidecarPid => sidecarAlive ? _sidecarPid : null;
+
+  /// Pings the sidecar until it answers or [timeout] passes.
+  Future<void> waitForRuntime({Duration timeout = const Duration(seconds: 8)}) async {
+    // Counted in attempts rather than wall-clock time, so tests can drive it.
+    final attempts = (timeout.inMilliseconds / 250).ceil();
+    Object? lastError;
+    for (var attempt = 0; attempt < attempts; attempt++) {
+      try {
+        await requireClient().ping().timeout(const Duration(seconds: 1));
+        return;
+      } on Object catch (err) {
+        lastError = err;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+    }
+    throw SidecarException(lastError == null ? 'runtime did not respond' : '$lastError');
+  }
+
   /// The running sidecar. Throws when there is none, like Electron's
   /// `requireClient`.
   SidecarClient requireClient() {
@@ -138,11 +173,14 @@ class AppController extends ChangeNotifier {
     return client;
   }
 
-  SettingsSnapshot get settingsSnapshot =>
-      buildSettingsSnapshot(settings, env, _whisperResolver());
+  SettingsSnapshot get settingsSnapshot => SettingsSnapshot(
+        settings: settings,
+        whisper: _whisperResolver(),
+        apiKeyConfigured: secrets?.hasApiKey() ?? false,
+      );
 
   Future<void> init() async {
-    final client = _startSidecar();
+    final client = await _startSidecar();
     await client.start();
     if (!identical(client, _client)) {
       return;
@@ -272,11 +310,18 @@ class AppController extends ChangeNotifier {
 
   Future<ModelCheckResult> checkModel() => requireClient().checkModel();
 
-  /// Validates and saves [next], then restarts the sidecar with it.
-  /// Throws [SettingsException] or [SidecarException] with a message for the UI.
+  /// Starts a dry-run preview of [text]; see [SidecarClient.startPreview].
+  Future<PreviewStartResult> startPreview(String text) => requireClient().startPreview(text);
+
+  Future<void> cancelPreview(String previewId) => requireClient().cancelPreview(previewId);
+
+  /// Validates and saves [next] and the API key change in [secret], then
+  /// restarts the sidecar with them. Throws [SettingsException],
+  /// [SecretStoreException] or [SidecarException] with a message for the UI.
   /// [onProgress] gets `saving`, `restarting`, `ready` or `error`.
   Future<void> saveSettings(
     AppSettings next, {
+    SecretUpdate? secret,
     void Function(String stage, [String? message])? onProgress,
   }) async {
     final invalid = next.validate();
@@ -288,6 +333,18 @@ class AppController extends ChangeNotifier {
     }
     onProgress?.call('saving');
     try {
+      if (secret != null) {
+        final store = secrets;
+        if (store == null) {
+          throw const SecretStoreException('secure storage is not initialized');
+        }
+        final key = secret.apiKey?.trim() ?? '';
+        if (secret.clear) {
+          await store.clearApiKey();
+        } else if (key.isNotEmpty) {
+          await store.setApiKey(key);
+        }
+      }
       final path = settingsPath;
       if (path != null) {
         await saveSettingsFile(path, next);
@@ -325,20 +382,26 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  SidecarClient _startSidecar() {
-    final client = _sidecarFactory(buildSidecarArgs(
-      settings: settings,
-      env: env,
-      dataDir: dataDir,
-      whisper: _whisperResolver(),
-      isWindows: _isWindows,
-    ));
+  Future<SidecarClient> _startSidecar() async {
+    final apiKey = await secrets?.getApiKey();
+    final client = _sidecarFactory(
+      buildSidecarArgs(
+        settings: settings,
+        env: env,
+        dataDir: dataDir,
+        whisper: _whisperResolver(),
+        isWindows: _isWindows,
+      ),
+      buildSidecarEnvironment(env, apiKey),
+    );
     _client = client;
     _subscriptions
       ..add(client.events.listen(handleEvent))
       ..add(client.status.listen(_applyStatus))
       ..add(client.voiceEvents.listen(_onVoiceEvent))
-      ..add(client.pttEvents.listen(_onPttEvent));
+      ..add(client.pttEvents.listen(_onPttEvent))
+      ..add(client.previewEvents.listen((event) => hooks?.onPreviewEvent(event)))
+      ..add(client.previewEnds.listen((end) => hooks?.onPreviewEnd(end)));
     _applyStatus(client.lastStatus);
     return client;
   }
@@ -364,7 +427,7 @@ class AppController extends ChangeNotifier {
       _resetRunState();
       config = null;
       hooks?.onRuntimeReset();
-      final client = _startSidecar();
+      final client = await _startSidecar();
       sidecarMessage = 'restarting sidecar…';
       await client.start();
       if (!client.isRunning) {
@@ -426,6 +489,14 @@ class AppController extends ChangeNotifier {
     if (restarting && !status.alive) {
       return;
     }
+    // Task ids start again at task_1 in a new engine process, so the previous
+    // process's live events would show under the next task.
+    if (status.alive && status.pid != null) {
+      if (_sidecarPid != null && _sidecarPid != status.pid) {
+        _resetRunState();
+      }
+      _sidecarPid = status.pid;
+    }
     sidecarAlive = status.alive;
     if (status.alive) {
       sidecarMessage = status.pid != null ? 'connected · pid ${status.pid}' : 'connected';
@@ -476,12 +547,12 @@ class AppController extends ChangeNotifier {
     _notify();
   }
 
-  void _onTranscript(String text) {
+  void _onTranscript(String text, [VoiceEvent? event]) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) {
       return;
     }
-    if (hooks?.onTranscript(trimmed) ?? false) {
+    if (hooks?.onTranscript(trimmed, event) ?? false) {
       return;
     }
     if (settings.autoSubmitVoice && !(_taskBusy || isRunning || submitting)) {

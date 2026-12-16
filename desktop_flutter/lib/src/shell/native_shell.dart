@@ -123,8 +123,8 @@ class TrayItem {
 /// in windows/runner/dive_shell.cpp; tests use a fake.
 abstract interface class DesktopShell {
   /// Events from the runner: `popupMessage`, `popupFocus`, `popupMoved`,
-  /// `mainClose`, `mainVisibility`, `mainFocus`, `secondInstance`, `hotkey`,
-  /// `tray` and `displayChanged`.
+  /// `mainClose`, `mainVisibility`, `mainFocus`, `mainMaximized`,
+  /// `secondInstance`, `hotkey`, `tray` and `displayChanged`.
   Stream<Map<Object?, Object?>> get events;
 
   Future<bool> createPopup({
@@ -150,8 +150,32 @@ abstract interface class DesktopShell {
   Future<void> showMain({bool activate = true});
   Future<void> hideMain();
   Future<void> flashMain(bool enabled);
-  Future<({bool visible, bool focused, bool minimized})> mainInfo();
+  Future<({bool visible, bool focused, bool minimized, bool maximized})> mainInfo();
   Future<void> setCloseToTray(bool enabled);
+
+  // The main window is frameless; the Dart title bar drives these.
+  Future<void> minimizeMain();
+  Future<void> toggleMaximizeMain();
+
+  /// Like the title bar's close button: hides to the tray when close-to-tray
+  /// is on.
+  Future<void> closeMain();
+
+  /// Starts moving the main window with the pressed mouse button.
+  Future<void> startDragMain();
+
+  /// Resizes the main window to [width]x[height] logical pixels, centered on
+  /// its monitor.
+  Future<void> layoutMain({
+    required double width,
+    required double height,
+    bool resizable = true,
+    int? minWidth,
+    int? minHeight,
+  });
+
+  /// Opens an https URL in the default browser.
+  Future<bool> openUrl(String url);
 
   Future<List<DisplayInfo>> displays();
   Future<void> setContentProtection(bool enabled);
@@ -252,15 +276,47 @@ class MethodChannelShell implements DesktopShell {
   Future<void> flashMain(bool enabled) => _call<bool>('main.flash', {'enabled': enabled});
 
   @override
-  Future<({bool visible, bool focused, bool minimized})> mainInfo() async {
+  Future<({bool visible, bool focused, bool minimized, bool maximized})> mainInfo() async {
     final result = await _call<Object?>('main.info');
     final map = result is Map ? result : const {};
     return (
       visible: map['visible'] == true,
       focused: map['focused'] == true,
       minimized: map['minimized'] == true,
+      maximized: map['maximized'] == true,
     );
   }
+
+  @override
+  Future<void> minimizeMain() => _call<bool>('main.minimize');
+
+  @override
+  Future<void> toggleMaximizeMain() => _call<bool>('main.toggleMaximize');
+
+  @override
+  Future<void> closeMain() => _call<bool>('main.close');
+
+  @override
+  Future<void> startDragMain() => _call<bool>('main.startDrag');
+
+  @override
+  Future<void> layoutMain({
+    required double width,
+    required double height,
+    bool resizable = true,
+    int? minWidth,
+    int? minHeight,
+  }) =>
+      _call<bool>('main.layout', {
+        'width': width,
+        'height': height,
+        'resizable': resizable,
+        'minWidth': ?minWidth,
+        'minHeight': ?minHeight,
+      });
+
+  @override
+  Future<bool> openUrl(String url) async => await _call<bool>('shell.openUrl', {'url': url}) ?? false;
 
   @override
   Future<void> setCloseToTray(bool enabled) =>

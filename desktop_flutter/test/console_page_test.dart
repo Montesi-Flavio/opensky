@@ -26,10 +26,11 @@ void main() {
   late StreamController<ConsoleCommand> commands;
   late List<(String, bool)> confirmed;
   late List<AppSettings> saved;
+  late List<SecretUpdate?> secrets;
 
   setUp(() {
     controller = AppController(
-      sidecarFactory: (args) => SidecarClient(binaryPath: 'missing', args: args),
+      sidecarFactory: (args, _) => SidecarClient(binaryPath: 'missing', args: args),
       dataDir: 'C:/dive-data',
       environment: const {},
       keepAwake: _NoopKeepAwake(),
@@ -37,6 +38,7 @@ void main() {
     commands = StreamController<ConsoleCommand>.broadcast(sync: true);
     confirmed = [];
     saved = [];
+    secrets = [];
   });
 
   tearDown(() => commands.close());
@@ -52,8 +54,9 @@ void main() {
           app: controller,
           commands: commands.stream,
           confirm: (id, allow) async => confirmed.add((id, allow)),
-          saveSettings: (next, onProgress) async {
+          saveSettings: (next, secret, onProgress) async {
             saved.add(next);
+            secrets.add(secret);
             onProgress('ready');
           },
           openDataFolder: () async {},
@@ -66,7 +69,6 @@ void main() {
   testWidgets('shows the empty Console before the sidecar connects', (tester) async {
     await pumpConsole(tester);
 
-    expect(find.text('iCode Dive'), findsOneWidget);
     expect(find.text('No task selected'), findsOneWidget);
     expect(find.text('Runtime offline'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
@@ -148,6 +150,100 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(find.text('← Back to tasks'), findsNothing);
+  });
+
+  testWidgets('the API key is entered, never shown back, and saved as a secret update', (tester) async {
+    await pumpConsole(tester);
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump();
+    await tester.tap(find.text('Model & Protocol'));
+    await tester.pump();
+
+    expect(find.text('Not configured'), findsOneWidget);
+    expect(find.text('Anthropic version'), findsNothing, reason: 'only for anthropic-compatible');
+    expect(find.text('Select protocol'), findsOneWidget, reason: 'mock is not offered');
+
+    await tester.enterText(find.byKey(const ValueKey('setting-apiKey')), '  sk-test  ');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    final field = tester.widget<TextField>(find.byKey(const ValueKey('setting-apiKey')));
+    expect(field.obscureText, isTrue);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pump();
+    expect(secrets.single?.apiKey, 'sk-test');
+    expect(secrets.single?.clear, isFalse);
+    expect(find.text('sk-test'), findsNothing, reason: 'the field is cleared after saving');
+  });
+
+  testWidgets('a saved run replays its steps without executing them', (tester) async {
+    tester.view.physicalSize = const Size(1280, 860);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MaterialApp(
+      theme: buildDiveTheme(),
+      home: Scaffold(
+        body: TaskDetail(
+          header: const TaskDetailHeader(prompt: 'Click OK', status: 'done', statusClass: 'done'),
+          events: const [
+            TaskDetailEvent(RunEvent({'type': 'tool_call', 'toolCallId': 'a', 'name': 'observe'})),
+            TaskDetailEvent(RunEvent({'type': 'tool_result', 'toolCallId': 'a', 'ok': true})),
+            TaskDetailEvent(RunEvent({
+              'type': 'tool_call',
+              'toolCallId': 'b',
+              'name': 'click',
+              'input': {'x': 500, 'y': 250},
+            })),
+            TaskDetailEvent(RunEvent({'type': 'tool_result', 'toolCallId': 'b', 'ok': true})),
+            TaskDetailEvent(RunEvent({'type': 'run_end', 'finishReason': 'done'})),
+          ],
+          dataDir: 'C:/dive-data',
+          canReplay: true,
+        ),
+      ),
+    ));
+
+    await tester.tap(find.text('Replay dry-run'));
+    await tester.pump();
+    expect(find.text('Step 1 of 2 · No actions are executed'), findsOneWidget);
+    expect(find.text('Replay dry-run'), findsNothing);
+
+    await tester.tap(find.text('Pause'));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('Step 1 of 2 · No actions are executed'), findsOneWidget, reason: 'paused');
+    await tester.tap(find.text('Resume'));
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(find.text('Step 2 of 2 · No actions are executed'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 950));
+    expect(find.text('Replayed 2 steps. Nothing was clicked or typed.'), findsOneWidget);
+
+    await tester.tap(find.text('Close'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('replay-banner')), findsNothing);
+  });
+
+  test('dry-run steps are planned, not executed', () {
+    final progress = buildRunProgress(const [
+      RunEventRecord(RunEvent({
+        'type': 'tool_call',
+        'toolCallId': 'p1',
+        'name': 'click',
+        'input': {'x': 10, 'y': 20},
+        'planned': true,
+        'dryRun': true,
+      })),
+      RunEventRecord(RunEvent({'type': 'tool_result', 'toolCallId': 'p1', 'ok': false, 'planned': true})),
+      RunEventRecord(RunEvent({'type': 'guard', 'reason': 'no_change', 'text': 'screen did not change'})),
+      RunEventRecord(RunEvent({'type': 'run_end', 'finishReason': 'done', 'dryRun': true, 'plannedCount': 1})),
+    ]);
+    final step = progress.steps.single;
+    expect(step.status, StepStatus.planned);
+    expect(step.title, startsWith('Would '));
+    expect(progress.dryRun, isTrue);
+    expect(progress.plannedCount, 1);
+    expect(progress.notices.single.text, 'no_change · screen did not change');
+    expect(describePlannedTool('click', const {'x': 10, 'y': 20}), startsWith('Would click'));
   });
 
   testWidgets('keeps only the latest 200 timeline entries', (tester) async {

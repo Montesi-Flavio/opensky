@@ -13,8 +13,15 @@ import 'console_widgets.dart';
 
 typedef SaveSettings = Future<void> Function(
   AppSettings next,
+  SecretUpdate? secret,
   void Function(String stage, [String? message]) onProgress,
 );
+
+/// Links the About card may open (same allowlist as the Electron shell's
+/// OPEN_EXTERNAL handler).
+const repositoryUrl = 'https://github.com/icodehq/icode-dive';
+const websiteUrl = 'https://icodehq.vercel.app/';
+const releaseLabel = 'v0.1.1';
 
 const _shortcuts = [
   (keys: ['Ctrl', 'Shift', 'Space'], label: 'Push to talk', note: 'Windows global hook'),
@@ -27,7 +34,7 @@ const _shortcuts = [
 const _textFields = [
   'baseUrl',
   'model',
-  'apiKeyEnv',
+  'apiKey',
   'anthropicVersion',
   'maxTokens',
   'sttLanguage',
@@ -50,6 +57,8 @@ class SettingsView extends StatefulWidget {
     required this.onSaved,
     required this.checkModel,
     required this.openDataFolder,
+    this.openOnboarding,
+    this.openExternal,
     this.pttSupported = true,
   });
 
@@ -65,6 +74,10 @@ class SettingsView extends StatefulWidget {
   final VoidCallback onSaved;
   final Future<ModelCheckResult> Function() checkModel;
   final Future<void> Function() openDataFolder;
+
+  /// Re-runs the setup guide.
+  final VoidCallback? openOnboarding;
+  final Future<void> Function(String url)? openExternal;
   final bool pttSupported;
 
   @override
@@ -83,6 +96,8 @@ class SettingsViewState extends State<SettingsView> {
   String? _checkError;
   String? _error;
   String? _folderError;
+  bool _showApiKey = false;
+  bool _clearApiKey = false;
   List<SettingsGroup> _reportedDirty = const [];
 
   @override
@@ -110,14 +125,21 @@ class SettingsViewState extends State<SettingsView> {
 
   void _reset(AppSettings settings) {
     _form = settings;
+    _showApiKey = false;
+    _clearApiKey = false;
     final json = settings.toJson();
     for (final field in _textFields) {
       final controller = _text[field]!;
       controller.removeListener(_onText);
-      controller.text = '${json[field]}';
+      // The API key is never read back; the field only takes a new one.
+      controller.text = field == 'apiKey' ? '' : '${json[field]}';
       controller.addListener(_onText);
     }
   }
+
+  String get _apiKeyInput => _text['apiKey']!.text.trim();
+
+  bool get _secretDirty => _apiKeyInput.isNotEmpty || _clearApiKey;
 
   void _onText() {
     String t(String key) => _text[key]!.text;
@@ -125,13 +147,13 @@ class SettingsViewState extends State<SettingsView> {
       _form = _form.copyWith(
         baseUrl: t('baseUrl').trim(),
         model: t('model').trim(),
-        apiKeyEnv: t('apiKeyEnv').trim(),
         anthropicVersion: t('anthropicVersion').trim(),
         maxTokens: int.tryParse(t('maxTokens').trim()) ?? 0,
         sttLanguage: t('sttLanguage').trim(),
         sttBaseUrl: t('sttBaseUrl').trim(),
         sttModel: t('sttModel').trim(),
       );
+      if (t('apiKey').isNotEmpty) _clearApiKey = false;
       _touched();
     });
   }
@@ -148,12 +170,15 @@ class SettingsViewState extends State<SettingsView> {
     _folderError = null;
   }
 
-  List<SettingsGroup> get _dirty => computeDirtyGroups(widget.snapshot.settings, _form);
+  List<SettingsGroup> get _dirty {
+    final groups = computeDirtyGroups(widget.snapshot.settings, _form);
+    if (_secretDirty && !groups.contains(SettingsGroup.model)) {
+      groups.add(SettingsGroup.model);
+    }
+    return groups;
+  }
 
-  bool _locked(String field) => isFieldLocked(field, widget.snapshot.envOverrides);
-
-  Object? _value(String field) =>
-      (_locked(field) ? widget.snapshot.effective : _form).toJson()[field];
+  Object? _value(String field) => _form.toJson()[field];
 
   void _discard() => setState(() {
         _reset(widget.snapshot.settings);
@@ -173,7 +198,13 @@ class SettingsViewState extends State<SettingsView> {
       _error = null;
     });
     try {
-      await widget.onSave(_form, (stage, [message]) {
+      final key = _apiKeyInput;
+      final secret = _clearApiKey
+          ? const SecretUpdate.remove()
+          : key.isNotEmpty
+              ? SecretUpdate.replace(key)
+              : null;
+      await widget.onSave(_form, secret, (stage, [message]) {
         if (!mounted) return;
         setState(() {
           _stage = stage;
@@ -182,6 +213,9 @@ class SettingsViewState extends State<SettingsView> {
       });
       if (!mounted) return;
       setState(() {
+        _text['apiKey']!.clear();
+        _showApiKey = false;
+        _clearApiKey = false;
         _check = null;
         _checkError = null;
         _stage = 'ready';
@@ -201,6 +235,19 @@ class SettingsViewState extends State<SettingsView> {
 
   Future<void> _runCheck() async {
     if (!widget.sidecarAlive || _checking) return;
+    final saved = widget.snapshot;
+    final connectionError = modelConnectionError(
+      saved.settings.provider,
+      saved.settings.baseUrl,
+      hasApiKey: saved.apiKeyConfigured,
+    );
+    if (connectionError != null) {
+      setState(() {
+        _check = null;
+        _checkError = connectionError;
+      });
+      return;
+    }
     setState(() {
       _checking = true;
       _checkError = null;
@@ -239,7 +286,6 @@ class SettingsViewState extends State<SettingsView> {
       });
     }
     final group = widget.activeGroup;
-    final overrides = widget.snapshot.envOverrides;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -271,29 +317,6 @@ class SettingsViewState extends State<SettingsView> {
                       ],
                     ),
                   ),
-                  if (overrides.isNotEmpty)
-                    Tooltip(
-                      message: overrides.join(', '),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: const Color(0x730C2B45),
-                          border: Border.all(color: const Color(0x4D7DD3FC)),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(Icons.lock_outline_rounded, size: 11, color: Color(0xFFBAE6FD)),
-                            const SizedBox(width: 5),
-                            Text(
-                              '${overrides.length} env override${overrides.length == 1 ? '' : 's'}',
-                              style: const TextStyle(fontSize: 10.5, color: Color(0xFFBAE6FD)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                 ],
               ),
               const SizedBox(height: 14),
@@ -325,7 +348,7 @@ class SettingsViewState extends State<SettingsView> {
 
   List<Widget> _cards(SettingsGroup group, bool dirty) {
     final snapshot = widget.snapshot;
-    final effective = snapshot.effective;
+    final saved = snapshot.settings;
     switch (group) {
       case SettingsGroup.general:
         return [
@@ -339,13 +362,28 @@ class SettingsViewState extends State<SettingsView> {
           ]),
           _Card('Runtime at a glance', [
             _summary([
-              ('Protocol', effective.provider, false),
-              ('Model', effective.model.isEmpty ? '—' : effective.model, false),
-              ('Policy', effective.policy, false),
-              ('Speech-to-text', effective.sttProvider, false),
+              ('Protocol', saved.provider, false),
+              ('Model', saved.model.isEmpty ? '—' : saved.model, false),
+              ('Policy', saved.policy, false),
+              ('Speech-to-text', saved.sttProvider, false),
             ]),
             const _Hint(
-              'Effective values after environment overrides. Secrets stay in environment variables.',
+              'Current saved runtime configuration. API keys are stored with OS encryption, never '
+              'in settings.json.',
+            ),
+          ]),
+          _Card('Setup guide', [
+            const _Hint(
+              'Re-run the model, environment, voice and safety walkthrough. Finishing returns to '
+              'the Dive Bar.',
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SmallButton(
+                key: const ValueKey('open-onboarding'),
+                label: 'Open setup guide',
+                onPressed: widget.running || widget.voiceBusy ? null : widget.openOnboarding,
+              ),
             ),
           ]),
         ];
@@ -353,22 +391,25 @@ class SettingsViewState extends State<SettingsView> {
         return [
           _Card('Provider', [
             _grid([
-              _select('provider', 'Protocol', modelProviders, {
-                'openai-compatible': 'openai-compatible (Chat Completions)',
-                'anthropic-compatible': 'anthropic-compatible (Messages)',
-              }, (v) => _update(_form.copyWith(provider: v))),
-              _textField('baseUrl', 'Base URL', placeholder: 'https://api.deepseek.com/v1'),
-              _textField('model', 'Model', placeholder: 'deepseek-flash'),
-              _textField(
-                'apiKeyEnv',
-                'API key environment variable',
-                placeholder: 'ICODE_DIVE_API_KEY',
-                hint: 'Only the variable name is stored here. The key itself is read from the '
-                    'environment and never exposed to the UI or logs.',
+              _select(
+                'provider',
+                'Protocol',
+                const ['openai-compatible', 'anthropic-compatible'],
+                const {
+                  'openai-compatible': 'OpenAI-compatible',
+                  'anthropic-compatible': 'Anthropic-compatible',
+                },
+                (v) => _update(_form.copyWith(provider: v)),
+                placeholder: 'Select protocol',
               ),
-              _select('authScheme', 'Auth scheme (Anthropic)', authSchemes, const {},
-                  (v) => _update(_form.copyWith(authScheme: v))),
-              _textField('anthropicVersion', 'Anthropic version'),
+              _textField('baseUrl', 'Base URL', placeholder: 'https://api.example.com/v1'),
+              _textField('model', 'Model', placeholder: 'model-name'),
+              _apiKeyField(),
+              if (_form.provider == 'anthropic-compatible') ...[
+                _select('authScheme', 'Auth scheme (Anthropic)', authSchemes, const {},
+                    (v) => _update(_form.copyWith(authScheme: v))),
+                _textField('anthropicVersion', 'Anthropic version'),
+              ],
               _textField('maxTokens', 'Max output tokens', numeric: true),
             ]),
           ]),
@@ -519,9 +560,6 @@ class SettingsViewState extends State<SettingsView> {
               ('Capture source', 'Active window (foreground)', false),
               ('Runtime mode', widget.config?.mode ?? '—', false),
             ]),
-            const _Hint(
-              'The bridge can be overridden at launch with ICODE_DIVE_BRIDGE (auto, windows, or mock).',
-            ),
           ]),
         ];
       case SettingsGroup.shortcuts:
@@ -532,7 +570,7 @@ class SettingsViewState extends State<SettingsView> {
               'Enable global push-to-talk',
               widget.pttSupported
                   ? 'Hold Ctrl+Shift+Space to record from anywhere.'
-                  : 'Global push-to-talk is currently Windows-only.',
+                  : 'Global push-to-talk is available when the desktop bridge supports it.',
               (v) => _update(_form.copyWith(pttEnabled: v)),
               disabled: !widget.pttSupported,
             ),
@@ -580,10 +618,6 @@ class SettingsViewState extends State<SettingsView> {
                   'screen-sharing tools. Turn off for demos, recording, or remote troubleshooting.',
               (v) => _update(_form.copyWith(contentProtection: v)),
             ),
-            const _Hint(
-              'The environment variable ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1 also disables '
-              'capture protection for a single launch.',
-            ),
           ]),
           _Card('Local data', [
             const Text(
@@ -616,12 +650,13 @@ class SettingsViewState extends State<SettingsView> {
             _summary([
               ('Runtime version', widget.config?.version ?? '—', true),
               ('Desktop shell', 'Flutter', false),
-              ('Phase', 'Phase 3C · UI-3', false),
-              ('Repository', 'icodehq/opensky', true),
+              ('Release', releaseLabel, false),
             ]),
+            _linkRow('Repository', 'icodehq/icode-dive', repositoryUrl, monospace: true),
+            _linkRow('Website', 'icodehq.vercel.app', websiteUrl),
             const _Hint(
-              'Local-first, cross-platform computer-use runtime. Secrets stay in environment '
-              'variables; settings are stored in settings.json next to the app data.',
+              'Local-first, cross-platform computer-use runtime. API keys are encrypted with OS '
+              'secure storage; settings are stored in settings.json next to the app data.',
             ),
           ]),
         ];
@@ -679,56 +714,105 @@ class SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _envLock(String field) {
-    final envVar = fieldEnv[field];
-    if (!_locked(field) || envVar == null) return const SizedBox.shrink();
-    return Tooltip(
-      message: 'Overridden by $envVar',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(Icons.lock_outline_rounded, size: 11, color: Color(0xFF93C5FD)),
-          const SizedBox(width: 4),
-          Flexible(
-            child: Text.rich(
-              TextSpan(children: [
-                const TextSpan(text: 'Set by environment · '),
-                TextSpan(text: envVar, style: mono(size: 10, color: const Color(0xFF93C5FD))),
-              ]),
-              style: const TextStyle(fontSize: 10, color: Color(0xFF93C5FD)),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _labeled(String field, String label, Widget control, {String? hint}) {
-    final locked = _locked(field);
-    return Opacity(
-      opacity: locked ? 0.8 : 1,
-      child: Column(
+  Widget _labeled(String field, String label, Widget control, {String? hint}) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              Text(
-                label,
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
-              ),
-              _envLock(field),
-            ],
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
           ),
           const SizedBox(height: 6),
           control,
           if (hint != null) ...[const SizedBox(height: 6), _Hint(hint)],
         ],
+      );
+
+  Widget _apiKeyField() {
+    final configured = widget.snapshot.apiKeyConfigured;
+    final status = _clearApiKey
+        ? 'Saved key will be removed when you save.'
+        : configured
+            ? 'Configured securely'
+            : 'Not configured';
+    return _labeled(
+      'apiKey',
+      'API key',
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            status,
+            key: const ValueKey('api-key-status'),
+            style: TextStyle(
+              fontSize: 11,
+              color: _clearApiKey
+                  ? DiveColors.amber
+                  : configured
+                      ? DiveColors.green
+                      : DiveColors.muted,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('setting-apiKey'),
+                  controller: _text['apiKey'],
+                  obscureText: !_showApiKey,
+                  enableSuggestions: false,
+                  autocorrect: false,
+                  style: const TextStyle(color: DiveColors.text, fontSize: 12),
+                  cursorColor: DiveColors.accent,
+                  decoration: _inputDecoration(configured
+                      ? '•••••••• saved securely — enter a new key to replace'
+                      : 'Paste your API key'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              SmallButton(
+                key: const ValueKey('toggle-api-key'),
+                label: _showApiKey ? 'Hide' : 'Show',
+                onPressed: () => setState(() => _showApiKey = !_showApiKey),
+              ),
+              if (configured && !_clearApiKey) ...[
+                const SizedBox(width: 6),
+                SmallButton(
+                  key: const ValueKey('clear-api-key'),
+                  label: 'Remove',
+                  onPressed: () => setState(() {
+                    _clearApiKey = true;
+                    _text['apiKey']!.clear();
+                  }),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
+      hint: 'Encrypted with OS secure storage on this device. Never written to settings.json, '
+          'logs, or shown again.',
     );
   }
+
+  Widget _linkRow(String label, String text, String url, {bool monospace = false}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          MetaLabel(label),
+          const SizedBox(height: 3),
+          HoverBox(
+            onTap: widget.openExternal == null ? null : () => unawaited(widget.openExternal!(url)),
+            builder: (hovered) => Text(
+              text,
+              style: (monospace ? mono(size: 11) : const TextStyle(fontSize: 12)).copyWith(
+                color: DiveColors.accent,
+                decoration: hovered ? TextDecoration.underline : TextDecoration.none,
+                decorationColor: DiveColors.accent,
+              ),
+            ),
+          ),
+        ],
+      );
 
   Widget _textField(
     String field,
@@ -737,26 +821,14 @@ class SettingsViewState extends State<SettingsView> {
     String? hint,
     bool numeric = false,
   }) {
-    final locked = _locked(field);
-    final Widget control = locked
-        ? InputDecorator(
-            key: ValueKey('locked-$field'),
-            decoration: _inputDecoration(placeholder).copyWith(enabled: false),
-            child: Text(
-              '${_value(field)}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: DiveColors.text, fontSize: 12),
-            ),
-          )
-        : TextField(
-            key: ValueKey('setting-$field'),
-            controller: _text[field],
-            keyboardType: numeric ? TextInputType.number : TextInputType.text,
-            style: const TextStyle(color: DiveColors.text, fontSize: 12),
-            cursorColor: DiveColors.accent,
-            decoration: _inputDecoration(placeholder),
-          );
+    final control = TextField(
+      key: ValueKey('setting-$field'),
+      controller: _text[field],
+      keyboardType: numeric ? TextInputType.number : TextInputType.text,
+      style: const TextStyle(color: DiveColors.text, fontSize: 12),
+      cursorColor: DiveColors.accent,
+      decoration: _inputDecoration(placeholder),
+    );
     return _labeled(field, label, control, hint: hint);
   }
 
@@ -767,15 +839,18 @@ class SettingsViewState extends State<SettingsView> {
     Map<String, String> labels,
     ValueChanged<String> onChanged, {
     Set<String> disabled = const {},
+    String? placeholder,
   }) {
-    final locked = _locked(field);
     final value = '${_value(field)}';
     return _labeled(
       field,
       label,
       DropdownButtonFormField<String>(
-        key: ValueKey('setting-$field-$value-$locked'),
+        key: ValueKey('setting-$field-$value'),
         initialValue: options.contains(value) ? value : null,
+        hint: placeholder == null
+            ? null
+            : Text(placeholder, style: const TextStyle(color: DiveColors.dim, fontSize: 12)),
         isExpanded: true,
         isDense: true,
         dropdownColor: const Color(0xFF0F1A2E),
@@ -797,11 +872,9 @@ class SettingsViewState extends State<SettingsView> {
               ),
             ),
         ],
-        onChanged: locked
-            ? null
-            : (selected) {
-                if (selected != null) onChanged(selected);
-              },
+        onChanged: (selected) {
+          if (selected != null) onChanged(selected);
+        },
       ),
     );
   }
@@ -813,16 +886,15 @@ class SettingsViewState extends State<SettingsView> {
     ValueChanged<bool> onChanged, {
     bool disabled = false,
   }) {
-    final locked = _locked(field);
     final checked = _value(field) == true;
-    final enabled = !disabled && !locked;
+    final enabled = !disabled;
     return Opacity(
-      opacity: locked ? 0.8 : 1,
+      opacity: 1,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Opacity(
-            opacity: enabled || locked ? 1 : 0.6,
+            opacity: enabled ? 1 : 0.6,
             child: HoverBox(
               onTap: enabled ? () => onChanged(!checked) : null,
               builder: (_) => Row(
@@ -854,7 +926,6 @@ class SettingsViewState extends State<SettingsView> {
               ),
             ),
           ),
-          if (locked) ...[const SizedBox(height: 7), _envLock(field)],
         ],
       ),
     );

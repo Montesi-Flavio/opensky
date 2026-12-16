@@ -9,6 +9,7 @@ class DivePaths {
     required this.dataDir,
     required this.logPath,
     required this.settingsPath,
+    required this.secretsPath,
     required this.sidecarBinary,
     required this.whisperDir,
   });
@@ -16,6 +17,9 @@ class DivePaths {
   final String dataDir;
   final String logPath;
   final String settingsPath;
+
+  /// The DPAPI-encrypted provider API key (see secrets.dart).
+  final String secretsPath;
   final String sidecarBinary;
 
   /// Folder with whisper.cpp's manifest.json, if one was found.
@@ -34,6 +38,7 @@ Future<DivePaths> resolveDivePaths() async {
     dataDir: dataDir,
     logPath: p.join(support.path, 'logs', 'sidecar.log'),
     settingsPath: p.join(support.path, 'settings.json'),
+    secretsPath: p.join(support.path, 'secrets.json'),
     sidecarBinary: resolveSidecarBinary(env),
     whisperDir: resolveWhisperDir(),
   );

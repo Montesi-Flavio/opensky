@@ -17,13 +17,24 @@ JSON-RPC 2.0 on NDJSON stdio. The sidecar protocol is unchanged.
 | `BarApp.tsx`, `PillApp.tsx`, `OverlayApp.tsx`   | `src/popups/bar_app.dart`, `pill_app.dart`, `overlay_app.dart` |
 | `runModel.ts`, `taskLog.ts`, `RunSteps.tsx`     | `src/run_model.dart`, `src/task_log.dart`, `src/ui/run_steps.dart` |
 | `voice/voiceController.ts` + `pcm-worklet.js`   | `src/voice_controller.dart` (`record` plugin, PCM16 at 16 kHz) |
+| `OnboardingApp.tsx` (setup guide)               | `src/onboarding/onboarding_page.dart`, `onboarding_host.dart`  |
+| `src/main/secrets.ts` (`safeStorage`)           | `src/secrets.dart` + DPAPI in `windows/runner/dive_shell.cpp`  |
+| `TitleBar.tsx`                                  | `src/console/title_bar.dart`                                   |
 
 Preload disappears: the Console's Dart code talks to the sidecar directly.
 
 ## Windows and processes
 
-Like the Electron shell, the app starts with the **Dive Bar** at the top of the
-primary screen; the **Console** window opens from the bar (History, Settings,
+On first launch the main window shows the **setup guide** (model and API key,
+runtime and microphone check, a voice test, the approval policy and a dry run);
+closing it quits, finishing it starts the app. **Settings → General → Open setup
+guide** runs it again, and closing it then returns to the Console. Electron uses
+a separate window for the guide; here it takes over the main window (520×600,
+not resizable) because the main engine already owns the sidecar and the voice
+session.
+
+After that, like the Electron shell, the app starts with the **Dive Bar** at the
+top of the primary screen; the **Console** window opens from the bar (History, Settings,
 Details), from the tray icon, or with a second launch of the exe. Closing the
 Console hides it to the tray; **Quit** in the tray menu exits. `Ctrl+Alt+Space`
 shows and focuses the Dive Bar, and only one instance runs at a time.
@@ -35,6 +46,10 @@ engines in one process share ANGLE's D3D11 device, and their raster threads
 crash when two windows draw at once, so popups cannot be extra engines in the
 main process. A job object ends the popup processes with the main one, and a
 popup that crashes is started again.
+
+The Console window is frameless, with its own title bar (drag, double-click to
+maximize, minimize/maximize/close). The native side removes the caption in
+`WM_NCCALCSIZE` and keeps the resize borders.
 
 The Console engine owns all the state (sidecar, voice, approvals) like
 Electron's main process; popups only render what it sends them
@@ -74,13 +89,19 @@ flutter build windows --release
 
 **Settings** in the Console edits the model, speech-to-text, approval and
 privacy settings and saves them to `settings.json`; saving restarts the sidecar
-with the new flags. It is refused while a task or voice session is running. API
-keys are never stored: the file only holds the *name* of the environment
-variable to read. Environment variables (`ICODE_DIVE_PROVIDER`,
-`ICODE_DIVE_MODEL`, `ICODE_DIVE_POLICY`, `ICODE_DIVE_PTT=off`,
-`ICODE_DIVE_STT_*`, …) still win over the file, and the fields they set are
-locked. `ICODE_DIVE_SIDECAR` and `ICODE_DIVE_BRIDGE` work as in the Electron
-shell. Local whisper is offered when its `manifest.json` points at an installed
+with the new flags. It is refused while a task or voice session is running.
+
+The **API key** is entered in the setup guide or in Settings → Model & Protocol.
+It is encrypted with Windows DPAPI (current user) into `secrets.json` and never
+written to `settings.json`, logs or the screen; the sidecar gets it in its own
+environment as `ICODE_DIVE_API_KEY` (`--api-key-env`). An old `apiKeyEnv` field
+is removed from `settings.json` on load.
+
+Environment variables no longer override the saved model settings. Only these
+launch switches remain: `ICODE_DIVE_SIDECAR`, `ICODE_DIVE_BRIDGE`,
+`ICODE_DIVE_STT_PROVIDER`, `ICODE_DIVE_PTT=off`, `ICODE_DIVE_WHISPER_BIN`/`_MODEL`,
+`ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1`, `ICODE_DIVE_SKIP_ONBOARDING=1` and
+`ICODE_DIVE_SMOKE=1` (both skip the setup guide). Local whisper is offered when its `manifest.json` points at an installed
 binary and model, or when `ICODE_DIVE_WHISPER_BIN`/`_MODEL` are set. Release
 builds only look next to the exe (`sidecar/` and `whisper/`); debug builds use
 `../sidecar/bin/` of this repo.
@@ -88,10 +109,17 @@ builds only look next to the exe (`sidecar/` and `whisper/`); debug builds use
 The Console sidebar lists the current task and the last 100 runs from the
 sidecar data directory, grouped by day and searchable (`/`). A task shows its
 readable steps, frames, plan and raw events, with **Copy log**, **Copy JSONL**
-and **Open folder**.
+and **Open folder**. **Replay dry-run** steps through a saved run (900 ms per
+step, pause/stop, click a step to jump) and rings each click target on its frame;
+nothing is clicked or typed.
+
+The setup guide's **dry run** uses the sidecar's `preview.start`: the guide
+hides, the foreground window is observed once, and the planned actions come back
+as `planned` steps ("Would click …") and as marks on the overlay. Nothing is
+executed or saved to history. It needs a sidecar from upstream UI-4.2 or later.
 
 Everything lives in `%APPDATA%\dev.opensky\icode_dive_desktop\`: `settings.json`,
-`data/` (runs and frames) and `logs/sidecar.log`. It is separate from the
+`secrets.json`, `data/` (runs and frames) and `logs/sidecar.log`. It is separate from the
 Electron shell's `%APPDATA%\icode-dive-desktop\`.
 
 ## Known differences from the Electron shell

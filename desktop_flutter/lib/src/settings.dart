@@ -27,7 +27,6 @@ class AppSettings {
     this.provider = 'mock',
     this.baseUrl = '',
     this.model = '',
-    this.apiKeyEnv = 'ICODE_DIVE_API_KEY',
     this.authScheme = 'x-api-key',
     this.anthropicVersion = '2023-06-01',
     this.maxTokens = 8192,
@@ -39,6 +38,7 @@ class AppSettings {
     this.autoSubmitVoice = true,
     this.pttEnabled = true,
     this.contentProtection = true,
+    this.onboardingComplete = false,
   });
 
   /// Like `normalizeSettings`: unknown or invalid values fall back to defaults.
@@ -62,14 +62,12 @@ class AppSettings {
 
     final rawTokens = input['maxTokens'];
     final tokens = rawTokens is num && rawTokens.isFinite ? rawTokens.truncate() : 0;
-    final apiKeyEnv = str('apiKeyEnv', d.apiKeyEnv);
     final anthropicVersion = str('anthropicVersion', d.anthropicVersion);
 
     return AppSettings(
       provider: oneOf('provider', modelProviders, d.provider),
       baseUrl: str('baseUrl', d.baseUrl),
       model: str('model', d.model),
-      apiKeyEnv: apiKeyEnv.isEmpty ? d.apiKeyEnv : apiKeyEnv,
       authScheme: oneOf('authScheme', authSchemes, d.authScheme),
       anthropicVersion: anthropicVersion.isEmpty ? d.anthropicVersion : anthropicVersion,
       maxTokens: tokens > 0 ? tokens : d.maxTokens,
@@ -81,13 +79,13 @@ class AppSettings {
       autoSubmitVoice: flag('autoSubmitVoice', d.autoSubmitVoice),
       pttEnabled: flag('pttEnabled', d.pttEnabled),
       contentProtection: flag('contentProtection', d.contentProtection),
+      onboardingComplete: flag('onboardingComplete', d.onboardingComplete),
     );
   }
 
   final String provider;
   final String baseUrl;
   final String model;
-  final String apiKeyEnv;
   final String authScheme;
   final String anthropicVersion;
   final int maxTokens;
@@ -102,12 +100,14 @@ class AppSettings {
   /// Keeps the app's windows out of screenshots and screen sharing.
   final bool contentProtection;
 
+  /// Set when the first-run setup guide was finished.
+  final bool onboardingComplete;
+
   Map<String, Object> toJson() => {
         'version': 1,
         'provider': provider,
         'baseUrl': baseUrl,
         'model': model,
-        'apiKeyEnv': apiKeyEnv,
         'authScheme': authScheme,
         'anthropicVersion': anthropicVersion,
         'maxTokens': maxTokens,
@@ -119,13 +119,13 @@ class AppSettings {
         'autoSubmitVoice': autoSubmitVoice,
         'pttEnabled': pttEnabled,
         'contentProtection': contentProtection,
+        'onboardingComplete': onboardingComplete,
       };
 
   AppSettings copyWith({
     String? provider,
     String? baseUrl,
     String? model,
-    String? apiKeyEnv,
     String? authScheme,
     String? anthropicVersion,
     int? maxTokens,
@@ -137,12 +137,12 @@ class AppSettings {
     bool? autoSubmitVoice,
     bool? pttEnabled,
     bool? contentProtection,
+    bool? onboardingComplete,
   }) =>
       AppSettings(
         provider: provider ?? this.provider,
         baseUrl: baseUrl ?? this.baseUrl,
         model: model ?? this.model,
-        apiKeyEnv: apiKeyEnv ?? this.apiKeyEnv,
         authScheme: authScheme ?? this.authScheme,
         anthropicVersion: anthropicVersion ?? this.anthropicVersion,
         maxTokens: maxTokens ?? this.maxTokens,
@@ -154,7 +154,15 @@ class AppSettings {
         autoSubmitVoice: autoSubmitVoice ?? this.autoSubmitVoice,
         pttEnabled: pttEnabled ?? this.pttEnabled,
         contentProtection: contentProtection ?? this.contentProtection,
+        onboardingComplete: onboardingComplete ?? this.onboardingComplete,
       );
+
+  @override
+  bool operator ==(Object other) =>
+      other is AppSettings && jsonEncode(toJson()) == jsonEncode(other.toJson());
+
+  @override
+  int get hashCode => jsonEncode(toJson()).hashCode;
 
   /// Same checks as `validateSettings`; returns an error message or null.
   String? validate() {
@@ -162,7 +170,6 @@ class AppSettings {
     if (!sttProviders.contains(sttProvider)) return 'unsupported STT provider: $sttProvider';
     if (!policyModes.contains(policy)) return 'unsupported policy: $policy';
     if (!authSchemes.contains(authScheme)) return 'unsupported auth scheme: $authScheme';
-    if (apiKeyEnv.trim().isEmpty) return 'apiKeyEnv must not be empty';
     if (anthropicVersion.trim().isEmpty) return 'anthropicVersion must not be empty';
     if (maxTokens <= 0) return 'maxTokens must be a positive integer';
     if (provider != 'mock' && (baseUrl.trim().isEmpty || model.trim().isEmpty)) {
@@ -186,33 +193,80 @@ class WhisperPaths {
 class SettingsSnapshot {
   const SettingsSnapshot({
     required this.settings,
-    required this.effective,
-    required this.envOverrides,
     required this.whisper,
+    required this.apiKeyConfigured,
   });
 
-  /// What settings.json holds.
+  /// What settings.json holds; the sidecar runs with exactly these values.
   final AppSettings settings;
-
-  /// What the sidecar runs with, after environment overrides.
-  final AppSettings effective;
-  final List<String> envOverrides;
   final WhisperPaths? whisper;
+
+  /// Whether an API key is stored in OS secure storage. The key itself never
+  /// leaves the main process's secret store.
+  final bool apiKeyConfigured;
+}
+
+/// A change to the stored API key that travels with a settings save: a
+/// non-empty [apiKey] replaces the stored key, [clear] removes it.
+class SecretUpdate {
+  const SecretUpdate.replace(String this.apiKey) : clear = false;
+  const SecretUpdate.remove()
+      : apiKey = null,
+        clear = true;
+
+  final String? apiKey;
+  final bool clear;
 }
 
 AppSettings loadSettingsFile(String path) {
   try {
-    return AppSettings.fromJson(jsonDecode(File(path).readAsStringSync()));
+    final raw = jsonDecode(File(path).readAsStringSync());
+    final settings = AppSettings.fromJson(raw);
+    // Older builds stored an apiKeyEnv field (and in the worst case a pasted
+    // API key). Drop it from disk on load so it never lingers there.
+    if (raw is Map && raw.containsKey('apiKeyEnv')) {
+      try {
+        _writeSettingsSync(path, settings);
+      } on Object {
+        // Best-effort scrub; the field is already ignored in memory.
+      }
+    }
+    return settings;
   } on Object {
     return const AppSettings();
   }
 }
 
+String _encodeSettings(AppSettings settings) =>
+    '${const JsonEncoder.withIndent('  ').convert(settings.toJson())}\n';
+
+void _writeSettingsSync(String path, AppSettings settings) {
+  Directory(p.dirname(path)).createSync(recursive: true);
+  final temp = File('$path.tmp')..writeAsStringSync(_encodeSettings(settings));
+  temp.renameSync(path);
+}
+
 Future<void> saveSettingsFile(String path, AppSettings settings) async {
   await Directory(p.dirname(path)).create(recursive: true);
   final temp = File('$path.tmp');
-  await temp.writeAsString('${const JsonEncoder.withIndent('  ').convert(settings.toJson())}\n');
+  await temp.writeAsString(_encodeSettings(settings));
   await temp.rename(path);
+}
+
+/// Like `validateRawSettings`: a max-tokens value the user typed that is not a
+/// positive integer is an error rather than silently replaced by the default.
+AppSettings validateRawSettings(Map<String, Object?> raw) {
+  final maxTokens = raw['maxTokens'];
+  if (maxTokens != null &&
+      !(maxTokens is int && maxTokens > 0 && maxTokens <= 9007199254740991)) {
+    throw SettingsException('maxTokens must be a positive integer');
+  }
+  final settings = AppSettings.fromJson(raw);
+  final error = settings.validate();
+  if (error != null) {
+    throw SettingsException(error);
+  }
+  return settings;
 }
 
 String? _env(Map<String, String> env, String name) {
@@ -220,82 +274,17 @@ String? _env(Map<String, String> env, String name) {
   return value == null || value.isEmpty ? null : value;
 }
 
-/// Applies `ICODE_DIVE_*` environment overrides, then resolves `auto` STT.
-(AppSettings, List<String>) resolveEffectiveSettings(
-  AppSettings settings,
-  Map<String, String> env,
-  WhisperPaths? whisper,
-) {
-  final overrides = <String>[];
-  String? use(String name) {
-    final value = _env(env, name);
-    if (value != null) {
-      overrides.add(name);
-    }
-    return value;
-  }
+/// The environment variable through which the main process hands the stored
+/// API key to the sidecar.
+const sidecarApiKeyEnv = 'ICODE_DIVE_API_KEY';
 
-  var effective = settings;
-  final provider = use('ICODE_DIVE_PROVIDER');
-  if (provider != null && modelProviders.contains(provider)) {
-    effective = effective.copyWith(provider: provider);
+/// Content protection can be switched off for a single launch with
+/// `ICODE_DIVE_DISABLE_CONTENT_PROTECTION=1`.
+bool settingsContentProtection(AppSettings settings, Map<String, String> env) {
+  if (env['ICODE_DIVE_DISABLE_CONTENT_PROTECTION'] == '1') {
+    return false;
   }
-  effective = effective.copyWith(
-    baseUrl: use('ICODE_DIVE_BASE_URL'),
-    model: use('ICODE_DIVE_MODEL'),
-    apiKeyEnv: use('ICODE_DIVE_API_KEY_ENV'),
-  );
-  final authScheme = use('ICODE_DIVE_AUTH_SCHEME')?.toLowerCase();
-  if (authScheme != null && authSchemes.contains(authScheme)) {
-    effective = effective.copyWith(authScheme: authScheme);
-  }
-  effective = effective.copyWith(anthropicVersion: use('ICODE_DIVE_ANTHROPIC_VERSION'));
-  final maxTokens = int.tryParse(_env(env, 'ICODE_DIVE_MAX_TOKENS') ?? '');
-  if (maxTokens != null && maxTokens > 0) {
-    effective = effective.copyWith(maxTokens: maxTokens);
-    overrides.add('ICODE_DIVE_MAX_TOKENS');
-  }
-  final sttProvider = use('ICODE_DIVE_STT_PROVIDER');
-  if (sttProvider != null && sttProviders.contains(sttProvider)) {
-    effective = effective.copyWith(sttProvider: sttProvider);
-  }
-  effective = effective.copyWith(
-    sttBaseUrl: use('ICODE_DIVE_STT_BASE_URL'),
-    sttModel: use('ICODE_DIVE_STT_MODEL'),
-    sttLanguage: use('ICODE_DIVE_STT_LANGUAGE'),
-  );
-  final policy = use('ICODE_DIVE_POLICY');
-  if (policy != null && policyModes.contains(policy)) {
-    effective = effective.copyWith(policy: policy);
-  }
-  final ptt = _env(env, 'ICODE_DIVE_PTT');
-  if (ptt != null) {
-    effective = effective.copyWith(pttEnabled: ptt.toLowerCase() != 'off');
-    overrides.add('ICODE_DIVE_PTT');
-  }
-  final disableCapture = _env(env, 'ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
-  if (disableCapture != null) {
-    effective = effective.copyWith(contentProtection: disableCapture != '1');
-    overrides.add('ICODE_DIVE_DISABLE_CONTENT_PROTECTION');
-  }
-  if (effective.sttProvider == 'auto') {
-    effective = effective.copyWith(sttProvider: whisper != null ? 'local-whisper' : 'mock');
-  }
-  return (effective, overrides);
-}
-
-SettingsSnapshot buildSettingsSnapshot(
-  AppSettings settings,
-  Map<String, String> env,
-  WhisperPaths? whisper,
-) {
-  final (effective, overrides) = resolveEffectiveSettings(settings, env, whisper);
-  return SettingsSnapshot(
-    settings: settings,
-    effective: effective,
-    envOverrides: overrides,
-    whisper: whisper,
-  );
+  return settings.contentProtection;
 }
 
 List<String> buildSidecarArgs({
@@ -305,30 +294,169 @@ List<String> buildSidecarArgs({
   required WhisperPaths? whisper,
   required bool isWindows,
 }) {
-  final (e, _) = resolveEffectiveSettings(settings, env, whisper);
+  final s = settings;
+  // Test/release-smoke launch switch only; user configuration lives in Settings.
+  final sttEnv = _env(env, 'ICODE_DIVE_STT_PROVIDER')?.toLowerCase();
+  var sttProvider = sttEnv != null && sttProviders.contains(sttEnv) ? sttEnv : s.sttProvider;
+  if (sttProvider == 'auto') {
+    sttProvider = whisper != null ? 'local-whisper' : 'mock';
+  }
+  final pttDisabled = _env(env, 'ICODE_DIVE_PTT')?.toLowerCase() == 'off';
   return [
-    '--provider', e.provider,
-    '--policy', e.policy,
+    '--provider', s.provider,
+    '--policy', s.policy,
     '--data-dir', dataDir,
     '--bridge', _env(env, 'ICODE_DIVE_BRIDGE') ?? 'auto',
-    '--api-key-env', e.apiKeyEnv,
-    '--auth-scheme', e.authScheme,
-    '--anthropic-version', e.anthropicVersion,
-    '--max-tokens', '${e.maxTokens}',
-    if (e.baseUrl.isNotEmpty) ...['--base-url', e.baseUrl],
-    if (e.model.isNotEmpty) ...['--model', e.model],
-    if (e.pttEnabled && isWindows) '--ptt',
-    '--stt-provider', e.sttProvider,
-    if (e.sttProvider == 'local-whisper' && whisper != null) ...[
+    // The key is injected into the sidecar's private environment from OS
+    // secure storage; there is no user-facing variable name any more.
+    '--api-key-env', sidecarApiKeyEnv,
+    '--auth-scheme', s.authScheme,
+    '--anthropic-version', s.anthropicVersion,
+    '--max-tokens', '${s.maxTokens}',
+    if (s.baseUrl.isNotEmpty) ...['--base-url', s.baseUrl],
+    if (s.model.isNotEmpty) ...['--model', s.model],
+    if (s.pttEnabled && !pttDisabled && isWindows) '--ptt',
+    '--stt-provider', sttProvider,
+    if (sttProvider == 'local-whisper' && whisper != null) ...[
       '--whisper-bin', whisper.binary,
       '--whisper-model', whisper.model,
     ],
-    if (e.sttProvider == 'openai-compatible') ...[
-      if (e.sttBaseUrl.isNotEmpty) ...['--stt-base-url', e.sttBaseUrl],
-      if (e.sttModel.isNotEmpty) ...['--stt-model', e.sttModel],
+    if (sttProvider == 'openai-compatible') ...[
+      if (s.sttBaseUrl.isNotEmpty) ...['--stt-base-url', s.sttBaseUrl],
+      if (s.sttModel.isNotEmpty) ...['--stt-model', s.sttModel],
     ],
-    if (e.sttLanguage.isNotEmpty) ...['--stt-language', e.sttLanguage],
+    if (s.sttLanguage.isNotEmpty) ...['--stt-language', s.sttLanguage],
   ];
+}
+
+/// The sidecar's environment: the app's own, with [sidecarApiKeyEnv] set to the
+/// stored key or removed when there is none.
+Map<String, String> buildSidecarEnvironment(Map<String, String> env, String? apiKey) {
+  final next = Map<String, String>.of(env)..remove(sidecarApiKeyEnv);
+  if (apiKey != null && apiKey.isNotEmpty) {
+    next[sidecarApiKeyEnv] = apiKey;
+  }
+  return next;
+}
+
+List<int>? _parseIPv4(String host) {
+  final parts = host.split('.');
+  if (parts.length != 4) return null;
+  final octets = <int>[];
+  for (final part in parts) {
+    if (!RegExp(r'^(0|[1-9]\d{0,2})$').hasMatch(part)) return null;
+    final value = int.parse(part);
+    if (value > 255) return null;
+    octets.add(value);
+  }
+  return octets;
+}
+
+bool _isPrivateIPv4(List<int> o) {
+  final [a, b, c, d] = o;
+  return (a == 0 && b == 0 && c == 0 && d == 0) ||
+      a == 10 ||
+      a == 127 ||
+      (a == 100 && b >= 64 && b <= 127) ||
+      (a == 169 && b == 254) ||
+      (a == 172 && b >= 16 && b <= 31) ||
+      (a == 192 && b == 168);
+}
+
+List<int>? _parseIPv6(String host) {
+  var value = host.trim().toLowerCase();
+  if (value.startsWith('[') && value.endsWith(']')) {
+    value = value.substring(1, value.length - 1);
+  }
+  final zone = value.indexOf('%');
+  if (zone >= 0) value = value.substring(0, zone);
+  if (!value.contains(':')) return null;
+  final lastColon = value.lastIndexOf(':');
+  final tail = value.substring(lastColon + 1);
+  if (tail.contains('.')) {
+    final octets = _parseIPv4(tail);
+    if (octets == null) return null;
+    final high = ((octets[0] << 8) | octets[1]).toRadixString(16);
+    final low = ((octets[2] << 8) | octets[3]).toRadixString(16);
+    value = '${value.substring(0, lastColon + 1)}$high:$low';
+  }
+  final firstDouble = value.indexOf('::');
+  if (firstDouble >= 0 && value.indexOf('::', firstDouble + 1) >= 0) return null;
+  List<String> groups;
+  if (firstDouble >= 0) {
+    final left = value.substring(0, firstDouble);
+    final right = value.substring(firstDouble + 2);
+    final leftGroups = left.isEmpty ? <String>[] : left.split(':');
+    final rightGroups = right.isEmpty ? <String>[] : right.split(':');
+    final missing = 8 - leftGroups.length - rightGroups.length;
+    if (missing < 1) return null;
+    groups = [...leftGroups, ...List.filled(missing, '0'), ...rightGroups];
+  } else {
+    groups = value.split(':');
+    if (groups.length != 8) return null;
+  }
+  final hextets = <int>[];
+  for (final group in groups) {
+    if (!RegExp(r'^[0-9a-f]{1,4}$').hasMatch(group)) return null;
+    hextets.add(int.parse(group, radix: 16));
+  }
+  return hextets;
+}
+
+bool _isPrivateIPv6(List<int> h) {
+  if (h.length != 8) return false;
+  if (h.take(7).every((part) => part == 0) && h[7] == 1) return true;
+  if ((h[0] & 0xfe00) == 0xfc00) return true;
+  if ((h[0] & 0xffc0) == 0xfe80) return true;
+  if (h.take(5).every((part) => part == 0) && h[5] == 0xffff) {
+    return _isPrivateIPv4([h[6] >> 8, h[6] & 0xff, h[7] >> 8, h[7] & 0xff]);
+  }
+  return false;
+}
+
+bool _isLocalHostname(String hostname) {
+  var host = hostname.trim().toLowerCase();
+  if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+  if (host.contains(':')) {
+    final hextets = _parseIPv6(host);
+    return hextets != null && _isPrivateIPv6(hextets);
+  }
+  final octets = _parseIPv4(host);
+  if (octets != null) return _isPrivateIPv4(octets);
+  return host == 'localhost' || host.endsWith('.localhost') || host.endsWith('.local');
+}
+
+/// Whether [baseUrl] points at this machine or a private network, where a model
+/// server may run without an API key.
+bool isLocalEndpoint(String baseUrl) {
+  final uri = Uri.tryParse(baseUrl.trim());
+  return uri != null && uri.hasScheme && _isLocalHostname(uri.host);
+}
+
+/// Generic protocol/base-URL/key checks run before saving and testing a model
+/// connection. No vendor presets or vendor-specific defaults are applied.
+String? modelConnectionError(String provider, String baseUrl, {required bool hasApiKey}) {
+  if (provider == 'mock') return null;
+  final raw = baseUrl.trim();
+  if (raw.isEmpty) return 'Base URL is required.';
+  final parsed = Uri.tryParse(raw);
+  if (parsed == null || !parsed.hasScheme) {
+    return 'Base URL must be a valid URL.';
+  }
+  if (parsed.scheme != 'http' && parsed.scheme != 'https') {
+    return 'Base URL must start with http:// or https://.';
+  }
+  if (parsed.host.isEmpty) {
+    return 'Base URL must be a valid URL.';
+  }
+  final path = parsed.path.replaceAll(RegExp(r'/+$'), '');
+  if (provider == 'openai-compatible' && RegExp(r'/anthropic/?$', caseSensitive: false).hasMatch(path)) {
+    return 'This Base URL ends with /anthropic. Switch Protocol to Anthropic-compatible, or use the OpenAI-compatible Base URL.';
+  }
+  if (!hasApiKey && !_isLocalHostname(parsed.host)) {
+    return 'Enter an API key to continue.';
+  }
+  return null;
 }
 
 /// Node-style platform key, e.g. `win32-x64`, used by the whisper manifest.

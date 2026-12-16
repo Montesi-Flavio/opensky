@@ -5,12 +5,19 @@
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <shellapi.h>
+#include <wincrypt.h>
+#include <windowsx.h>
 
 #include <algorithm>
 #include <cmath>
 
 #include "resource.h"
 #include "window_util.h"
+
+#include <commctrl.h>
+
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "crypt32.lib")
 
 namespace {
 
@@ -92,6 +99,58 @@ RECT GetRect(const EncodableMap& map) {
   return rect;
 }
 
+// Binds DPAPI ciphertext to this app as well as to the Windows user.
+constexpr char kSecretEntropy[] = "iCodeDive.providerApiKey.v1";
+
+// Encrypts (protect=true) or decrypts |input| with DPAPI for the current user.
+std::optional<std::vector<uint8_t>> Dpapi(const std::vector<uint8_t>& input, bool protect) {
+  DATA_BLOB in{static_cast<DWORD>(input.size()), const_cast<BYTE*>(input.data())};
+  DATA_BLOB entropy{static_cast<DWORD>(sizeof(kSecretEntropy) - 1),
+                    reinterpret_cast<BYTE*>(const_cast<char*>(kSecretEntropy))};
+  DATA_BLOB out{};
+  const BOOL ok =
+      protect ? CryptProtectData(&in, L"iCode Dive", &entropy, nullptr, nullptr,
+                                 CRYPTPROTECT_UI_FORBIDDEN, &out)
+              : CryptUnprotectData(&in, nullptr, &entropy, nullptr, nullptr,
+                                   CRYPTPROTECT_UI_FORBIDDEN, &out);
+  if (!ok) {
+    return std::nullopt;
+  }
+  std::vector<uint8_t> result(out.pbData, out.pbData + out.cbData);
+  SecureZeroMemory(out.pbData, out.cbData);
+  LocalFree(out.pbData);
+  return result;
+}
+
+// Sizing border of a resizable window at the window's DPI.
+int FrameThickness(HWND hwnd) {
+  const UINT dpi = GetDpiForWindow(hwnd);
+  return GetSystemMetricsForDpi(SM_CYFRAME, dpi) +
+         GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+}
+
+bool IsResizable(HWND hwnd) {
+  return (GetWindowLong(hwnd, GWL_STYLE) & WS_THICKFRAME) != 0;
+}
+
+// The Flutter view covers the whole client area, which now includes the band
+// where the top sizing border used to be. Let that band through to the main
+// window so it can report HTTOP.
+LRESULT CALLBACK ViewSubclassProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam,
+                                  UINT_PTR, DWORD_PTR) {
+  if (message == WM_NCHITTEST) {
+    HWND parent = GetParent(hwnd);
+    if (parent && IsResizable(parent) && !IsZoomed(parent)) {
+      RECT window;
+      GetWindowRect(parent, &window);
+      if (GET_Y_LPARAM(lparam) < window.top + FrameThickness(parent)) {
+        return HTTRANSPARENT;
+      }
+    }
+  }
+  return DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -132,6 +191,18 @@ DiveShell::DiveShell(flutter::FlutterViewController* controller, HWND main_windo
     SetInformationJobObject(popup_job_, JobObjectExtendedLimitInformation, &limits,
                             sizeof(limits));
   }
+
+  // Frameless: the caption is dropped in WM_NCCALCSIZE; the sizing borders,
+  // snap, shadow and rounded corners stay.
+  if (HWND view = controller->view()->GetNativeWindow()) {
+    SetWindowSubclass(view, ViewSubclassProc, 1, 0);
+  }
+}
+
+void DiveShell::Start() {
+  // Recompute the frame now that HandleMainMessage is reachable.
+  SetWindowPos(main_window_, nullptr, 0, 0, 0, 0,
+               SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 DiveShell::~DiveShell() {
@@ -316,7 +387,48 @@ void DiveShell::HandleCall(
         {EncodableValue("visible"), EncodableValue(IsWindowVisible(main_window_) != 0)},
         {EncodableValue("focused"), EncodableValue(GetForegroundWindow() == main_window_)},
         {EncodableValue("minimized"), EncodableValue(IsIconic(main_window_) != 0)},
+        {EncodableValue("maximized"), EncodableValue(IsZoomed(main_window_) != 0)},
     }));
+  } else if (method == "main.minimize") {
+    ShowWindow(main_window_, SW_MINIMIZE);
+    result->Success(EncodableValue(true));
+  } else if (method == "main.toggleMaximize") {
+    if (IsResizable(main_window_)) {
+      ShowWindow(main_window_, IsZoomed(main_window_) ? SW_RESTORE : SW_MAXIMIZE);
+    }
+    result->Success(EncodableValue(true));
+  } else if (method == "main.close") {
+    PostMessage(main_window_, WM_CLOSE, 0, 0);
+    result->Success(EncodableValue(true));
+  } else if (method == "main.startDrag") {
+    // Hands the pressed mouse button to the system's move loop, like a click
+    // on a native caption (snap and Aero Shake included).
+    ReleaseCapture();
+    SendMessage(main_window_, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    result->Success(EncodableValue(true));
+  } else if (method == "main.layout") {
+    ApplyLayout(args);
+    result->Success(EncodableValue(true));
+  } else if (method == "secret.protect" || method == "secret.unprotect") {
+    const EncodableValue* raw = Find(args, "data");
+    const auto* bytes = raw ? std::get_if<std::vector<uint8_t>>(raw) : nullptr;
+    if (!bytes) {
+      result->Error("invalid_args", "data must be bytes");
+      return;
+    }
+    std::optional<std::vector<uint8_t>> out = Dpapi(*bytes, method == "secret.protect");
+    if (!out) {
+      result->Error("dpapi_failed", "OS secure storage is not available");
+      return;
+    }
+    result->Success(EncodableValue(std::move(*out)));
+  } else if (method == "shell.openUrl") {
+    // The Dart side only passes https URLs on its allowlist.
+    const std::wstring url = Widen(GetString(args, "url"));
+    const bool ok = url.rfind(L"https://", 0) == 0 &&
+                    reinterpret_cast<INT_PTR>(ShellExecute(nullptr, L"open", url.c_str(),
+                                                           nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+    result->Success(EncodableValue(ok));
   } else if (method == "main.setCloseToTray") {
     close_to_tray_ = GetBool(args, "enabled", false);
     result->Success(EncodableValue(true));
@@ -384,6 +496,94 @@ void DiveShell::HandleCall(
   } else {
     result->NotImplemented();
   }
+}
+
+void DiveShell::ApplyLayout(const EncodableMap& args) {
+  const bool resizable = GetBool(args, "resizable", true);
+  LONG style = GetWindowLong(main_window_, GWL_STYLE);
+  if (resizable) {
+    style |= WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX;
+  } else {
+    style &= ~(WS_THICKFRAME | WS_MAXIMIZEBOX | WS_MINIMIZEBOX);
+  }
+  if (!resizable && IsZoomed(main_window_)) {
+    ShowWindow(main_window_, SW_RESTORE);
+  }
+  SetWindowLong(main_window_, GWL_STYLE, style);
+  min_width_ = GetInt(args, "minWidth", resizable ? 840 : 0);
+  min_height_ = GetInt(args, "minHeight", resizable ? 600 : 0);
+
+  const double scale = ScaleFor(main_window_);
+  const int width = static_cast<int>(GetNumber(args, "width", 1080) * scale);
+  const int height = static_cast<int>(GetNumber(args, "height", 800) * scale);
+  // Center on the monitor the window is on (the primary one at first).
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  GetMonitorInfo(MonitorFromWindow(main_window_, MONITOR_DEFAULTTOPRIMARY), &info);
+  const RECT& work = info.rcWork;
+  const int x = work.left + std::max(0, static_cast<int>((work.right - work.left - width) / 2));
+  const int y = work.top + std::max(0, static_cast<int>((work.bottom - work.top - height) / 2));
+  SetWindowPos(main_window_, nullptr, x, y, width, height,
+               SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+void DiveShell::EmitMaximized() {
+  const bool maximized = IsZoomed(main_window_) != 0;
+  if (maximized == last_maximized_) {
+    return;
+  }
+  last_maximized_ = maximized;
+  Emit(EncodableMap{{EncodableValue("type"), EncodableValue("mainMaximized")},
+                    {EncodableValue("maximized"), EncodableValue(maximized)}});
+}
+
+std::optional<LRESULT> DiveShell::HandleFrameMessage(HWND hwnd, UINT message, WPARAM wparam,
+                                                     LPARAM lparam) {
+  switch (message) {
+    case WM_NCCALCSIZE: {
+      if (!wparam) {
+        return std::nullopt;
+      }
+      auto* params = reinterpret_cast<NCCALCSIZE_PARAMS*>(lparam);
+      const LONG top = params->rgrc[0].top;
+      const LRESULT result = DefWindowProc(hwnd, message, wparam, lparam);
+      if (result != 0) {
+        return result;
+      }
+      // Keep the side and bottom borders; drop the caption. A maximized window
+      // hangs its frame off screen, so keep that much at the top too.
+      params->rgrc[0].top = top + (IsZoomed(hwnd) ? FrameThickness(hwnd) : 0);
+      return 0;
+    }
+    case WM_NCHITTEST: {
+      const LRESULT hit = DefWindowProc(hwnd, message, wparam, lparam);
+      if (hit != HTCLIENT || !IsResizable(hwnd) || IsZoomed(hwnd)) {
+        return hit;
+      }
+      RECT window;
+      GetWindowRect(hwnd, &window);
+      const int x = GET_X_LPARAM(lparam);
+      const int y = GET_Y_LPARAM(lparam);
+      const int border = FrameThickness(hwnd);
+      if (y < window.top + border) {
+        if (x < window.left + border * 2) return HTTOPLEFT;
+        if (x >= window.right - border * 2) return HTTOPRIGHT;
+        return HTTOP;
+      }
+      return hit;
+    }
+    case WM_GETMINMAXINFO: {
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const double scale = ScaleFor(hwnd);
+      info->ptMinTrackSize.x = static_cast<LONG>(min_width_ * scale);
+      info->ptMinTrackSize.y = static_cast<LONG>(min_height_ * scale);
+      return 0;
+    }
+    case WM_SIZE:
+      EmitMaximized();
+      return std::nullopt;
+  }
+  return std::nullopt;
 }
 
 void DiveShell::SetTray(const EncodableMap& args) {
@@ -466,6 +666,9 @@ std::optional<LRESULT> DiveShell::HandleMainMessage(HWND hwnd, UINT message,
   if (message == SecondInstanceMessage()) {
     Emit(EncodableMap{{EncodableValue("type"), EncodableValue("secondInstance")}});
     return 0;
+  }
+  if (std::optional<LRESULT> frame = HandleFrameMessage(hwnd, message, wparam, lparam)) {
+    return frame;
   }
   if (taskbar_created_message_ != 0 && message == taskbar_created_message_) {
     if (tray_added_) {

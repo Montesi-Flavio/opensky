@@ -125,7 +125,7 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('dive-restart-');
       final settingsPath = p.join(dir.path, 'settings.json');
       final controller = AppController(
-        sidecarFactory: (args) => SidecarClient(binaryPath: binary, args: args),
+        sidecarFactory: (args, _) => SidecarClient(binaryPath: binary, args: args),
         dataDir: p.join(dir.path, 'data'),
         settingsPath: settingsPath,
         environment: const {'ICODE_DIVE_BRIDGE': 'mock'},

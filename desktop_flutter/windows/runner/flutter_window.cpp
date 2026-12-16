@@ -26,6 +26,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   shell_ = std::make_unique<DiveShell>(flutter_controller_.get(), GetHandle());
+  shell_->Start();
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   // The window stays hidden: like the Electron shell, the app starts with the

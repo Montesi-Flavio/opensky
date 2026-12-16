@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
 
 import 'src/app_controller.dart';
 import 'src/console/console_page.dart';
+import 'src/console/title_bar.dart';
+import 'src/onboarding/onboarding_page.dart';
 import 'src/paths.dart';
 import 'src/popups/bar_app.dart';
 import 'src/popups/overlay_app.dart';
 import 'src/popups/pill_app.dart';
 import 'src/popups/popup_common.dart';
+import 'src/secrets.dart';
 import 'src/settings.dart';
 import 'src/shell/native_shell.dart';
 import 'src/shell/popup_channel.dart';
@@ -23,13 +27,15 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final paths = await resolveDivePaths();
   final controller = AppController(
-    sidecarFactory: (args) => SidecarClient(
+    sidecarFactory: (args, environment) => SidecarClient(
       binaryPath: paths.sidecarBinary,
       args: args,
       logPath: paths.logPath,
+      environment: environment,
     ),
     dataDir: paths.dataDir,
     settingsPath: paths.settingsPath,
+    secrets: SecretStore(paths.secretsPath, const MethodChannelCipher()),
     whisperResolver: () => resolveWhisperPaths(
       baseDir: paths.whisperDir,
       env: Platform.environment,
@@ -68,8 +74,23 @@ class DiveConsoleApp extends StatelessWidget {
   final AppController controller;
   final ShellController shell;
 
-  Future<void> _save(AppSettings next, void Function(String stage, [String? message]) onProgress) =>
-      shell.saveSettings(next, onProgress: onProgress);
+  Future<void> _save(
+    AppSettings next,
+    SecretUpdate? secret,
+    void Function(String stage, [String? message]) onProgress,
+  ) =>
+      shell.saveSettings(next, secret: secret, onProgress: onProgress);
+
+  Future<void> _openExternal(String url) async {
+    // Same allowlist as the Electron shell's OPEN_EXTERNAL handler.
+    final target = Uri.tryParse(url);
+    if (target == null || target.scheme != 'https' || !_externalHosts.contains(target.host.toLowerCase())) {
+      throw ArgumentError('url is not allowed');
+    }
+    await shell.shell.openUrl(target.toString());
+  }
+
+  static const _externalHosts = {'icodehq.vercel.app', 'github.com'};
 
   @override
   Widget build(BuildContext context) {
@@ -78,12 +99,44 @@ class DiveConsoleApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: buildDiveTheme(),
       home: Scaffold(
-        body: ConsolePage(
-          app: controller,
-          commands: shell.consoleCommands,
-          confirm: shell.confirm,
-          saveSettings: _save,
-          pttSupported: Platform.isWindows,
+        body: ValueListenableBuilder<OnboardingSession?>(
+          valueListenable: shell.onboarding,
+          builder: (context, session, _) => Stack(
+            fit: StackFit.expand,
+            children: [
+              // The Console stays mounted under the setup guide so it keeps its
+              // state and its command subscription.
+              Offstage(
+                offstage: session != null,
+                child: TickerMode(
+                  enabled: session == null,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TitleBar(controls: shell),
+                      Expanded(
+                        child: ConsolePage(
+                          app: controller,
+                          commands: shell.consoleCommands,
+                          confirm: shell.confirm,
+                          saveSettings: _save,
+                          openOnboarding: () => unawaited(shell.openOnboarding()),
+                          openExternal: _openExternal,
+                          pttSupported: Platform.isWindows,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (session != null)
+                OnboardingPage(
+                  key: ValueKey('onboarding-${session.id}'),
+                  host: shell,
+                  windowControls: shell,
+                ),
+            ],
+          ),
         ),
       ),
     );

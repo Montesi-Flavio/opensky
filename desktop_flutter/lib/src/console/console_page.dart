@@ -33,6 +33,8 @@ class ConsolePage extends StatefulWidget {
     required this.confirm,
     required this.saveSettings,
     this.openDataFolder,
+    this.openOnboarding,
+    this.openExternal,
     this.pttSupported = true,
   });
 
@@ -41,6 +43,8 @@ class ConsolePage extends StatefulWidget {
   final ConfirmAction confirm;
   final SaveSettings saveSettings;
   final Future<void> Function()? openDataFolder;
+  final VoidCallback? openOnboarding;
+  final Future<void> Function(String url)? openExternal;
   final bool pttSupported;
 
   @override
@@ -72,6 +76,7 @@ class ConsolePageState extends State<ConsolePage> {
   Timer? _ticker;
   Timer? _runsRefresh;
   StreamSubscription<ConsoleCommand>? _commands;
+  bool _wasAlive = false;
 
   AppController get _app => widget.app;
 
@@ -84,6 +89,7 @@ class ConsolePageState extends State<ConsolePage> {
     _search.addListener(() => setState(() {}));
     _commands = widget.commands.listen(_onCommand);
     _lastEntryId = _app.timeline.lastOrNull?.id ?? 0;
+    _wasAlive = _app.sidecarAlive;
     unawaited(_refreshRuns());
   }
 
@@ -100,13 +106,21 @@ class ConsolePageState extends State<ConsolePage> {
 
   void _onApp() {
     if (!mounted) return;
-    var runEnded = false;
+    // The engine restarts after every settings save, including saves made by
+    // the setup guide, so reload what Settings shows too.
+    final alive = _app.sidecarAlive;
+    final cameOnline = alive && !_wasAlive;
+    if (cameOnline) _settingsSnapshot = _app.settingsSnapshot;
+    _wasAlive = alive;
+    // Reload the run list after a run ends, and when the runtime comes online
+    // (the list may have been requested while it was still starting).
+    var reloadRuns = cameOnline;
     for (final entry in _app.timeline.reversed) {
       if (entry.id <= _lastEntryId) break;
-      if (entry.event.type == 'run_end') runEnded = true;
+      if (entry.event.type == 'run_end') reloadRuns = true;
     }
     _lastEntryId = _app.timeline.lastOrNull?.id ?? _lastEntryId;
-    if (runEnded) {
+    if (reloadRuns) {
       _runsRefresh?.cancel();
       _runsRefresh = Timer(const Duration(milliseconds: 200), () => unawaited(_refreshRuns()));
     }
@@ -436,6 +450,8 @@ class ConsolePageState extends State<ConsolePage> {
                     onSaved: _onSettingsSaved,
                     checkModel: app.checkModel,
                     openDataFolder: widget.openDataFolder ?? () => actions.openDataFolder(app.dataDir),
+                    openOnboarding: widget.openOnboarding,
+                    openExternal: widget.openExternal,
                   )
                 : Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
@@ -497,6 +513,7 @@ class ConsolePageState extends State<ConsolePage> {
         savedRunId: selection.runId,
         loading: _historyLoading || _historyDetail == null,
         emptyStepsText: 'No readable steps in this run.',
+        canReplay: true,
       );
     }
     if (selection is LiveSelection && hasLive) {

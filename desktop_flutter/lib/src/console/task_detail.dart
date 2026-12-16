@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -71,6 +73,51 @@ class TaskDetailHeader {
   return (frame: frames.isEmpty ? null : frames.last, fromPrevious: false);
 }
 
+/// Where a replayed click, scroll or drag landed, in the run's normalized
+/// 0–1000 coordinates.
+class ReplayTarget {
+  const ReplayTarget({required this.x, required this.y, required this.label, this.toX, this.toY});
+
+  final double x;
+  final double y;
+  final double? toX;
+  final double? toY;
+  final String label;
+}
+
+Map<String, dynamic>? _inputRecord(Object? input) {
+  if (input is String) {
+    try {
+      final decoded = jsonDecode(input);
+      return decoded is Map ? asJsonMap(decoded) : null;
+    } on FormatException {
+      return null;
+    }
+  }
+  return input is Map ? asJsonMap(input) : null;
+}
+
+ReplayTarget? replayTargetForStep(RunStep? step) {
+  if (step == null) return null;
+  final name = step.toolName.trim().toLowerCase();
+  if (name != 'click' && name != 'scroll' && name != 'drag') return null;
+  final input = _inputRecord(step.input);
+  if (input == null) return null;
+  double? number(Object? value) => value is num && value.isFinite ? value.toDouble() : null;
+  final label = describePlannedTool(name, step.input);
+  if (name == 'click' || name == 'scroll') {
+    final x = number(input['x']);
+    final y = number(input['y']);
+    return x == null || y == null ? null : ReplayTarget(x: x, y: y, label: label);
+  }
+  final fromX = number(input['from_x']);
+  final fromY = number(input['from_y']);
+  final toX = number(input['to_x']);
+  final toY = number(input['to_y']);
+  if (fromX == null || fromY == null || toX == null || toY == null) return null;
+  return ReplayTarget(x: fromX, y: fromY, toX: toX, toY: toY, label: label);
+}
+
 enum _CopyState { idle, copied, error }
 
 /// Give it a key per task so its selection resets when the task changes.
@@ -85,6 +132,7 @@ class TaskDetail extends StatefulWidget {
     this.loading = false,
     this.emptyStepsText = 'Submit a task to see readable steps.',
     this.autoScrollRaw = false,
+    this.canReplay = false,
   });
 
   final TaskDetailHeader header;
@@ -95,6 +143,10 @@ class TaskDetail extends StatefulWidget {
   final bool loading;
   final String emptyStepsText;
   final bool autoScrollRaw;
+
+  /// Offers a dry-run replay: the steps are walked through on their frames
+  /// and nothing is executed.
+  final bool canReplay;
 
   @override
   State<TaskDetail> createState() => _TaskDetailState();
@@ -112,9 +164,17 @@ class _TaskDetailState extends State<TaskDetail> {
   Timer? _jsonlTimer;
   String? _actionError;
   final _rawScroll = ScrollController();
+  bool _replayActive = false;
+  bool _replayPaused = false;
+  bool _replayDone = false;
+  int _replayIndex = 0;
+  Timer? _replayTimer;
+
+  static const replayStepDuration = Duration(milliseconds: 900);
 
   @override
   void dispose() {
+    _replayTimer?.cancel();
     _copyTimer?.cancel();
     _jsonlTimer?.cancel();
     _rawScroll.dispose();
@@ -139,6 +199,67 @@ class _TaskDetailState extends State<TaskDetail> {
         if (_rawScroll.hasClients) _rawScroll.jumpTo(_rawScroll.position.maxScrollExtent);
       });
     }
+  }
+
+  void _scheduleReplay() {
+    _replayTimer?.cancel();
+    _replayTimer = null;
+    if (!_replayActive || _replayPaused || _replayDone) return;
+    _replayTimer = Timer(replayStepDuration, () {
+      if (!mounted) return;
+      final steps = _progress().steps;
+      setState(() {
+        if (_replayIndex + 1 >= steps.length) {
+          _replayDone = true;
+        } else {
+          _replayIndex++;
+          _selectStep(steps[_replayIndex].id);
+        }
+      });
+      _scheduleReplay();
+    });
+  }
+
+  void _selectStep(String id) {
+    _followStep = false;
+    _pinnedFramePath = null;
+    _selectedStepId = id;
+  }
+
+  void _startReplay(RunProgress progress) {
+    if (progress.steps.isEmpty || !widget.canReplay) return;
+    setState(() {
+      _replayActive = true;
+      _replayPaused = false;
+      _replayDone = false;
+      _replayIndex = 0;
+      _selectStep(progress.steps.first.id);
+    });
+    _scheduleReplay();
+  }
+
+  void _stopReplay() {
+    _replayTimer?.cancel();
+    _replayTimer = null;
+    setState(() {
+      _replayActive = false;
+      _replayPaused = false;
+      _replayDone = false;
+      _replayIndex = 0;
+    });
+  }
+
+  void _toggleReplayPause() {
+    setState(() => _replayPaused = !_replayPaused);
+    _scheduleReplay();
+  }
+
+  /// A replay moves on from the step the user picks.
+  void _seekReplay(RunProgress progress, String stepId) {
+    final index = progress.steps.indexWhere((step) => step.id == stepId);
+    if (!_replayActive || index < 0) return;
+    _replayIndex = index;
+    _scheduleReplay();
   }
 
   Future<void> _copyLog(RunProgress progress) async {
@@ -233,6 +354,7 @@ class _TaskDetailState extends State<TaskDetail> {
         _header(progress),
         if (_actionError != null) ...[const SizedBox(height: 12), ErrorBanner(_actionError!)],
         if (widget.approvals != null) ...[const SizedBox(height: 12), widget.approvals!],
+        if (_replayActive) ...[const SizedBox(height: 12), _replayBanner(progress)],
         const SizedBox(height: 12),
         Expanded(
           child: LayoutBuilder(builder: (context, constraints) {
@@ -351,6 +473,14 @@ class _TaskDetailState extends State<TaskDetail> {
           ),
         ),
         const SizedBox(width: 16),
+        if (widget.canReplay && progress.steps.isNotEmpty && !_replayActive) ...[
+          SmallButton(
+            key: const ValueKey('replay-dry-run'),
+            label: 'Replay dry-run',
+            onPressed: () => _startReplay(progress),
+          ),
+          const SizedBox(width: 8),
+        ],
         SmallButton(
           label: switch (_copy) {
             _CopyState.copied => 'Copied',
@@ -383,11 +513,10 @@ class _TaskDetailState extends State<TaskDetail> {
           RunSteps(
             steps: progress.steps,
             selectedStepId: _selectedStepId,
-            onSelectStep: (id) => setState(() {
-              _followStep = false;
-              _pinnedFramePath = null;
-              _selectedStepId = id;
-            }),
+            onSelectStep: (id) {
+              setState(() => _selectStep(id));
+              _seekReplay(progress, id);
+            },
             expandedSteps: _expandedSteps,
             onToggleStep: (id) => setState(() {
               if (!_expandedSteps.remove(id)) _expandedSteps.add(id);
@@ -546,7 +675,18 @@ class _TaskDetailState extends State<TaskDetail> {
         children: [
           AspectRatio(
             aspectRatio: 16 / 10,
-            child: ColoredBox(color: DiveColors.frameBg, child: Center(child: image)),
+            child: ColoredBox(
+              color: DiveColors.frameBg,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Center(child: image),
+                  if (_replayActive && path != null && frame != null)
+                    if (replayTargetForStep(selectedStep) case final target?)
+                      _ReplayTargetLayer(target: target, frame: frame),
+                ],
+              ),
+            ),
           ),
           if (recent.isNotEmpty)
             Container(
@@ -569,13 +709,73 @@ class _TaskDetailState extends State<TaskDetail> {
                           _pinnedFramePath = item.path;
                           final step =
                               progress.steps.where((s) => s.frame?.path == item.path).firstOrNull;
-                          if (step != null) _selectedStepId = step.id;
+                          if (step != null) {
+                            _selectedStepId = step.id;
+                            _seekReplay(progress, step.id);
+                          }
                         }),
                       ),
                   ],
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _replayBanner(RunProgress progress) {
+    final count = progress.steps.length;
+    final done = _replayDone;
+    final copy = done
+        ? 'Replayed $count ${count == 1 ? 'step' : 'steps'}. Nothing was clicked or typed.'
+        : 'Step ${(_replayIndex + 1).clamp(1, count)} of $count · No actions are executed';
+    final accent = done ? DiveColors.accent : const Color(0xFFC4B5FD);
+    return Container(
+      key: const ValueKey('replay-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: done ? const Color(0x520D3434) : const Color(0x612E2052),
+        border: Border.all(color: done ? const Color(0x665EEAD4) : const Color(0x66A78BFA)),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              border: Border.all(color: accent.withAlpha(0x80)),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              'DRY-RUN REPLAY',
+              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: accent),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              copy,
+              style: TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: done ? const Color(0xFFA7F3D0) : const Color(0xFFE4DCFF),
+              ),
+            ),
+          ),
+          if (!done) ...[
+            SmallButton(
+              key: const ValueKey('replay-pause'),
+              label: _replayPaused ? 'Resume' : 'Pause',
+              onPressed: _toggleReplayPause,
+            ),
+            const SizedBox(width: 6),
+          ],
+          SmallButton(
+            key: const ValueKey('replay-stop'),
+            label: done ? 'Close' : 'Stop',
+            onPressed: _stopReplay,
+          ),
         ],
       ),
     );
@@ -611,6 +811,134 @@ class _TaskDetailState extends State<TaskDetail> {
                   ),
               ],
             ),
+    );
+  }
+}
+
+/// Rings on the frame where a replayed step acts, with its "Would …" label.
+class _ReplayTargetLayer extends StatelessWidget {
+  const _ReplayTargetLayer({required this.target, required this.frame});
+
+  final ReplayTarget target;
+  final StepFrame frame;
+
+  @override
+  Widget build(BuildContext context) {
+    final frameWidth = frame.width;
+    final frameHeight = frame.height;
+    if (frameWidth == null || frameHeight == null || frameWidth <= 0 || frameHeight <= 0) {
+      return const SizedBox.shrink();
+    }
+    return IgnorePointer(
+      child: LayoutBuilder(builder: (context, constraints) {
+        final boxWidth = constraints.maxWidth;
+        final boxHeight = constraints.maxHeight;
+        if (boxWidth <= 0 || boxHeight <= 0) return const SizedBox.shrink();
+        // Where BoxFit.contain put the image.
+        final scale = math.min(boxWidth / frameWidth, boxHeight / frameHeight);
+        final width = frameWidth * scale;
+        final height = frameHeight * scale;
+        final left = (boxWidth - width) / 2;
+        final top = (boxHeight - height) / 2;
+        final x = left + target.x / 1000 * width;
+        final y = top + target.y / 1000 * height;
+        final toX = target.toX;
+        final toY = target.toY;
+        return ClipRect(
+          child: Stack(
+            children: [
+              Positioned(left: x - 13, top: y - 13, child: const _ReplayRing(pulse: true)),
+              if (toX != null && toY != null)
+                Positioned(
+                  left: left + toX / 1000 * width - 13,
+                  top: top + toY / 1000 * height - 13,
+                  child: const _ReplayRing(pulse: false),
+                ),
+              Positioned(
+                left: math.max(8, math.min(x + 12, left + width - 120)),
+                top: math.max(8, y + 12),
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xEB120C26),
+                    border: Border.all(color: const Color(0x8CA78BFA)),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    target.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      height: 1.3,
+                      color: Color(0xFFE9E2FF),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+}
+
+class _ReplayRing extends StatefulWidget {
+  const _ReplayRing({required this.pulse});
+
+  final bool pulse;
+
+  @override
+  State<_ReplayRing> createState() => _ReplayRingState();
+}
+
+class _ReplayRingState extends State<_ReplayRing> with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 550),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.pulse) unawaited(_pulse.repeat(reverse: true));
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.pulse ? const Color(0xFFC4B5FD) : DiveColors.accent;
+    final ring = Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: color, width: 2),
+        boxShadow: [
+          BoxShadow(color: color.withAlpha(0x38), spreadRadius: 4),
+          BoxShadow(color: color.withAlpha(0x8C), blurRadius: 18),
+        ],
+      ),
+    );
+    if (!widget.pulse) return ring;
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(_pulse.value);
+        return Opacity(
+          opacity: 0.75 + 0.25 * t,
+          child: Transform.scale(scale: 0.9 + 0.18 * t, child: child),
+        );
+      },
+      child: ring,
     );
   }
 }

@@ -24,6 +24,7 @@ class SidecarClient {
     required this.binaryPath,
     required this.args,
     this.logPath,
+    this.environment,
   });
 
   /// Largest base64 PCM frame accepted from the voice pipeline.
@@ -33,10 +34,15 @@ class SidecarClient {
   final List<String> args;
   final String? logPath;
 
+  /// The sidecar's whole environment; null inherits the app's.
+  final Map<String, String>? environment;
+
   final _events = StreamController<RunEvent>.broadcast();
   final _status = StreamController<SidecarStatus>.broadcast();
   final _voice = StreamController<VoiceEvent>.broadcast();
   final _ptt = StreamController<PttEvent>.broadcast();
+  final _previewEvents = StreamController<PreviewEvent>.broadcast();
+  final _previewEnds = StreamController<PreviewEnd>.broadcast();
   final _pending = <int, Completer<Object?>>{};
 
   Process? _process;
@@ -51,6 +57,8 @@ class SidecarClient {
   Stream<SidecarStatus> get status => _status.stream;
   Stream<VoiceEvent> get voiceEvents => _voice.stream;
   Stream<PttEvent> get pttEvents => _ptt.stream;
+  Stream<PreviewEvent> get previewEvents => _previewEvents.stream;
+  Stream<PreviewEnd> get previewEnds => _previewEnds.stream;
   SidecarStatus get lastStatus => _lastStatus;
   bool get isRunning => _process != null && _stdinOpen;
 
@@ -63,7 +71,13 @@ class SidecarClient {
 
     final Process process;
     try {
-      process = await Process.start(binaryPath, args);
+      final env = environment;
+      process = await Process.start(
+        binaryPath,
+        args,
+        environment: env,
+        includeParentEnvironment: env == null,
+      );
     } on ProcessException catch (error) {
       final detail = error.message.trim();
       _emitStatus(SidecarStatus(
@@ -182,6 +196,14 @@ class SidecarClient {
 
   Future<void> stopTask() => request('stop', const <String, Object?>{});
 
+  /// Starts a dry-run preview: the model plans from one observation of the
+  /// foreground window and nothing is executed or saved to history.
+  Future<PreviewStartResult> startPreview(String text) async =>
+      PreviewStartResult.fromJson(asJsonMap(await request('preview.start', {'text': text})));
+
+  Future<void> cancelPreview(String previewId) =>
+      request('preview.cancel', {'previewId': previewId});
+
   /// The foreground window, in physical screen pixels.
   Future<WindowInfo?> activeWindow() async => WindowInfo.tryParse(await request('window.active'));
 
@@ -235,7 +257,14 @@ class SidecarClient {
 
   Future<void> dispose() async {
     await shutdown();
-    await Future.wait([_events.close(), _status.close(), _voice.close(), _ptt.close()]);
+    await Future.wait([
+      _events.close(),
+      _status.close(),
+      _voice.close(),
+      _ptt.close(),
+      _previewEvents.close(),
+      _previewEnds.close(),
+    ]);
   }
 
   @visibleForTesting
@@ -269,6 +298,12 @@ class SidecarClient {
           return;
         case 'ptt.event':
           _ptt.add(PttEvent(data));
+          return;
+        case 'preview.event':
+          _previewEvents.add(PreviewEvent.fromJson(data));
+          return;
+        case 'preview.end':
+          _previewEnds.add(PreviewEnd.fromJson(data));
           return;
       }
     }

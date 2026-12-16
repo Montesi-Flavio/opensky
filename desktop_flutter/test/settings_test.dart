@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:icode_dive_desktop/src/secrets.dart';
 import 'package:icode_dive_desktop/src/settings.dart';
 import 'package:path/path.dart' as p;
 
@@ -11,14 +13,13 @@ void main() {
       final settings = AppSettings.fromJson({
         'provider': 'nope',
         'baseUrl': '  https://x/v1  ',
-        'apiKeyEnv': '   ',
         'maxTokens': -5,
         'policy': 'auto',
         'pttEnabled': 'yes',
       });
       expect(settings.provider, 'mock');
       expect(settings.baseUrl, 'https://x/v1');
-      expect(settings.apiKeyEnv, 'ICODE_DIVE_API_KEY');
+      expect(settings.onboardingComplete, isFalse);
       expect(settings.maxTokens, 8192);
       expect(settings.policy, 'auto');
       expect(settings.pttEnabled, isTrue);
@@ -49,27 +50,65 @@ void main() {
     expect(const AppSettings(sttProvider: 'openai-compatible').validate(),
         'openai-compatible STT requires base URL and model');
     expect(const AppSettings(maxTokens: 0).validate(), 'maxTokens must be a positive integer');
-    expect(const AppSettings(apiKeyEnv: ' ').validate(), 'apiKeyEnv must not be empty');
   });
 
-  test('environment overrides win and are reported', () {
-    final (effective, overrides) = resolveEffectiveSettings(
-      const AppSettings(model: 'saved', policy: 'review'),
-      {
+  test('validateRawSettings rejects a typed max-tokens value it cannot use', () {
+    final base = const AppSettings().toJson();
+    expect(() => validateRawSettings({...base, 'maxTokens': 0}), throwsA(isA<SettingsException>()));
+    expect(() => validateRawSettings({...base, 'maxTokens': 1.5}), throwsA(isA<SettingsException>()));
+    expect(validateRawSettings({...base, 'maxTokens': 2048}).maxTokens, 2048);
+  });
+
+  test('model settings no longer come from the environment', () {
+    final args = buildSidecarArgs(
+      settings: const AppSettings(model: 'saved', policy: 'review'),
+      env: const {
         'ICODE_DIVE_MODEL': 'from-env',
         'ICODE_DIVE_POLICY': 'auto',
         'ICODE_DIVE_PTT': 'off',
-        'ICODE_DIVE_MAX_TOKENS': 'abc',
-        'ICODE_DIVE_BASE_URL': '   ',
+        'ICODE_DIVE_STT_PROVIDER': 'mock',
       },
-      null,
+      dataDir: 'D',
+      whisper: const WhisperPaths(binary: 'w', model: 'm'),
+      isWindows: true,
     );
-    expect(effective.model, 'from-env');
-    expect(effective.policy, 'auto');
-    expect(effective.pttEnabled, isFalse);
-    expect(effective.maxTokens, 8192);
-    expect(effective.sttProvider, 'mock', reason: 'auto falls back to mock without whisper');
-    expect(overrides, ['ICODE_DIVE_MODEL', 'ICODE_DIVE_POLICY', 'ICODE_DIVE_PTT']);
+    expect(args, containsAllInOrder(['--model', 'saved']));
+    expect(args, containsAllInOrder(['--policy', 'review']));
+    expect(args, isNot(contains('--ptt')), reason: 'ICODE_DIVE_PTT=off still disables it');
+    expect(args, containsAllInOrder(['--stt-provider', 'mock']));
+  });
+
+  test('the sidecar gets the stored key and never an inherited one', () {
+    final env = {'PATH': 'x', sidecarApiKeyEnv: 'inherited'};
+    expect(buildSidecarEnvironment(env, null), {'PATH': 'x'});
+    expect(buildSidecarEnvironment(env, 'stored')[sidecarApiKeyEnv], 'stored');
+  });
+
+  test('modelConnectionError and isLocalEndpoint', () {
+    expect(modelConnectionError('mock', '', hasApiKey: false), isNull);
+    expect(modelConnectionError('openai-compatible', ' ', hasApiKey: true), 'Base URL is required.');
+    expect(modelConnectionError('openai-compatible', 'ftp://x', hasApiKey: true),
+        'Base URL must start with http:// or https://.');
+    expect(modelConnectionError('openai-compatible', 'https://api.x.com/anthropic/', hasApiKey: true),
+        startsWith('This Base URL ends with /anthropic'));
+    expect(modelConnectionError('anthropic-compatible', 'https://api.x.com/anthropic', hasApiKey: true),
+        isNull);
+    expect(modelConnectionError('openai-compatible', 'https://api.x.com/v1', hasApiKey: false),
+        'Enter an API key to continue.');
+    for (final local in [
+      'http://localhost:11434/v1',
+      'http://127.0.0.1:8080',
+      'http://192.168.1.20/v1',
+      'http://10.0.0.5',
+      'http://[::1]:8080',
+      'http://[fd00::1]/v1',
+      'http://box.local/v1',
+    ]) {
+      expect(isLocalEndpoint(local), isTrue, reason: local);
+      expect(modelConnectionError('openai-compatible', local, hasApiKey: false), isNull, reason: local);
+    }
+    expect(isLocalEndpoint('http://8.8.8.8'), isFalse);
+    expect(isLocalEndpoint('http://172.32.0.1'), isFalse);
   });
 
   test('buildSidecarArgs', () {
@@ -120,6 +159,30 @@ void main() {
     expect(File('$path.tmp').existsSync(), isFalse);
   });
 
+  test('loading drops a legacy apiKeyEnv field from disk', () async {
+    final dir = await Directory.systemTemp.createTemp('dive-settings-');
+    addTearDown(() => dir.delete(recursive: true));
+    final path = p.join(dir.path, 'settings.json');
+    File(path).writeAsStringSync(jsonEncode({'model': 'm', 'apiKeyEnv': 'sk-pasted-by-mistake'}));
+    expect(loadSettingsFile(path).model, 'm');
+    expect(File(path).readAsStringSync(), isNot(contains('apiKeyEnv')));
+  });
+
+  test('SecretStore keeps only ciphertext on disk', () async {
+    final dir = await Directory.systemTemp.createTemp('dive-secrets-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = SecretStore(p.join(dir.path, 'secrets.json'), _XorCipher());
+    expect(store.hasApiKey(), isFalse);
+    expect(await store.getApiKey(), isNull);
+    await store.setApiKey('  sk-secret  ');
+    expect(store.hasApiKey(), isTrue);
+    expect(File(store.filePath).readAsStringSync(), isNot(contains('sk-secret')));
+    expect(await store.getApiKey(), 'sk-secret');
+    expect(() => store.setApiKey(' '), throwsA(isA<SecretStoreException>()));
+    await store.clearApiKey();
+    expect(store.hasApiKey(), isFalse);
+  });
+
   test('resolveWhisperPaths reads the manifest', () async {
     final dir = await Directory.systemTemp.createTemp('dive-whisper-');
     addTearDown(() => dir.delete(recursive: true));
@@ -162,4 +225,14 @@ void main() {
     expect(fromEnv?.binary, 'x');
     expect(currentPlatformKey(), matches(RegExp(r'^[a-z0-9]+-[a-z0-9]+$')));
   });
+}
+
+class _XorCipher implements SecretCipher {
+  Uint8List _xor(Uint8List data) => Uint8List.fromList([for (final b in data) b ^ 0x5a]);
+
+  @override
+  Future<Uint8List> protect(Uint8List data) async => _xor(data);
+
+  @override
+  Future<Uint8List> unprotect(Uint8List data) async => _xor(data);
 }

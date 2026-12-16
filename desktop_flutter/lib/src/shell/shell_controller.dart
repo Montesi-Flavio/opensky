@@ -1,8 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
+
 import '../app_controller.dart';
+import '../console/title_bar.dart';
 import '../models.dart';
+import '../onboarding/onboarding_host.dart';
 import '../run_model.dart';
 import '../settings.dart';
 import '../sidecar_client.dart';
@@ -30,12 +34,26 @@ class ConsoleTaskStarted extends ConsoleCommand {
   final String text;
 }
 
+/// The setup guide shown in the main window (Electron opens a separate
+/// window; here it takes over the frameless main window).
+class OnboardingSession {
+  const OnboardingSession({required this.id, required this.firstRun, required this.returnToConsole});
+
+  final int id;
+
+  /// Closing a first-run guide quits the app.
+  final bool firstRun;
+
+  /// Opened from Settings: closing or finishing goes back to the Console.
+  final bool returnToConsole;
+}
+
 /// Window management and the Dive Bar runtime: the parts of
 /// desktop/src/main/main.ts that are not sidecar wiring.
 ///
 /// Every screen coordinate here is in physical pixels. Bar and pill sizes are
 /// logical pixels scaled by their display.
-class ShellController with AppHooks {
+class ShellController with AppHooks implements OnboardingHost, WindowControls {
   ShellController({
     required this.app,
     required this.shell,
@@ -59,12 +77,18 @@ class ShellController with AppHooks {
   static const _modAlt = 0x0001;
   static const _vkSpace = 0x20;
   static const pttShortcut = 'Ctrl+Shift+Space';
+  static const consoleWidth = 1080.0;
+  static const consoleHeight = 800.0;
+  static const onboardingWidth = 520.0;
+  static const onboardingHeight = 600.0;
+  static const _previewWindowTitles = {'iCode Dive Setup', 'iCode Dive'};
   static const _runningStates = {
     SidecarState.planning,
     SidecarState.executing,
     SidecarState.reviewing,
   };
 
+  @override
   final AppController app;
   final DesktopShell shell;
   final Map<String, String> _env;
@@ -77,6 +101,29 @@ class ShellController with AppHooks {
 
   /// Commands for the Console (navigate, live task started).
   Stream<ConsoleCommand> get consoleCommands => _console.stream;
+
+  final _onboardingSignals = StreamController<OnboardingSignal>.broadcast();
+
+  @override
+  Stream<OnboardingSignal> get onboardingSignals => _onboardingSignals.stream;
+
+  /// The open setup guide, if any.
+  final onboarding = ValueNotifier<OnboardingSession?>(null);
+  int _onboardingCounter = 0;
+  bool get onboardingActive => onboarding.value != null;
+
+  final _maximized = ValueNotifier<bool>(false);
+
+  @override
+  ValueListenable<bool> get maximized => _maximized;
+
+  // Dry-run preview (UI-4.2).
+  bool _previewFromOnboarding = false;
+  WindowInfo? _previewWindowInfo;
+  String? _previewOverlayMarkId;
+  String? _activePreviewId;
+  int _previewEpoch = 0;
+  bool _desktopUiStarted = false;
 
   // Runtime state (RuntimeState in main.ts).
   SidecarState taskState = SidecarState.idle;
@@ -118,9 +165,12 @@ class ShellController with AppHooks {
 
   bool get isTaskActive => _runningStates.contains(taskState);
 
-  bool get contentProtectionEnabled {
-    if (_env['ICODE_DIVE_DISABLE_CONTENT_PROTECTION'] == '1') return false;
-    return app.settings.contentProtection;
+  bool get contentProtectionEnabled => settingsContentProtection(app.settings, _env);
+
+  /// First run, unless a launch switch skips it.
+  bool get shouldShowOnboarding {
+    if (_env['ICODE_DIVE_SMOKE'] == '1' || _env['ICODE_DIVE_SKIP_ONBOARDING'] == '1') return false;
+    return !app.settings.onboardingComplete;
   }
 
   int get confirmCountdownMs {
@@ -144,12 +194,233 @@ class ShellController with AppHooks {
     sidecarMessage = app.sidecarMessage;
     await shell.setCloseToTray(true);
     await shell.setContentProtection(contentProtectionEnabled);
-    updateTrayMenu();
     await createBarWindow();
+    if (shouldShowOnboarding) {
+      await openOnboarding(firstRun: true);
+    } else {
+      await _layoutConsole();
+      await startDesktopUi();
+    }
+  }
+
+  /// Tray, Dive Bar, active-window tracking and the global shortcut; held back
+  /// until the first-run guide is finished.
+  Future<void> startDesktopUi() async {
+    updateTrayMenu();
     showBarFocus();
     startActiveWindowPolling();
+    if (_desktopUiStarted) return;
+    _desktopUiStarted = true;
     await shell.registerHotkey(showBarHotkeyId, modifiers: _modControl | _modAlt, key: _vkSpace);
   }
+
+  Future<void> _layoutConsole() => shell.layoutMain(
+        width: consoleWidth,
+        height: consoleHeight,
+        minWidth: 840,
+        minHeight: 600,
+      );
+
+  // ---------------------------------------------------------------------------
+  // Setup guide (UI-4.1)
+
+  /// Shows the setup guide in the main window.
+  Future<void> openOnboarding({bool firstRun = false}) async {
+    if (onboardingActive) {
+      await shell.showMain();
+      return;
+    }
+    final returnToConsole = !firstRun && consoleVisible;
+    onboarding.value = OnboardingSession(
+      id: ++_onboardingCounter,
+      firstRun: firstRun,
+      returnToConsole: returnToConsole,
+    );
+    pill.hide();
+    overlays.suppress();
+    hideBarWindow();
+    await shell.layoutMain(width: onboardingWidth, height: onboardingHeight, resizable: false);
+    consoleVisible = true;
+    await shell.showMain();
+  }
+
+  Future<void> _leaveOnboarding() async {
+    _cancelPreviewFromClosedOnboarding();
+    if (app.voiceState != VoiceState.idle) unawaited(app.cancelVoice());
+    onboarding.value = null;
+    await _layoutConsole();
+  }
+
+  @override
+  void finishOnboarding() {
+    final session = onboarding.value;
+    if (session == null) return;
+    unawaited(() async {
+      await _leaveOnboarding();
+      if (session.returnToConsole) {
+        updateTrayMenu();
+        await shell.showMain();
+      } else {
+        consoleVisible = false;
+        await shell.hideMain();
+        await startDesktopUi();
+      }
+    }());
+  }
+
+  @override
+  void closeOnboarding() {
+    final session = onboarding.value;
+    if (session == null) return;
+    if (session.firstRun) {
+      _cancelPreviewFromClosedOnboarding();
+      if (app.voiceState != VoiceState.idle) unawaited(app.cancelVoice());
+      unawaited(shutdownAndQuit());
+      return;
+    }
+    unawaited(() async {
+      await _leaveOnboarding();
+      if (session.returnToConsole) {
+        await shell.showMain();
+      } else {
+        consoleVisible = false;
+        await shell.hideMain();
+        showBarFocus();
+      }
+    }());
+  }
+
+  // ---------------------------------------------------------------------------
+  // Dry-run preview (UI-4.2)
+
+  void _clearPreviewOverlay() {
+    final id = _previewOverlayMarkId;
+    if (id != null) {
+      overlays.clearMark(id);
+      _previewOverlayMarkId = null;
+    }
+  }
+
+  @override
+  Future<PreviewStartResult> startDryRunPreview(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) throw SidecarException('text is required');
+    if (_previewFromOnboarding || _activePreviewId != null) {
+      throw SidecarException('A dry run is already running');
+    }
+    app.requireClient();
+    final fromOnboarding = onboardingActive;
+    final epoch = _previewEpoch;
+    if (fromOnboarding) {
+      _previewFromOnboarding = true;
+      consoleVisible = false;
+      await shell.hideMain();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // The window the user left in front once the setup window is gone.
+      final deadline = DateTime.now().add(const Duration(milliseconds: 1500));
+      WindowInfo? candidate;
+      while (DateTime.now().isBefore(deadline)) {
+        final window = await _queryActiveWindow();
+        if (window != null && !_previewWindowTitles.contains(window.title)) {
+          candidate = window;
+          break;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      _previewWindowInfo = candidate;
+      _clearPreviewOverlay();
+    }
+    try {
+      final result = await app.startPreview(trimmed);
+      if (epoch == _previewEpoch) _activePreviewId = result.previewId;
+      return result;
+    } on Object {
+      if (fromOnboarding && _previewFromOnboarding) {
+        _previewFromOnboarding = false;
+        _previewWindowInfo = null;
+        _activePreviewId = null;
+        _revealOnboarding();
+      }
+      rethrow;
+    }
+  }
+
+  void _revealOnboarding() {
+    if (!onboardingActive) return;
+    consoleVisible = true;
+    unawaited(shell.showMain());
+  }
+
+  void _showPreviewOverlay(RunEvent event) {
+    final window = _previewWindowInfo;
+    if (window == null || !window.hasRect) return;
+    final name = (event.name ?? '').trim().toLowerCase();
+    if (name != 'click' && name != 'scroll' && name != 'drag') return;
+    final target = _targetIn(window, event);
+    if (target == null) return;
+    final toolCallId = (event.toolCallId ?? '').trim();
+    final markId = 'preview:${toolCallId.isNotEmpty ? toolCallId : ++_overlayMarkCounter}';
+    _clearPreviewOverlay();
+    overlays.showMark(OverlayMarkSpec(
+      id: markId,
+      kind: OverlayMarkKind.values.byName(name),
+      screenX: target.start.x,
+      screenY: target.start.y,
+      toScreenX: target.end?.x,
+      toScreenY: target.end?.y,
+      label: describePlannedTool(name, event.input),
+      tone: OverlayTone.review,
+      ttl: const Duration(milliseconds: 15000),
+    ));
+    _previewOverlayMarkId = markId;
+  }
+
+  void _handlePreviewEnd(PreviewEnd end) {
+    _previewEpoch++;
+    _clearPreviewOverlay();
+    _previewWindowInfo = null;
+    _activePreviewId = null;
+    _previewFromOnboarding = false;
+    _onboardingSignals.add(OnboardingPreviewEnd(end));
+    if (onboardingActive && !consoleVisible) _revealOnboarding();
+  }
+
+  void _cancelPreviewFromClosedOnboarding() {
+    final previewId = _activePreviewId;
+    final wasOnboarding = _previewFromOnboarding;
+    _previewEpoch++;
+    _clearPreviewOverlay();
+    _previewWindowInfo = null;
+    _activePreviewId = null;
+    _previewFromOnboarding = false;
+    if (wasOnboarding && previewId != null) {
+      unawaited(app.cancelPreview(previewId).catchError((Object _) {}));
+    }
+  }
+
+  @override
+  void onPreviewEvent(PreviewEvent event) {
+    _onboardingSignals.add(OnboardingPreviewEvent(event));
+    if (event.event.type == 'tool_call' && event.event.planned) _showPreviewOverlay(event.event);
+  }
+
+  @override
+  void onPreviewEnd(PreviewEnd end) => _handlePreviewEnd(end);
+
+  // ---------------------------------------------------------------------------
+  // WindowControls (the Console's title bar)
+
+  @override
+  void minimize() => unawaited(shell.minimizeMain());
+
+  @override
+  void toggleMaximize() => unawaited(shell.toggleMaximizeMain());
+
+  @override
+  void close() => unawaited(shell.closeMain());
+
+  @override
+  void startDrag() => unawaited(shell.startDragMain());
 
   Future<void> shutdownAndQuit() async {
     if (quitting) return;
@@ -164,6 +435,7 @@ class ShellController with AppHooks {
     overlays.dispose();
     _confirmRequests.clear();
     pill.dispose();
+    _cancelPreviewFromClosedOnboarding();
     if (barCreated) {
       await shell.destroyPopup(barId);
       barCreated = false;
@@ -431,8 +703,12 @@ class ShellController with AppHooks {
   /// The click/scroll point or both drag ends of a tool call.
   ({ScreenPoint start, ScreenPoint? end})? targetOf(RunEvent event) {
     final window = activeWindowInfo;
+    return window == null ? null : _targetIn(window, event);
+  }
+
+  ({ScreenPoint start, ScreenPoint? end})? _targetIn(WindowInfo window, RunEvent event) {
     final input = _inputOf(event);
-    if (window == null || !window.hasRect || input == null) return null;
+    if (!window.hasRect || input == null) return null;
     final name = (event.name ?? '').trim().toLowerCase();
     if (name == 'click' || name == 'scroll') {
       final x = _num(input['x']);
@@ -632,6 +908,11 @@ class ShellController with AppHooks {
   void _onMainVisibility(bool visible) {
     consoleVisible = visible;
     if (quitting) return;
+    if (onboardingActive) {
+      // Hidden for a dry run: let the overlay mark the target, keep the bar away.
+      if (!visible) overlays.resume();
+      return;
+    }
     if (visible) {
       hideBarWindow();
     } else {
@@ -641,6 +922,10 @@ class ShellController with AppHooks {
   }
 
   void _onMainClose() {
+    if (onboardingActive) {
+      closeOnboarding();
+      return;
+    }
     consoleVisible = false;
     showBarInactive();
     if (!_trayHintShown) {
@@ -671,6 +956,10 @@ class ShellController with AppHooks {
   }
 
   void _onTray(Map<Object?, Object?> event) {
+    if (onboardingActive && event['item'] != 'quit') {
+      _revealOnboarding();
+      return;
+    }
     switch (event['action']) {
       case 'click':
         if (consoleVisible) {
@@ -762,14 +1051,16 @@ class ShellController with AppHooks {
   }
 
   /// Saves settings, restarts the sidecar and applies capture protection.
+  @override
   Future<void> saveSettings(
     AppSettings next, {
+    SecretUpdate? secret,
     void Function(String stage, [String? message])? onProgress,
   }) async {
     if (isTaskActive || app.voiceState != VoiceState.idle) {
       throw SettingsException('Cannot change settings while a task or voice session is active');
     }
-    await app.saveSettings(next, onProgress: onProgress);
+    await app.saveSettings(next, secret: secret, onProgress: onProgress);
     await shell.setContentProtection(contentProtectionEnabled);
   }
 
@@ -812,6 +1103,15 @@ class ShellController with AppHooks {
       clearOverlayMarks(immediate: true);
       pill.hide();
       _confirmRequests.clear();
+      if (_previewFromOnboarding || _activePreviewId != null) {
+        _handlePreviewEnd(PreviewEnd(
+          previewId: _activePreviewId ?? '',
+          error: (status.message ?? '').isNotEmpty
+              ? status.message
+              : 'Runtime went offline during the dry run.',
+          finishReason: 'error',
+        ));
+      }
     }
     updateTrayMenu();
     sendBarState();
@@ -943,7 +1243,7 @@ class ShellController with AppHooks {
         sendBarState();
       case 'voice_transcript':
         final text = (event.text ?? '').trim();
-        if (text.isNotEmpty) {
+        if (text.isNotEmpty && !onboardingActive) {
           transcript = text;
           sendBarState();
         }
@@ -952,6 +1252,10 @@ class ShellController with AppHooks {
 
   @override
   bool onPttEvent(PttEvent event) {
+    if (onboardingActive) {
+      _onboardingSignals.add(OnboardingPtt(event.action));
+      return true;
+    }
     if (consoleVisible) return true;
     switch (event.action) {
       case 'pressed':
@@ -982,13 +1286,32 @@ class ShellController with AppHooks {
   }
 
   @override
-  bool onTranscript(String text) {
+  bool onTranscript(String text, [VoiceEvent? event]) {
+    if (onboardingActive) {
+      int? ms(String key) {
+        final value = event?.data[key];
+        return value is num ? value.round() : null;
+      }
+
+      _onboardingSignals.add(OnboardingTranscript(
+        text,
+        durationMs: ms('durationMs'),
+        processingMs: ms('processingMs'),
+      ));
+      return true;
+    }
     _sendToBar('transcript', {'text': text});
     return true;
   }
 
   @override
-  void onVoiceError(String message) => _sendToBar('error', {'message': message});
+  void onVoiceError(String message) {
+    if (onboardingActive) {
+      _onboardingSignals.add(OnboardingVoiceError(message));
+      return;
+    }
+    _sendToBar('error', {'message': message});
+  }
 
   // ---------------------------------------------------------------------------
   // Native events
@@ -1025,13 +1348,18 @@ class ShellController with AppHooks {
         _onMainVisibility(event['visible'] == true);
       case 'mainClose':
         _onMainClose();
+      case 'mainMaximized':
+        _maximized.value = event['maximized'] == true;
       case 'secondInstance':
-        if (consoleVisible) {
+        if (onboardingActive) {
+          _revealOnboarding();
+        } else if (consoleVisible) {
           unawaited(shell.showMain());
         } else {
           showBarFocus();
         }
       case 'hotkey':
+        if (onboardingActive) return;
         if (event['id'] == showBarHotkeyId && !consoleVisible) showBarFocus();
       case 'tray':
         _onTray(event);

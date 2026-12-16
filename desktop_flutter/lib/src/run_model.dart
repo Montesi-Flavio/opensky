@@ -6,7 +6,8 @@ import 'models.dart';
 // Port of desktop/src/shared/runModel.ts: turns raw run events into readable
 // steps ("Clicked", "Typed "hello"", ...).
 
-enum StepStatus { active, waiting, done, failed, denied, stopped }
+/// `planned` marks a tool call of a dry-run preview that was not executed.
+enum StepStatus { active, waiting, planned, done, failed, denied, stopped }
 
 class StepFrame {
   const StepFrame({required this.path, this.frameId, this.width, this.height});
@@ -45,6 +46,8 @@ class RunStep {
     required this.status,
     this.input,
     this.startedAt,
+    this.dryRun = false,
+    this.planned = false,
   });
 
   final String id;
@@ -61,6 +64,8 @@ class RunStep {
   int? waitedMs;
   StepApproval? approval;
   StepFrame? frame;
+  final bool dryRun;
+  final bool planned;
   final List<RunEvent> rawEvents = [];
 
   bool get isRunning => status == StepStatus.active || status == StepStatus.waiting;
@@ -88,6 +93,8 @@ class RunProgress {
     this.summary,
     this.error,
     this.currentStep,
+    this.dryRun = false,
+    this.plannedCount,
   });
 
   final String? prompt;
@@ -104,6 +111,10 @@ class RunProgress {
   final String? summary;
   final String? error;
   final RunStep? currentStep;
+
+  /// Set for a dry-run preview; [plannedCount] is then its planned actions.
+  final bool dryRun;
+  final int? plannedCount;
 }
 
 class RunEventRecord {
@@ -334,21 +345,33 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
   String? error;
   var runEnded = false;
   String? openStepId;
+  var dryRun = false;
+  var plannedCount = 0;
 
-  RunStep addStep(String id, String name, Object? input, int? time) {
+  RunStep addStep(
+    String id,
+    String name,
+    Object? input,
+    int? time, {
+    bool planned = false,
+    bool dryRunStep = false,
+  }) {
+    final plannedTitle = planned ? describePlannedTool(name, input) : '';
     final step = RunStep(
       id: id,
       index: steps.length + 1,
       toolName: name,
-      title: describeToolCall(name, input, active: false),
-      activeTitle: describeToolCall(name, input, active: true),
-      status: StepStatus.active,
+      title: planned ? plannedTitle : describeToolCall(name, input, active: false),
+      activeTitle: planned ? plannedTitle : describeToolCall(name, input, active: true),
+      status: planned ? StepStatus.planned : StepStatus.active,
       input: input,
       startedAt: time,
+      dryRun: dryRunStep || planned,
+      planned: planned,
     );
     steps.add(step);
     stepsById[id] = step;
-    openStepId = id;
+    openStepId = planned ? null : id;
     return step;
   }
 
@@ -376,11 +399,16 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
 
     switch (event.type) {
       case 'tool_call':
+        final planned = event.planned;
+        if (event.dryRun || planned) dryRun = true;
+        if (planned) plannedCount++;
         final step = addStep(
           _trimmedOr(event.toolCallId, 'step-$index'),
           _trimmedOr(event.name, 'tool'),
           event.input,
           time,
+          planned: planned,
+          dryRunStep: event.dryRun,
         );
         step.rawEvents.add(event);
         status = 'running';
@@ -442,7 +470,9 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
           step.durationMs = math.max(0, time - started);
         }
         final errorText = (event.error ?? '').toLowerCase();
-        if (event.ok == false) {
+        if (step.planned || event.planned) {
+          step.status = StepStatus.planned;
+        } else if (event.ok == false) {
           step.status = step.approval?.state == 'denied' ||
                   errorText.contains('approval denied') ||
                   errorText.contains('policy denied')
@@ -467,16 +497,9 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
           ));
         }
       case 'guard':
-        final reason = event.reason;
-        final text = event.text;
-        notices.add(RunNotice(
-          'guard',
-          reason != null && reason.isNotEmpty
-              ? reason
-              : text != null && text.isNotEmpty
-                  ? text
-                  : 'Guard triggered',
-        ));
+        final reason = (event.reason ?? '').isEmpty ? 'guard' : event.reason!;
+        final detail = event.text?.trim() ?? '';
+        notices.add(RunNotice('guard', detail.isNotEmpty ? '$reason · $detail' : reason));
       case 'context_compacted':
         notices.add(RunNotice(
           'context_compacted',
@@ -488,6 +511,9 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
         finishReason = reason.isEmpty ? null : reason;
         summary = event.summary;
         error = event.error;
+        if (event.dryRun) dryRun = true;
+        final count = event.plannedCount;
+        if (count != null) plannedCount = count;
         status = switch (reason) {
           'done' => 'done',
           'stopped' => 'stopped',
@@ -537,7 +563,15 @@ RunProgress buildRunProgress(List<RunEventRecord> records, {String? prompt}) {
     summary: summary,
     error: error,
     currentStep: currentStep,
+    dryRun: dryRun,
+    plannedCount: dryRun ? plannedCount : null,
   );
+}
+
+/// "Would click (500, 300)" for a tool call a dry run planned.
+String describePlannedTool(String name, Object? input) {
+  final action = describeApprovalAction(name, input);
+  return action.isEmpty ? 'Would $name' : 'Would ${action[0].toLowerCase()}${action.substring(1)}';
 }
 
 String formatStepDuration(int? ms) {

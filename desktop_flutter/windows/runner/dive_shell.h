@@ -26,6 +26,9 @@ class DiveShell {
   DiveShell(flutter::FlutterViewController* controller, HWND main_window);
   ~DiveShell();
 
+  // Call once the main window routes its messages to HandleMainMessage.
+  void Start();
+
   // Handles messages of the main window. Returns a value when consumed.
   std::optional<LRESULT> HandleMainMessage(HWND hwnd, UINT message,
                                            WPARAM wparam, LPARAM lparam);
@@ -47,6 +50,11 @@ class DiveShell {
   void RemoveTray();
   void ShowTrayMenu();
   void ApplyContentProtection();
+  // Frameless main window (custom title bar drawn by the Dart side).
+  std::optional<LRESULT> HandleFrameMessage(HWND hwnd, UINT message, WPARAM wparam,
+                                            LPARAM lparam);
+  void ApplyLayout(const flutter::EncodableMap& args);
+  void EmitMaximized();
 
   HWND main_window_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
@@ -57,6 +65,10 @@ class DiveShell {
   bool close_to_tray_ = false;
   bool content_protection_ = true;
   bool tray_added_ = false;
+  // Smallest size the user can resize the main window to, in logical pixels.
+  int min_width_ = 840;
+  int min_height_ = 600;
+  bool last_maximized_ = false;
   NOTIFYICONDATA tray_{};
   struct TrayItem {
     std::string id;

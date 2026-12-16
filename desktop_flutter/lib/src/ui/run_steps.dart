@@ -53,6 +53,7 @@ class RunSteps extends StatelessWidget {
 String _glyph(StepStatus status) => switch (status) {
       StepStatus.active => '●',
       StepStatus.waiting => '◷',
+      StepStatus.planned => '◇',
       StepStatus.done => '✓',
       StepStatus.failed => '✕',
       StepStatus.denied => '⊘',
@@ -62,10 +63,13 @@ String _glyph(StepStatus status) => switch (status) {
 Color _glyphColor(StepStatus status) => switch (status) {
       StepStatus.active => DiveColors.accent,
       StepStatus.waiting || StepStatus.denied => DiveColors.amber,
+      StepStatus.planned => _plannedColor,
       StepStatus.done => DiveColors.green,
       StepStatus.failed => DiveColors.red,
       StepStatus.stopped => DiveColors.muted,
     };
+
+const _plannedColor = Color(0xFFC4B5FD);
 
 Color _borderColor(StepStatus status, bool selected) {
   if (selected) return DiveColors.accentStrong;
@@ -74,6 +78,7 @@ Color _borderColor(StepStatus status, bool selected) {
     StepStatus.waiting => const Color(0x73FBBF24),
     StepStatus.failed => const Color(0x73F87171),
     StepStatus.denied => const Color(0x66FBBF24),
+    StepStatus.planned => const Color(0x66A78BFA),
     _ => const Color(0x99223352),
   };
 }
@@ -97,6 +102,7 @@ class _StepItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final badge = switch (step.status) {
       StepStatus.waiting => ('waiting', DiveColors.amber),
+      StepStatus.planned => ('planned', _plannedColor),
       StepStatus.denied => ('denied', DiveColors.red),
       StepStatus.failed => ('failed', DiveColors.red),
       _ => null,
@@ -105,7 +111,11 @@ class _StepItem extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: selected ? const Color(0x8C0E2C36) : const Color(0xB80D1627),
+        color: selected
+            ? const Color(0x8C0E2C36)
+            : step.status == StepStatus.planned
+                ? const Color(0x3D2E2052)
+                : const Color(0xB80D1627),
         border: Border.all(color: _borderColor(step.status, selected)),
         borderRadius: BorderRadius.circular(10),
       ),
