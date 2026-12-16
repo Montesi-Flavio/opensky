@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -81,8 +82,14 @@ func LoadTasks(dir string) ([]Task, error) {
 			return nil, fmt.Errorf("read task %s: %w", name, err)
 		}
 		var task Task
-		if err := json.Unmarshal(data, &task); err != nil {
+		// A misspelled key would leave its check unset and the task would pass.
+		decoder := json.NewDecoder(bytes.NewReader(data))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&task); err != nil {
 			return nil, fmt.Errorf("parse task %s: %w", name, err)
+		}
+		if task.Expect == (Expect{}) {
+			return nil, fmt.Errorf("task %s expects nothing", name)
 		}
 		if strings.TrimSpace(task.ID) == "" {
 			task.ID = strings.TrimSuffix(name, filepath.Ext(name))
