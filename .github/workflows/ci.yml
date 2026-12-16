@@ -231,7 +231,7 @@ jobs:
           go-version-file: sidecar/go.mod
           cache: false
       - name: Cache whisper.cpp runtime
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: sidecar/bin/whisper
           key: whisper-win32-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
