@@ -2,10 +2,12 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -115,15 +117,12 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	if !filepath.IsAbs(rawPath) {
 		return ToolResult{OK: false, Error: "path must be absolute"}
 	}
-	if !strings.EqualFold(filepath.Ext(rawPath), ".exe") {
-		return ToolResult{OK: false, Error: "only .exe files are allowed"}
-	}
 	info, err := os.Stat(rawPath)
 	if err != nil {
 		return ToolResult{OK: false, Error: fmt.Sprintf("path is not accessible: %v", err)}
 	}
-	if info.IsDir() {
-		return ToolResult{OK: false, Error: "path must be an executable file"}
+	if err := validateOpenAppPath(rawPath, info); err != nil {
+		return ToolResult{OK: false, Error: err.Error()}
 	}
 	if len(in.Args) > maxOpenAppArgs {
 		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
@@ -146,4 +145,28 @@ func openActionSettle(env ToolEnv) time.Duration {
 		settle = env.SettleDelay
 	}
 	return settle
+}
+
+func validateOpenAppPath(rawPath string, info os.FileInfo) error {
+	switch runtime.GOOS {
+	case "windows":
+		if !strings.EqualFold(filepath.Ext(rawPath), ".exe") {
+			return errors.New("only .exe files are allowed")
+		}
+		if info.IsDir() {
+			return errors.New("path must be an executable file")
+		}
+		return nil
+	case "darwin":
+		if info.IsDir() {
+			if strings.HasSuffix(strings.ToLower(filepath.Clean(rawPath)), ".app") {
+				return nil
+			}
+			return errors.New("only .app bundles or executable files are allowed")
+		}
+	}
+	if info.IsDir() || info.Mode()&0o111 == 0 {
+		return errors.New("path must be an executable file")
+	}
+	return nil
 }

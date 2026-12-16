@@ -303,14 +303,14 @@ func TestResolveSTTConfig(t *testing.T) {
 	}
 
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--stt-provider", "openai-compatible"}, strings.NewReader(""), &stdout, &stderr)
+	code := run([]string{"--stt-provider", "openai-compatible", "--bridge", "mock"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "stt config error") {
 		t.Fatalf("run() code=%d stderr=%q", code, stderr.String())
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	code = run([]string{"--stt-provider", config.STTModeLocalWhisper}, strings.NewReader(""), &stdout, &stderr)
+	code = run([]string{"--stt-provider", config.STTModeLocalWhisper, "--bridge", "mock"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 || !strings.Contains(stderr.String(), "--whisper-bin") {
 		t.Fatalf("run() local-whisper code=%d stderr=%q", code, stderr.String())
 	}
@@ -324,7 +324,7 @@ func TestSidecarPTTFlagOnNonWindowsIsNonFatal(t *testing.T) {
 	// still succeed and serve RPC.
 	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--ptt"}, input, &stdout, &stderr)
+	code := run([]string{"--ptt", "--bridge", "mock"}, input, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("run() code=%d stderr=%q", code, stderr.String())
 	}

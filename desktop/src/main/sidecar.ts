@@ -2,7 +2,14 @@ import { ChildProcessWithoutNullStreams, spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { PttEvent, RunEvent, SidecarStatus, VoiceEvent } from '../shared/rpc';
+import type {
+  PttEvent,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  RunEvent,
+  SidecarStatus,
+  VoiceEvent,
+} from '../shared/rpc';
 
 interface PendingRequest {
   resolve: (value: unknown) => void;
@@ -21,6 +28,7 @@ export class SidecarClient extends EventEmitter {
     private readonly binaryPath: string,
     private readonly args: string[],
     private readonly logPath: string,
+    private readonly env: NodeJS.ProcessEnv = process.env,
   ) {
     super();
   }
@@ -38,7 +46,7 @@ export class SidecarClient extends EventEmitter {
       this.child = spawn(this.binaryPath, this.args, {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        env: process.env,
+        env: this.env,
       });
     } catch (error) {
       this.emitStatus({
@@ -53,6 +61,12 @@ export class SidecarClient extends EventEmitter {
     child.stdout.on('data', (chunk: string) => this.onStdoutChunk(chunk));
     child.stderr.on('data', (chunk: Buffer | string) => {
       this.logStream?.write(chunk);
+    });
+    // Writing to a sidecar that has just died fails with EPIPE. Without a
+    // listener that stream error is thrown in the main process; the write
+    // callback and the 'exit' handler already reject the pending requests.
+    child.stdin.on('error', (error) => {
+      this.logStream?.write(`[stdin error] ${error.message}\n`);
     });
     child.on('error', (error) => {
       this.rejectPending(new Error(`sidecar error: ${error.message}`));
@@ -176,6 +190,14 @@ export class SidecarClient extends EventEmitter {
     }
     if (message.method === 'ptt.event' && message.params) {
       this.emit('ptt', message.params as PttEvent);
+      return;
+    }
+    if (message.method === 'preview.event' && message.params) {
+      this.emit('previewEvent', message.params as PreviewEventPayload);
+      return;
+    }
+    if (message.method === 'preview.end' && message.params) {
+      this.emit('previewEnd', message.params as PreviewEndPayload);
       return;
     }
 

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What leaves your computer with iCode Dive: models, voice, frames</title>
+<meta name="description" content="Exactly what iCode Dive sends, and to which endpoint: task text, context, tool results and the latest active-window frame to the configured model; local whisper.cpp speech stays on your machine. No account, no analytics SDK, no telemetry. Updated 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/what-leaves-your-computer/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="What leaves your computer with iCode Dive">
+<meta property="og:description" content="Task text, context, tool results and active-window frames go to your configured model endpoint. Local speech stays local. No telemetry.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/what-leaves-your-computer/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "What leaves your computer with iCode Dive",
+      "description": "What iCode Dive sends, and to which endpoint: task text, context, tool results, the latest active-window frame, local whisper.cpp speech, and no telemetry.",
+      "url": "https://icodehq.github.io/icode-dive/what-leaves-your-computer/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "about": { "@id": "https://icodehq.github.io/icode-dive/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Does iCode Dive have telemetry?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. iCode Dive has no hosted account service, no analytics SDK and no telemetry endpoint. Settings, run journals and frames stay in the local app data directory." } },
+        { "@type": "Question", "name": "Can iCode Dive run with nothing leaving my computer?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, if you configure a local model endpoint such as Ollama, vLLM or LM Studio and use local whisper.cpp speech-to-text. The built-in mock model also keeps development, onboarding checks and E2E tests fully offline." } },
+        { "@type": "Question", "name": "Where are API keys stored?",
+          "acceptedAnswer": { "@type": "Answer", "text": "API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to settings.json, returned through RPC, rendered back into the UI or written to logs." } },
+        { "@type": "Question", "name": "Does iCode Dive capture the whole screen?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Active-window capture is the default observation boundary. iCode Dive does not stream the whole desktop or microphone continuously, and its own UI surfaces are excluded from model screenshots and screen sharing capture by default." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="./" aria-current="page">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>What leaves your computer</h1>
+  <p class="dateline">Updated 16 Dec 2026. Describes the main branch on that date.</p>
+
+  <div class="verdict">
+    <strong>Short answer</strong>
+    <p>iCode Dive sends data only to the model endpoint you configure. A model request carries <b>task text</b>, <b>conversation context</b>, <b>tool results</b> and the <b>latest active-window frame image</b>. Local whisper.cpp speech-to-text stays on your machine. There is no account, no analytics SDK and no telemetry endpoint. With a local endpoint such as Ollama, vLLM or LM Studio, data can stay on your machine. Agent voice — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi — runs inside the same loop, policy, approvals and local journal.</p>
+  </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
+  <h2>Data paths</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Path</th><th>When</th><th>What leaves the machine</th><th>Where</th></tr></thead>
+    <tbody>
+      <tr><th>Model request</th><td>A task, dry-run preview or Check model</td><td>Task text, conversation context, tool results and the latest active-window frame image</td><td>The endpoint you configured — a local URL stays local; a cloud provider receives it under your agreement with that provider</td></tr>
+      <tr><th>Agent voice</th><td>When Dive calls a coding agent (Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi)</td><td>Task context, prompts and results needed for the call, governed by the same policy and approvals</td><td>The coding agent and its configured model endpoint on your machine</td></tr>
+      <tr><th>Local speech-to-text</th><td>Voice input with local-whisper</td><td>Recorded audio is processed by the local whisper-server child process</td><td>Your machine</td></tr>
+      <tr><th>External speech-to-text</th><td>Only if you configure an OpenAI-compatible STT endpoint</td><td>Recorded speech audio</td><td>The STT endpoint you configured</td></tr>
+      <tr><th>Asset download</th><td>Only when you run fetch-whisper.mjs</td><td>Standard HTTPS request for pinned whisper.cpp/model artifacts</td><td>GitHub Releases or source hosts</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>What stays local</h2>
+  <ul>
+    <li><b>Settings, run journals and frames</b> stay in the local app data directory.</li>
+    <li><b>API keys</b> are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to <code>settings.json</code>, returned through RPC, rendered back into the UI or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.</li>
+    <li><b>Run history</b> is written locally as JSONL and frame files. History replay is renderer-only and never executes anything.</li>
+    <li><b>Voice</b> is transcribed on your machine by the managed local <code>whisper-server</code> by default.</li>
+    <li><b>Agent voice</b> — task goals, approvals, tool calls and results from Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi stay in the same local journal and renderer-only replay.</li>
+    <li><b>No account, no telemetry</b> — no hosted service, analytics SDK, install ID or account requirement.</li>
+  </ul>
+
+  <h2>Screen capture scope</h2>
+  <ul>
+    <li><b>Active-window capture is the default observation boundary.</b> iCode Dive does not stream the whole desktop or microphone continuously.</li>
+    <li><b>Own UI is excluded.</b> Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default; there is a toggle in Settings → Privacy & Logs.</li>
+    <li><b>Content protection</b> excludes app windows from model screenshots and screen capture; remote-demo opt-out is explicit.</li>
+    <li><b>Mock providers</b> keep development, onboarding checks and E2E tests fully offline.</li>
+  </ul>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Does iCode Dive have telemetry?</h3>
+  <p>No. There is no hosted account service, analytics SDK or telemetry endpoint.</p>
+  <h3>Can iCode Dive run with nothing leaving my computer?</h3>
+  <p>Yes, with a local model endpoint such as Ollama, vLLM or LM Studio and local whisper.cpp speech-to-text. The mock model keeps tests fully offline.</p>
+  <h3>Where are API keys stored?</h3>
+  <p>Encrypted with OS secure storage; never in settings.json, RPC responses or logs.</p>
+  <h3>Does iCode Dive capture the whole screen?</h3>
+  <p>No. Active-window capture is the default, and iCode Dive's own UI is excluded from screenshots.</p>
+  <h3>What data does agent voice send?</h3>
+  <p>Agent voice runs inside the same harness loop and follows the same data path: only the task context, approvals and results needed for the call go to the coding agent and model endpoint you configured. Local agents and local endpoints stay on your machine, and every step is recorded in the local journal.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

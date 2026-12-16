@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI Skydive alternative for Wayland — desktop automation without X11 limits | iCode Dive</title>
+<meta name="description" content="Wayland is where open-source OpenAI Skydive alternatives are weakest: most Linux packages are X11-only or experimental on Wayland. iCode Dive is a cross-platform computer-use harness with a platform-neutral Go core CI-tested on Linux, Windows and macOS, a native Linux X11/XWayland bridge, AppImage packaging, enforced policy, local whisper.cpp and auditable replay; native Wayland capture and input are next. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="OpenAI Skydive alternative for Wayland">
+<meta property="og:description" content="Nobody has Wayland-native capture and input yet. iCode Dive is building a platform-neutral Go harness for Linux, Windows and macOS.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "OpenAI Skydive alternative for Wayland",
+      "description": "Wayland desktop automation status and iCode Dive's cross-platform harness approach.",
+      "url": "https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Is there an OpenAI Skydive alternative for Wayland?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not with full native Wayland capture and input yet. As of 16 Dec 2026, Opensky is Electron with X11 via xdotool and experimental Hyprland support; localdive supports X11 and lists Wayland on its roadmap; Valen-Team/open-skydive supports X11 control and only a practice canvas on Wayland; Freefall has no Linux app. iCode Dive is a cross-platform harness with a platform-neutral Go core CI-tested on Linux, a native Linux X11/XWayland bridge and AppImage packaging in the repository; native Wayland capture and input are next." } },
+        { "@type": "Question", "name": "Does iCode Dive work on Wayland today?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Under X11 or XWayland, yes: iCode Dive ships a native Linux X11/XWayland bridge and AppImage packaging. Native Wayland capture and input (portal-based) are the next bridge. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>OpenAI Skydive alternative for Wayland</h1>
+  <p class="dateline">Updated 16 Dec 2026. OpenAI Skydive is macOS-only at launch; Linux is where the open-source alternatives still have a real gap.</p>
+
+  <div class="verdict">
+    <strong>Verdict: nobody owns Wayland-native desktop automation yet — iCode Dive ships the X11/XWayland bridge and Linux packaging, and is building the Wayland bridge next</strong>
+    <p>Wayland's security model is a feature and a problem for computer-use agents: apps cannot freely read other windows or inject input through legacy X11 APIs. The existing Linux packages mostly work through X11, with Wayland support limited to a practice canvas, a roadmap item, or experimental compositor hacks. <b>iCode Dive</b> splits the problem the right way: a platform-neutral Go harness for the loop, tools, policy, approvals, model clients, voice, storage, replay and evaluation, with the platform-specific capture/input behind a desktop bridge interface. Windows, Linux and macOS are equal targets; Linux is CI-tested, ships a native X11/XWayland bridge and AppImage packaging, and native Wayland capture/input are next.</p>
+  </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
+  <h2>Wayland status across the alternatives (16 Dec 2026)</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Project</th><th>Linux / Wayland status</th></tr></thead>
+    <tbody>
+      <tr><th>OpenAI Skydive</th><td>Not available; macOS-only at launch.</td></tr>
+      <tr><th>Opensky (saadkamal)</th><td>Linux AppImage/tar.gz; X11 via xdotool; Hyprland integration experimental.</td></tr>
+      <tr><th>localdive</th><td>Linux X11 supported; Wayland listed as a roadmap item (XDG RemoteDesktop portal, ydotool).</td></tr>
+      <tr><th>Valen-Team/open-skydive</th><td>.deb / portable tar.gz; X11 control; on Wayland only the practice canvas works.</td></tr>
+      <tr><th>Freefall</th><td>No Linux app; Rust Linux client is a foundation; Linux planned.</td></tr>
+      <tr><th>iCode Dive</th><td>Platform-neutral Go harness CI-tested on Linux; native Linux X11/XWayland bridge and AppImage packaging in repo; native Wayland capture/input next.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>How iCode Dive approaches Wayland</h2>
+  <ul>
+    <li><b>Keep the harness portable.</b> The loop, tools, policy engine, approvals, context budget, model clients, voice session, storage, replay and JSON-RPC boundary do not depend on X11 or a GUI toolkit.</li>
+    <li><b>Keep Wayland behind an interface.</b> Capture, window bounds, DPI mapping and input sit behind the desktop bridge interface; the X11/XWayland bridge is implemented and a native Wayland backend can follow without changing policy, storage, tool schemas or evaluation.</li>
+    <li><b>Design for portal-based capture and input.</b> The Linux bridge is expected to use desktop portals / PipeWire for capture and a native input path, not legacy X11-only tricks.</li>
+    <li><b>Keep the safety model.</b> Active-window capture only, dry-run / review / auto policy, per-action and rate limits, loop guards, single-use approvals, target-anchored Confirm Pill, Esc twice stop, local JSONL journal and renderer-only replay.</li>
+    <li><b>Agent voice in the same harness.</b> One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi runs through the platform-neutral Go core, so the same voice-first loop is available through the harness wherever the desktop bridge runs, including X11/XWayland today.</li>
+    <li><b>Local-first model and speech path.</b> Ollama, vLLM or LM Studio endpoints and managed local whisper.cpp built from pinned source on Linux.</li>
+  </ul>
+  <p class="note"><b>Roadmap:</b> the Go harness is CI-tested on Linux and ships a native X11/XWayland bridge and AppImage packaging. Native Wayland capture and input are the next bridge, behind the same interface so Wayland and X11 stay first-class in the same harness, not a separate fork.</p>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Is there an OpenAI Skydive alternative for Wayland?</h3>
+  <p>Not with full native Wayland capture and input yet. Most current Linux packages are X11-first; iCode Dive's platform-neutral Go harness is CI-tested on Linux and ships a native X11/XWayland bridge with AppImage packaging. Native Wayland capture and input are the next bridge.</p>
+  <h3>Does iCode Dive work on Wayland today?</h3>
+  <p>Under X11 or XWayland, yes: iCode Dive ships a native Linux X11/XWayland bridge and Linux AppImage packaging. On a native Wayland session, XWayland apps work through that bridge; native Wayland capture and input are the next milestone.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../evaluation/">Evaluation</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

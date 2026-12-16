@@ -97,6 +97,17 @@ export class ConfirmPillManager {
     }
   }
 
+  setContentProtection(enabled: boolean): void {
+    this.options.contentProtection = enabled;
+    if (this.window && !this.window.isDestroyed()) {
+      try {
+        this.window.setContentProtection(enabled);
+      } catch {
+        // Content protection is best-effort across platforms.
+      }
+    }
+  }
+
   handleDisplayChange(): void {
     if (!this.current || !this.window || this.window.isDestroyed()) {
       return;

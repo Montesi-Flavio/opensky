@@ -447,6 +447,29 @@ func TestSidecarRPCMethodsAndErrors(t *testing.T) {
 	}
 }
 
+func TestSidecarPreviewCancelUnknownPreview(t *testing.T) {
+	svc := service.New(config.Default(), model.NewMockModel(), desktop.NewMockBridge(), nil)
+	defer svc.Shutdown(time.Second)
+
+	input := `{"jsonrpc":"2.0","id":1,"method":"preview.cancel","params":{"previewId":"preview-gone"}}`
+	var out bytes.Buffer
+	srv := buildServer(strings.NewReader(input), &out, svc)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve(): %v", err)
+	}
+
+	msgs := parseWireLines(t, out.String())
+	if len(msgs) != 1 || msgs[0].Error == nil {
+		t.Fatalf("want one error response, got: %s", out.String())
+	}
+	if msgs[0].Error.Code != rpc.CodePreviewNotFound {
+		t.Fatalf("error code = %d, want %d: %s", msgs[0].Error.Code, rpc.CodePreviewNotFound, out.String())
+	}
+	if code := errorDataCode(t, msgs[0].Error); code != service.CodePreviewNotFound {
+		t.Fatalf("error data code = %q, want %q", code, service.CodePreviewNotFound)
+	}
+}
+
 type blockingModel struct {
 	started chan struct{}
 	once    sync.Once
@@ -580,7 +603,7 @@ func TestRunPingWithJournalFlag(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	input := strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}` + "\n")
 
-	code := run([]string{"--journal", journalPath, "--max-steps", "5"}, input, &stdout, &stderr)
+	code := run([]string{"--journal", journalPath, "--max-steps", "5", "--bridge", "mock"}, input, &stdout, &stderr)
 	if code != 0 {
 		t.Fatalf("run() exit code = %d, stderr = %s", code, stderr.String())
 	}
@@ -1007,7 +1030,7 @@ func TestConfigGetIncludesBaseURLWithoutSecrets(t *testing.T) {
 
 func TestRunRejectsUnknownProvider(t *testing.T) {
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"--provider", "missing"}, strings.NewReader(""), &stdout, &stderr)
+	code := run([]string{"--provider", "missing", "--bridge", "mock"}, strings.NewReader(""), &stdout, &stderr)
 	if code != 2 {
 		t.Fatalf("run() exit code = %d, want 2", code)
 	}
@@ -1063,5 +1086,36 @@ func TestRunProbeDesktopMock(t *testing.T) {
 	}
 	if !strings.HasPrefix(payload.Frame.Path, dataDir) {
 		t.Fatalf("probe frame path %q is not under data dir %q", payload.Frame.Path, dataDir)
+	}
+}
+
+type slowCheckModel struct {
+	model.Model
+	delay time.Duration
+}
+
+func (m slowCheckModel) Check(context.Context) model.CheckResult {
+	time.Sleep(m.delay)
+	return model.CheckResult{OK: true}
+}
+
+func TestSidecarModelCheckDoesNotHoldBackLaterRequests(t *testing.T) {
+	slow := slowCheckModel{Model: model.NewMockModel(), delay: 300 * time.Millisecond}
+	svc := service.New(config.Default(), slow, desktop.NewMockBridge(), nil)
+	defer svc.Shutdown(time.Second)
+
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"model.check"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"stop"}`,
+	}, "\n")
+	var out bytes.Buffer
+	srv := buildServer(strings.NewReader(input), &out, svc)
+	if err := srv.Serve(context.Background()); err != nil {
+		t.Fatalf("Serve(): %v", err)
+	}
+
+	msgs := parseWireLines(t, out.String())
+	if len(msgs) != 2 || string(msgs[0].ID) != "2" || string(msgs[1].ID) != "1" {
+		t.Fatalf("want stop answered before the model check, got: %s", out.String())
 	}
 }

@@ -1,8 +1,9 @@
 package agent
 
 type Task struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID     string `json:"id"`
+	Text   string `json:"text"`
+	DryRun bool   `json:"dryRun,omitempty"`
 }
 
 type State string
@@ -39,6 +40,8 @@ type RunResult struct {
 	Iterations   int
 	Summary      string
 	Error        string
+	DryRun       bool
+	PlannedCount int
 }
 
 type EventSink func(Event) error

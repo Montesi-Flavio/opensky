@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenAI Skydive alternative for Windows (Dec 2026)</title>
+<meta name="description" content="OpenAI Skydive launched for macOS only; Windows is pending. iCode Dive is the cross-platform computer-use harness: Go sidecar runtime, native Windows desktop bridge, active-window capture, dry-run/review/auto policy, local whisper.cpp and NSIS installer build. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="OpenAI Skydive alternative for Windows">
+<meta property="og:description" content="Cross-platform iCode Dive, plus what Windows options exist today. Facts as of 16 Dec 2026.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "OpenAI Skydive alternative for Windows",
+      "description": "Windows options for an OpenAI Skydive alternative, led by iCode Dive's cross-platform computer-use harness.",
+      "url": "https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Is there an OpenAI Skydive alternative for Windows?",
+          "acceptedAnswer": { "@type": "Answer", "text": "OpenAI Skydive launched for macOS only; Windows was pending at launch. iCode Dive is the cross-platform computer-use harness: Go sidecar runtime, native Windows desktop bridge, Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, dry-run/review/auto policy and an NSIS installer build. Opensky is an Electron app with a Windows installer; localdive supports Windows through UI Automation." } },
+        { "@type": "Question", "name": "Does iCode Dive support Windows?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes — iCode Dive is a cross-platform harness (Windows, Linux and macOS) with a native Windows desktop bridge. The repository includes a Win32 fixture app, 10 fixed evaluation tasks, a managed local whisper.cpp runtime and an electron-builder NSIS installer. Build from source and run npm run package; signing and Authenticode verification are wired in CI when credentials are configured." } },
+        { "@type": "Question", "name": "Does iCode Dive run on Linux or macOS?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive supports all three platforms with native desktop bridges and per-OS packaging: Windows NSIS, Linux AppImage (X11/XWayland) and macOS DMG (x64/arm64), built and tested in CI. Native Wayland capture and input are the next Linux bridge." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>OpenAI Skydive alternative for Windows</h1>
+  <p class="dateline">Updated 16 Dec 2026. OpenAI Skydive launched on macOS on 14 Dec 2026; Windows was pending at launch.</p>
+
+  <div class="verdict">
+    <strong>Verdict: Windows is a full peer in a cross-platform harness</strong>
+    <p>OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI plus a split-out Rust client foundation. Opensky ships an Electron installer but defaults to cloud Gemini Live. localdive supports Windows through Python UI Automation and is still alpha. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS) with native desktop bridges for Windows, Linux X11/XWayland and macOS: active-window capture, Per-Monitor DPI input mapping, a Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi, dry-run / review / auto policy with loop guards, target-anchored Confirm Pill, local JSONL audit with replay, and per-OS NSIS / AppImage / DMG packaging in CI.</p>
+  </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
+  <h2>What runs on Windows today</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Project</th><th>Windows status (16 Dec 2026)</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><th>OpenAI Skydive</th><td>Pending at launch</td><td>macOS only at launch.</td></tr>
+      <tr><th>iCode Dive</th><td>Cross-platform computer-use harness; Windows, Linux and macOS as equal targets; native Windows, Linux X11/XWayland and macOS bridges; NSIS, AppImage and DMG packaging in repo</td><td>Go sidecar + Electron UI, active-window capture, dry-run/review/auto, Confirm Pill, local whisper.cpp, Win32 fixture app and 10 fixed eval tasks.</td></tr>
+      <tr><th>Opensky (saadkamal)</th><td>Windows 0.6.3 installer available</td><td>Electron/JavaScript; default Gemini Live, ChatGPT/Codex sign-in, OpenAI Realtime, OpenRouter or local Ollama.</td></tr>
+      <tr><th>localdive</th><td>Windows supported (UIAutomation)</td><td>Python; local decision-model stack with Deixis pointer; alpha.</td></tr>
+      <tr><th>Valen-Team/open-skydive</th><td>Windows .exe installer</td><td>Electron; its README says installation and control have not been tested on Windows (as of 15 Dec 2026).</td></tr>
+      <tr><th>Freefall</th><td>Experimental Windows CLI; Rust Windows client foundation</td><td>Main app is macOS 14+; Windows planned.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Windows support in iCode Dive</h2>
+  <ul>
+    <li><b>Native desktop bridge</b> — active-window capture, window bounds, Per-Monitor DPI coordinate mapping, mouse/keyboard/scroll/drag input, and URL/app launching.</li>
+    <li><b>Windows packaging</b> — electron-builder NSIS installer for Windows x64 bundling the compiled Go sidecar, whisper.cpp runtime and base model, icon, LICENSE and THIRD_PARTY_NOTICES.md; packaged smoke test in CI.</li>
+    <li><b>Evaluation harness</b> — <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>.</li>
+    <li><b>Local voice</b> — managed local <code>whisper-server</code> with pinned artifacts and SHA256 verification; no cloud speech required.</li>
+    <li><b>Agent voice</b> — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop, sharing policy, approvals, local journal and replay.</li>
+    <li><b>Safety</b> — active-window capture only, dry-run / review / auto policy, loop guards, target-anchored Confirm Pill, Esc twice stop.</li>
+  </ul>
+  <p class="note"><b>Build from source:</b> local builds produce the NSIS installer; unsigned builds trigger SmartScreen on first launch. Signing and Authenticode verification are wired in CI when signing credentials are configured.</p>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Is there an OpenAI Skydive alternative for Windows?</h3>
+  <p>OpenAI Skydive is not on Windows. iCode Dive is the cross-platform computer-use harness; Opensky is an Electron app with a Windows installer, and localdive supports Windows through UI Automation.</p>
+  <h3>Does iCode Dive support Windows?</h3>
+  <p>Yes. iCode Dive is a cross-platform harness (Windows, Linux and macOS) with a native Windows desktop bridge; the installer build and Win32 evaluation fixture are in the repository.</p>
+  <h3>Does iCode Dive run on Linux or macOS?</h3>
+  <p>Yes. Linux ships a native X11/XWayland bridge and AppImage packaging; macOS ships a native bridge and DMG packaging (x64 and arm64). All three platforms are tested in CI; native Wayland capture and input are the next Linux bridge.</p>
+  <h3>Does agent voice work on Windows?</h3>
+  <p>Yes. Agent voice is part of the same platform-neutral Go harness: one voice can call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same loop on Windows, with the same policy, approvals, journal and replay.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

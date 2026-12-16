@@ -122,21 +122,34 @@ async function ensureDownloaded(url, dest, expectedSha, force) {
     fs.rmSync(dest, { force: true });
   }
   const temp = `${dest}.part`;
-  fs.rmSync(temp, { force: true });
-  console.log(`[download] ${url}`);
-  const response = await fetch(url, { redirect: 'follow' });
-  if (!response.ok || !response.body) {
-    throw new Error(`GET ${url} failed: HTTP ${response.status}`);
-  }
-  await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(temp));
-  const actual = await sha256File(temp);
-  if (actual !== expectedSha) {
+  let lastError = null;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     fs.rmSync(temp, { force: true });
-    throw new Error(`checksum mismatch for ${url}: got ${actual}, want ${expectedSha}`);
+    console.log(`[download] ${url}${attempt > 1 ? ` (attempt ${attempt}/3)` : ''}`);
+    try {
+      const response = await fetch(url, { redirect: 'follow' });
+      if (!response.ok || !response.body) {
+        throw new Error(`GET ${url} failed: HTTP ${response.status}`);
+      }
+      await pipeline(Readable.fromWeb(response.body), fs.createWriteStream(temp));
+      const actual = await sha256File(temp);
+      if (actual !== expectedSha) {
+        throw new Error(`checksum mismatch for ${url}: got ${actual}, want ${expectedSha}`);
+      }
+      fs.renameSync(temp, dest);
+      const size = fs.statSync(dest).size;
+      console.log(`[ok] ${path.basename(dest)} (${(size / (1024 * 1024)).toFixed(1)} MB)`);
+      return;
+    } catch (error) {
+      lastError = error;
+      fs.rmSync(temp, { force: true });
+      if (attempt < 3) {
+        console.warn(`download attempt ${attempt} failed: ${error instanceof Error ? error.message : String(error)}; retrying`);
+        await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+      }
+    }
   }
-  fs.renameSync(temp, dest);
-  const size = fs.statSync(dest).size;
-  console.log(`[ok] ${path.basename(dest)} (${(size / (1024 * 1024)).toFixed(1)} MB)`);
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
 }
 
 function escapePowerShell(value) {
@@ -146,12 +159,18 @@ function escapePowerShell(value) {
 function extractZip(zipPath, destDir) {
   fs.mkdirSync(destDir, { recursive: true });
   if (process.platform === 'win32') {
+    const tarResult = spawnSync('tar.exe', ['-xf', zipPath, '-C', destDir], { stdio: 'inherit' });
+    if (!tarResult.error && tarResult.status === 0) {
+      return;
+    }
     const command = `Expand-Archive -LiteralPath '${escapePowerShell(zipPath)}' -DestinationPath '${escapePowerShell(destDir)}' -Force`;
     const result = spawnSync('powershell.exe', ['-NoProfile', '-Command', command], {
       stdio: 'inherit',
     });
     if (result.error || result.status !== 0) {
-      throw new Error(`Expand-Archive failed: ${result.error?.message ?? `exit ${result.status}`}`);
+      throw new Error(
+        `zip extraction failed (tar: ${tarResult.error?.message ?? `exit ${tarResult.status}`}; Expand-Archive: ${result.error?.message ?? `exit ${result.status}`})`,
+      );
     }
     return;
   }

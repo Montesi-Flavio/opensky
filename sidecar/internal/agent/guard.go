@@ -46,8 +46,9 @@ func normalizeGuardConfig(cfg GuardConfig) GuardConfig {
 }
 
 type guardSignal struct {
-	Reason  string
-	Message string
+	Reason      string
+	Message     string
+	Recoverable bool
 }
 
 type runGuard struct {
@@ -98,7 +99,10 @@ func (g *runGuard) checkBeforeCall(call model.ToolCall) *guardSignal {
 		g.lastSignature = signature
 		g.repeatCount = 1
 	}
-	if g.repeatCount >= g.cfg.RepeatCallThreshold {
+	// Waiting is a single long-poll operation, not a repeated side-effect loop.
+	// Long builds and downloads can legitimately need several waiting turns, and
+	// the task timeout and optional iteration limit still bound the run.
+	if call.Name != "wait_for_change" && g.repeatCount >= g.cfg.RepeatCallThreshold {
 		return &guardSignal{
 			Reason:  "repeated_call",
 			Message: fmt.Sprintf("repeated tool call %q %d times", call.Name, g.repeatCount),
@@ -119,9 +123,12 @@ func (g *runGuard) recordOutcome(call model.ToolCall, result tools.ToolResult) *
 		}
 		g.noChangeCount++
 		if g.noChangeCount >= g.cfg.NoChangeThreshold {
+			count := g.noChangeCount
+			g.noChangeCount = 0
 			return &guardSignal{
-				Reason:  "no_change",
-				Message: fmt.Sprintf("no visible change after %d side-effect actions", g.noChangeCount),
+				Reason:      "no_change",
+				Message:     fmt.Sprintf("no visible change after %d side-effect actions", count),
+				Recoverable: true,
 			}
 		}
 		return nil

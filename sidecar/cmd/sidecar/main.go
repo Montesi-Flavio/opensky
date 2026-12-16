@@ -19,6 +19,8 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/agent"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	linuxbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/linux"
+	macosbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/macos"
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/model/anthropic"
@@ -41,7 +43,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sidecar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
-	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task")
+	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task (0 = unlimited)")
 	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock, openai-compatible, or anthropic-compatible")
 	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "model API base URL, e.g. http://127.0.0.1:11434/v1 or https://api.deepseek.com/anthropic")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
@@ -60,7 +62,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	whisperStartupTimeout := fs.Duration("whisper-startup-timeout", envDurationOrDefault("ICODE_DIVE_WHISPER_STARTUP_TIMEOUT", 30*time.Second), "maximum time to wait for whisper-server startup")
 	voiceMaxDuration := fs.Duration("voice-max-duration", defaults.VoiceMaxDuration, "maximum voice recording duration")
 	pttEnabled := fs.Bool("ptt", false, "enable the Windows global push-to-talk keyboard hook")
-	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, or windows")
+	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, windows, linux, or macos")
 	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", defaults.DataDir), "data directory for runs and frames")
 	policyFlag := fs.String("policy", envOrDefault("ICODE_DIVE_POLICY", defaults.Policy), "policy mode: dry-run, review, or auto")
 	maxDuration := fs.Duration("max-duration", defaults.MaxDuration, "maximum task duration (0 disables)")
@@ -80,6 +82,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if *maxDuration < 0 || *maxActions < 0 || *minActionInterval < 0 || *approvalTimeout < 0 || *contextTokens < 0 {
 		fmt.Fprintln(stderr, "policy limits must not be negative")
+		return 2
+	}
+	if *maxSteps < 0 {
+		fmt.Fprintln(stderr, "max-steps must not be negative")
 		return 2
 	}
 	if *sttTimeout < 0 || *voiceMaxDuration < 0 {
@@ -117,9 +123,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.STTLanguage = strings.TrimSpace(*sttLanguage)
 	cfg.STTTimeout = *sttTimeout
 	cfg.VoiceMaxDuration = *voiceMaxDuration
-	if *maxSteps > 0 {
-		cfg.MaxSteps = *maxSteps
-	}
+	cfg.MaxSteps = *maxSteps
 	if dir := strings.TrimSpace(*dataDir); dir != "" {
 		cfg.DataDir = dir
 	}
@@ -265,10 +269,16 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 	switch normalized {
 	case config.BridgeAuto:
-		if runtime.GOOS == "windows" {
+		switch runtime.GOOS {
+		case "windows":
 			return resolveBridge(config.BridgeWindows)
+		case "linux":
+			return resolveBridge(config.BridgeLinux)
+		case "darwin":
+			return resolveBridge(config.BridgeMacOS)
+		default:
+			return "", nil, fmt.Errorf("%w: no automatic desktop bridge for %s", desktop.ErrUnsupportedPlatform, runtime.GOOS)
 		}
-		return config.BridgeMock, desktop.NewMockBridge(), nil
 	case config.BridgeMock:
 		return config.BridgeMock, desktop.NewMockBridge(), nil
 	case config.BridgeWindows:
@@ -277,8 +287,20 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 			return "", nil, err
 		}
 		return config.BridgeWindows, bridge, nil
+	case config.BridgeLinux:
+		bridge, err := linuxbridge.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeLinux, bridge, nil
+	case config.BridgeMacOS:
+		bridge, err := macosbridge.New()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeMacOS, bridge, nil
 	default:
-		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows)
+		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows, config.BridgeLinux, config.BridgeMacOS)
 	}
 }
 
@@ -517,7 +539,7 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 		return map[string]bool{"ok": true}, nil
 	})
 
-	srv.Handle("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
+	srv.HandleAsync("model.check", func(ctx context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		return svc.CheckModel(ctx), nil
 	})
 
@@ -551,6 +573,41 @@ func buildServer(in io.Reader, out io.Writer, svc *service.Service) *rpc.Server 
 
 	srv.Handle("runs.clear", func(_ context.Context, _ json.RawMessage) (any, *rpc.Error) {
 		result, err := svc.ClearRuns()
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("preview.start", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			Text string `json:"text"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.StartPreview(p.Text,
+			func(previewID string, ev agent.Event) error {
+				return srv.Notify("preview.event", service.PreviewEvent{PreviewID: previewID, Event: ev})
+			},
+			func(end service.PreviewEnd) {
+				_ = srv.Notify("preview.end", end)
+			},
+		)
+		if err != nil {
+			return nil, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	srv.Handle("preview.cancel", func(_ context.Context, params json.RawMessage) (any, *rpc.Error) {
+		var p struct {
+			PreviewID string `json:"previewId"`
+		}
+		if err := rpc.DecodeParams(params, &p); err != nil {
+			return nil, err
+		}
+		result, err := svc.CancelPreview(p.PreviewID)
 		if err != nil {
 			return nil, toRPCError(err)
 		}
@@ -696,6 +753,8 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeVoiceNotFound, Message: svcErr.Message, Data: data}
 		case service.CodeRunNotFound:
 			return &rpc.Error{Code: rpc.CodeRunNotFound, Message: svcErr.Message, Data: data}
+		case service.CodePreviewNotFound:
+			return &rpc.Error{Code: rpc.CodePreviewNotFound, Message: svcErr.Message, Data: data}
 		}
 	}
 	return &rpc.Error{

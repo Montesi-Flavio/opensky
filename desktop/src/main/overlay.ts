@@ -155,6 +155,20 @@ export class OverlayManager {
     this.suppressed = false;
   }
 
+  setContentProtection(enabled: boolean): void {
+    this.options.contentProtection = enabled;
+    for (const state of this.displays.values()) {
+      if (state.window.isDestroyed()) {
+        continue;
+      }
+      try {
+        state.window.setContentProtection(enabled);
+      } catch {
+        // Content protection is best-effort across platforms.
+      }
+    }
+  }
+
   handleDisplayChange(): void {
     this.clearAll(true);
     const states = [...this.displays.values()];

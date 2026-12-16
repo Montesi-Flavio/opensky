@@ -42,3 +42,17 @@ func TestLookupKey(t *testing.T) {
 		t.Error("expected error for unknown key")
 	}
 }
+
+func TestNormalizeNewlines(t *testing.T) {
+	cases := map[string]string{
+		"a\r\nb":     "a\nb",
+		"a\nb":       "a\nb",
+		"a\rb":       "a\rb",
+		"a\r\n\r\nb": "a\n\nb",
+	}
+	for in, want := range cases {
+		if got := normalizeNewlines(in); got != want {
+			t.Errorf("normalizeNewlines(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

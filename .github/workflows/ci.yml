@@ -1,0 +1,444 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+  # Release builds will call this workflow so the tagged commit is verified by
+  # exactly the same jobs as a normal CI run.
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build; defaults to the caller's ref
+        required: false
+        type: string
+
+concurrency:
+  group: ci-${{ inputs.ref || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CI: 'true'
+
+jobs:
+  sidecar-linux:
+    name: Sidecar (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: true
+      - name: Module tidiness
+        run: go mod tidy -diff
+      - name: Format check
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            echo "gofmt required for:"
+            echo "$files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./cmd/...
+      - name: Cross-platform vet
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+          GOOS=darwin GOARCH=amd64 go vet ./...
+          GOOS=darwin GOARCH=arm64 go vet ./...
+          GOOS=linux GOARCH=arm64 go vet ./...
+
+  sidecar-windows:
+    name: Sidecar (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - run: go vet ./...
+      # No -race here: the race detector needs cgo and a C toolchain on
+      # Windows; Linux and macOS run the race build.
+      - run: go test ./...
+      - run: go build ./cmd/...
+
+  sidecar-macos:
+    name: Sidecar (macOS ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+          - runner: macos-15
+            arch: arm64
+    defaults:
+      run:
+        working-directory: sidecar
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go build ./cmd/...
+
+  desktop:
+    name: Desktop build (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: desktop
+    env:
+      # Typecheck and bundling do not launch Electron; skip the ~100 MB binary
+      # download during dependency installation.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Verify build output
+        run: |
+          for file in \
+            dist/main/main.js \
+            dist/preload/preload.js \
+            dist/preload/bar-preload.js \
+            dist/preload/overlay-preload.js \
+            dist/preload/pill-preload.js \
+            dist/renderer/index.html \
+            dist/renderer/bar.html \
+            dist/renderer/overlay.html \
+            dist/renderer/pill.html \
+            dist/renderer/onboarding.html; do
+            test -s "$file" || { echo "missing or empty build output: $file"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-dist
+          path: desktop/dist
+          if-no-files-found: error
+
+  desktop-windows:
+    name: Windows bundle
+    runs-on: windows-2022
+    timeout-minutes: 20
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Typecheck, build and compile sidecar
+        working-directory: desktop
+        run: |
+          npm run typecheck
+          npm run build
+          npm run build:sidecar
+      - name: Verify Windows bundle
+        shell: pwsh
+        run: |
+          $required = @(
+            'sidecar/bin/icode-dive-sidecar.exe',
+            'desktop/dist/main/main.js',
+            'desktop/dist/preload/preload.js',
+            'desktop/dist/preload/bar-preload.js',
+            'desktop/dist/preload/overlay-preload.js',
+            'desktop/dist/preload/pill-preload.js',
+            'desktop/dist/renderer/index.html',
+            'desktop/dist/renderer/bar.html',
+            'desktop/dist/renderer/overlay.html',
+            'desktop/dist/renderer/pill.html',
+            'desktop/dist/renderer/onboarding.html'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "missing or empty build output: $file"
+            }
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-bundle
+          path: |
+            sidecar/bin/icode-dive-sidecar.exe
+            desktop/dist
+          if-no-files-found: error
+
+  package-windows:
+    name: Windows installer (NSIS)
+    runs-on: windows-2022
+    timeout-minutes: 45
+    needs: [desktop-windows]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: false
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v6
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-win32-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        shell: pwsh
+        run: |
+          $output = & node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base 2>&1 | Out-String
+          Write-Output $output
+          if ($LASTEXITCODE -ne 0) {
+            $escaped = ($output -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A')
+            Write-Output "::error title=Fetch whisper failed::$escaped"
+            exit 1
+          }
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package NSIS installer
+        working-directory: desktop
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.WINDOWS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.WINDOWS_CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:CSC_LINK)) { Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue }
+          if ([string]::IsNullOrEmpty($env:CSC_KEY_PASSWORD)) { Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue }
+          npm run package -- --platform win --arch x64
+          if ("$env:CSC_LINK" -ne "") {
+            $installers = Get-ChildItem release/*setup*.exe
+            if ($installers.Count -eq 0) { throw "no installer was produced" }
+            foreach ($installer in $installers) {
+              $status = (Get-AuthenticodeSignature $installer).Status
+              if ($status -ne "Valid") { throw "$($installer.Name) is not validly signed: $status" }
+            }
+          }
+      - name: Verify packaged outputs
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $required = @(
+            'release/win-unpacked/iCode Dive.exe',
+            'release/win-unpacked/resources/sidecar/icode-dive-sidecar.exe',
+            'release/win-unpacked/resources/whisper/manifest.json',
+            'release/win-unpacked/resources/whisper/win32-x64/whisper-server.exe',
+            'release/win-unpacked/resources/whisper/models/ggml-base-q5_1.bin',
+            'release/win-unpacked/resources/LICENSE',
+            'release/win-unpacked/resources/THIRD_PARTY_NOTICES.md',
+            'release/win-unpacked/resources/icon.png',
+            'release/smoke-bar.png'
+          )
+          foreach ($file in $required) {
+            if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
+              throw "missing or empty packaged output: $file"
+            }
+          }
+          if ((Get-ChildItem release -Filter '*setup*.exe').Count -eq 0) {
+            throw 'NSIS installer missing'
+          }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: |
+            desktop/release/*setup*.exe
+            desktop/release/*.blockmap
+            desktop/release/smoke-bar.png
+          if-no-files-found: error
+          retention-days: 14
+
+  package-linux:
+    name: Linux package (AppImage)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: true
+      - name: Install packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential xvfb unzip libgtk-3-0 libnss3 libasound2 libgbm1 libxss1
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v6
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-linux-x64-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        run: node sidecar/scripts/fetch-whisper.mjs --platform linux-x64 --model base
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package AppImage
+        working-directory: desktop
+        run: xvfb-run -a npm run package -- --platform linux --arch x64
+      - name: Verify packaged outputs
+        working-directory: desktop
+        run: |
+          test -s release/linux-unpacked/icode-dive
+          test -s release/linux-unpacked/resources/sidecar/icode-dive-sidecar
+          test -s release/linux-unpacked/resources/whisper/manifest.json
+          test -s release/linux-unpacked/resources/whisper/linux-x64/whisper-server
+          test -s release/linux-unpacked/resources/whisper/models/ggml-base-q5_1.bin
+          test -s release/smoke-bar-linux-x64.png
+          test "$(find release -maxdepth 1 -name '*.AppImage' | wc -l)" -gt 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-installer
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/smoke-bar-linux-*.png
+          if-no-files-found: error
+          retention-days: 14
+
+  package-macos:
+    name: macOS package (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: x64
+            whisper: darwin-x64
+          - runner: macos-15
+            arch: arm64
+            whisper: darwin-arm64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: sidecar/go.mod
+          cache: true
+      - name: Ensure cmake
+        run: command -v cmake >/dev/null || brew install cmake
+      - name: Cache whisper.cpp runtime
+        uses: actions/cache@v6
+        with:
+          path: sidecar/bin/whisper
+          key: whisper-${{ matrix.whisper }}-${{ hashFiles('sidecar/scripts/fetch-whisper.mjs') }}
+      - name: Fetch whisper.cpp runtime
+        run: node sidecar/scripts/fetch-whisper.mjs --platform ${{ matrix.whisper }} --model base
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci
+      - name: Package DMG
+        working-directory: desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package -- --platform mac --arch ${{ matrix.arch }}
+      - name: Verify packaged outputs
+        working-directory: desktop
+        run: |
+          test -n "$(find release -type d -name 'iCode Dive.app' | head -1)"
+          test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
+          test "$(find release -maxdepth 1 -name '*.dmg' | wc -l)" -gt 0
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-${{ matrix.arch }}-installer
+          path: |
+            desktop/release/*.dmg
+            desktop/release/smoke-bar-mac-*.png
+          if-no-files-found: error
+          retention-days: 14
+
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs:
+      - sidecar-linux
+      - sidecar-windows
+      - sidecar-macos
+      - desktop
+      - desktop-windows
+      - package-windows
+      - package-linux
+      - package-macos
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required jobs succeeded
+        run: |
+          results=(
+            "${{ needs.sidecar-linux.result }}"
+            "${{ needs.sidecar-windows.result }}"
+            "${{ needs.sidecar-macos.result }}"
+            "${{ needs.desktop.result }}"
+            "${{ needs.desktop-windows.result }}"
+            "${{ needs.package-windows.result }}"
+            "${{ needs.package-linux.result }}"
+            "${{ needs.package-macos.result }}"
+          )
+          for result in "${results[@]}"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::required job did not succeed: $result"
+              exit 1
+            fi
+          done

@@ -6,13 +6,25 @@ import {
   validateSettings,
   type AppSettings,
   type SettingsSnapshot,
+  type SttProvider,
   type WhisperStatus,
 } from '../shared/settings';
 import type { WhisperPaths } from './platform';
 
 export function loadSettingsFile(filePath: string): AppSettings {
   try {
-    return normalizeSettings(JSON.parse(fs.readFileSync(filePath, 'utf8')));
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown;
+    const settings = normalizeSettings(raw);
+    // Older builds could store an apiKeyEnv field (and in the worst case a
+    // pasted API key). Drop it from disk on load so it never lingers there.
+    if (raw && typeof raw === 'object' && 'apiKeyEnv' in raw) {
+      try {
+        saveSettingsFile(filePath, settings);
+      } catch {
+        // Best-effort scrub; the field is already ignored in memory.
+      }
+    }
+    return settings;
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -25,97 +37,25 @@ export function saveSettingsFile(filePath: string, settings: AppSettings): void 
   fs.renameSync(temp, filePath);
 }
 
-function envString(env: NodeJS.ProcessEnv, name: string): string | undefined {
-  const value = env[name];
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
-}
-
-function envInt(env: NodeJS.ProcessEnv, name: string): number | undefined {
-  const raw = envString(env, name);
-  if (!raw) return undefined;
-  const parsed = Number.parseInt(raw, 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-export function resolveEffectiveSettings(
-  settings: AppSettings,
-  env: NodeJS.ProcessEnv,
-  whisper: WhisperStatus,
-): { effective: AppSettings; envOverrides: string[] } {
-  const effective: AppSettings = { ...settings };
-  const overrides: string[] = [];
-  const useEnv = (name: string): string | undefined => {
-    const value = envString(env, name);
-    if (value !== undefined) {
-      overrides.push(name);
-    }
-    return value;
-  };
-
-  const provider = useEnv('ICODE_DIVE_PROVIDER');
-  if (provider && ['mock', 'openai-compatible', 'anthropic-compatible'].includes(provider)) {
-    effective.provider = provider as AppSettings['provider'];
-  }
-  const baseUrl = useEnv('ICODE_DIVE_BASE_URL');
-  if (baseUrl !== undefined) effective.baseUrl = baseUrl;
-  const model = useEnv('ICODE_DIVE_MODEL');
-  if (model !== undefined) effective.model = model;
-  const apiKeyEnv = useEnv('ICODE_DIVE_API_KEY_ENV');
-  if (apiKeyEnv !== undefined) effective.apiKeyEnv = apiKeyEnv;
-  const authScheme = useEnv('ICODE_DIVE_AUTH_SCHEME');
-  if (authScheme && ['x-api-key', 'bearer'].includes(authScheme.toLowerCase())) {
-    effective.authScheme = authScheme.toLowerCase() as AppSettings['authScheme'];
-  }
-  const anthropicVersion = useEnv('ICODE_DIVE_ANTHROPIC_VERSION');
-  if (anthropicVersion !== undefined) effective.anthropicVersion = anthropicVersion;
-  const maxTokens = envInt(env, 'ICODE_DIVE_MAX_TOKENS');
-  if (maxTokens !== undefined) {
-    effective.maxTokens = maxTokens;
-    overrides.push('ICODE_DIVE_MAX_TOKENS');
-  }
-  const sttProviderEnv = useEnv('ICODE_DIVE_STT_PROVIDER');
-  if (sttProviderEnv && ['auto', 'mock', 'local-whisper', 'openai-compatible'].includes(sttProviderEnv)) {
-    effective.sttProvider = sttProviderEnv as AppSettings['sttProvider'];
-  }
-  const sttBaseUrl = useEnv('ICODE_DIVE_STT_BASE_URL');
-  if (sttBaseUrl !== undefined) effective.sttBaseUrl = sttBaseUrl;
-  const sttModel = useEnv('ICODE_DIVE_STT_MODEL');
-  if (sttModel !== undefined) effective.sttModel = sttModel;
-  const sttLanguage = useEnv('ICODE_DIVE_STT_LANGUAGE');
-  if (sttLanguage !== undefined) effective.sttLanguage = sttLanguage;
-  const policy = useEnv('ICODE_DIVE_POLICY');
-  if (policy && ['dry-run', 'review', 'auto'].includes(policy)) {
-    effective.policy = policy as AppSettings['policy'];
-  }
-  const pttEnv = envString(env, 'ICODE_DIVE_PTT');
-  if (pttEnv !== undefined) {
-    effective.pttEnabled = pttEnv.toLowerCase() !== 'off';
-    overrides.push('ICODE_DIVE_PTT');
-  }
-
-  if (effective.sttProvider === 'auto') {
-    effective.sttProvider = whisper.available ? 'local-whisper' : 'mock';
-  }
-  return { effective, envOverrides: overrides };
-}
-
 export function buildSettingsSnapshot(
   settings: AppSettings,
-  env: NodeJS.ProcessEnv,
   whisperPaths: WhisperPaths | null,
+  apiKeyConfigured: boolean,
 ): SettingsSnapshot {
   const whisper: WhisperStatus = whisperPaths
     ? { available: true, binary: whisperPaths.binary, model: whisperPaths.model }
     : { available: false };
-  const { effective, envOverrides } = resolveEffectiveSettings(settings, env, whisper);
-  return { settings, effective, envOverrides, whisper };
+  return { settings, whisper, apiKeyConfigured };
 }
 
 export function validateRawSettings(raw: unknown): AppSettings {
+  // normalizeSettings swaps an unusable number for the default, which suits an old
+  // settings file but would silently change what the user just typed. A value past
+  // the safe integer range is also one the sidecar cannot parse as a flag.
+  const maxTokens = (raw as { maxTokens?: unknown } | null | undefined)?.maxTokens;
+  if (maxTokens !== undefined && !(Number.isSafeInteger(maxTokens) && Number(maxTokens) > 0)) {
+    throw new Error('maxTokens must be a positive integer');
+  }
   const settings = normalizeSettings(raw);
   const error = validateSettings(settings);
   if (error) {
@@ -134,44 +74,58 @@ export function buildSidecarArgs(options: {
   const whisper: WhisperStatus = options.whisperPaths
     ? { available: true, binary: options.whisperPaths.binary, model: options.whisperPaths.model }
     : { available: false };
-  const { effective } = resolveEffectiveSettings(options.settings, options.env, whisper);
+
+  // Test/release-smoke launch switch only; user configuration lives in Settings.
+  const sttEnv = options.env.ICODE_DIVE_STT_PROVIDER?.trim().toLowerCase();
+  const sttEnvValid =
+    sttEnv && ['auto', 'mock', 'local-whisper', 'openai-compatible'].includes(sttEnv)
+      ? (sttEnv as SttProvider)
+      : undefined;
+  let sttProvider = sttEnvValid ?? options.settings.sttProvider;
+  if (sttProvider === 'auto') {
+    sttProvider = whisper.available ? 'local-whisper' : 'mock';
+  }
+
   const args = [
     '--provider',
-    effective.provider,
+    options.settings.provider,
     '--policy',
-    effective.policy,
+    options.settings.policy,
     '--data-dir',
     options.dataDir,
     '--bridge',
     options.env.ICODE_DIVE_BRIDGE || 'auto',
+    // The API key is injected by the main process into the sidecar's private
+    // environment from OS secure storage. There is no user-facing env option.
     '--api-key-env',
-    effective.apiKeyEnv,
+    'ICODE_DIVE_API_KEY',
     '--auth-scheme',
-    effective.authScheme,
+    options.settings.authScheme,
     '--anthropic-version',
-    effective.anthropicVersion,
+    options.settings.anthropicVersion,
     '--max-tokens',
-    String(effective.maxTokens),
+    String(options.settings.maxTokens),
   ];
-  if (effective.baseUrl) {
-    args.push('--base-url', effective.baseUrl);
+  if (options.settings.baseUrl) {
+    args.push('--base-url', options.settings.baseUrl);
   }
-  if (effective.model) {
-    args.push('--model', effective.model);
+  if (options.settings.model) {
+    args.push('--model', options.settings.model);
   }
-  if (effective.pttEnabled && options.platform === 'win32') {
+  const pttDisabled = options.env.ICODE_DIVE_PTT?.trim().toLowerCase() === 'off';
+  if (options.settings.pttEnabled && !pttDisabled && options.platform === 'win32') {
     args.push('--ptt');
   }
-  args.push('--stt-provider', effective.sttProvider);
-  if (effective.sttProvider === 'local-whisper' && options.whisperPaths) {
+  args.push('--stt-provider', sttProvider);
+  if (sttProvider === 'local-whisper' && options.whisperPaths) {
     args.push('--whisper-bin', options.whisperPaths.binary, '--whisper-model', options.whisperPaths.model);
   }
-  if (effective.sttProvider === 'openai-compatible') {
-    if (effective.sttBaseUrl) args.push('--stt-base-url', effective.sttBaseUrl);
-    if (effective.sttModel) args.push('--stt-model', effective.sttModel);
+  if (sttProvider === 'openai-compatible') {
+    if (options.settings.sttBaseUrl) args.push('--stt-base-url', options.settings.sttBaseUrl);
+    if (options.settings.sttModel) args.push('--stt-model', options.settings.sttModel);
   }
-  if (effective.sttLanguage) {
-    args.push('--stt-language', effective.sttLanguage);
+  if (options.settings.sttLanguage) {
+    args.push('--stt-language', options.settings.sttLanguage);
   }
   return args;
 }

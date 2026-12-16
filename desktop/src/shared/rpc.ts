@@ -1,4 +1,4 @@
-import type { AppSettings, SettingsSnapshot } from './settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from './settings';
 export interface RpcRequest {
   jsonrpc: '2.0';
   id: number;
@@ -59,6 +59,9 @@ export interface RunEvent {
   x?: number;
   y?: number;
   label?: string;
+  dryRun?: boolean;
+  planned?: boolean;
+  plannedCount?: number;
 }
 
 export interface ConfigView {
@@ -163,6 +166,38 @@ export interface ConfirmResult {
   ok: boolean;
 }
 
+export interface PreviewStartResult {
+  previewId: string;
+  accepted: boolean;
+}
+
+export interface PreviewCancelResult {
+  ok: boolean;
+}
+
+export interface PreviewEventPayload {
+  previewId: string;
+  event: RunEvent;
+}
+
+export interface PreviewEndPayload {
+  previewId: string;
+  dryRun: boolean;
+  plannedCount: number;
+  summary?: string;
+  error?: string;
+  finishReason?: string;
+  cancelled?: boolean;
+}
+
+export interface WindowControlsApi {
+  minimize(): void;
+  toggleMaximize(): void;
+  close(): void;
+  isMaximized(): Promise<boolean>;
+  onMaximizedChange(listener: (maximized: boolean) => void): () => void;
+}
+
 export interface ConsoleTask {
   taskId: string;
   text: string;
@@ -176,15 +211,27 @@ export interface SidecarStatus {
 
 export interface DiveApi {
   readonly platform: string;
+  windowControls: WindowControlsApi;
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
   checkModel(): Promise<ModelCheckResult>;
   getSettings(): Promise<SettingsSnapshot>;
-  saveSettings(settings: AppSettings): Promise<SettingsSnapshot>;
+  saveSettings(settings: AppSettings, secret?: SaveSecretUpdate): Promise<SettingsSnapshot>;
+  openOnboarding(): void;
+  finishOnboarding(): void;
   listRuns(limit?: number): Promise<RunListResult>;
   getRun(runId: string): Promise<RunGetResult>;
   clearRuns(): Promise<RunsClearResult>;
+  revealRun(runId: string): Promise<{ ok: boolean }>;
+  openDataFolder(): Promise<{ ok: boolean }>;
+  openExternal(url: string): Promise<{ ok: boolean }>;
+  copyText(text: string): Promise<{ ok: boolean }>;
+  onSettingsSaveProgress(listener: (progress: SettingsSaveProgress) => void): () => void;
   submitTask(text: string): Promise<SubmitResult>;
+  startDryRunPreview(text: string): Promise<PreviewStartResult>;
+  cancelDryRunPreview(previewId: string): Promise<PreviewCancelResult>;
+  onPreviewEvent(listener: (payload: PreviewEventPayload) => void): () => void;
+  onPreviewEnd(listener: (payload: PreviewEndPayload) => void): () => void;
   stopTask(): Promise<StopResult>;
   confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;
   getFrameDataUrl(path: string): Promise<string | null>;

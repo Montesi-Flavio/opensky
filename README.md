@@ -199,12 +199,12 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 iCode Dive has no hosted account service, no analytics SDK and no telemetry endpoint. Settings, run journals and frames stay in the local app data directory.
 
-| Path                        | When                                          | What leaves the machine                                                                | Where                                                                                                                       |
-| --------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| **Model request**           | A task, dry-run preview or **Check model**    | Task text, conversation context, tool results and the latest active-window frame image | The endpoint you configured — a local URL stays local; a cloud provider receives it under your agreement with that provider |
-| **Local speech-to-text**    | Voice input with `local-whisper`              | Recorded audio is processed by the local `whisper-server` child process                | Your machine                                                                                                                |
-| **External speech-to-text** | Only if you configure `openai-compatible` STT | Recorded speech audio                                                                  | The STT endpoint you configured                                                                                             |
-| **Asset download**          | Only when you run `fetch-whisper.mjs`         | Standard HTTPS request for pinned whisper.cpp/model artifacts                          | GitHub Releases or source hosts                                                                                             |
+| Path | When | What leaves the machine | Where |
+|---|---|---|---|
+| **Model request** | A task, dry-run preview or **Check model** | Task text, conversation context, tool results and the latest active-window frame image | The endpoint you configured — a local URL stays local; a cloud provider receives it under your agreement with that provider |
+| **Local speech-to-text** | Voice input with `local-whisper` | Recorded audio is processed by the local `whisper-server` child process | Your machine |
+| **External speech-to-text** | Only if you configure `openai-compatible` STT | Recorded speech audio | The STT endpoint you configured |
+| **Asset download** | Only when you run `fetch-whisper.mjs` | Standard HTTPS request for pinned whisper.cpp/model artifacts | GitHub Releases or source hosts |
 
 - API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to `settings.json`, returned through RPC, rendered back into the UI, or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.
 - Active-window capture is the default observation boundary; iCode Dive does not stream the whole desktop or microphone continuously.
@@ -418,13 +418,13 @@ npm run build
 
 Internal test and packaging switches (not user configuration; model protocol, endpoint, API key and policy are configured in the app UI):
 
-| Variable                        | Purpose                                                             |
-| ------------------------------- | ------------------------------------------------------------------- |
-| `ICODE_DIVE_BRIDGE`             | Desktop bridge selection for tests: `windows`, `mock`, or `auto`    |
-| `ICODE_DIVE_PTT`                | Set `off` to disable the global push-to-talk hook in automated runs |
-| `ICODE_DIVE_SKIP_ONBOARDING=1`  | Skip the first-run setup window for fresh profiles                  |
-| `ICODE_DIVE_SMOKE=1`            | Run the packaged smoke test at startup                              |
-| `ICODE_DIVE_CONFIRM_TIMEOUT_MS` | Override Confirm Pill timeout in tests (clamped 1s–5m)              |
+| Variable | Purpose |
+|---|---|
+| `ICODE_DIVE_BRIDGE` | Desktop bridge selection for tests: `windows`, `mock`, or `auto` |
+| `ICODE_DIVE_PTT` | Set `off` to disable the global push-to-talk hook in automated runs |
+| `ICODE_DIVE_SKIP_ONBOARDING=1` | Skip the first-run setup window for fresh profiles |
+| `ICODE_DIVE_SMOKE=1` | Run the packaged smoke test at startup |
+| `ICODE_DIVE_CONFIRM_TIMEOUT_MS` | Override Confirm Pill timeout in tests (clamped 1s–5m) |
 
 ## Roadmap
 
@@ -443,18 +443,18 @@ Internal test and packaging switches (not user configuration; model protocol, en
 
 A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 
-|               | iCode Dive                                                                                                                                                                                   | OpenAI Skydive                    | Freefall                                                                  | Opensky (saadkamal)                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------- |
-| What it is    | Computer-use harness (Go sidecar runtime + disposable UI shell)                                                                                                                              | Closed macOS app                  | macOS voice-and-screen assistant                                          | Electron voice wrapper                                   |
-| License       | Apache-2.0                                                                                                                                                                                   | Closed source                     | MIT                                                                       | MIT                                                      |
-| Status        | Cross-platform (Windows, Linux, macOS); releases and source builds                                                                                                                           | Available on macOS                | 30-minute macOS-only app; build from source                               | v0.6.2/v0.6.3 downloads                                  |
-| Platforms     | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS                                         | macOS at launch                   | macOS 14+; Rust Win/Linux clients foundation                              | macOS, Windows, Linux                                    |
-| Stack         | Electron UI shell + Go sidecar (JSON-RPC/NDJSON)                                                                                                                                             | OpenAI desktop app                | Python brain + SwiftUI app                                                | Electron + JavaScript                                    |
-| Models        | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio                                                                                                                           | GPT-6.1 Terra cloud only          | Any model incl. local; ChatGPT plan via Codex CLI                         | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
-| Capture       | Active window only; own UI excluded                                                                                                                                                          | Desktop video + audio stream      | Full screen; Private mode binds one app                                   | Screen capture                                           |
-| Safety        | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay                                                                                                          | Stop control and Esc×2            | Safety gate, modes, confirm irreversible, Esc×2                           | Permissions and input guards                             |
-| Agent voice   | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026)                      |
-| Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client                                                                                                                 | —                                 | MCP server (stdio + local HTTP)                                           | Not found in app code (15 Dec 2026)                      |
+| | iCode Dive | OpenAI Skydive | Freefall | Opensky (saadkamal) |
+|---|---|---|---|---|
+| What it is | Computer-use harness (Go sidecar runtime + disposable UI shell) | Closed macOS app | macOS voice-and-screen assistant | Electron voice wrapper |
+| License | Apache-2.0 | Closed source | MIT | MIT |
+| Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
+| Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
+| Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
+| Models | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
+| Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
+| Agent voice | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026) |
+| Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client | — | MCP server (stdio + local HTTP) | Not found in app code (15 Dec 2026) |
 
 Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
 

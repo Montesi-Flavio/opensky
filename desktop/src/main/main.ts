@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   globalShortcut,
   ipcMain,
   Menu,
@@ -8,11 +9,13 @@ import {
   powerSaveBlocker,
   screen,
   session,
+  shell,
   Tray,
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { SidecarClient } from './sidecar';
+import { SecretStore } from './secrets';
 import { resolveSidecarBinary, resolveWhisperPaths } from './platform';
 import { loadDevEnv } from './env';
 import { OverlayManager } from './overlay';
@@ -25,7 +28,7 @@ import {
   validateRawSettings,
 } from './settings';
 import { IPC } from '../shared/ipc';
-import type { AppSettings, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 import type { BarApproval, BarPhase, BarResult, BarState, ConsoleSection } from '../shared/bar';
 import { describeApprovalAction, describeToolCall } from '../shared/runModel';
 import { pttShortcutLabel } from '../shared/platform';
@@ -35,6 +38,10 @@ import type {
   ConfigView,
   ModelCheckResult,
   PingResult,
+  PreviewCancelResult,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  PreviewStartResult,
   PttEvent,
   RunEvent,
   RunGetResult,
@@ -52,6 +59,7 @@ import type {
 } from '../shared/rpc';
 
 const RUNNING_STATES = new Set<SidecarState>(['planning', 'executing', 'reviewing']);
+const EXTERNAL_LINK_HOSTS = new Set(['icodehq.vercel.app', 'github.com']);
 const BAR_WIDTH = 560;
 const BAR_INITIAL_HEIGHT = 120;
 const BAR_MIN_HEIGHT = 64;
@@ -76,10 +84,14 @@ interface RuntimeState {
 
 let mainWindow: BrowserWindow | null = null;
 let barWindow: BrowserWindow | null = null;
+let onboardingWindow: BrowserWindow | null = null;
+let onboardingFirstRun = false;
+let onboardingCompleted = false;
 let tray: Tray | null = null;
 let client: SidecarClient | null = null;
 let dataDir = '';
 let settingsFile = '';
+let secretStore: SecretStore | null = null;
 let currentSettings: AppSettings;
 let quitting = false;
 let trayHintShown = false;
@@ -125,11 +137,35 @@ const toolOverlayMarks = new Map<string, string>();
 const overlayClearTimers = new Map<string, NodeJS.Timeout>();
 let confirmPillManager: ConfirmPillManager | null = null;
 const confirmRequests = new Map<string, Promise<ConfirmResult>>();
+let previewSource: 'onboarding' | null = null;
+let previewWindowInfo: DesktopWindowInfo | null = null;
+let previewOverlayMarkId: string | null = null;
+let activeDryRunPreviewId: string | null = null;
+let previewEpoch = 0;
+let setupVoiceSessionId: string | null = null;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 function contentProtectionEnabled(): boolean {
-  return process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION !== '1';
+  if (process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION === '1') {
+    return false;
+  }
+  return currentSettings ? currentSettings.contentProtection !== false : true;
+}
+
+function applyContentProtection(enabled: boolean): void {
+  for (const window of [mainWindow, barWindow]) {
+    if (!window || window.isDestroyed()) {
+      continue;
+    }
+    try {
+      window.setContentProtection(enabled);
+    } catch {
+      // Content protection is best-effort across platforms.
+    }
+  }
+  overlayManager?.setContentProtection(enabled);
+  confirmPillManager?.setContentProtection(enabled);
 }
 
 function pathOptions() {
@@ -610,6 +646,146 @@ function scheduleOverlayClearForTool(event: RunEvent): void {
   overlayClearTimers.set(key, timer);
 }
 
+function clearPreviewOverlay(): void {
+  if (previewOverlayMarkId) {
+    overlayManager?.clearMark(previewOverlayMarkId);
+    previewOverlayMarkId = null;
+  }
+}
+
+function showPreviewOverlayForToolCall(event: RunEvent): void {
+  if (!overlayManager || !previewWindowInfo?.rect) {
+    return;
+  }
+  const name = event.name?.trim().toLowerCase();
+  if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
+    return;
+  }
+  const input =
+    event.input && typeof event.input === 'object'
+      ? (event.input as Record<string, unknown>)
+      : null;
+  if (!input) {
+    return;
+  }
+  const num = (value: unknown): number | null =>
+    typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const action = describeApprovalAction(name, event.input);
+  const label = `Would ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+  const markId = `preview:${event.toolCallId?.trim() || ++overlayMarkCounter}`;
+  const base = {
+    id: markId,
+    kind: name as 'click' | 'scroll' | 'drag',
+    label,
+    tone: 'review' as const,
+    ttlMs: 15000,
+  };
+  clearPreviewOverlay();
+  if (name === 'click' || name === 'scroll') {
+    const x = num(input.x);
+    const y = num(input.y);
+    if (x === null || y === null) {
+      return;
+    }
+    const point = normalizedPointToDip(previewWindowInfo, x, y);
+    if (!point) {
+      return;
+    }
+    overlayManager.showMark({ ...base, screenX: point.x, screenY: point.y });
+  } else {
+    const fromX = num(input.from_x);
+    const fromY = num(input.from_y);
+    const toX = num(input.to_x);
+    const toY = num(input.to_y);
+    if (fromX === null || fromY === null || toX === null || toY === null) {
+      return;
+    }
+    const start = normalizedPointToDip(previewWindowInfo, fromX, fromY);
+    const end = normalizedPointToDip(previewWindowInfo, toX, toY);
+    if (!start || !end) {
+      return;
+    }
+    overlayManager.showMark({
+      ...base,
+      screenX: start.x,
+      screenY: start.y,
+      toScreenX: end.x,
+      toScreenY: end.y,
+    });
+  }
+  previewOverlayMarkId = markId;
+}
+
+function sendPreviewEvent(payload: PreviewEventPayload): void {
+  mainWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_EVENT, payload);
+  if (payload.event.type === 'tool_call' && payload.event.planned) {
+    showPreviewOverlayForToolCall(payload.event);
+  }
+}
+
+function revealOnboardingWindow(): void {
+  const window = onboardingWindow;
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+  // Windows foreground-lock can ignore a plain show()/focus() after another
+  // window became active during the preview; a brief topmost toggle restores
+  // focus reliably.
+  window.setAlwaysOnTop(true);
+  window.show();
+  window.moveTop();
+  window.focus();
+  window.setAlwaysOnTop(false);
+  window.focus();
+}
+
+function restoreOnboardingAfterPreview(): void {
+  if (previewSource !== 'onboarding') {
+    return;
+  }
+  previewSource = null;
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  revealOnboardingWindow();
+}
+
+function handlePreviewEnd(payload: PreviewEndPayload): void {
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  mainWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  onboardingWindow?.webContents.send(IPC.PREVIEW_END, payload);
+  if (onboardingWindow && !onboardingWindow.isDestroyed() && !onboardingWindow.isVisible()) {
+    revealOnboardingWindow();
+  }
+}
+
+// A destroyed window runs no renderer cleanup, so a recording started by the setup
+// guide would stay open and block push-to-talk and settings saves until quit.
+function cancelVoiceFromClosedOnboarding(): void {
+  const sessionId = setupVoiceSessionId;
+  setupVoiceSessionId = null;
+  if (sessionId) {
+    void client?.request('voice.cancel', { sessionId }).catch(() => undefined);
+  }
+}
+
+function cancelPreviewFromClosedOnboarding(): void {
+  const previewID = activeDryRunPreviewId;
+  const wasOnboarding = previewSource === 'onboarding';
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
+  if (wasOnboarding && previewID && client) {
+    void client.request<PreviewCancelResult>('preview.cancel', { previewId: previewID }).catch(() => undefined);
+  }
+}
+
 function showOverlayForMarkEvent(event: RunEvent): void {
   if (!overlayManager || !activeWindowInfo?.rect) {
     return;
@@ -912,6 +1088,15 @@ function sendStatus(status: SidecarStatus): void {
     clearOverlayMarks(true);
     confirmPillManager?.hide();
     confirmRequests.clear();
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      handlePreviewEnd({
+        previewId: activeDryRunPreviewId ?? '',
+        dryRun: true,
+        plannedCount: 0,
+        error: status.message || 'Runtime went offline during the dry run.',
+        finishReason: 'error',
+      });
+    }
   }
   mainWindow?.webContents.send(IPC.STATUS, status);
   updateTrayMenu();
@@ -1057,6 +1242,7 @@ function sendEvent(event: RunEvent): void {
 function sendVoiceEvent(event: VoiceEvent): void {
   barWindow?.webContents.send(IPC.VOICE_EVENT, event);
   mainWindow?.webContents.send(IPC.VOICE_EVENT, event);
+  onboardingWindow?.webContents.send(IPC.VOICE_EVENT, event);
   if (event.type === 'voice_state') {
     if (event.state === 'listening') {
       setVoiceAwake(true);
@@ -1089,6 +1275,10 @@ function sendPttEvent(event: PttEvent): void {
   if (event.action === 'stop') {
     setVoiceAwake(false);
   }
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.webContents.send(IPC.PTT_EVENT, event);
+    return;
+  }
   if (consoleIsVisible()) {
     return;
   }
@@ -1098,10 +1288,24 @@ function sendPttEvent(event: PttEvent): void {
   barWindow?.webContents.send(IPC.PTT_EVENT, event);
 }
 
+function isAudioCaptureWindow(webContents: Electron.WebContents | null): boolean {
+  if (!webContents) {
+    return false;
+  }
+  if (barWindow && !barWindow.isDestroyed() && webContents === barWindow.webContents) {
+    return true;
+  }
+  return Boolean(
+    onboardingWindow &&
+      !onboardingWindow.isDestroyed() &&
+      webContents === onboardingWindow.webContents,
+  );
+}
+
 function configureMediaPermissions(): void {
   const mediaSession = session.defaultSession;
   mediaSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
-    if (permission !== 'media' || !barWindow || barWindow.isDestroyed() || webContents !== barWindow.webContents) {
+    if (permission !== 'media' || !isAudioCaptureWindow(webContents)) {
       callback(false);
       return;
     }
@@ -1109,12 +1313,7 @@ function configureMediaPermissions(): void {
     callback(mediaTypes.every((type) => type === 'audio'));
   });
   mediaSession.setPermissionCheckHandler((webContents, permission) => {
-    return (
-      permission === 'media' &&
-      barWindow !== null &&
-      !barWindow.isDestroyed() &&
-      webContents === barWindow.webContents
-    );
+    return permission === 'media' && isAudioCaptureWindow(webContents);
   });
 }
 
@@ -1127,6 +1326,16 @@ function isInsideDir(targetPath: string, baseDir: string): boolean {
   return normalizedTarget === normalizedBase || normalizedTarget.startsWith(normalizedBase + path.sep);
 }
 
+function windowForSender(sender: Electron.WebContents): BrowserWindow | null {
+  if (mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents === sender) {
+    return mainWindow;
+  }
+  if (onboardingWindow && !onboardingWindow.isDestroyed() && onboardingWindow.webContents === sender) {
+    return onboardingWindow;
+  }
+  return null;
+}
+
 function requireClient(): SidecarClient {
   if (!client) {
     throw new Error('sidecar is not available');
@@ -1134,11 +1343,52 @@ function requireClient(): SidecarClient {
   return client;
 }
 
+function requireSecrets(): SecretStore {
+  if (!secretStore) {
+    throw new Error('secure storage is not initialized');
+  }
+  return secretStore;
+}
+
 function settingsSnapshot(): SettingsSnapshot {
-  return buildSettingsSnapshot(currentSettings, process.env, resolveWhisperPaths(pathOptions()));
+  return {
+    ...buildSettingsSnapshot(
+      currentSettings,
+      resolveWhisperPaths(pathOptions()),
+      secretStore?.hasApiKey() ?? false,
+    ),
+    dataDir,
+  };
 }
 
 function registerIpc(): void {
+  ipcMain.on(IPC.WINDOW_MINIMIZE, (event) => {
+    const window = windowForSender(event.sender);
+    if (window && window.isMinimizable()) {
+      window.minimize();
+    }
+  });
+  ipcMain.on(IPC.WINDOW_TOGGLE_MAXIMIZE, (event) => {
+    const window = windowForSender(event.sender);
+    if (!window || !window.isMaximizable()) {
+      return;
+    }
+    if (window.isMaximized()) {
+      window.unmaximize();
+    } else {
+      window.maximize();
+    }
+  });
+  ipcMain.on(IPC.WINDOW_CLOSE, (event) => {
+    const window = windowForSender(event.sender);
+    if (window) {
+      window.close();
+    }
+  });
+  ipcMain.handle(IPC.WINDOW_IS_MAXIMIZED, (event) => {
+    const window = windowForSender(event.sender);
+    return window ? window.isMaximized() : false;
+  });
   ipcMain.handle(IPC.PING, async () => {
     const result = await requireClient().request<PingResult>('ping');
     void refreshSidecarConfig();
@@ -1147,14 +1397,44 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
   ipcMain.handle(IPC.MODEL_CHECK, () => requireClient().request<ModelCheckResult>('model.check'));
   ipcMain.handle(IPC.SETTINGS_GET, () => settingsSnapshot());
-  ipcMain.handle(IPC.SETTINGS_SAVE, async (_event, raw: unknown) => {
+  ipcMain.handle(IPC.SETTINGS_SAVE, async (event, raw: unknown, rawSecret?: unknown) => {
     const next = validateRawSettings(raw);
     if (isTaskActive() || runtime.voiceState !== 'idle') {
       throw new Error('Cannot change settings while a task or voice session is active');
     }
-    saveSettingsFile(settingsFile, next);
-    await restartSidecar(next);
-    return settingsSnapshot();
+    let secretUpdate: SaveSecretUpdate | undefined;
+    if (rawSecret && typeof rawSecret === 'object' && 'apiKey' in rawSecret) {
+      const apiKey = (rawSecret as { apiKey?: unknown }).apiKey;
+      if (apiKey === null) {
+        secretUpdate = { apiKey: null };
+      } else if (typeof apiKey === 'string' && apiKey.trim()) {
+        secretUpdate = { apiKey: apiKey.trim() };
+      }
+    }
+    const sender = event.sender;
+    const sendProgress = (stage: SettingsSaveProgress['stage'], message?: string) => {
+      if (!sender.isDestroyed()) {
+        sender.send(IPC.SETTINGS_SAVE_PROGRESS, { stage, message } satisfies SettingsSaveProgress);
+      }
+    };
+    sendProgress('saving');
+    try {
+      if (secretUpdate?.apiKey === null) {
+        requireSecrets().clearApiKey();
+      } else if (typeof secretUpdate?.apiKey === 'string') {
+        requireSecrets().setApiKey(secretUpdate.apiKey);
+      }
+      saveSettingsFile(settingsFile, next);
+      sendProgress('restarting');
+      await restartSidecar(next);
+      applyContentProtection(contentProtectionEnabled());
+      const snapshot = settingsSnapshot();
+      sendProgress('ready');
+      return snapshot;
+    } catch (error) {
+      sendProgress('error', error instanceof Error ? error.message : String(error));
+      throw error;
+    }
   });
   ipcMain.handle(IPC.RUNS_LIST, (_event, limit?: number) =>
     requireClient().request<RunListResult>('runs.list', typeof limit === 'number' ? { limit } : {}),
@@ -1163,6 +1443,48 @@ function registerIpc(): void {
     requireClient().request<RunGetResult>('runs.get', { runId }),
   );
   ipcMain.handle(IPC.RUNS_CLEAR, () => requireClient().request<RunsClearResult>('runs.clear'));
+  ipcMain.handle(IPC.RUNS_REVEAL, (_event, runId: unknown) => {
+    if (typeof runId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(runId)) {
+      throw new Error('invalid runId');
+    }
+    const runFile = path.join(dataDir, 'runs', runId, 'run.json');
+    if (!isInsideDir(runFile, dataDir) || !fs.existsSync(runFile)) {
+      throw new Error('Run folder not found');
+    }
+    shell.showItemInFolder(runFile);
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.OPEN_DATA_FOLDER, async () => {
+    fs.mkdirSync(dataDir, { recursive: true });
+    const problem = await shell.openPath(dataDir);
+    if (problem) {
+      throw new Error(problem);
+    }
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.OPEN_EXTERNAL, async (_event, raw: unknown) => {
+    if (typeof raw !== 'string') {
+      throw new Error('invalid url');
+    }
+    let target: URL;
+    try {
+      target = new URL(raw);
+    } catch {
+      throw new Error('invalid url');
+    }
+    if (target.protocol !== 'https:' || !EXTERNAL_LINK_HOSTS.has(target.hostname.toLowerCase())) {
+      throw new Error('url is not allowed');
+    }
+    await shell.openExternal(target.toString());
+    return { ok: true };
+  });
+  ipcMain.handle(IPC.COPY_TEXT, (_event, text: unknown) => {
+    if (typeof text !== 'string' || text.length > 2_000_000) {
+      throw new Error('invalid text');
+    }
+    clipboard.writeText(text);
+    return { ok: true };
+  });
   ipcMain.handle(IPC.TASK_SUBMIT, async (event, text: string) => {
     const fromBar = Boolean(
       barWindow && !barWindow.isDestroyed() && event.sender === barWindow.webContents,
@@ -1257,6 +1579,77 @@ function registerIpc(): void {
   });
   ipcMain.on(IPC.BAR_HIDE, () => hideBarWindow());
   ipcMain.on(IPC.BAR_FOCUS, () => showBarFocus());
+  ipcMain.on(IPC.ONBOARDING_OPEN, () => {
+    void openOnboardingFromSettings();
+  });
+  // The setup guide saves settings on several steps, and on a re-run those saves
+  // already carry onboardingComplete, so only its Finish button may close it.
+  ipcMain.on(IPC.ONBOARDING_FINISH, (event) => {
+    if (onboardingWindow && !onboardingWindow.isDestroyed() && event.sender === onboardingWindow.webContents) {
+      finishOnboarding();
+    }
+  });
+  ipcMain.handle(IPC.PREVIEW_START, async (event, text: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) {
+      throw new Error('text is required');
+    }
+    if (previewSource === 'onboarding' || activeDryRunPreviewId) {
+      throw new Error('A dry run is already running');
+    }
+    const activeClient = requireClient();
+    const fromOnboarding = Boolean(
+      onboardingWindow &&
+        !onboardingWindow.isDestroyed() &&
+        event.sender === onboardingWindow.webContents,
+    );
+    const epoch = previewEpoch;
+    if (fromOnboarding) {
+      previewSource = 'onboarding';
+      onboardingWindow?.hide();
+      await sleep(300);
+      const deadline = Date.now() + 1500;
+      let candidate: DesktopWindowInfo | null = null;
+      while (Date.now() < deadline) {
+        const window = await queryActiveWindow();
+        if (
+          window &&
+          window.id &&
+          window.id.trim() !== '' &&
+          window.title !== 'iCode Dive Setup' &&
+          window.title !== 'iCode Dive'
+        ) {
+          candidate = window;
+          break;
+        }
+        await sleep(120);
+      }
+      previewWindowInfo = candidate;
+      clearPreviewOverlay();
+    }
+    try {
+      const result = await activeClient.request<PreviewStartResult>('preview.start', {
+        text: text.trim(),
+      });
+      if (epoch === previewEpoch) {
+        activeDryRunPreviewId = result.previewId;
+      }
+      return result;
+    } catch (error) {
+      if (fromOnboarding && previewSource === 'onboarding') {
+        restoreOnboardingAfterPreview();
+      }
+      throw error;
+    }
+  });
+  ipcMain.handle(IPC.PREVIEW_CANCEL, async (_event, previewId: unknown) => {
+    if (typeof previewId !== 'string' || !previewId.trim()) {
+      throw new Error('previewId is required');
+    }
+    const result = await requireClient().request<PreviewCancelResult>('preview.cancel', {
+      previewId: previewId.trim(),
+    });
+    return result;
+  });
   ipcMain.on(IPC.BAR_OPEN_CONSOLE, (_event, section: ConsoleSection) => {
     if (section === 'task' || section === 'history' || section === 'settings') {
       showMainWindow(section);
@@ -1268,9 +1661,18 @@ function registerIpc(): void {
       setBarClickThrough(enabled === true);
     }
   });
-  ipcMain.handle(IPC.VOICE_START, (_event, sampleRate: number, channels: number, format: 'pcm16') =>
-    requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format }),
-  );
+  ipcMain.handle(IPC.VOICE_START, async (event, sampleRate: number, channels: number, format: 'pcm16') => {
+    const fromSetup = event.sender === onboardingWindow?.webContents;
+    const result = await requireClient().request<VoiceStartResult>('voice.start', { sampleRate, channels, format });
+    if (fromSetup) {
+      setupVoiceSessionId = result.sessionId;
+      // The window may have closed while the session was starting.
+      if (!onboardingWindow) {
+        cancelVoiceFromClosedOnboarding();
+      }
+    }
+    return result;
+  });
   ipcMain.handle(IPC.VOICE_PCM, (_event, sessionId: string, seq: number, pcmBase64: string) => {
     if (typeof sessionId !== 'string' || !sessionId || typeof pcmBase64 !== 'string') {
       throw new Error('invalid voice.pcm parameters');
@@ -1314,9 +1716,13 @@ async function createWindow(): Promise<void> {
     minWidth: 840,
     minHeight: 600,
     show: false,
+    roundedCorners: true,
     backgroundColor: '#0b1220',
     autoHideMenuBar: true,
     title: 'iCode Dive',
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
+      : { frame: false }),
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
@@ -1327,6 +1733,20 @@ async function createWindow(): Promise<void> {
     },
   });
   mainWindow = window;
+  if (process.platform !== 'darwin') {
+    window.setAutoHideMenuBar(true);
+    window.setMenuBarVisibility(false);
+  }
+  window.on('maximize', () => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(IPC.WINDOW_MAXIMIZED, true);
+    }
+  });
+  window.on('unmaximize', () => {
+    if (!window.isDestroyed()) {
+      window.webContents.send(IPC.WINDOW_MAXIMIZED, false);
+    }
+  });
   if (contentProtectionEnabled()) {
     try {
       window.setContentProtection(true);
@@ -1446,17 +1866,20 @@ function createTray(): void {
   }
 }
 
-function createClient(args: string[]): void {
+function createClient(args: string[], env: NodeJS.ProcessEnv): void {
   const binaryPath = resolveSidecarBinary(pathOptions());
   const newClient = new SidecarClient(
     binaryPath,
     args,
     path.join(app.getPath('userData'), 'logs', 'sidecar.log'),
+    env,
   );
   newClient.on('event', sendEvent);
   newClient.on('status', sendStatus);
   newClient.on('voice', sendVoiceEvent);
   newClient.on('ptt', sendPttEvent);
+  newClient.on('previewEvent', sendPreviewEvent);
+  newClient.on('previewEnd', handlePreviewEnd);
   client = newClient;
   newClient.start();
 }
@@ -1470,7 +1893,14 @@ function startSidecar(): void {
     whisperPaths,
     platform: process.platform,
   });
-  createClient(args);
+  const childEnv: NodeJS.ProcessEnv = { ...process.env };
+  const apiKey = secretStore?.getApiKey() ?? null;
+  if (apiKey) {
+    childEnv.ICODE_DIVE_API_KEY = apiKey;
+  } else {
+    delete childEnv.ICODE_DIVE_API_KEY;
+  }
+  createClient(args, childEnv);
 }
 
 async function stopSidecar(): Promise<void> {
@@ -1554,6 +1984,65 @@ async function restartSidecar(nextSettings: AppSettings): Promise<void> {
   await refreshSidecarConfig();
 }
 
+async function runSmokeTest(): Promise<void> {
+  const screenshotPath = (process.env.ICODE_DIVE_SMOKE_SCREENSHOT ?? '').trim();
+  let failure: unknown = null;
+  try {
+    await waitForSidecarPing(15_000);
+    if (!barWindow || barWindow.isDestroyed()) {
+      throw new Error('Dive Bar window was not created');
+    }
+    const snapshot = settingsSnapshot();
+    if (!snapshot.whisper.available) {
+      throw new Error('bundled whisper.cpp assets were not found');
+    }
+    const deadline = Date.now() + 5000;
+    let rendered = false;
+    while (Date.now() < deadline) {
+      try {
+        rendered = await barWindow.webContents.executeJavaScript(
+          "Boolean(document.querySelector('.bar-card'))",
+        );
+      } catch {
+        rendered = false;
+      }
+      if (rendered) {
+        break;
+      }
+      await sleep(100);
+    }
+    if (!rendered) {
+      throw new Error('Dive Bar UI did not render');
+    }
+    if (screenshotPath) {
+      await sleep(150);
+      const image = await barWindow.webContents.capturePage();
+      const png = image.toPNG();
+      if (png.length === 0) {
+        throw new Error('Dive Bar screenshot was empty');
+      }
+      fs.mkdirSync(path.dirname(screenshotPath), { recursive: true });
+      fs.writeFileSync(screenshotPath, png);
+    }
+  } catch (error) {
+    failure = error;
+    console.error(
+      `ICODE_DIVE_SMOKE_FAILED: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!failure) {
+    console.log('ICODE_DIVE_SMOKE_OK');
+  }
+  try {
+    await shutdownAndQuit();
+  } catch {
+    // Best-effort cleanup before exiting the smoke run.
+  }
+  if (failure) {
+    app.exit(1);
+  }
+}
+
 async function shutdownAndQuit(): Promise<void> {
   if (quitting) {
     return;
@@ -1574,6 +2063,16 @@ async function shutdownAndQuit(): Promise<void> {
     active.removeAllListeners();
     await active.shutdown(2000);
   }
+  onboardingCompleted = true;
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.destroy();
+    onboardingWindow = null;
+  }
+  previewEpoch += 1;
+  clearPreviewOverlay();
+  previewWindowInfo = null;
+  activeDryRunPreviewId = null;
+  previewSource = null;
   clearOverlayMarks(true);
   overlayManager?.dispose();
   overlayManager = null;
@@ -1587,11 +2086,126 @@ async function shutdownAndQuit(): Promise<void> {
   app.quit();
 }
 
+function shouldShowOnboarding(): boolean {
+  if (process.env.ICODE_DIVE_SMOKE === '1' || process.env.ICODE_DIVE_SKIP_ONBOARDING === '1') {
+    return false;
+  }
+  return currentSettings?.onboardingComplete !== true;
+}
+
+function startDesktopUi(): void {
+  createTray();
+  showBarFocus();
+  startActiveWindowPolling();
+  try {
+    if (!globalShortcut.isRegistered('Control+Alt+Space')) {
+      globalShortcut.register('Control+Alt+Space', () => {
+        if (!consoleIsVisible()) {
+          showBarFocus();
+        }
+      });
+    }
+  } catch {
+    // Global shortcut is optional; tray and PTT remain available.
+  }
+}
+
+async function createOnboardingWindow(firstRun: boolean): Promise<void> {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.show();
+    onboardingWindow.focus();
+    return;
+  }
+  onboardingFirstRun = firstRun;
+  onboardingCompleted = false;
+  const iconPath = resolveIconPath();
+  const window = new BrowserWindow({
+    width: 520,
+    height: 600,
+    center: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    show: false,
+    roundedCorners: true,
+    autoHideMenuBar: true,
+    title: 'iCode Dive Setup',
+    backgroundColor: '#0b1220',
+    ...(process.platform === 'darwin'
+      ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } }
+      : { frame: false }),
+    ...(iconPath ? { icon: iconPath } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      backgroundThrottling: false,
+    },
+  });
+  onboardingWindow = window;
+  window.setMenuBarVisibility(false);
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => event.preventDefault());
+  window.on('closed', () => {
+    if (onboardingWindow === window) {
+      onboardingWindow = null;
+    }
+    cancelPreviewFromClosedOnboarding();
+    cancelVoiceFromClosedOnboarding();
+    if (quitting || onboardingCompleted) {
+      return;
+    }
+    if (onboardingFirstRun) {
+      onboardingFirstRun = false;
+      void shutdownAndQuit();
+    } else if (!consoleIsVisible()) {
+      showBarFocus();
+    }
+  });
+  await window.loadFile(path.join(__dirname, '../renderer/onboarding.html'));
+  if (!window.isDestroyed()) {
+    window.show();
+    window.focus();
+  }
+}
+
+function finishOnboarding(): void {
+  const window = onboardingWindow;
+  if (!window || window.isDestroyed()) {
+    return;
+  }
+  const wasFirstRun = onboardingFirstRun;
+  onboardingCompleted = true;
+  onboardingFirstRun = false;
+  onboardingWindow = null;
+  window.close();
+  if (wasFirstRun || !consoleIsVisible()) {
+    startDesktopUi();
+  } else {
+    createTray();
+  }
+}
+
+async function openOnboardingFromSettings(): Promise<void> {
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.show();
+    onboardingWindow.focus();
+    return;
+  }
+  hideBarWindow();
+  await createOnboardingWindow(false);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (consoleIsVisible()) {
+    if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+      onboardingWindow.show();
+      onboardingWindow.focus();
+    } else if (consoleIsVisible()) {
       mainWindow?.focus();
     } else {
       showBarFocus();
@@ -1605,6 +2219,7 @@ if (!app.requestSingleInstanceLock()) {
     dataDir = path.join(app.getPath('userData'), 'data');
     fs.mkdirSync(dataDir, { recursive: true });
     settingsFile = path.join(app.getPath('userData'), 'settings.json');
+    secretStore = new SecretStore(path.join(app.getPath('userData'), 'secrets.json'));
     currentSettings = loadSettingsFile(settingsFile);
 
     configureMediaPermissions();
@@ -1619,7 +2234,6 @@ if (!app.requestSingleInstanceLock()) {
       htmlPath: path.join(__dirname, '../renderer/pill.html'),
       contentProtection: contentProtectionEnabled(),
     });
-    createTray();
     startSidecar();
     await createWindow();
     try {
@@ -1627,16 +2241,10 @@ if (!app.requestSingleInstanceLock()) {
     } catch {
       // Dive Bar is optional; the app remains usable without it.
     }
-    showBarFocus();
-    startActiveWindowPolling();
-    try {
-      globalShortcut.register('Control+Alt+Space', () => {
-        if (!consoleIsVisible()) {
-          showBarFocus();
-        }
-      });
-    } catch {
-      // Global shortcut is optional; tray and PTT remain available.
+    if (shouldShowOnboarding()) {
+      await createOnboardingWindow(true);
+    } else {
+      startDesktopUi();
     }
 
     const handleDisplayChange = () => {
@@ -1649,12 +2257,19 @@ if (!app.requestSingleInstanceLock()) {
     screen.on('display-removed', handleDisplayChange);
 
     app.on('activate', () => {
-      if (consoleIsVisible()) {
+      if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+        onboardingWindow.show();
+        onboardingWindow.focus();
+      } else if (consoleIsVisible()) {
         mainWindow?.focus();
       } else {
         showBarFocus();
       }
     });
+
+    if (process.env.ICODE_DIVE_SMOKE === '1') {
+      void runSmokeTest();
+    }
   });
 }
 

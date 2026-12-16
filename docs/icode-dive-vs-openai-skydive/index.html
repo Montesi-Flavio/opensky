@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCode Dive vs OpenAI Skydive: the open harness vs a closed Mac app (Dec 2026)</title>
+<meta name="description" content="iCode Dive vs OpenAI Skydive: OpenAI Skydive is closed, macOS-only at launch, cloud-only and tied to ChatGPT Pro. iCode Dive is the open-source computer-use harness: Apache-2.0, Go sidecar, cross-platform, active-window capture, dry-run/review/auto policy, local whisper.cpp and auditable replay. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="iCode Dive vs OpenAI Skydive">
+<meta property="og:description" content="Closed, macOS-only, cloud-locked vs an open, local-first, cross-platform computer-use harness.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "iCode Dive vs OpenAI Skydive",
+      "description": "The open-source computer-use harness vs a closed macOS cloud app.",
+      "url": "https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "about": { "@id": "https://icodehq.github.io/icode-dive/#app" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Is iCode Dive available today?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, you can build it from source today. The Go sidecar, Electron UI shell, dry-run/review/auto policy, Confirm Pill, local whisper.cpp voice, history replay, evaluation harness and Windows NSIS installer build are in the repository. Build from source with Go 1.26+, Node.js 24+ and Git, then run npm start or npm run package." } },
+        { "@type": "Question", "name": "Does iCode Dive work with local models?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. iCode Dive supports any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio. A built-in mock model keeps development and tests offline." } },
+        { "@type": "Question", "name": "What is the main difference between iCode Dive and OpenAI Skydive?",
+          "acceptedAnswer": { "@type": "Answer", "text": "OpenAI Skydive is closed source, macOS-only at launch, cloud-only on GPT-6.1 Terra and requires a ChatGPT Pro or Business Premium plan. iCode Dive is an independent Apache-2.0 computer-use harness: a Go sidecar runtime with tools, policy, approvals, context budget, session journal, replay and JSON-RPC over NDJSON stdio; cross-platform (Windows, Linux, macOS); active-window capture only; local whisper.cpp voice; any OpenAI-compatible or Anthropic-compatible model endpoint including local ones." } },
+        { "@type": "Question", "name": "Does iCode Dive capture the whole screen?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Active-window capture is the default observation boundary. iCode Dive does not stream the whole desktop or microphone continuously, and its own UI surfaces are excluded from model screenshots." } },
+        { "@type": "Question", "name": "Is iCode Dive affiliated with OpenAI?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. iCode Dive is an independent open-source project and is not affiliated with OpenAI." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="./" aria-current="page">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>iCode Dive vs OpenAI Skydive</h1>
+  <p class="dateline">Head-to-head. Updated 16 Dec 2026. OpenAI Skydive facts are from its 14 Dec 2026 launch as publicly reported.</p>
+
+  <div class="verdict">
+    <strong>Verdict: iCode Dive is the harness. OpenAI Skydive is a closed macOS app with a subscription.</strong>
+    <p>OpenAI Skydive is a closed-source macOS feature tied to GPT-6.1 Terra in OpenAI's cloud and a ChatGPT Pro ($100+ a month) or Business Premium plan. It streams your desktop as video plus microphone and system audio, locks Pro out of the EEA, UK and Switzerland at launch, and has no Windows or Linux version. <b>iCode Dive</b> is the open-source computer-use harness: Apache-2.0, a Go sidecar owning the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio, behind a disposable Electron UI shell. Cross-platform (Windows, Linux, macOS), active-window capture only, dry-run / review / auto policy with loop guards, a target-anchored Confirm Pill, managed local whisper.cpp, auditable local runs, and any OpenAI-compatible or Anthropic-compatible endpoint including local Ollama, vLLM and LM Studio. With agent voice, one voice runs Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same loop — same policy, same audit trail. They rent you one Mac app. We give you the harness.</p>
+  </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
+  <h2>Side by side</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th></th><th>iCode Dive</th><th>OpenAI Skydive</th></tr></thead>
+    <tbody>
+      <tr><th>What it is</th><td><b>Computer-use harness</b> — Go sidecar runtime + Electron UI shell</td><td>Closed macOS desktop feature</td></tr>
+      <tr><th>License</th><td>Apache-2.0, open source</td><td>Closed source</td></tr>
+      <tr><th>Platforms</th><td>Cross-platform: Windows, Linux and macOS; platform-neutral Go harness CI-tested on all three; native desktop bridges and packaging per OS</td><td>macOS (Apple silicon) at launch; Windows pending; no Linux version announced</td></tr>
+      <tr><th>Models</th><td>Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio; offline mock model</td><td>GPT-6.1 Terra in OpenAI's cloud only</td></tr>
+      <tr><th>Price</th><td>Free and open source; you pay only your own model usage, or nothing with a local model</td><td>Requires ChatGPT Pro ($100+ a month) or a Business Premium seat; usage draws from a shared weekly quota</td></tr>
+      <tr><th>Regions at launch</th><td>No region lock</td><td>Pro rollout excluded the EEA, UK and Switzerland at launch; Business Premium eligible</td></tr>
+      <tr><th>Data path</th><td>Task text, context, tool results and the latest active-window frame go only to the endpoint you configure; a local endpoint stays local</td><td>Desktop video, microphone and system audio stream to OpenAI</td></tr>
+      <tr><th>Observation scope</th><td>Active-window capture only; own UI excluded from screenshots</td><td>Streams the desktop as live video plus audio</td></tr>
+      <tr><th>Safety controls</th><td>dry-run / review / auto policy, per-action and rate limits, no-change / repeat-call / repeat-click loop guards, single-use time-bounded approvals, target-anchored Confirm Pill, content protection, Esc twice stop</td><td>On-screen stop control and Escape twice as documented at launch</td></tr>
+      <tr><th>Audit and replay</th><td>Human-readable steps, raw events, local JSONL journal and frames, renderer-only replay</td><td>Not documented at launch</td></tr>
+      <tr><th>Voice input</th><td>Push-to-talk with managed local whisper.cpp; external STT optional</td><td>Built-in voice</td></tr>
+      <tr><th>Agent voice</th><td><b>One voice for desktop actions and coding agents</b> — calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals and journal</td><td>Computer-use voice for the screen</td></tr>
+      <tr><th>Machine interface</th><td>Go sidecar over JSON-RPC 2.0 / NDJSON stdio — CLI, test harness or any client can drive the harness</td><td>Desktop app only</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">"Not documented at launch" means we did not find it in OpenAI's launch material, not that it cannot exist. Pricing, quotas and region availability may change.</p>
+
+  <h2>Why iCode Dive instead of OpenAI Skydive</h2>
+  <ul>
+    <li><b>A harness, not a closed app.</b> The runtime sits in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio. A CLI, a test harness or another agent can drive it; Electron is just a shell. OpenAI Skydive is an app you can only use through its UI.</li>
+    <li><b>Your models, not one cloud vendor.</b> Run Ollama, vLLM or LM Studio locally, or point at any OpenAI-compatible or Anthropic-compatible endpoint. Local paths send nothing to a provider.</li>
+    <li><b>Cross-platform, not macOS-only.</b> Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS. OpenAI Skydive launched for macOS only, with no Windows or Linux version.</li>
+    <li><b>See only the active window.</b> iCode Dive captures the active window and excludes its own UI from screenshots. OpenAI Skydive streams desktop video plus microphone and system audio.</li>
+    <li><b>One voice for your agents.</b> Skydive gave your voice a mouse; Dive gives your voice a team. Call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same voice-first loop — with the same policy, approvals, journal and replay as desktop clicks.</li>
+    <li><b>Policy enforced in the runtime.</b> dry-run / review / auto, per-action and rate limits, loop guards, single-use approvals and a Confirm Pill next to the target.</li>
+    <li><b>Read the code and the run log.</b> Apache-2.0 repository, local JSONL journal, readable steps, raw events and renderer-only replay.</li>
+    <li><b>No subscription wall.</b> No account, no telemetry, no $100/month ChatGPT plan requirement; you only pay whatever model endpoint you choose, or nothing locally.</li>
+  </ul>
+
+  <h2>What OpenAI Skydive cannot do</h2>
+  <ul>
+    <li><b>No source, no self-hosting, no local model path.</b> Closed code, OpenAI's cloud model only.</li>
+    <li><b>No Windows or Linux at launch.</b> macOS Apple silicon only.</li>
+    <li><b>No documented dry-run, loop guards or replayable run journal.</b> The launch material documents a stop control and Escape twice.</li>
+    <li><b>No machine-drivable runtime interface.</b> No JSON-RPC/sidecar contract for other clients or agents.</li>
+    <li><b>No agent voice loop.</b> Voice is tied to operating the screen; there is no open loop that calls your coding agents with a shared policy and audit trail.</li>
+    <li><b>No region-free Pro access at launch.</b> EEA, UK and Switzerland excluded from the Pro rollout.</li>
+  </ul>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Is iCode Dive available today?</h3>
+  <p>Yes — build it from source today. The Go sidecar, Electron UI, policy engine, Confirm Pill, local whisper.cpp voice, replay, evaluation harness and Windows NSIS installer build are in the repository. Requirements: Go 1.26+, Node.js 24+ and Git.</p>
+  <h3>Does iCode Dive work with local models?</h3>
+  <p>Yes. It supports OpenAI-compatible Chat Completions and Anthropic-compatible Messages endpoints, including Ollama, vLLM and LM Studio.</p>
+  <h3>Does iCode Dive capture the whole screen?</h3>
+  <p>No. Active-window capture is the default observation boundary, and iCode Dive's own UI is excluded from screenshots.</p>
+  <h3>Is iCode Dive affiliated with OpenAI?</h3>
+  <p>No. iCode Dive is an independent open-source project.</p>
+  <h3>Does iCode Dive have agent voice?</h3>
+  <p>Yes. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

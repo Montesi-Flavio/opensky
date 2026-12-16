@@ -19,21 +19,72 @@ import type {
   VoiceStopResult,
   VoiceCancelResult,
   PttEvent,
+  WindowControlsApi,
+  PreviewCancelResult,
+  PreviewEndPayload,
+  PreviewEventPayload,
+  PreviewStartResult,
 } from '../shared/rpc';
-import type { AppSettings, SettingsSnapshot } from '../shared/settings';
+import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+
+const windowControls: WindowControlsApi = {
+  minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
+  toggleMaximize: () => ipcRenderer.send(IPC.WINDOW_TOGGLE_MAXIMIZE),
+  close: () => ipcRenderer.send(IPC.WINDOW_CLOSE),
+  isMaximized: () => ipcRenderer.invoke(IPC.WINDOW_IS_MAXIMIZED) as Promise<boolean>,
+  onMaximizedChange: (listener: (maximized: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, maximized: boolean) =>
+      listener(Boolean(maximized));
+    ipcRenderer.on(IPC.WINDOW_MAXIMIZED, handler);
+    return () => ipcRenderer.removeListener(IPC.WINDOW_MAXIMIZED, handler);
+  },
+};
 
 const api: DiveApi = {
   platform: process.platform,
+  windowControls,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
   checkModel: () => ipcRenderer.invoke(IPC.MODEL_CHECK) as Promise<ModelCheckResult>,
   getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
-  saveSettings: (settings: AppSettings) =>
-    ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings) as Promise<SettingsSnapshot>,
+  saveSettings: (settings: AppSettings, secret?: SaveSecretUpdate) =>
+    ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings, secret) as Promise<SettingsSnapshot>,
+  openOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_OPEN),
+  finishOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_FINISH),
   listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
   getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
   clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,
+  revealRun: (runId: string) =>
+    ipcRenderer.invoke(IPC.RUNS_REVEAL, runId) as Promise<{ ok: boolean }>,
+  openDataFolder: () =>
+    ipcRenderer.invoke(IPC.OPEN_DATA_FOLDER) as Promise<{ ok: boolean }>,
+  openExternal: (url: string) =>
+    ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url) as Promise<{ ok: boolean }>,
+  copyText: (text: string) =>
+    ipcRenderer.invoke(IPC.COPY_TEXT, text) as Promise<{ ok: boolean }>,
+  onSettingsSaveProgress: (listener: (progress: SettingsSaveProgress) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, progress: SettingsSaveProgress) =>
+      listener(progress);
+    ipcRenderer.on(IPC.SETTINGS_SAVE_PROGRESS, handler);
+    return () => ipcRenderer.removeListener(IPC.SETTINGS_SAVE_PROGRESS, handler);
+  },
   submitTask: (text: string) => ipcRenderer.invoke(IPC.TASK_SUBMIT, text) as Promise<SubmitResult>,
+  startDryRunPreview: (text: string) =>
+    ipcRenderer.invoke(IPC.PREVIEW_START, text) as Promise<PreviewStartResult>,
+  cancelDryRunPreview: (previewId: string) =>
+    ipcRenderer.invoke(IPC.PREVIEW_CANCEL, previewId) as Promise<PreviewCancelResult>,
+  onPreviewEvent: (listener: (payload: PreviewEventPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PreviewEventPayload) =>
+      listener(payload);
+    ipcRenderer.on(IPC.PREVIEW_EVENT, handler);
+    return () => ipcRenderer.removeListener(IPC.PREVIEW_EVENT, handler);
+  },
+  onPreviewEnd: (listener: (payload: PreviewEndPayload) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PreviewEndPayload) =>
+      listener(payload);
+    ipcRenderer.on(IPC.PREVIEW_END, handler);
+    return () => ipcRenderer.removeListener(IPC.PREVIEW_END, handler);
+  },
   stopTask: () => ipcRenderer.invoke(IPC.STOP) as Promise<StopResult>,
   confirm: (requestId: string, allow: boolean) =>
     ipcRenderer.invoke(IPC.CONFIRM, requestId, allow) as Promise<ConfirmResult>,

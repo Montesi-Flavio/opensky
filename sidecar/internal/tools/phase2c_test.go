@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -208,8 +209,14 @@ func TestOpenURLAndOpenAppTools(t *testing.T) {
 
 	t.Run("open_app", func(t *testing.T) {
 		env, bridge := observedEnv(t)
-		exePath := filepath.Join(t.TempDir(), "demo.exe")
-		if err := os.WriteFile(exePath, []byte("MZ"), 0o644); err != nil {
+		exeName := "demo"
+		mode := os.FileMode(0o755)
+		if runtime.GOOS == "windows" {
+			exeName = "demo.exe"
+			mode = 0o644
+		}
+		exePath := filepath.Join(t.TempDir(), exeName)
+		if err := os.WriteFile(exePath, []byte("MZ"), mode); err != nil {
 			t.Fatalf("write demo exe: %v", err)
 		}
 		input, _ := json.Marshal(map[string]any{"path": exePath, "args": []string{"--foo", "bar baz"}})

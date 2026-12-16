@@ -404,6 +404,7 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 
 	var text strings.Builder
 	stopReason := ""
+	sawStop := false
 	blocks := make(map[int]*toolBlock)
 	order := make([]int, 0)
 
@@ -474,6 +475,8 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 			if event.Delta != nil && event.Delta.StopReason != "" {
 				stopReason = event.Delta.StopReason
 			}
+		case "message_stop":
+			sawStop = true
 		case "error":
 			detail := "unknown error"
 			if event.Error != nil {
@@ -488,7 +491,7 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 			}
 			return model.ModelResponse{}, fmt.Errorf("anthropic: stream error: %s", detail)
 		default:
-			// message_start, content_block_stop, message_stop, ping.
+			// message_start, content_block_stop, ping.
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -496,6 +499,12 @@ func parseStream(ctx context.Context, r io.Reader, emit func(model.ModelEvent) e
 	}
 	if err := ctx.Err(); err != nil {
 		return model.ModelResponse{}, err
+	}
+	// A reply that ends with neither a stop_reason nor message_stop was cut
+	// off (or was not an event stream at all). Report it instead of returning
+	// partial text, which the agent loop would treat as a finished answer.
+	if !sawStop && stopReason == "" {
+		return model.ModelResponse{}, errors.New("anthropic: stream ended before completion (no stop_reason or message_stop)")
 	}
 
 	calls := make([]model.ToolCall, 0, len(order))

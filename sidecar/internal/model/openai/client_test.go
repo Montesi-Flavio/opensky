@@ -482,3 +482,77 @@ func TestNewValidationAndOptionalAuth(t *testing.T) {
 		t.Fatalf("expected no Authorization header, got %q", authHeader)
 	}
 }
+
+func TestStreamEndedBeforeCompletion(t *testing.T) {
+	req := model.ModelRequest{Messages: []model.Message{model.TextMessage(model.RoleUser, "hi")}}
+	stream := func(t *testing.T, contentType, body string) (model.ModelResponse, error) {
+		t.Helper()
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", contentType)
+			_, _ = io.WriteString(w, body)
+		}))
+		defer server.Close()
+		return newTestClient(t, server.URL, "").Stream(context.Background(), req, nil)
+	}
+	chunk := `data: {"choices":[{"index":0,"delta":{"content":"I will click"},"finish_reason":null}]}` + "\n\n"
+	t.Run("cut off mid-reply is an error", func(t *testing.T) {
+		_, err := stream(t, "text/event-stream", chunk)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("200 with a JSON body instead of events is an error", func(t *testing.T) {
+		_, err := stream(t, "application/json", `{"error":{"message":"invalid api key"}}`)
+		if err == nil || !strings.Contains(err.Error(), "ended before completion") {
+			t.Fatalf("err = %v, want an 'ended before completion' error", err)
+		}
+	})
+	t.Run("finish_reason without [DONE] is complete", func(t *testing.T) {
+		body := chunk + `data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}` + "\n\n"
+		resp, err := stream(t, "text/event-stream", body)
+		if err != nil || resp.Text != "I will click" || resp.FinishReason != "stop" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+	t.Run("[DONE] without finish_reason is complete", func(t *testing.T) {
+		resp, err := stream(t, "text/event-stream", chunk+"data: [DONE]\n\n")
+		if err != nil || resp.Text != "I will click" {
+			t.Fatalf("resp = %+v, err = %v", resp, err)
+		}
+	})
+}
+
+func TestStreamRepeatedToolNameInDeltas(t *testing.T) {
+	req := model.ModelRequest{Messages: []model.Message{model.TextMessage(model.RoleUser, "hi")}}
+	cases := []struct {
+		name  string
+		parts []string
+		want  string
+	}{
+		{name: "name resent on every delta", parts: []string{"click", "click"}, want: "click"},
+		{name: "name split across deltas", parts: []string{"cli", "ck"}, want: "click"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				writeSSEChunk(w, sseChoice(0, map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "id": "call_1", "type": "function",
+					"function": map[string]any{"name": tc.parts[0], "arguments": `{"x":1,`},
+				}}}, nil))
+				writeSSEChunk(w, sseChoice(0, map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "function": map[string]any{"name": tc.parts[1], "arguments": `"y":2}`},
+				}}}, "tool_calls"))
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			}))
+			defer server.Close()
+			resp, err := newTestClient(t, server.URL, "").Stream(context.Background(), req, nil)
+			if err != nil {
+				t.Fatalf("Stream(): %v", err)
+			}
+			if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].Name != tc.want {
+				t.Fatalf("tool calls = %+v, want one named %q", resp.ToolCalls, tc.want)
+			}
+		})
+	}
+}

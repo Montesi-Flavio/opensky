@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evaluation protocol: fixed tasks, metrics, raw artifacts | iCode Dive</title>
+<meta name="description" content="iCode Dive's evaluation protocol: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. Metrics, raw JSONL journal and frames, reproducible commands, and current status as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/evaluation/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="Evaluation protocol: fixed tasks, metrics, raw artifacts">
+<meta property="og:description" content="dive-eval + Win32 fixture app + 10 fixed tasks. Publish success rate, steps, latency, approvals, failure cases and raw artifacts.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/evaluation/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "iCode Dive evaluation protocol",
+      "description": "Fixed tasks, metrics, raw artifacts and reproducible commands for evaluating the iCode Dive computer-use harness.",
+      "url": "https://icodehq.github.io/icode-dive/evaluation/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "How does iCode Dive measure computer-use performance?",
+          "acceptedAnswer": { "@type": "Answer", "text": "dive-eval runs 10 fixed tasks against a Win32 fixture app, checks fixture state against each task's expectations, and writes a report plus per-task run artifacts (run.json, journal.jsonl and JPEG frames). Published metrics cover task success, steps/iterations, latency (first tool call, task end, approval wait separately), approvals and failure cases, with environment details." } },
+        { "@type": "Question", "name": "Are real-model benchmark results published yet?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not yet. The evaluation harness, 10 fixed tasks and fixture app are in the repository; the Go sidecar test suite (167 Test* functions) passes on Linux, Windows and macOS in CI. The first real-model runs will be published with exact commands and raw artifacts — no success-rate claim without them." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="./" aria-current="page">Evaluation</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>Evaluation protocol</h1>
+  <p class="dateline">Updated 16 Dec 2026. The harness and fixed task set are in the repository; real-model result runs are coming with raw artifacts.</p>
+
+  <div class="verdict">
+    <strong>Measure the harness, not the demo</strong>
+    <p>iCode Dive ships <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>. Success is checked against fixture state, not against what the model says it did. Each run writes a report plus per-task <code>run.json</code>, <code>journal.jsonl</code> and JPEG frames. Every published number will come with the exact command, environment, policy mode, approval handler, model endpoint and raw artifacts.</p>
+  </div>
+
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+
+  <h2>The 10 fixed tasks</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>#</th><th>id</th><th>Task</th><th>Expected state</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><code>counter-1</code></td><td>Increment counter once</td><td>counter = 1, done</td></tr>
+      <tr><td>2</td><td><code>counter-3</code></td><td>Increment counter three times</td><td>counter = 3, done</td></tr>
+      <tr><td>3</td><td><code>type-name</code></td><td>Type Alice into the Name field</td><td>name = Alice, done</td></tr>
+      <tr><td>4</td><td><code>toggle-option</code></td><td>Enable the option checkbox</td><td>option = true, done</td></tr>
+      <tr><td>5</td><td><code>select-item-3</code></td><td>Select list item 03</td><td>selection = Item 03, done</td></tr>
+      <tr><td>6</td><td><code>scroll-select</code></td><td>Scroll the list and select Item 12</td><td>selection = Item 12, done</td></tr>
+      <tr><td>7</td><td><code>notes-text</code></td><td>Type hello fixture into Notes</td><td>notes contains hello fixture, done</td></tr>
+      <tr><td>8</td><td><code>replace-name</code></td><td>Replace Name field text with Alice</td><td>name = Alice, done</td></tr>
+      <tr><td>9</td><td><code>combo-task</code></td><td>Set Name, enable option, increment counter</td><td>name = Alice, option = true, counter = 1, done</td></tr>
+      <tr><td>10</td><td><code>fail-path</code></td><td>Fail on an impossible task</td><td>finish_reason = failed</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="muted small">Task JSON files live in <a href="https://github.com/icodehq/icode-dive/tree/master/tests/tasks">tests/tasks/</a>.</p>
+
+  <h2>What is reported</h2>
+  <ul>
+    <li><b>Task success</b> — expected fixture state reached, verified by the evaluator.</li>
+    <li><b>Steps and iterations</b> — model calls, tool calls and max-iteration budget used.</li>
+    <li><b>Latency</b> — time to first tool call, time to task end, and approval wait time reported separately from execution time.</li>
+    <li><b>Approvals</b> — requested / allowed / denied / timed out.</li>
+    <li><b>Failure cases</b> — wrong target, stale frame, active-window mismatch, guard trip, model error, timeout, each with its raw journal and frames.</li>
+    <li><b>Environment</b> — commit, OS/version, model and endpoint (local or cloud), hardware, policy mode and approval handler.</li>
+  </ul>
+
+  <h2>Runner and artifacts</h2>
+  <p><code>sidecar/cmd/dive-eval</code> launches the sidecar and fixture app, submits each task with a policy mode (<code>dry-run</code> / <code>review</code> / <code>auto</code>) and approval handler (<code>auto</code> / <code>deny</code>), waits for <code>run_end</code> or timeout, and writes a report. With <code>--state-dir</code>, per-task artifacts keep the same layout as a normal run: <code>run.json</code>, <code>journal.jsonl</code> and frame files.</p>
+<pre><code><span class="c"># tests (all packages, race detector)</span>
+cd sidecar
+go test -race ./...
+go vet ./...
+
+<span class="c"># fixed task set against an OpenAI-compatible endpoint (Windows fixture)</span>
+./bin/dive-eval.exe \
+  --sidecar ./bin/icode-dive-sidecar.exe \
+  --fixture ./bin/fixture-app.exe \
+  --tasks ../tests/tasks \
+  --policy review --approve auto \
+  --provider openai-compatible \
+  --base-url http://127.0.0.1:11434/v1 \
+  --model &lt;your-model&gt; \
+  --state-dir ./eval-runs --report ./report.json</code></pre>
+  <p class="muted small">Full details and flags: <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation.md">docs/evaluation.md</a>.</p>
+
+  <p><b>Agent voice</b> runs through the same journaled loop: calls to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">See how agent voice works →</a></p>
+
+  <h2>Current status (16 Dec 2026)</h2>
+  <ul>
+    <li><b>Sidecar tests:</b> <code>go test ./...</code> passes; 167 <code>Test*</code> functions across the sidecar packages, with Linux, Windows and macOS CI builds.</li>
+    <li><b>Evaluation harness:</b> <code>sidecar/internal/eval</code> and <code>dive-eval</code> are in the repository with the 10 tasks above and a Win32 fixture app.</li>
+    <li><b>Desktop shell:</b> typecheck, build and packaged smoke run in CI.</li>
+    <li><b>Real-model runs:</b> not published yet. The first run set will appear here with commands, raw artifacts and failure cases.</li>
+  </ul>
+
+  <div class="cta">
+    <p>Want to contribute a task or a reproducible run? Open an issue or PR on GitHub.</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">Open the repository</a>
+  </div>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

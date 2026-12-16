@@ -1,4 +1,7 @@
-docs/
+docs/design.md
+docs/computer-use-harness.md
+docs/ui-interaction-design.md
+marketing/
 prototype/
 assets/logo/preview.*
 
@@ -7,5 +10,6 @@ desktop/node_modules/
 desktop/dist/
 desktop/out/
 desktop/release/
+desktop/build/
 *.exe
 .env.local

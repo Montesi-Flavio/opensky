@@ -29,6 +29,39 @@ func TestRunGuardRepeatedObserve(t *testing.T) {
 	}
 }
 
+func TestRunGuardAllowsRepeatedWaitForChange(t *testing.T) {
+	guard := newRunGuard(DefaultGuardConfig())
+	waitCall := model.ToolCall{Name: "wait_for_change", Input: json.RawMessage(`{"timeout_ms":30000}`)}
+	changed := true
+	for i := 0; i < 6; i++ {
+		if sig := guard.checkBeforeCall(waitCall); sig != nil {
+			t.Fatalf("changed wait call %d guard = %+v, want nil", i+1, sig)
+		}
+		if sig := guard.recordOutcome(waitCall, tools.ToolResult{Changed: &changed}); sig != nil {
+			t.Fatalf("changed wait outcome %d guard = %+v, want nil", i+1, sig)
+		}
+	}
+	unchanged := false
+	for i := 0; i < 6; i++ {
+		if sig := guard.checkBeforeCall(waitCall); sig != nil {
+			t.Fatalf("unchanged wait call %d guard = %+v, want nil", i+1, sig)
+		}
+		if sig := guard.recordOutcome(waitCall, tools.ToolResult{Changed: &unchanged}); sig != nil {
+			t.Fatalf("unchanged wait outcome %d guard = %+v, want nil", i+1, sig)
+		}
+	}
+	// Other tools keep their repeated-call guard.
+	observe := model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}
+	for i := 0; i < 3; i++ {
+		if sig := guard.checkBeforeCall(observe); sig != nil {
+			t.Fatalf("observe call %d guard = %+v, want nil", i+1, sig)
+		}
+	}
+	if sig := guard.checkBeforeCall(observe); sig == nil || sig.Reason != "repeated_call" {
+		t.Fatalf("fourth observe guard = %+v, want repeated_call", sig)
+	}
+}
+
 func TestRunGuardRepeatedClickCoordinates(t *testing.T) {
 	guard := newRunGuard(DefaultGuardConfig())
 	inputs := []string{
@@ -68,8 +101,17 @@ func TestRunGuardNoChangeAndReset(t *testing.T) {
 		}
 	}
 	sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no})
-	if sig == nil || sig.Reason != "no_change" {
-		t.Fatalf("fourth no-change guard = %+v, want no_change", sig)
+	if sig == nil || sig.Reason != "no_change" || !sig.Recoverable {
+		t.Fatalf("fourth no-change guard = %+v, want recoverable no_change", sig)
+	}
+	// The warning resets the counter so the model can recover.
+	for i := 0; i < 3; i++ {
+		if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig != nil {
+			t.Fatalf("after warning no-change guard %d = %+v, want nil", i+1, sig)
+		}
+	}
+	if sig := guard.recordOutcome(call, tools.ToolResult{Changed: &no}); sig == nil || sig.Reason != "no_change" {
+		t.Fatalf("second no-change cycle guard = %+v, want no_change", sig)
 	}
 
 	// A read-only observation that changed also resets the counter.
@@ -169,7 +211,7 @@ func TestLoopGuardNoChange(t *testing.T) {
 	loop := newLoopWithOptions(t, scripted, bridge)
 
 	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "click around"})
-	if result.FinishReason != FinishGuard || !strings.Contains(result.Error, "no visible change") {
+	if result.FinishReason != FinishDone {
 		t.Fatalf("unexpected result: %+v", result)
 	}
 	if actions := bridge.Actions(); len(actions) != 4 {
@@ -181,8 +223,12 @@ func TestLoopGuardNoChange(t *testing.T) {
 	if guardIdx < 0 {
 		t.Fatalf("missing no_change guard event: %+v", events)
 	}
-	if events[len(events)-1].Type != EventRunEnd || events[len(events)-1].FinishReason != FinishGuard {
+	if events[len(events)-1].Type != EventRunEnd || events[len(events)-1].FinishReason != FinishDone {
 		t.Fatalf("unexpected final events: %+v", events[len(events)-2:])
+	}
+	requests := scripted.capturedRequests()
+	if len(requests) < 6 || !hasTextPart(requests[5].Messages, "Guard warning:") {
+		t.Fatalf("model did not receive the no-change recovery hint: %+v", requests)
 	}
 }
 
@@ -216,6 +262,38 @@ func TestLoopGuardRepeatedCall(t *testing.T) {
 		return ev.Type == EventGuard && ev.Reason == "repeated_call"
 	}) < 0 {
 		t.Fatalf("missing repeated_call guard event: %+v", events)
+	}
+}
+
+func TestLoopGuardRepeatedWaitForChange(t *testing.T) {
+	bridge := desktop.NewMockBridge()
+	waitInput := json.RawMessage(`{"timeout_ms":100}`)
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "wait_for_change", Input: waitInput},
+		{Name: "wait_for_change", Input: waitInput},
+		{Name: "wait_for_change", Input: waitInput},
+		{Name: "wait_for_change", Input: waitInput},
+		{Name: "done", Input: json.RawMessage(`{"summary":"waited"}`)},
+	}}
+	loop := newLoopWithOptions(t, scripted, bridge)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "wait for the build"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	waitResults := 0
+	for _, ev := range events {
+		if ev.Type == EventToolResult && ev.Name == "wait_for_change" {
+			waitResults++
+		}
+	}
+	if waitResults != 4 {
+		t.Fatalf("got %d wait_for_change results, want 4", waitResults)
+	}
+	if findEventIndex(events, func(ev Event) bool {
+		return ev.Type == EventGuard
+	}) >= 0 {
+		t.Fatalf("unexpected guard event: %+v", events)
 	}
 }
 
@@ -275,7 +353,7 @@ func TestLoopPlanAndMarkEvents(t *testing.T) {
 		t.Fatalf("missing mark event: %+v", events)
 	}
 	markEvent := events[markIdx]
-	if markEvent.FrameID != "f_1" || markEvent.X != 250 || markEvent.Y != 300 || markEvent.Label != "target" {
+	if markEvent.FrameID != "f_1" || markEvent.X == nil || *markEvent.X != 250 || markEvent.Y == nil || *markEvent.Y != 300 || markEvent.Label != "target" {
 		t.Fatalf("unexpected mark event: %+v", markEvent)
 	}
 }
@@ -323,5 +401,34 @@ func TestLoopContextCompaction(t *testing.T) {
 	lastImages := imageParts(finalMessages)
 	if len(lastImages) != 1 || lastImages[0].FrameID != "f_2" {
 		t.Fatalf("final request images = %+v, want only f_2", lastImages)
+	}
+}
+
+func TestLoopMarkEventKeepsZeroCoordinates(t *testing.T) {
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "mark", Input: json.RawMessage(`{"x":0,"y":0,"label":"corner"}`)},
+		{Name: "done", Input: json.RawMessage(`{"summary":"done"}`)},
+	}}
+	loop := newLoopWithOptions(t, scripted, desktop.NewMockBridge())
+
+	_, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "mark the corner"})
+	markIdx := findEventIndex(events, func(ev Event) bool { return ev.Type == EventMark })
+	if markIdx < 0 {
+		t.Fatalf("missing mark event: %+v", events)
+	}
+	raw, err := json.Marshal(events[markIdx])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		X *int `json:"x"`
+		Y *int `json:"y"`
+	}
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.X == nil || decoded.Y == nil || *decoded.X != 0 || *decoded.Y != 0 {
+		t.Fatalf("mark event at (0, 0) lost its coordinates: %s", raw)
 	}
 }

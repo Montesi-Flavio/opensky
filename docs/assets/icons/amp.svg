@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Amp</title>
+  <rect width="64" height="64" rx="14" fill="#1e1615"/>
+  
+  <g transform="translate(12.000 12.000) scale(1.666667)">
+    <path d="M15.087 23.18L12.03 24l-2.097-7.823-5.738 5.738-2.251-2.251 5.718-5.719-7.769-2.082.82-3.057 11.294 3.08 3.08 11.295z" fill="#F34E3F"/>
+  </g>
+</svg>

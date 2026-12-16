@@ -17,6 +17,7 @@ export default defineConfig({
         bar: path.resolve(rendererRoot, 'bar.html'),
         overlay: path.resolve(rendererRoot, 'overlay.html'),
         pill: path.resolve(rendererRoot, 'pill.html'),
+        onboarding: path.resolve(rendererRoot, 'onboarding.html'),
       },
     },
   },

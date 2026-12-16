@@ -207,6 +207,12 @@ func runTask(task eval.Task, cfg runConfig) (result eval.TaskResult) {
 	statePath := filepath.Join(artifactsDir, "fixture-state.json")
 	dataDir := filepath.Join(artifactsDir, "sidecar-data")
 
+	// A state file left by an earlier run would satisfy the wait below before the
+	// new fixture has written anything.
+	if err := os.Remove(statePath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		result.Error = fmt.Sprintf("remove old fixture state: %v", err)
+		return result
+	}
 	fixtureCmd := exec.Command(cfg.fixture, "--state", statePath)
 	if err := fixtureCmd.Start(); err != nil {
 		result.Error = fmt.Sprintf("start fixture: %v", err)

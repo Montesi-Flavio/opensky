@@ -8,7 +8,6 @@ export interface AppSettings {
   provider: ModelProvider;
   baseUrl: string;
   model: string;
-  apiKeyEnv: string;
   authScheme: AuthScheme;
   anthropicVersion: string;
   maxTokens: number;
@@ -19,6 +18,15 @@ export interface AppSettings {
   policy: PolicyMode;
   autoSubmitVoice: boolean;
   pttEnabled: boolean;
+  contentProtection: boolean;
+  onboardingComplete: boolean;
+}
+
+export type SettingsSaveStage = 'saving' | 'restarting' | 'ready' | 'error';
+
+export interface SettingsSaveProgress {
+  stage: SettingsSaveStage;
+  message?: string;
 }
 
 export interface WhisperStatus {
@@ -29,9 +37,14 @@ export interface WhisperStatus {
 
 export interface SettingsSnapshot {
   settings: AppSettings;
-  effective: AppSettings;
-  envOverrides: string[];
   whisper: WhisperStatus;
+  apiKeyConfigured: boolean;
+  dataDir?: string;
+}
+
+export interface SaveSecretUpdate {
+  /** A non-empty string replaces the stored key; null removes it. */
+  apiKey?: string | null;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -39,7 +52,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   provider: 'mock',
   baseUrl: '',
   model: '',
-  apiKeyEnv: 'ICODE_DIVE_API_KEY',
   authScheme: 'x-api-key',
   anthropicVersion: '2023-06-01',
   maxTokens: 8192,
@@ -50,6 +62,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   policy: 'review',
   autoSubmitVoice: true,
   pttEnabled: true,
+  contentProtection: true,
+  onboardingComplete: false,
 };
 
 const MODEL_PROVIDERS = new Set<ModelProvider>(['mock', 'openai-compatible', 'anthropic-compatible']);
@@ -93,7 +107,6 @@ export function normalizeSettings(raw: unknown): AppSettings {
     provider,
     baseUrl: asString(input.baseUrl, DEFAULT_SETTINGS.baseUrl).trim(),
     model: asString(input.model, DEFAULT_SETTINGS.model).trim(),
-    apiKeyEnv: asString(input.apiKeyEnv, DEFAULT_SETTINGS.apiKeyEnv).trim() || DEFAULT_SETTINGS.apiKeyEnv,
     authScheme,
     anthropicVersion:
       asString(input.anthropicVersion, DEFAULT_SETTINGS.anthropicVersion).trim() ||
@@ -106,6 +119,8 @@ export function normalizeSettings(raw: unknown): AppSettings {
     policy,
     autoSubmitVoice: asBoolean(input.autoSubmitVoice, DEFAULT_SETTINGS.autoSubmitVoice),
     pttEnabled: asBoolean(input.pttEnabled, DEFAULT_SETTINGS.pttEnabled),
+    contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
+    onboardingComplete: asBoolean(input.onboardingComplete, DEFAULT_SETTINGS.onboardingComplete),
   };
 }
 
@@ -121,9 +136,6 @@ export function validateSettings(settings: AppSettings): string | null {
   }
   if (!AUTH_SCHEMES.has(settings.authScheme)) {
     return `unsupported auth scheme: ${settings.authScheme}`;
-  }
-  if (!settings.apiKeyEnv.trim()) {
-    return 'apiKeyEnv must not be empty';
   }
   if (!settings.anthropicVersion.trim()) {
     return 'anthropicVersion must not be empty';
@@ -142,6 +154,172 @@ export function validateSettings(settings: AppSettings): string | null {
     (!settings.sttBaseUrl.trim() || !settings.sttModel.trim())
   ) {
     return 'openai-compatible STT requires base URL and model';
+  }
+  return null;
+}
+
+function parseIPv4(host: string): number[] | null {
+  const parts = host.split('.');
+  if (parts.length !== 4) {
+    return null;
+  }
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+    const value = Number(part);
+    if (value > 255) {
+      return null;
+    }
+    octets.push(value);
+  }
+  return octets;
+}
+
+function isPrivateIPv4([a, b, c, d]: number[]): boolean {
+  return (
+    (a === 0 && b === 0 && c === 0 && d === 0) ||
+    a === 10 ||
+    a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168)
+  );
+}
+
+function parseIPv6(host: string): number[] | null {
+  let value = host.trim().toLowerCase();
+  if (value.startsWith('[') && value.endsWith(']')) {
+    value = value.slice(1, -1);
+  }
+  const zone = value.indexOf('%');
+  if (zone >= 0) {
+    value = value.slice(0, zone);
+  }
+  if (!value.includes(':')) {
+    return null;
+  }
+  const lastColon = value.lastIndexOf(':');
+  const tail = value.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const octets = parseIPv4(tail);
+    if (!octets) {
+      return null;
+    }
+    const high = ((octets[0] << 8) | octets[1]).toString(16);
+    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    value = `${value.slice(0, lastColon + 1)}${high}:${low}`;
+  }
+  const firstDouble = value.indexOf('::');
+  if (firstDouble >= 0 && value.indexOf('::', firstDouble + 1) >= 0) {
+    return null;
+  }
+  let groups: string[];
+  if (firstDouble >= 0) {
+    const left = value.slice(0, firstDouble);
+    const right = value.slice(firstDouble + 2);
+    const leftGroups = left ? left.split(':') : [];
+    const rightGroups = right ? right.split(':') : [];
+    const missing = 8 - leftGroups.length - rightGroups.length;
+    if (missing < 1) {
+      return null;
+    }
+    groups = [...leftGroups, ...Array<string>(missing).fill('0'), ...rightGroups];
+  } else {
+    groups = value.split(':');
+    if (groups.length !== 8) {
+      return null;
+    }
+  }
+  const hextets: number[] = [];
+  for (const group of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(group)) {
+      return null;
+    }
+    hextets.push(parseInt(group, 16));
+  }
+  return hextets;
+}
+
+function isPrivateIPv6(hextets: number[]): boolean {
+  if (hextets.length !== 8) {
+    return false;
+  }
+  if (hextets.slice(0, 7).every((part) => part === 0) && hextets[7] === 1) {
+    return true;
+  }
+  if ((hextets[0] & 0xfe00) === 0xfc00) {
+    return true;
+  }
+  if ((hextets[0] & 0xffc0) === 0xfe80) {
+    return true;
+  }
+  if (hextets.slice(0, 5).every((part) => part === 0) && hextets[5] === 0xffff) {
+    const mapped = [hextets[6] >> 8, hextets[6] & 0xff, hextets[7] >> 8, hextets[7] & 0xff];
+    return isPrivateIPv4(mapped);
+  }
+  return false;
+}
+
+function isLocalHostname(hostname: string): boolean {
+  let host = hostname.trim().toLowerCase();
+  if (host.endsWith('.')) {
+    host = host.slice(0, -1);
+  }
+  if (host.includes(':')) {
+    const hextets = parseIPv6(host);
+    return hextets !== null && isPrivateIPv6(hextets);
+  }
+  const octets = parseIPv4(host);
+  if (octets) {
+    return isPrivateIPv4(octets);
+  }
+  return host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local');
+}
+
+export function isLocalEndpoint(baseUrl: string): boolean {
+  try {
+    return isLocalHostname(new URL(baseUrl.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Generic protocol/base-URL/key sanity checks used before saving and testing a
+ * model connection. No vendor presets or vendor-specific defaults are applied.
+ */
+export function modelConnectionError(
+  provider: ModelProvider,
+  baseUrl: string,
+  hasApiKey: boolean,
+): string | null {
+  if (provider === 'mock') {
+    return null;
+  }
+  const raw = baseUrl.trim();
+  if (!raw) {
+    return 'Base URL is required.';
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return 'Base URL must be a valid URL.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return 'Base URL must start with http:// or https://.';
+  }
+  if (
+    provider === 'openai-compatible' &&
+    /\/anthropic\/?$/i.test(parsed.pathname.replace(/\/+$/, ''))
+  ) {
+    return 'This Base URL ends with /anthropic. Switch Protocol to Anthropic-compatible, or use the OpenAI-compatible Base URL.';
+  }
+  if (!hasApiKey && !isLocalHostname(parsed.hostname)) {
+    return 'Enter an API key to continue.';
   }
   return null;
 }

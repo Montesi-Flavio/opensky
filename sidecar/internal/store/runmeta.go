@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"time"
 )
@@ -127,7 +128,9 @@ func ReadRunEvents(runDir string) ([]json.RawMessage, error) {
 }
 
 // ClearRuns deletes run directories that contain a run.json metadata file.
-func ClearRuns(runsDir string) error {
+// Directories named in keep (for example the run still in progress) are left
+// alone.
+func ClearRuns(runsDir string, keep ...string) error {
 	entries, err := os.ReadDir(runsDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -136,7 +139,7 @@ func ClearRuns(runsDir string) error {
 		return err
 	}
 	for _, entry := range entries {
-		if !entry.IsDir() {
+		if !entry.IsDir() || slices.Contains(keep, entry.Name()) {
 			continue
 		}
 		dir := filepath.Join(runsDir, entry.Name())

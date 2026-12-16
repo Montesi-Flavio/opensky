@@ -279,15 +279,45 @@ func TestLoopToolFailureContinuesToModel(t *testing.T) {
 		t.Fatalf("first request had %d tools, want 14", len(requests[0].Tools))
 	}
 	secondMessages := requests[1].Messages
-	if len(secondMessages) != 3 {
-		t.Fatalf("second request has %d messages, want 3: %+v", len(secondMessages), secondMessages)
+	if len(secondMessages) != 4 {
+		t.Fatalf("second request has %d messages, want 4: %+v", len(secondMessages), secondMessages)
 	}
-	last := secondMessages[2]
+	last := secondMessages[3]
 	if last.Role != model.RoleTool || len(last.Parts) != 1 || last.Parts[0].Type != "tool_result" {
 		t.Fatalf("unexpected second request tool message: %+v", last)
 	}
 	if last.Parts[0].Name != "missing_tool" || last.Parts[0].OK == nil || *last.Parts[0].OK || !strings.HasPrefix(last.Parts[0].Output, "error:") {
 		t.Fatalf("unexpected tool result part: %+v", last.Parts[0])
+	}
+}
+
+func TestLoopSendsComputerUseSystemPrompt(t *testing.T) {
+	scripted := &sequenceModel{calls: []model.ToolCall{
+		{Name: "observe", Input: json.RawMessage(`{}`)},
+		{Name: "done", Input: json.RawMessage(`{"summary":"ok"}`)},
+	}}
+	loop := newTestLoop(t, scripted, desktop.NewMockBridge(), nil, 0)
+
+	result, _ := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "open settings"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	requests := scripted.capturedRequests()
+	if len(requests) == 0 {
+		t.Fatal("model received no requests")
+	}
+	messages := requests[0].Messages
+	if len(messages) < 2 || messages[0].Role != model.RoleSystem || messages[1].Role != model.RoleUser {
+		t.Fatalf("unexpected initial messages: %+v", messages)
+	}
+	system := messages[0].Parts[0].Text
+	for _, want := range []string{"0-1000", "observe_region", "No visible change detected", "done", "fail"} {
+		if !strings.Contains(system, want) {
+			t.Fatalf("system prompt missing %q: %q", want, system)
+		}
+	}
+	if messages[1].Parts[0].Text != "open settings" {
+		t.Fatalf("unexpected task message: %+v", messages[1])
 	}
 }
 
@@ -344,6 +374,27 @@ func TestLoopMaxSteps(t *testing.T) {
 	}
 	if end.Type != EventRunEnd || end.FinishReason != FinishMaxSteps || end.Iterations != 2 {
 		t.Fatalf("unexpected run_end: %+v", end)
+	}
+}
+
+func TestLoopUnlimitedSteps(t *testing.T) {
+	calls := make([]model.ToolCall, 0, 10)
+	for i := 0; i < 10; i++ {
+		items, err := json.Marshal(map[string]any{"items": []string{fmt.Sprintf("step %d", i+1)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls = append(calls, model.ToolCall{Name: "plan", Input: items})
+	}
+	scripted := &sequenceModel{calls: calls}
+	loop := newTestLoop(t, scripted, desktop.NewMockBridge(), nil, 0)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "complex task"})
+	if result.FinishReason != FinishDone || result.Iterations != len(calls)+1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if findEventIndex(events, func(ev Event) bool { return ev.Type == EventGuard }) >= 0 {
+		t.Fatalf("unexpected guard event: %+v", events)
 	}
 }
 
@@ -615,5 +666,28 @@ func TestLoopFailTool(t *testing.T) {
 	}
 	if endEvent.Type != EventRunEnd || endEvent.FinishReason != FinishFailed || !strings.Contains(endEvent.Error, "cannot find button") {
 		t.Fatalf("unexpected run_end: %+v", endEvent)
+	}
+}
+
+type finishOnlyModel struct{ finishReason string }
+
+func (m finishOnlyModel) Stream(context.Context, model.ModelRequest, func(model.ModelEvent) error) (model.ModelResponse, error) {
+	return model.ModelResponse{FinishReason: m.finishReason}, nil
+}
+
+func TestLoopCutOffReplyIsNotDone(t *testing.T) {
+	for _, reason := range []string{"length", "content_filter", "refusal", "model_context_window_exceeded"} {
+		t.Run(reason, func(t *testing.T) {
+			loop := newTestLoop(t, finishOnlyModel{finishReason: reason}, desktop.NewMockBridge(), nil, 8)
+			result, _ := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "answer"})
+			if result.FinishReason != FinishError || !strings.Contains(result.Error, reason) {
+				t.Fatalf("unexpected result: %+v", result)
+			}
+		})
+	}
+	loop := newTestLoop(t, finishOnlyModel{finishReason: "stop"}, desktop.NewMockBridge(), nil, 8)
+	result, _ := runCollect(loop, context.Background(), Task{ID: "task_2", Text: "answer"})
+	if result.FinishReason != FinishDone {
+		t.Fatalf("a normal stop must still be done: %+v", result)
 	}
 }
