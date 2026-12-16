@@ -1,14 +1,15 @@
 <p align="center">
-  <img src="assets/branding/banner.png" alt="iCode Dive — the open-source alternative to OpenAI Skydive. Say it. Dive does it. One voice for desktop actions and coding agents: Claude Code, Codex, OpenCode, Pi and more to come." width="100%" />
+  <img src="assets/branding/banner.png" alt="iCode Dive — the open-source alternative to OpenAI Skydive. Say it. Dive does it. One voice for desktop actions and coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode, Pi and more to come." width="100%" />
 </p>
 
 <p align="center">
   <strong>Say it. Dive does it.</strong><br/>
   The open-source alternative to OpenAI Skydive — the voice-first, cross-platform computer-use harness.<br/>
-  One voice for desktop actions and your coding agents: Claude Code, Codex, OpenCode and Pi.
+  One voice for desktop actions and your coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.
 </p>
 
 <p align="center">
+  <a href="https://github.com/icodehq/icode-dive/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-dive?style=flat&color=08C"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
@@ -42,16 +43,16 @@
 
 ## What is iCode Dive?
 
-**Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Dive Bar, an on-demand Console workspace, a transparent target Overlay, and a target-anchored Confirm Pill, driven by a single Go sidecar. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, OpenCode or Pi inside the same loop.
+**Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Dive Bar, an on-demand Console workspace, a transparent target Overlay, and a target-anchored Confirm Pill, driven by a single Go sidecar. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same loop.
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.1.1.** The Go sidecar, native desktop bridges for Windows, Linux X11 and macOS, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, agent voice for Claude Code, Codex, OpenCode and Pi, tray and per-OS installer packaging are working. Download a release or build from source.
+**Status: v0.1.1.** The Go sidecar, native desktop bridges for Windows, Linux X11 and macOS, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi, tray and per-OS installer packaging are working. Download a release or build from source.
 
-**Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, OpenCode and Pi into the room — one voice, one task, one result.
+**Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
 <p align="center">
-  <img src="assets/branding/harness-agent-voice.png" alt="Skydive gave your voice a mouse. Dive gives your voice a team. One voice routes to click, type or call Claude Code, Codex, OpenCode or Pi in the same harness loop." width="100%" />
+  <img src="assets/branding/harness-agent-voice.png" alt="Skydive gave your voice a mouse. Dive gives your voice a team. One voice routes to click, type or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in the same harness loop." width="100%" />
 </p>
 
 <p align="center">
@@ -59,19 +60,35 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <img src="docs/assets/icons/claude-code.svg" alt="Claude Code" width="32" height="32" /> <strong>Claude Code</strong>
+  <img src="docs/assets/icons/claude-code.svg" alt="Claude Code" width="28" height="28" /> <strong>Claude Code</strong>
   &nbsp;&nbsp;
-  <img src="docs/assets/icons/codex.svg" alt="Codex" width="32" height="32" /> <strong>Codex</strong>
+  <img src="docs/assets/icons/codex.svg" alt="Codex" width="28" height="28" /> <strong>Codex</strong>
   &nbsp;&nbsp;
-  <img src="docs/assets/icons/opencode.svg" alt="OpenCode" width="32" height="32" /> <strong>OpenCode</strong>
+  <img src="docs/assets/icons/gemini-cli.svg" alt="Gemini CLI" width="28" height="28" /> <strong>Gemini CLI</strong>
   &nbsp;&nbsp;
-  <img src="docs/assets/icons/pi.svg" alt="Pi" width="32" height="32" /> <strong>Pi</strong>
+  <img src="docs/assets/icons/cursor.svg" alt="Cursor" width="28" height="28" /> <strong>Cursor</strong>
   &nbsp;&nbsp;
-  <img src="docs/assets/icons/more.svg" alt="" width="32" height="32" /> <strong>More to come</strong>
+  <img src="docs/assets/icons/github-copilot.svg" alt="GitHub Copilot" width="28" height="28" /> <strong>GitHub Copilot</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/windsurf.svg" alt="Windsurf" width="28" height="28" /> <strong>Windsurf</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/cline.svg" alt="Cline" width="28" height="28" /> <strong>Cline</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/amp.svg" alt="Amp" width="28" height="28" /> <strong>Amp</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/qwen-code.svg" alt="Qwen Code" width="28" height="28" /> <strong>Qwen Code</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/goose.svg" alt="Goose" width="28" height="28" /> <strong>Goose</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/opencode.svg" alt="OpenCode" width="28" height="28" /> <strong>OpenCode</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/pi.svg" alt="Pi" width="28" height="28" /> <strong>Pi</strong>
+  &nbsp;&nbsp;
+  <img src="docs/assets/icons/more.svg" alt="" width="28" height="28" /> <strong>More to come</strong>
 </p>
 
 <p align="center">
-  <sub>Agent voice: Claude Code, Codex, OpenCode, Pi and more to come. Agent names and logos are trademarks of their respective owners, shown for identification only.</sub>
+  <sub>Agent voice: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode, Pi and more to come. Agent names and logos are trademarks of their respective owners, shown for identification only.</sub>
 </p>
 
 ## Why iCode Dive?
@@ -82,7 +99,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
 - **Dry-run preview and replay.** Try a live dry run from Onboarding's Safety step: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.
 - **Voice-first, locally.** Hold `Ctrl+Shift+Space` to talk. AudioWorklet capture, energy VAD trimming and a managed local `whisper-server` keep speech on your machine; an OpenAI-compatible STT endpoint remains available if you configure one.
-- **Agent voice.** One voice, one task, one result: Dive calls Claude Code, Codex, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.
+- **Agent voice.** One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.
 - **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
 - **No account, no telemetry.** There is no hosted service, analytics SDK, install ID or account requirement. API keys are encrypted with OS secure storage and never exposed through RPC or logs.
@@ -157,7 +174,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 ### Agent voice
 
-- **One loop, every capability** — Dive routes work inside the same harness loop: click, type, or call Claude Code, Codex, OpenCode or Pi. No new mode, no new interface.
+- **One loop, every capability** — Dive routes work inside the same harness loop: click, type, or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi. No new mode, no new interface.
 - **Same guardrails** — agent calls run through the same policy engine, approvals, action and rate limits, context budget, local journal and renderer-only replay as desktop actions.
 - **More to come** — more coding agents will join the same loop.
 
@@ -426,25 +443,25 @@ Internal test and packaging switches (not user configuration; model protocol, en
 
 A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 
-|               | iCode Dive                                                                                                                                           | OpenAI Skydive                    | Freefall                                                                  | Opensky (saadkamal)                                      |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------- |
-| What it is    | Computer-use harness (Go sidecar runtime + disposable UI shell)                                                                                      | Closed macOS app                  | macOS voice-and-screen assistant                                          | Electron voice wrapper                                   |
-| License       | Apache-2.0                                                                                                                                           | Closed source                     | MIT                                                                       | MIT                                                      |
-| Status        | Cross-platform (Windows, Linux, macOS); releases and source builds                                                                                   | Available on macOS                | 30-minute macOS-only app; build from source                               | v0.6.2/v0.6.3 downloads                                  |
-| Platforms     | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch                   | macOS 14+; Rust Win/Linux clients foundation                              | macOS, Windows, Linux                                    |
-| Stack         | Electron UI shell + Go sidecar (JSON-RPC/NDJSON)                                                                                                     | OpenAI desktop app                | Python brain + SwiftUI app                                                | Electron + JavaScript                                    |
-| Models        | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio                                                                                   | GPT-6.1 Terra cloud only          | Any model incl. local; ChatGPT plan via Codex CLI                         | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
-| Capture       | Active window only; own UI excluded                                                                                                                  | Desktop video + audio stream      | Full screen; Private mode binds one app                                   | Screen capture                                           |
-| Safety        | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay                                                                  | Stop control and Esc×2            | Safety gate, modes, confirm irreversible, Esc×2                           | Permissions and input guards                             |
-| Agent voice   | One voice for Claude Code, Codex, OpenCode and Pi inside the same harness loop — same policy, journal and replay                                     | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026)                      |
-| Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client                                                                         | —                                 | MCP server (stdio + local HTTP)                                           | Not found in app code (15 Dec 2026)                      |
+|               | iCode Dive                                                                                                                                                                                   | OpenAI Skydive                    | Freefall                                                                  | Opensky (saadkamal)                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------- | -------------------------------------------------------- |
+| What it is    | Computer-use harness (Go sidecar runtime + disposable UI shell)                                                                                                                              | Closed macOS app                  | macOS voice-and-screen assistant                                          | Electron voice wrapper                                   |
+| License       | Apache-2.0                                                                                                                                                                                   | Closed source                     | MIT                                                                       | MIT                                                      |
+| Status        | Cross-platform (Windows, Linux, macOS); releases and source builds                                                                                                                           | Available on macOS                | 30-minute macOS-only app; build from source                               | v0.6.2/v0.6.3 downloads                                  |
+| Platforms     | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS                                         | macOS at launch                   | macOS 14+; Rust Win/Linux clients foundation                              | macOS, Windows, Linux                                    |
+| Stack         | Electron UI shell + Go sidecar (JSON-RPC/NDJSON)                                                                                                                                             | OpenAI desktop app                | Python brain + SwiftUI app                                                | Electron + JavaScript                                    |
+| Models        | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio                                                                                                                           | GPT-6.1 Terra cloud only          | Any model incl. local; ChatGPT plan via Codex CLI                         | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Capture       | Active window only; own UI excluded                                                                                                                                                          | Desktop video + audio stream      | Full screen; Private mode binds one app                                   | Screen capture                                           |
+| Safety        | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay                                                                                                          | Stop control and Esc×2            | Safety gate, modes, confirm irreversible, Esc×2                           | Permissions and input guards                             |
+| Agent voice   | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026)                      |
+| Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client                                                                                                                 | —                                 | MCP server (stdio + local HTTP)                                           | Not found in app code (15 Dec 2026)                      |
 
 Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
 
 ## Documentation
 
 - [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
-- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, OpenCode and Pi in the same harness loop.
+- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.
 - [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.
 - [Evaluation protocol](docs/evaluation.md) — 10 fixed tasks, metrics, raw artifacts and reproduction commands.
 - [Security policy](SECURITY.md) — reporting and security model.
@@ -470,3 +487,15 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE). Third-party components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Star History
+
+<p align="center">
+  <a href="https://www.star-history.com/?repos=icodehq%2Ficode-dive&type=date&legend=top-left">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=icodehq/icode-dive&type=date&theme=dark&legend=top-left" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=icodehq/icode-dive&type=date&legend=top-left" />
+      <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=icodehq/icode-dive&type=date&legend=top-left" />
+    </picture>
+  </a>
+</p>
