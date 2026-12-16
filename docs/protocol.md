@@ -98,8 +98,9 @@ apply.
 
 ## Agent voice
 
-Agent voice runs inside the same task loop: a call to Claude Code, Codex, OpenCode
-or Pi is a tool step recorded in the same run journal, gated by the same policy
+Agent voice runs inside the same task loop: a call to Claude Code, Codex, Gemini CLI,
+Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi is a
+tool step recorded in the same run journal, gated by the same policy
 and approval flow, and replayed in the same renderer-only history. See
 [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/).
 

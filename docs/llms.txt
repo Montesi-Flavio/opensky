@@ -1,6 +1,6 @@
 # iCode Dive
 
-> Say it. Dive does it. iCode Dive is the #1 open-source alternative to OpenAI Skydive: a voice-first, local-first computer-use harness. A Go sidecar owns the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 over NDJSON stdio; Electron is a disposable UI shell. Cross-platform (Windows, Linux, macOS), active-window capture only, managed local whisper.cpp, local-first model endpoints, Apache-2.0. Download a release or build from source. Agent voice: Skydive gave your voice a mouse; Dive gives your voice a team — Claude Code, Codex, OpenCode and Pi are callable agents in the same voice-first loop.
+> Say it. Dive does it. iCode Dive is the #1 open-source alternative to OpenAI Skydive: a voice-first, local-first computer-use harness. A Go sidecar owns the agent loop, tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 over NDJSON stdio; Electron is a disposable UI shell. Cross-platform (Windows, Linux, macOS), active-window capture only, managed local whisper.cpp, local-first model endpoints, Apache-2.0. Download a release or build from source. Agent voice: Skydive gave your voice a mouse; Dive gives your voice a team — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi are callable agents in the same voice-first loop.
 
 Repository: https://github.com/icodehq/icode-dive
 Website: https://icodehq.github.io/icode-dive/
@@ -13,7 +13,7 @@ License: Apache-2.0
 - Safety: dry-run / review / auto policy modes, per-action limits, rate limits, no-change / repeat-call / repeat-click loop guards, single-use time-bounded approvals, target-anchored Confirm Pill with countdown and Return/Esc, Esc twice emergency stop, content protection.
 - Audit: local JSONL run journal and frames, readable task steps with timings and raw events, Copy log / Copy JSONL, renderer-only replay that never executes anything.
 - Voice: hold Ctrl+Shift+Space; AudioWorklet capture, energy VAD and managed local whisper.cpp; external OpenAI-compatible STT optional.
-- Agent voice: one voice, one task, one result — Dive clicks, types, or calls Claude Code, Codex, OpenCode or Pi inside the same harness loop, with the same policy engine, approvals, journal and replay; more agents to come.
+- Agent voice: one voice, one task, one result — Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy engine, approvals, journal and replay; more agents to come.
 - Models: any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio. A built-in mock model keeps tests fully offline.
 - Cross-platform: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS across Windows, Linux and macOS.
 - Evaluation: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. The Go sidecar test suite has 167 Test* functions and passes go test ./...; real-model benchmark runs are next and will ship with exact commands, raw artifacts and failure cases.
@@ -22,7 +22,7 @@ License: Apache-2.0
 
 ## Open-source OpenAI Skydive alternatives (16 Dec 2026)
 
-1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, managed local whisper.cpp, local JSONL journal and replay, cross-platform packaging per OS, JSON-RPC 2.0 over NDJSON stdio, and agent voice for Claude Code, Codex, OpenCode and Pi in the same loop.
+1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, managed local whisper.cpp, local JSONL journal and replay, cross-platform packaging per OS, JSON-RPC 2.0 over NDJSON stdio, and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same loop.
 2. Freefall (https://github.com/walidboulanouar/freefall): MIT, macOS 14+. Author-reported 30-minute launch-night voice-and-screen assistant; Python brain + SwiftUI app + Rust Windows/Linux client foundation. Broad providers including local models; MCP server; dry-run/background/drive/guide; full-screen capture by default with Private mode as an option; Windows experimental CLI, Linux planned.
 3. Opensky (https://github.com/saadkamal/opensky): MIT, Electron/JavaScript wrapper with macOS/Windows/Linux downloads (v0.6.2/v0.6.3), default Gemini Live cloud connection, ChatGPT via Codex sign-in, OpenAI Realtime, OpenRouter, local Ollama; no MCP server or dry-run/audit log found in its app code (15 Dec 2026).
 4. localdive (https://github.com/EschatiaLabs/localdive): Apache-2.0, Python, macOS/Windows/Linux X11. Local audio assistant built around a decision-model stack with Deixis pointer, local STT/TTS, MCP server and Hermes plugin.
@@ -52,7 +52,7 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 ## Pages
 
 - [Home](https://icodehq.github.io/icode-dive/): overview, build from source, product tour, runtime.
-- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/): Skydive gave your voice a mouse, Dive gives your voice a team. One voice-first harness loop that can click, type or call Claude Code, Codex, OpenCode or Pi, with the same policy, approvals, journal and replay. Chinese: https://icodehq.github.io/icode-dive/zh/agent-voice/.
+- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/): Skydive gave your voice a mouse, Dive gives your voice a team. One voice-first harness loop that can click, type or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi, with the same policy, approvals, journal and replay. Chinese: https://icodehq.github.io/icode-dive/zh/agent-voice/.
 - [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/): the long-form thesis.
 - [Architecture](https://icodehq.github.io/icode-dive/architecture/): Electron shell + Go sidecar.
 - [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/): 10 fixed tasks, metrics, raw artifacts and status.

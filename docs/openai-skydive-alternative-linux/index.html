@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenAI Skydive alternative for Linux (Dec 2026)</title>
-<meta name="description" content="OpenAI Skydive is macOS-only at launch. What runs on Linux today (Opensky, localdive, Valen, Freefall status) and iCode Dive's cross-platform harness: Windows, Linux and macOS as equal targets, platform-neutral Go core CI-tested on all three. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta name="description" content="OpenAI Skydive is macOS-only at launch. What runs on Linux today (Opensky, localdive, Valen, Freefall status) and iCode Dive's cross-platform harness: Windows, Linux and macOS as equal targets, platform-neutral Go core CI-tested on all three. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -67,10 +67,10 @@
 
   <div class="verdict">
     <strong>Verdict: Linux is where the real fight is — iCode Dive ships a native X11/XWayland bridge and AppImage packaging, with Wayland-native capture next</strong>
-    <p>OpenAI Skydive is macOS-only at launch. The Linux packages that exist today are Electron or Python wrappers working through X11: Opensky uses xdotool and calls Hyprland experimental; localdive supports X11 with Wayland only on its roadmap; Valen-Team's Wayland support is a practice canvas; Freefall has no Linux app, only a Rust client foundation. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS), with all three as equal targets: its Go sidecar, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges (Windows, Linux X11/XWayland, macOS), per-OS packaging (NSIS, AppImage, DMG) and agent voice for Claude Code, Codex, OpenCode and Pi are in the repository.</p>
+    <p>OpenAI Skydive is macOS-only at launch. The Linux packages that exist today are Electron or Python wrappers working through X11: Opensky uses xdotool and calls Hyprland experimental; localdive supports X11 with Wayland only on its roadmap; Valen-Team's Wayland support is a practice canvas; Freefall has no Linux app, only a Rust client foundation. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS), with all three as equal targets: its Go sidecar, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Native desktop bridges (Windows, Linux X11/XWayland, macOS), per-OS packaging (NSIS, AppImage, DMG) and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi are in the repository.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
 
   <h2>What runs on Linux today</h2>
   <div class="table">
@@ -94,7 +94,7 @@
     <li><b>Linux packaging</b> — electron-builder AppImage built in CI with the Go sidecar, whisper.cpp runtime and base model; packaged smoke runs under Xvfb.</li>
     <li><b>Same safety model</b> — active-window capture only, dry-run/review/auto policy, loop guards, target-anchored approvals and local JSONL run journals with renderer-only replay.</li>
     <li><b>Local-first models and voice</b> — Ollama, vLLM or LM Studio endpoints; managed local whisper.cpp built from pinned source on Linux.</li>
-    <li><b>Agent voice</b> — one voice for Claude Code, Codex, OpenCode and Pi in the same harness loop, sharing policy, approvals, local journal and replay.</li>
+    <li><b>Agent voice</b> — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop, sharing policy, approvals, local journal and replay.</li>
   </ul>
   <p class="note"><b>The Linux bet:</b> the Go harness, policy engine, model clients, voice and RPC layers are platform-neutral and CI-tested on Linux, Windows and macOS. Native desktop bridges and packaging are handled per OS, with Linux a full peer target; native Wayland capture/input is the next bridge. Freefall has no Linux app; Opensky uses xdotool and calls Hyprland experimental; localdive and Valen are X11-only.</p>
 
@@ -104,7 +104,7 @@
   <h3>Does iCode Dive run on Linux?</h3>
   <p>iCode Dive is a cross-platform harness: Windows, Linux and macOS are equal targets. The Go harness, policy, model clients, voice and RPC layers are platform-neutral and CI-tested on all three. Linux uses a native X11/XWayland bridge and AppImage packaging; native Wayland capture/input is the next bridge.</p>
   <h3>Does agent voice work on Linux?</h3>
-  <p>Yes. Agent voice is part of the platform-neutral Go harness: one voice can call Claude Code, Codex, OpenCode or Pi inside the same loop on Linux X11/XWayland, with the same policy, approvals, journal and replay.</p>
+  <p>Yes. Agent voice is part of the platform-neutral Go harness: one voice can call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same loop on Linux X11/XWayland, with the same policy, approvals, journal and replay.</p>
 </article>
 </main>
 

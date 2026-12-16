@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenAI Skydive alternative for Wayland — desktop automation without X11 limits | iCode Dive</title>
-<meta name="description" content="Wayland is where open-source OpenAI Skydive alternatives are weakest: most Linux packages are X11-only or experimental on Wayland. iCode Dive is a cross-platform computer-use harness with a platform-neutral Go core CI-tested on Linux, Windows and macOS, a native Linux X11/XWayland bridge, AppImage packaging, enforced policy, local whisper.cpp and auditable replay; native Wayland capture and input are next. Agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta name="description" content="Wayland is where open-source OpenAI Skydive alternatives are weakest: most Linux packages are X11-only or experimental on Wayland. iCode Dive is a cross-platform computer-use harness with a platform-neutral Go core CI-tested on Linux, Windows and macOS, a native Linux X11/XWayland bridge, AppImage packaging, enforced policy, local whisper.cpp and auditable replay; native Wayland capture and input are next. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -70,7 +70,7 @@
     <p>Wayland's security model is a feature and a problem for computer-use agents: apps cannot freely read other windows or inject input through legacy X11 APIs. The existing Linux packages mostly work through X11, with Wayland support limited to a practice canvas, a roadmap item, or experimental compositor hacks. <b>iCode Dive</b> splits the problem the right way: a platform-neutral Go harness for the loop, tools, policy, approvals, model clients, voice, storage, replay and evaluation, with the platform-specific capture/input behind a desktop bridge interface. Windows, Linux and macOS are equal targets; Linux is CI-tested, ships a native X11/XWayland bridge and AppImage packaging, and native Wayland capture/input are next.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
 
   <h2>Wayland status across the alternatives (16 Dec 2026)</h2>
   <div class="table">
@@ -93,7 +93,7 @@
     <li><b>Keep Wayland behind an interface.</b> Capture, window bounds, DPI mapping and input sit behind the desktop bridge interface; the X11/XWayland bridge is implemented and a native Wayland backend can follow without changing policy, storage, tool schemas or evaluation.</li>
     <li><b>Design for portal-based capture and input.</b> The Linux bridge is expected to use desktop portals / PipeWire for capture and a native input path, not legacy X11-only tricks.</li>
     <li><b>Keep the safety model.</b> Active-window capture only, dry-run / review / auto policy, per-action and rate limits, loop guards, single-use approvals, target-anchored Confirm Pill, Esc twice stop, local JSONL journal and renderer-only replay.</li>
-    <li><b>Agent voice in the same harness.</b> One voice for Claude Code, Codex, OpenCode and Pi runs through the platform-neutral Go core, so the same voice-first loop is available through the harness wherever the desktop bridge runs, including X11/XWayland today.</li>
+    <li><b>Agent voice in the same harness.</b> One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi runs through the platform-neutral Go core, so the same voice-first loop is available through the harness wherever the desktop bridge runs, including X11/XWayland today.</li>
     <li><b>Local-first model and speech path.</b> Ollama, vLLM or LM Studio endpoints and managed local whisper.cpp built from pinned source on Linux.</li>
   </ul>
   <p class="note"><b>Roadmap:</b> the Go harness is CI-tested on Linux and ships a native X11/XWayland bridge and AppImage packaging. Native Wayland capture and input are the next bridge, behind the same interface so Wayland and X11 stay first-class in the same harness, not a separate fork.</p>

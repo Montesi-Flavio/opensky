@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Architecture: Go sidecar harness behind a disposable Electron shell | iCode Dive</title>
-<meta name="description" content="iCode Dive architecture: Electron UI shell, Go sidecar over JSON-RPC 2.0 / NDJSON stdio, harness loop, tools, policy, approvals, context budget, session journal, desktop bridge, voice, evaluation and trust boundaries. Agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta name="description" content="iCode Dive architecture: Electron UI shell, Go sidecar over JSON-RPC 2.0 / NDJSON stdio, harness loop, tools, policy, approvals, context budget, session journal, desktop bridge, voice, evaluation and trust boundaries. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/architecture/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -58,10 +58,10 @@
 
   <div class="verdict">
     <strong>Electron is a shell. The Go sidecar is the harness.</strong>
-    <p>The sidecar owns the harness loop, tools, policy engine, approvals, context budget, session journal, storage, voice pipeline, agent voice for Claude Code, Codex, OpenCode and Pi, evaluation harness and JSON-RPC 2.0 boundary. The renderer cannot execute tools or call the model directly. Any client that speaks JSON-RPC 2.0 over NDJSON stdio can drive the same harness.</p>
+    <p>The sidecar owns the harness loop, tools, policy engine, approvals, context budget, session journal, storage, voice pipeline, agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi, evaluation harness and JSON-RPC 2.0 boundary. The renderer cannot execute tools or call the model directly. Any client that speaks JSON-RPC 2.0 over NDJSON stdio can drive the same harness.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
 
   <h2>Runtime map</h2>
 <pre><code>Text or push-to-talk voice
@@ -94,8 +94,10 @@
 │  storage          run.json, journal.jsonl,   │
 │                   JPEG frames; preview temp  │
 │  voice            VAD/WAV, whisper.cpp, STT  │
-│  agent voice      Claude Code, Codex,        │
-│                   OpenCode, Pi               │
+│  agent voice   Claude Code, Codex, Cursor    │
+│                Gemini CLI, Copilot, Windsurf │
+│                Cline, Amp, Qwen, Goose       │
+│                OpenCode, Pi, + more          │
 └──────────────────────────────────────────────┘</code></pre>
 
   <h2>How a task runs</h2>
@@ -113,7 +115,7 @@
     <li><b>Electron UI shell</b> — React + TypeScript renderer, main process and named preload bridges. <code>contextIsolation: true</code>, <code>nodeIntegration: false</code>; no direct tool execution.</li>
     <li><b>Harness loop</b> (<code>sidecar/internal/agent</code>) — loop, structured events, context budget, compaction and loop guards.</li>
     <li><b>Tools and policy</b> (<code>sidecar/internal/tools</code>, <code>policy</code>) — observation, coordinate actions, URL/app launch, mode evaluation, limits and approvals.</li>
-    <li><b>Agent voice</b> — Claude Code, Codex, OpenCode and Pi are called inside the same harness loop, sharing policy, approvals, context budget, journal and replay.</li>
+    <li><b>Agent voice</b> — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi are called inside the same harness loop, sharing policy, approvals, context budget, journal and replay.</li>
     <li><b>Model clients</b> (<code>sidecar/internal/model</code>) — streaming OpenAI-compatible Chat Completions, Anthropic-compatible Messages, mock model and connectivity checks.</li>
     <li><b>Desktop bridge</b> (<code>sidecar/internal/desktop</code>) — bridge interfaces, thumbnail diffing, geometry, Per-Monitor DPI mapping and native/mock implementations.</li>
     <li><b>Service and storage</b> (<code>internal/service</code>, <code>internal/store</code>) — task lifecycle, preview sessions, approvals, run history, JSONL journal and frames.</li>
@@ -139,7 +141,7 @@
     <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/protocol.md">docs/protocol.md</a><br><span class="muted small">JSON-RPC methods, errors, notifications and approval flow.</span></li>
     <li><a href="../evaluation/">Evaluation protocol</a><br><span class="muted small">Fixed tasks, metrics, raw artifacts and current status.</span></li>
     <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">The product thesis in long form.</span></li>
-    <li><a href="../agent-voice/">Agent voice</a><br><span class="muted small">One voice for Claude Code, Codex, OpenCode and Pi in the same harness loop.</span></li>
+    <li><a href="../agent-voice/">Agent voice</a><br><span class="muted small">One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.</span></li>
   </ul>
 </article>
 </main>

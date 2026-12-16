@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive: the open-source alternative to OpenAI Skydive — voice-first computer-use harness</title>
-<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first, local-first computer-use harness. Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp, auditable replay, cross-platform packaging (Windows, Linux, macOS), and agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first, local-first computer-use harness. Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp, auditable replay, cross-platform packaging (Windows, Linux, macOS), and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
@@ -13,7 +13,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="iCode Dive">
 <meta property="og:title" content="iCode Dive: the open-source alternative to OpenAI Skydive — voice-first computer-use harness">
-<meta property="og:description" content="Say it. Dive does it. The open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar, active-window capture, enforced policy, local whisper.cpp, auditable replay, cross-platform, and agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta property="og:description" content="Say it. Dive does it. The open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar, active-window capture, enforced policy, local whisper.cpp, auditable replay, cross-platform, and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <meta property="og:url" content="https://icodehq.github.io/icode-dive/">
 <meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
 <meta property="og:image:width" content="1280">
@@ -21,7 +21,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=20261216e">
+<link rel="stylesheet" href="style.css?v=20261216g">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -30,7 +30,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://icodehq.github.io/icode-dive/#app",
       "name": "iCode Dive",
-      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first, local-first computer-use harness with a Go sidecar runtime, active-window capture, dry-run/review/auto policy, target-anchored approvals, local whisper.cpp voice, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. Agent voice brings Claude Code, Codex, OpenCode and Pi into the same voice-first loop.",
+      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first, local-first computer-use harness with a Go sidecar runtime, active-window capture, dry-run/review/auto policy, target-anchored approvals, local whisper.cpp voice, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. Agent voice brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the same voice-first loop.",
       "url": "https://icodehq.github.io/icode-dive/",
       "sameAs": ["https://github.com/icodehq/icode-dive"],
       "downloadUrl": "https://github.com/icodehq/icode-dive/releases",
@@ -47,7 +47,7 @@
         "Target-anchored Confirm Pill with countdown, hover-to-pause and Return/Esc keys",
         "Readable task steps, raw events, local JSONL run journal and renderer-only replay",
         "Local push-to-talk voice with managed whisper.cpp speech-to-text",
-        "Agent voice: call Claude Code, Codex, OpenCode or Pi inside the same voice-first harness loop",
+        "Agent voice: call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same voice-first harness loop",
         "Electron UI shell with all runtime logic in a Go sidecar over JSON-RPC 2.0 / NDJSON stdio",
         "No account, no analytics SDK, no telemetry; API keys in OS secure storage"
       ],
@@ -83,7 +83,7 @@
 <main>
   <section class="hero wrap">
     <h1>The #1 open-source alternative to OpenAI Skydive</h1>
-    <p class="lede"><strong>Say it. Dive does it.</strong> The voice-first computer-use harness — one voice for desktop actions and for Claude Code, Codex, OpenCode and Pi.</p>
+    <p class="lede"><strong>Say it. Dive does it.</strong> The voice-first computer-use harness — one voice for desktop actions and your coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot and more.</p>
     <a class="btn" href="https://github.com/icodehq/icode-dive">
       <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
       Star on GitHub
@@ -92,25 +92,33 @@
     <div class="hero-next">
       <div class="tag"><span class="dot" aria-hidden="true"></span> Agent voice · One loop, every capability</div>
       <h2>Skydive gave your voice a mouse. <span>Dive gives your voice a team.</span></h2>
-      <p>Dive clicks, types and scrolls your desktop. When a task needs real code, it calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same voice-first loop — no new mode, no new interface, same policy, approvals, journal and replay.</p>
+      <p>Dive clicks, types and scrolls your desktop. When a task needs real code, it calls the right coding agent inside the same voice-first loop — no new mode, no new interface, same policy, approvals, journal and replay.</p>
       <div class="agent-pills" aria-label="Coding agents in the same loop">
-        <span class="agent-pill"><img src="assets/icons/claude-code.svg" alt="" width="25" height="25">Claude Code</span>
-        <span class="agent-pill"><img src="assets/icons/codex.svg" alt="" width="25" height="25">Codex</span>
-        <span class="agent-pill"><img src="assets/icons/opencode.svg" alt="" width="25" height="25">OpenCode</span>
-        <span class="agent-pill"><img src="assets/icons/pi.svg" alt="" width="25" height="25">Pi</span>
-        <span class="agent-pill more"><img src="assets/icons/more.svg" alt="" width="25" height="25">More to come</span>
+        <span class="agent-pill"><img src="assets/icons/claude-code.svg" alt="" width="22" height="22">Claude Code</span>
+        <span class="agent-pill"><img src="assets/icons/codex.svg" alt="" width="22" height="22">Codex</span>
+        <span class="agent-pill"><img src="assets/icons/gemini-cli.svg" alt="" width="22" height="22">Gemini CLI</span>
+        <span class="agent-pill"><img src="assets/icons/cursor.svg" alt="" width="22" height="22">Cursor</span>
+        <span class="agent-pill"><img src="assets/icons/github-copilot.svg" alt="" width="22" height="22">GitHub Copilot</span>
+        <span class="agent-pill"><img src="assets/icons/windsurf.svg" alt="" width="22" height="22">Windsurf</span>
+        <span class="agent-pill"><img src="assets/icons/cline.svg" alt="" width="22" height="22">Cline</span>
+        <span class="agent-pill"><img src="assets/icons/amp.svg" alt="" width="22" height="22">Amp</span>
+        <span class="agent-pill"><img src="assets/icons/qwen-code.svg" alt="" width="22" height="22">Qwen Code</span>
+        <span class="agent-pill"><img src="assets/icons/goose.svg" alt="" width="22" height="22">Goose</span>
+        <span class="agent-pill"><img src="assets/icons/opencode.svg" alt="" width="22" height="22">OpenCode</span>
+        <span class="agent-pill"><img src="assets/icons/pi.svg" alt="" width="22" height="22">Pi</span>
+        <span class="agent-pill more"><img src="assets/icons/more.svg" alt="" width="22" height="22">More to come</span>
       </div>
       <a class="more-link" href="agent-voice/">See how agent voice works →</a>
     </div>
     <div class="hero-media">
-      <img src="assets/demo/demo.gif?v=20261216f" alt="iCode Dive demo: type a goal in the Dive Bar, review the Confirm Pill, execute, verify and inspect readable steps in Console" width="1200" height="920" loading="eager">
+      <img src="assets/demo/demo.gif?v=20261216g" alt="iCode Dive demo: type a goal in the Dive Bar, review the Confirm Pill, execute, verify and inspect readable steps in Console" width="1200" height="920" loading="eager">
     </div>
     <p class="muted small">Demo recorded on Windows with the offline scripted demo model and mock desktop bridge. Real desktop tasks use your chosen vision model and native desktop bridge.</p>
   </section>
 
   <section class="wrap">
     <div class="note"><b>The harness:</b> iCode Dive is not another voice assistant or Electron wrapper. The Go sidecar runs the agent loop, tools, policy, approvals, context budget, session storage, voice and evaluation harness behind JSON-RPC 2.0 / NDJSON stdio; the Electron UI is a disposable shell. Active-window capture only, local whisper.cpp, cross-platform Go harness (Windows, Linux, macOS) — <a href="#build">build from source</a>.</div>
-    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, OpenCode and Pi into the room — no new mode, no new interface. You say it; Dive decides whether to click, type, or call the right agent, and finishes the job. <a href="agent-voice/">See how agent voice works →</a></div>
+    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — no new mode, no new interface. You say it; Dive decides whether to click, type, or call the right agent, and finishes the job. <a href="agent-voice/">See how agent voice works →</a></div>
     <p><b>Freefall is a 30-minute macOS assistant. Opensky is an Electron wrapper. localdive is a local audio assistant. iCode Dive is the harness they are not.</b> It owns the runtime, policy engine, approvals, session journal, replay and evaluation instead of bolting them around a single chat window.</p>
 
     <h2 id="build">Build from source</h2>
@@ -143,13 +151,13 @@ npm run package -- --platform win --arch x64</code></pre>
       <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
       <li><b>Dry-run preview and replay.</b> Run a live dry run from Onboarding: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.</li>
       <li><b>Voice-first, locally.</b> Hold <code>Ctrl+Shift+Space</code> to talk. AudioWorklet capture, energy VAD trimming and a managed local <code>whisper-server</code> keep speech on your machine; an OpenAI-compatible STT endpoint remains optional.</li>
-      <li><b>Agent voice.</b> One voice, one task, one result: Dive calls Claude Code, Codex, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.</li>
+      <li><b>Agent voice.</b> One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.</li>
       <li><b>Agent-native architecture.</b> Electron is a pure UI shell. All runtime logic lives in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.</li>
       <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with desktop bridges and packaging handled per OS.</li>
       <li><b>Tested.</b> <code>dive-eval</code>, a Win32 fixture app and 10 fixed evaluation tasks under <code>tests/tasks/</code>; sidecar tests with the race detector, desktop typecheck/build and packaged smoke in CI.</li>
     </ul>
     <div class="hero-media">
-      <img src="assets/harness/harness-vs-assistant.png?v=20261216f" alt="Harness vs assistant: who owns the loop, what it can see, what stops a bad click, who asks before side effects, context, audit, evaluation, and whether another app can drive it" width="1600" height="900" loading="lazy">
+      <img src="assets/harness/harness-vs-assistant.png?v=20261216g" alt="Harness vs assistant: who owns the loop, what it can see, what stops a bad click, who asks before side effects, context, audit, evaluation, and whether another app can drive it" width="1600" height="900" loading="lazy">
     </div>
     <p class="muted small">A chat box is not a runtime. iCode Dive ships the runtime boundaries that make computer use trustworthy.</p>
 
@@ -177,27 +185,35 @@ npm run package -- --platform win --arch x64</code></pre>
     <p class="muted small">Replay dry-run: step through a saved task with frame-local target highlights. It never executes tools or writes new history.</p>
 
     <h2 id="agent-voice">Voice for your agents</h2>
-    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> Dive routes work inside the same voice-first loop: click, type, or call Claude Code, Codex, OpenCode or Pi. No new mode, no new interface — same policy, approvals, journal and replay. <a href="agent-voice/">Explore agent voice →</a></div>
+    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> Dive routes work inside the same voice-first loop: click, type, or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi. No new mode, no new interface — same policy, approvals, journal and replay. <a href="agent-voice/">Explore agent voice →</a></div>
     <div class="agent-grid" aria-label="Coding agents in the same loop">
-      <div class="agent-card"><img src="assets/icons/claude-code.svg" alt="Claude Code logo" width="42" height="42"><div><b>Claude Code</b><span>repo-scale code · tools</span></div></div>
-      <div class="agent-card"><img src="assets/icons/codex.svg" alt="Codex logo" width="42" height="42"><div><b>Codex</b><span>code generation · tests</span></div></div>
-      <div class="agent-card"><img src="assets/icons/opencode.svg" alt="OpenCode logo" width="42" height="42"><div><b>OpenCode</b><span>open coding agent</span></div></div>
-      <div class="agent-card"><img src="assets/icons/pi.svg" alt="Pi logo" width="42" height="42"><div><b>Pi</b><span>agent automation</span></div></div>
-      <div class="agent-card more"><img src="assets/icons/more.svg" alt="" width="42" height="42"><div><b>More to come</b><span>More coding agents will join the same loop.</span></div></div>
-    </div>
+      <div class="agent-card"><img src="assets/icons/claude-code.svg" alt="Claude Code logo" width="38" height="38"><div><b>Claude Code</b><span>repo-scale code · tools</span></div></div>
+      <div class="agent-card"><img src="assets/icons/codex.svg" alt="Codex logo" width="38" height="38"><div><b>Codex</b><span>code generation · tests</span></div></div>
+      <div class="agent-card"><img src="assets/icons/gemini-cli.svg" alt="Gemini CLI logo" width="38" height="38"><div><b>Gemini CLI</b><span>terminal agent · Google models</span></div></div>
+      <div class="agent-card"><img src="assets/icons/cursor.svg" alt="Cursor logo" width="38" height="38"><div><b>Cursor</b><span>agent-first editor · CLI</span></div></div>
+      <div class="agent-card"><img src="assets/icons/github-copilot.svg" alt="GitHub Copilot logo" width="38" height="38"><div><b>GitHub Copilot</b><span>coding agent · pull requests</span></div></div>
+      <div class="agent-card"><img src="assets/icons/windsurf.svg" alt="Windsurf logo" width="38" height="38"><div><b>Windsurf</b><span>agentic IDE · flows</span></div></div>
+      <div class="agent-card"><img src="assets/icons/cline.svg" alt="Cline logo" width="38" height="38"><div><b>Cline</b><span>open-source IDE agent</span></div></div>
+      <div class="agent-card"><img src="assets/icons/amp.svg" alt="Amp logo" width="38" height="38"><div><b>Amp</b><span>agentic coding · tools</span></div></div>
+      <div class="agent-card"><img src="assets/icons/qwen-code.svg" alt="Qwen Code logo" width="38" height="38"><div><b>Qwen Code</b><span>open-source Qwen agent</span></div></div>
+      <div class="agent-card"><img src="assets/icons/goose.svg" alt="Goose logo" width="38" height="38"><div><b>Goose</b><span>open-source local agent</span></div></div>
+      <div class="agent-card"><img src="assets/icons/opencode.svg" alt="OpenCode logo" width="38" height="38"><div><b>OpenCode</b><span>open coding agent</span></div></div>
+      <div class="agent-card"><img src="assets/icons/pi.svg" alt="Pi logo" width="38" height="38"><div><b>Pi</b><span>agent automation</span></div></div>
+      <div class="agent-card more"><img src="assets/icons/more.svg" alt="" width="38" height="38"><div><b>More to come</b><span>More coding agents will join the same loop.</span></div></div>
+        </div>
     <p class="muted small">Agent names and logos are trademarks of their respective owners, shown for identification only.</p>
     <div class="hero-media">
-      <img src="assets/harness/agent-voice-demo.gif?v=20261216f" alt="Say it. Dive does it. One loop, every capability. From clicks to code. Skydive gave your voice a mouse, Dive gives your voice a team." width="960" height="540" loading="lazy">
+      <img src="assets/harness/agent-voice-demo.gif?v=20261216g" alt="Say it. Dive does it. One loop, every capability. From clicks to code. Skydive gave your voice a mouse, Dive gives your voice a team." width="960" height="540" loading="lazy">
     </div>
     <p class="muted small">One voice, one task, one result — Dive routes work across desktop actions and coding agents in the same harness loop.</p>
     <div class="hero-media">
-      <img src="assets/harness/agent-voice-loop.png?v=20261216f" alt="One voice input routes to click, type or call an agent through the harness to Claude Code, Codex, OpenCode or Pi; one voice, one task, one result" width="1600" height="900" loading="lazy">
+      <img src="assets/harness/agent-voice-loop.png?v=20261216g" alt="One voice input routes to click, type or call an agent through the harness to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi; one voice, one task, one result" width="1600" height="900" loading="lazy">
     </div>
     <p class="muted small">One voice routes work through the harness: click, type or call an agent. Every path still runs through policy, approvals, context budget, journal and replay.</p>
 
     <h2>The runtime</h2>
     <div class="hero-media">
-      <img src="assets/harness/harness-architecture.png?v=20261216f" alt="Electron is the shell. The Go sidecar is the harness: agent loop, policy engine, approvals, tools, context budget, session journal, replay, evaluation harness, model clients, voice, desktop bridge and machine interface" width="1600" height="1000" loading="lazy">
+      <img src="assets/harness/harness-architecture.png?v=20261216g" alt="Electron is the shell. The Go sidecar is the harness: agent loop, policy engine, approvals, tools, context budget, session journal, replay, evaluation harness, model clients, voice, desktop bridge and machine interface" width="1600" height="1000" loading="lazy">
     </div>
     <p class="muted small">Electron is the disposable UI shell. The Go sidecar is the harness — every loop step, policy decision, approval, context budget, journal entry, replay and evaluation runs in one platform-neutral Go runtime.</p>
     <ul>
@@ -210,7 +226,7 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>Read next</h2>
     <ul class="links">
-      <li><a href="agent-voice/">Agent voice: voice for your agents</a><br><span class="muted small">One voice, one harness loop, and Claude Code, Codex, OpenCode or Pi as another capability inside the same task.</span></li>
+      <li><a href="agent-voice/">Agent voice: voice for your agents</a><br><span class="muted small">One voice, one harness loop, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi as another capability inside the same task.</span></li>
       <li><a href="blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">The long-form thesis: assistants and wrappers vs the runtime harness.</span></li>
       <li><a href="architecture/">Architecture</a><br><span class="muted small">Electron UI shell, Go sidecar, JSON-RPC 2.0 over NDJSON stdio, trust boundaries.</span></li>
       <li><a href="evaluation/">Evaluation protocol</a><br><span class="muted small">10 fixed tasks, metrics, raw artifacts and current test status.</span></li>

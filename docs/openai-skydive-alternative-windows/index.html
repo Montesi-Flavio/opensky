@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenAI Skydive alternative for Windows (Dec 2026)</title>
-<meta name="description" content="OpenAI Skydive launched for macOS only; Windows is pending. iCode Dive is the cross-platform computer-use harness: Go sidecar runtime, native Windows desktop bridge, active-window capture, dry-run/review/auto policy, local whisper.cpp and NSIS installer build. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, OpenCode and Pi.">
+<meta name="description" content="OpenAI Skydive launched for macOS only; Windows is pending. iCode Dive is the cross-platform computer-use harness: Go sidecar runtime, native Windows desktop bridge, active-window capture, dry-run/review/auto policy, local whisper.cpp and NSIS installer build. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -69,10 +69,10 @@
 
   <div class="verdict">
     <strong>Verdict: Windows is a full peer in a cross-platform harness</strong>
-    <p>OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI plus a split-out Rust client foundation. Opensky ships an Electron installer but defaults to cloud Gemini Live. localdive supports Windows through Python UI Automation and is still alpha. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS) with native desktop bridges for Windows, Linux X11/XWayland and macOS: active-window capture, Per-Monitor DPI input mapping, a Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, agent voice for Claude Code, Codex, OpenCode and Pi, dry-run / review / auto policy with loop guards, target-anchored Confirm Pill, local JSONL audit with replay, and per-OS NSIS / AppImage / DMG packaging in CI.</p>
+    <p>OpenAI Skydive is not on Windows. Freefall's Windows work is an experimental CLI plus a split-out Rust client foundation. Opensky ships an Electron installer but defaults to cloud Gemini Live. localdive supports Windows through Python UI Automation and is still alpha. <b>iCode Dive</b> is a cross-platform harness (Windows, Linux and macOS) with native desktop bridges for Windows, Linux X11/XWayland and macOS: active-window capture, Per-Monitor DPI input mapping, a Win32 fixture app with 10 fixed evaluation tasks, managed local whisper.cpp, agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi, dry-run / review / auto policy with loop guards, target-anchored Confirm Pill, local JSONL audit with replay, and per-OS NSIS / AppImage / DMG packaging in CI.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>OpenCode</b> or <b>Pi</b> inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
 
   <h2>What runs on Windows today</h2>
   <div class="table">
@@ -95,7 +95,7 @@
     <li><b>Windows packaging</b> — electron-builder NSIS installer for Windows x64 bundling the compiled Go sidecar, whisper.cpp runtime and base model, icon, LICENSE and THIRD_PARTY_NOTICES.md; packaged smoke test in CI.</li>
     <li><b>Evaluation harness</b> — <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>.</li>
     <li><b>Local voice</b> — managed local <code>whisper-server</code> with pinned artifacts and SHA256 verification; no cloud speech required.</li>
-    <li><b>Agent voice</b> — one voice for Claude Code, Codex, OpenCode and Pi in the same harness loop, sharing policy, approvals, local journal and replay.</li>
+    <li><b>Agent voice</b> — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop, sharing policy, approvals, local journal and replay.</li>
     <li><b>Safety</b> — active-window capture only, dry-run / review / auto policy, loop guards, target-anchored Confirm Pill, Esc twice stop.</li>
   </ul>
   <p class="note"><b>Build from source:</b> local builds produce the NSIS installer; unsigned builds trigger SmartScreen on first launch. Signing and Authenticode verification are wired in CI when signing credentials are configured.</p>
@@ -108,7 +108,7 @@
   <h3>Does iCode Dive run on Linux or macOS?</h3>
   <p>Yes. Linux ships a native X11/XWayland bridge and AppImage packaging; macOS ships a native bridge and DMG packaging (x64 and arm64). All three platforms are tested in CI; native Wayland capture and input are the next Linux bridge.</p>
   <h3>Does agent voice work on Windows?</h3>
-  <p>Yes. Agent voice is part of the same platform-neutral Go harness: one voice can call Claude Code, Codex, OpenCode or Pi inside the same loop on Windows, with the same policy, approvals, journal and replay.</p>
+  <p>Yes. Agent voice is part of the same platform-neutral Go harness: one voice can call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same loop on Windows, with the same policy, approvals, journal and replay.</p>
 </article>
 </main>
 

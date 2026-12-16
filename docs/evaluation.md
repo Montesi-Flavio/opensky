@@ -63,6 +63,7 @@ Raw data should ship as the run `journal.jsonl` + `run.json` (and frame files wh
 needed) alongside the summarized report.
 
 Agent voice runs through the same journaled loop: calls to Claude Code, Codex,
+Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose,
 OpenCode or Pi become steps with inputs, results, timings and raw events, so they
 can be inspected and replayed alongside desktop actions.
 
