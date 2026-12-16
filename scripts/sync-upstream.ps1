@@ -7,6 +7,9 @@ Brings new commits from the original OpenSky repository (upstream) into your for
 2. Lists the upstream commits your branch does not have yet and checks,
    without touching your files, whether merging them would conflict.
 3. Merges them into your local branch and pushes the branch to origin.
+4. If the merged commits changed files under desktop/, starts Claude Code
+   (the `claude` command) in the repository with the request
+   "traduci in flutter le ultime modifiche nella cartella desktop".
 
 It changes nothing and stops if the merge would conflict, if the working tree
 has uncommitted changes, if another branch is checked out, or if your local
@@ -19,6 +22,13 @@ Only report what is new upstream and whether it would conflict.
 
 .PARAMETER NoPush
 Merge locally but do not push to origin.
+
+.PARAMETER NoClaude
+Do not start Claude Code after the merge.
+
+.PARAMETER ClaudePrompt
+Request sent to Claude Code when desktop/ changed. The upstream commit range
+is appended to it.
 
 .PARAMETER Branch
 Branch to sync, in both repositories. Default: master.
@@ -33,6 +43,8 @@ powershell -ExecutionPolicy Bypass -File scripts\sync-upstream.ps1
 param(
     [switch]$CheckOnly,
     [switch]$NoPush,
+    [switch]$NoClaude,
+    [string]$ClaudePrompt = 'traduci in flutter le ultime modifiche nella cartella desktop',
     [string]$Branch = 'master',
     [string]$UpstreamUrl = 'https://github.com/icodehq/opensky.git'
 )
@@ -147,6 +159,10 @@ try {
     }
 
     # 4. Merge and push
+    $headBefore = Get-GitOutput rev-parse HEAD
+    $upstreamHead = Get-GitOutput rev-parse $upstreamRef
+    $desktopChanges = @(Get-GitOutput diff --name-only "$Branch...$upstreamRef" -- desktop)
+
     Write-Step "Merging $upstreamRef into $Branch"
     & git merge --no-edit $upstreamRef
     if ($LASTEXITCODE -ne 0) {
@@ -157,12 +173,30 @@ try {
 
     if ($NoPush) {
         Write-Host "Merged locally. Push when ready: git push origin $Branch" -ForegroundColor Green
+    } else {
+        Write-Step "Pushing $Branch to origin"
+        Invoke-Git push origin $Branch
+        Write-Host "Done: your fork's '$Branch' now includes $newCount upstream commit(s)." -ForegroundColor Green
+    }
+
+    # 5. Ask Claude Code to port the desktop/ changes to Flutter
+    if ($NoClaude) {
+        exit 0
+    }
+    if ($desktopChanges.Count -eq 0) {
+        Write-Host 'No changes under desktop/: nothing to port to Flutter.'
+        exit 0
+    }
+    if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+        Write-Host "The 'claude' command was not found. Ask Claude Code by hand:" -ForegroundColor Yellow
+        Write-Host "    claude `"$ClaudePrompt`""
         exit 0
     }
 
-    Write-Step "Pushing $Branch to origin"
-    Invoke-Git push origin $Branch
-    Write-Host "Done: your fork's '$Branch' now includes $newCount upstream commit(s)." -ForegroundColor Green
+    $prompt = "$ClaudePrompt (upstream commits $($headBefore.Substring(0, 7))..$($upstreamHead.Substring(0, 7)), $($desktopChanges.Count) file(s) changed under desktop/)"
+    Write-Step "$($desktopChanges.Count) file(s) changed under desktop/: starting Claude Code"
+    Write-Host "    $prompt"
+    & claude $prompt
     exit 0
 }
 catch {
