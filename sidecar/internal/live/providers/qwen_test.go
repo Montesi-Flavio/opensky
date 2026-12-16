@@ -266,15 +266,45 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 		t.Fatalf("unexpected interrupt message: %#v", cancelMsg)
 	}
 	frameJPEG := []byte{0xff, 0xd8, 0xff, 0xd9}
+	qwenSess, ok := session.(*qwenSession)
+	if !ok {
+		t.Fatalf("unexpected session type %T", session)
+	}
+	// Audio older than the freshness window must be preceded by silent PCM.
+	qwenSess.lastAudioNano.Store(time.Now().Add(-time.Second).UnixNano())
 	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
 		t.Fatalf("SendFrame: %v", err)
+	}
+	assertQwenSilenceBeforeImage(t, clientMsgs, frameJPEG)
+	// A session that has never sent audio (text-only) must also work.
+	qwenSess.audioSeen.Store(false)
+	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
+		t.Fatalf("SendFrame without audio: %v", err)
+	}
+	assertQwenSilenceBeforeImage(t, clientMsgs, frameJPEG)
+}
+
+func assertQwenSilenceBeforeImage(t *testing.T, clientMsgs <-chan map[string]any, wantJPEG []byte) {
+	t.Helper()
+	silenceMsg := <-clientMsgs
+	if silenceMsg["type"] != "input_audio_buffer.append" {
+		t.Fatalf("expected silence audio before image, got %#v", silenceMsg)
+	}
+	silence, err := base64.StdEncoding.DecodeString(silenceMsg["audio"].(string))
+	if err != nil || len(silence) != qwenSilenceFrameSize {
+		t.Fatalf("unexpected silence frame: err=%v len=%d", err, len(silence))
+	}
+	for _, b := range silence {
+		if b != 0 {
+			t.Fatalf("expected all-zero silence frame, got %v", silence)
+		}
 	}
 	frameMsg := <-clientMsgs
 	if frameMsg["type"] != "input_image_buffer.append" {
 		t.Fatalf("unexpected frame message: %#v", frameMsg)
 	}
 	gotJPEG, err := base64.StdEncoding.DecodeString(frameMsg["image"].(string))
-	if err != nil || string(gotJPEG) != string(frameJPEG) {
+	if err != nil || string(gotJPEG) != string(wantJPEG) {
 		t.Fatalf("frame not forwarded intact: err=%v data=%v", err, gotJPEG)
 	}
 }

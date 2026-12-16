@@ -29,6 +29,8 @@ const (
 	qwenMaxMessageBytes  = 2 << 20
 	qwenOutputAudioRate  = 24000
 	qwenInputAudioRate   = 16000
+	qwenImageAudioMaxAge = 500 * time.Millisecond
+	qwenSilenceFrameSize = 640 // 20 ms of 16 kHz mono PCM16
 )
 
 var qwenWorkspacePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
@@ -195,8 +197,9 @@ type qwenSession struct {
 	conn   *websocket.Conn
 	sink   live.Sink
 
-	audioSeen atomic.Bool
-	toolNames map[string]string
+	audioSeen     atomic.Bool
+	lastAudioNano atomic.Int64
+	toolNames     map[string]string
 
 	writeMu sync.Mutex
 	closing atomic.Bool
@@ -588,27 +591,39 @@ func (s *qwenSession) SendAudio(_ context.Context, frame live.AudioFrame) error 
 	if frame.SampleRate != 0 && frame.SampleRate != qwenInputAudioRate {
 		return fmt.Errorf("%w: qwen expects 16 kHz PCM input", live.ErrUnsupported)
 	}
-	if err := s.sendJSON(map[string]any{
-		"type":  "input_audio_buffer.append",
-		"audio": base64.StdEncoding.EncodeToString(frame.PCM),
-	}); err != nil {
+	if err := s.sendPCM(frame.PCM); err != nil {
 		return err
 	}
 	s.audioSeen.Store(true)
+	s.lastAudioNano.Store(time.Now().UnixNano())
 	return nil
+}
+
+func (s *qwenSession) sendPCM(pcm []byte) error {
+	return s.sendJSON(map[string]any{
+		"type":  "input_audio_buffer.append",
+		"audio": base64.StdEncoding.EncodeToString(pcm),
+	})
 }
 
 func (s *qwenSession) SendFrame(_ context.Context, frame live.ImageFrame) error {
 	if len(frame.JPEG) == 0 {
 		return fmt.Errorf("%w: empty image frame", live.ErrInvalid)
 	}
-	// Qwen WebSocket requires at least one audio append before the first image.
-	if !s.audioSeen.Load() {
-		return nil
-	}
 	encoded := base64.StdEncoding.EncodeToString(frame.JPEG)
 	if len(encoded) > 256*1024 {
 		return fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit", live.ErrInvalid)
+	}
+	// Qwen WebSocket rejects an image append unless recent audio was appended.
+	// Keep text-only sessions (and paused microphones) working by prepending a
+	// short silent frame when no audio arrived recently.
+	lastAudio := s.lastAudioNano.Load()
+	if !s.audioSeen.Load() || time.Since(time.Unix(0, lastAudio)) > qwenImageAudioMaxAge {
+		if err := s.sendPCM(make([]byte, qwenSilenceFrameSize)); err != nil {
+			return err
+		}
+		s.audioSeen.Store(true)
+		s.lastAudioNano.Store(time.Now().UnixNano())
 	}
 	return s.sendJSON(map[string]any{
 		"type":  "input_image_buffer.append",
