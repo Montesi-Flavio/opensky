@@ -386,15 +386,25 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client | — | MCP server (stdio + local HTTP) | Not found in app code (15 Dec 2026) |
 
-Guides and dated comparisons: [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [iCode Dive vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
+Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [Architecture](https://icodehq.github.io/icode-dive/architecture/) · [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/) · [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
+
+## Documentation
+
+- [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
+- [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.
+- [Evaluation protocol](docs/evaluation.md) — 10 fixed tasks, metrics, raw artifacts and reproduction commands.
+- [Security policy](SECURITY.md) — reporting and security model.
+- [Contributing](CONTRIBUTING.md) — development setup, PR gates and areas that need help.
+- Website: [https://icodehq.github.io/icode-dive/](https://icodehq.github.io/icode-dive/)
 
 ## Community and support
 
-- **Website:** [icodehq.vercel.app](https://icodehq.vercel.app/)
+- **Website:** [icodehq.github.io/icode-dive](https://icodehq.github.io/icode-dive/)
 - **Issues:** [github.com/icodehq/icode-dive/issues](https://github.com/icodehq/icode-dive/issues)
 - **License:** Apache-2.0 — see [LICENSE](LICENSE)
 - **Third-party notices:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- **Security / privacy:** open an issue with the `security` label for concerns; do not paste API keys or private screen contents.
+- **Security:** report privately per [SECURITY.md](SECURITY.md); do not paste API keys or private screen contents into public issues.
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Non-goals
 

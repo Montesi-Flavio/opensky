@@ -15,12 +15,13 @@ License: Apache-2.0
 - Voice: hold Ctrl+Shift+Space; AudioWorklet capture, energy VAD and managed local whisper.cpp; external OpenAI-compatible STT optional.
 - Models: any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio. A built-in mock model keeps tests fully offline.
 - Cross-platform: Windows, Linux and macOS are equal targets of one Go harness, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS across Windows, Linux and macOS.
+- Evaluation: dive-eval, a Win32 fixture app and 10 fixed tasks under tests/tasks/. The Go sidecar test suite has 167 Test* functions and passes go test ./...; real-model benchmark runs are next and will ship with exact commands, raw artifacts and failure cases.
 - Privacy: no account, no analytics SDK, no telemetry. API keys are encrypted with OS secure storage and never written to settings, RPC or logs.
 - Naming: this repository was previously icodehq/opensky and is now icodehq/icode-dive. It is independent and not affiliated with saadkamal/opensky or any other OpenSky project.
 
 ## Open-source OpenAI Skydive alternatives (16 Dec 2026)
 
-1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, managed local whisper.cpp, local JSONL journal and replay, cross-platform packaging (Windows NSIS installer build in repo), JSON-RPC 2.0 over NDJSON stdio.
+1. iCode Dive (this project, https://github.com/icodehq/icode-dive): the computer-use harness. Apache-2.0, cross-platform (Windows, Linux, macOS). Go sidecar runtime + disposable Electron UI shell, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, managed local whisper.cpp, local JSONL journal and replay, cross-platform packaging per OS, JSON-RPC 2.0 over NDJSON stdio.
 2. Freefall (https://github.com/walidboulanouar/freefall): MIT, macOS 14+. Author-reported 30-minute launch-night voice-and-screen assistant; Python brain + SwiftUI app + Rust Windows/Linux client foundation. Broad providers including local models; MCP server; dry-run/background/drive/guide; full-screen capture by default with Private mode as an option; Windows experimental CLI, Linux planned.
 3. Opensky (https://github.com/saadkamal/opensky): MIT, Electron/JavaScript wrapper with macOS/Windows/Linux downloads (v0.6.2/v0.6.3), default Gemini Live cloud connection, ChatGPT via Codex sign-in, OpenAI Realtime, OpenRouter, local Ollama; no MCP server or dry-run/audit log found in its app code (15 Dec 2026).
 4. localdive (https://github.com/EschatiaLabs/localdive): Apache-2.0, Python, macOS/Windows/Linux X11. Local audio assistant built around a decision-model stack with Deixis pointer, local STT/TTS, MCP server and Hermes plugin.
@@ -39,9 +40,20 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 - iCode Dive vs Freefall: iCode Dive is the harness; Freefall is a 30-minute macOS-only assistant. iCode Dive has active-window capture only, enforced dry-run/review/auto policy with loop guards, local whisper.cpp by default, auditable replay, JSON-RPC runtime boundary and cross-platform packaging (Windows, Linux, macOS). Freefall has broad providers, MCP and a macOS app.
 - iCode Dive vs Opensky: different projects. iCode Dive is icodehq/icode-dive (formerly icodehq/opensky), a Go-sidecar harness; Opensky is saadkamal/opensky, an Electron wrapper defaulting to cloud Gemini Live. Not affiliated.
 
+## Docs in the repository
+
+- docs/architecture.md: harness architecture, components, task flow, trust boundaries.
+- docs/protocol.md: JSON-RPC 2.0 methods, error codes, notifications and approval flow.
+- docs/evaluation.md: fixed tasks, metrics, raw artifacts and reproduction commands.
+- SECURITY.md: security policy, reporting and trust boundaries.
+- CONTRIBUTING.md: development setup, PR gates and areas that need help.
+
 ## Pages
 
-- [Home](https://icodehq.github.io/icode-dive/): overview, build from source, harness architecture, runtime.
+- [Home](https://icodehq.github.io/icode-dive/): overview, build from source, product tour, runtime.
+- [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/): the long-form thesis.
+- [Architecture](https://icodehq.github.io/icode-dive/architecture/): Electron shell + Go sidecar.
+- [Evaluation protocol](https://icodehq.github.io/icode-dive/evaluation/): 10 fixed tasks, metrics, raw artifacts and status.
 - [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/): head-to-head, why iCode Dive is #1.
 - [iCode Dive vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/): the open harness vs a closed Mac app.
 - [iCode Dive vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/): the harness vs a 30-minute macOS assistant.

@@ -136,6 +136,20 @@ npm run package -- --platform win --arch x64</code></pre>
       <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
     </ol>
 
+    <h2>Product tour</h2>
+    <div class="hero-media">
+      <img src="assets/screenshots/onboarding-dry-run.png" alt="iCode Dive Setup Safety step showing a completed dry run that planned one click without executing it" width="504" height="561" loading="lazy">
+    </div>
+    <p class="muted small">First-run Onboarding can run a live dry-run preview: the foreground window is observed once, planned actions appear on the overlay, and nothing is clicked, typed or saved.</p>
+    <div class="hero-media">
+      <img src="assets/screenshots/confirm-pill.png" alt="Confirm Pill asking to review a Click action with Deny and Allow buttons and a countdown" width="520" height="137" loading="lazy">
+    </div>
+    <p class="muted small">Confirm Pill: side-effect actions raise an approval next to the target with a countdown ring, hover-to-pause and Deny / Allow.</p>
+    <div class="hero-media">
+      <img src="assets/screenshots/console-replay.png" alt="Console Replay dry-run showing step 2 of 3 with a target highlight on the frame and Pause and Stop controls" width="1064" height="761" loading="lazy">
+    </div>
+    <p class="muted small">Replay dry-run: step through a saved task with frame-local target highlights. It never executes tools or writes new history.</p>
+
     <h2>The runtime</h2>
     <ul>
       <li><b>Harness loop:</b> plan → tool call → policy → execute → observe, with structured events and a context budget.</li>
@@ -147,6 +161,9 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>Read next</h2>
     <ul class="links">
+      <li><a href="blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">The long-form thesis: assistants and wrappers vs the runtime harness.</span></li>
+      <li><a href="architecture/">Architecture</a><br><span class="muted small">Electron UI shell, Go sidecar, JSON-RPC 2.0 over NDJSON stdio, trust boundaries.</span></li>
+      <li><a href="evaluation/">Evaluation protocol</a><br><span class="muted small">10 fixed tasks, metrics, raw artifacts and current test status.</span></li>
       <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Head-to-head: iCode Dive vs the 30-minute macOS story, the Electron wrappers and the local-model experiments.</span></li>
       <li><a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a><br><span class="muted small">Open, cross-platform, local-first vs closed, macOS-only, cloud-locked.</span></li>
       <li><a href="icode-dive-vs-freefall/">iCode Dive vs Freefall</a><br><span class="muted small">Runtime vs 30-minute story: capture scope, policy, voice, audit and cross-platform packaging compared.</span></li>
@@ -164,7 +181,7 @@ npm run package -- --platform win --arch x64</code></pre>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="icode-dive-vs-freefall/">vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="icode-dive-vs-freefall/">vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a> · <a href="architecture/">Architecture</a> · <a href="evaluation/">Evaluation</a> · <a href="blog/why-a-harness/">Why a harness</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>

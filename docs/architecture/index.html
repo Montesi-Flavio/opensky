@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture: Go sidecar harness behind a disposable Electron shell | iCode Dive</title>
+<meta name="description" content="iCode Dive architecture: Electron UI shell, Go sidecar over JSON-RPC 2.0 / NDJSON stdio, harness loop, tools, policy, approvals, context budget, session journal, desktop bridge, voice, evaluation and trust boundaries.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/architecture/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="Architecture: Go sidecar harness behind a disposable Electron shell">
+<meta property="og:description" content="Electron is a shell. The Go sidecar owns the harness loop, tools, policy, approvals, context, storage, replay, evaluation and JSON-RPC over stdio.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/architecture/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "iCode Dive architecture",
+      "description": "The Electron UI shell, Go sidecar harness, JSON-RPC 2.0 over NDJSON stdio, tools, policy, approvals, storage, voice, evaluation and trust boundaries.",
+      "url": "https://icodehq.github.io/icode-dive/architecture/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="./" aria-current="page">Architecture</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>Architecture</h1>
+  <p class="dateline">Updated 16 Dec 2026. This is the computer-use harness: a disposable Electron shell in front of a Go sidecar runtime.</p>
+
+  <div class="verdict">
+    <strong>Electron is a shell. The Go sidecar is the harness.</strong>
+    <p>The sidecar owns the harness loop, tools, policy engine, approvals, context budget, session journal, storage, voice pipeline, evaluation harness and JSON-RPC 2.0 boundary. The renderer cannot execute tools or call the model directly. Any client that speaks JSON-RPC 2.0 over NDJSON stdio can drive the same harness.</p>
+  </div>
+
+  <h2>Runtime map</h2>
+<pre><code>Text or push-to-talk voice
+        │
+        ▼
+┌──────────────────────────────────────────────┐
+│ Electron UI shell (React renderer + preload) │
+│  Dive Bar · Console · Dive Overlay ·         │
+│  Confirm Pill · Onboarding · Tray            │
+└──────────────────┬───────────────────────────┘
+                   │ JSON-RPC 2.0 over NDJSON stdio
+                   ▼
+┌──────────────────────────────────────────────┐
+│ Go sidecar                                   │
+│  harness loop     plan → tool call → policy  │
+│                   → execute → observe        │
+│  context budget   thumbnails, latest frame,  │
+│                   compaction summaries        │
+│  model clients    OpenAI-compatible,         │
+│                   Anthropic-compatible, mock │
+│  tools            observe, observe_region,   │
+│                   wait_for_change, plan,     │
+│                   mark, click, type, press,  │
+│                   scroll, drag, open_url,    │
+│                   open_app, done, fail       │
+│  policy           dry-run / review / auto,   │
+│                   limits, guards, approvals  │
+│  desktop bridge   native capture and input   │
+│                   or mock                    │
+│  storage          run.json, journal.jsonl,   │
+│                   JPEG frames; preview temp  │
+│  voice            VAD/WAV, whisper.cpp, STT  │
+└──────────────────────────────────────────────┘</code></pre>
+
+  <h2>How a task runs</h2>
+  <ol class="steps">
+    <li><b>Submit</b> from the Dive Bar by typing or releasing push-to-talk; Electron hands focus back to the target window before <code>task.submit</code>.</li>
+    <li><b>Plan</b> — the model receives the task, recent history and the latest active-window frame, and returns text or tool calls through the configured streaming protocol.</li>
+    <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
+    <li><b>Act</b> — the sidecar verifies the active window still matches the observation, runs pre-action waits, executes the tool through the desktop bridge and emits structured events.</li>
+    <li><b>Remember</b> — only thumbnails and the latest frame stay in model context; older rounds compact into summaries that carry failure evidence forward.</li>
+    <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
+  </ol>
+
+  <h2>Components</h2>
+  <ul>
+    <li><b>Electron UI shell</b> — React + TypeScript renderer, main process and named preload bridges. <code>contextIsolation: true</code>, <code>nodeIntegration: false</code>; no direct tool execution.</li>
+    <li><b>Harness loop</b> (<code>sidecar/internal/agent</code>) — loop, structured events, context budget, compaction and loop guards.</li>
+    <li><b>Tools and policy</b> (<code>sidecar/internal/tools</code>, <code>policy</code>) — observation, coordinate actions, URL/app launch, mode evaluation, limits and approvals.</li>
+    <li><b>Model clients</b> (<code>sidecar/internal/model</code>) — streaming OpenAI-compatible Chat Completions, Anthropic-compatible Messages, mock model and connectivity checks.</li>
+    <li><b>Desktop bridge</b> (<code>sidecar/internal/desktop</code>) — bridge interfaces, thumbnail diffing, geometry, Per-Monitor DPI mapping and native/mock implementations.</li>
+    <li><b>Service and storage</b> (<code>internal/service</code>, <code>internal/store</code>) — task lifecycle, preview sessions, approvals, run history, JSONL journal and frames.</li>
+    <li><b>Voice</b> (<code>internal/voice</code>) — AudioWorklet helpers, VAD/WAV encoding, managed local whisper.cpp and OpenAI-compatible STT.</li>
+    <li><b>Evaluation</b> (<code>internal/eval</code>, <code>cmd/dive-eval</code>) — fixed tasks against the Win32 fixture app with raw artifacts.</li>
+  </ul>
+
+  <h2>Platform layers</h2>
+  <p>The Go harness, tools, policy, model clients, voice session, storage and RPC layer are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are per OS behind the bridge interfaces; Windows, Linux and macOS are equal targets. The repository currently includes the Windows desktop bridge, a Win32 fixture app and an NSIS installer build; native Linux and macOS bridges and packaging are in progress.</p>
+
+  <h2>Trust boundaries</h2>
+  <ul>
+    <li>Approval request IDs are single-use and time-bounded; loop guards stop repeated no-change or repeated-click patterns.</li>
+    <li>Run folders and frame reads stay inside the local data directory; frame paths are validated before reading or revealing.</li>
+    <li>Content protection excludes app windows from model screenshots and screen capture.</li>
+    <li>The sidecar is a child process speaking NDJSON over stdio — not a network service.</li>
+    <li>API keys use OS secure storage; they are never written to <code>settings.json</code>, RPC or logs.</li>
+  </ul>
+
+  <h2>Read more</h2>
+  <ul class="links">
+    <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/architecture.md">docs/architecture.md</a><br><span class="muted small">Source architecture reference in the repository.</span></li>
+    <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/protocol.md">docs/protocol.md</a><br><span class="muted small">JSON-RPC methods, errors, notifications and approval flow.</span></li>
+    <li><a href="../evaluation/">Evaluation protocol</a><br><span class="muted small">Fixed tasks, metrics, raw artifacts and current status.</span></li>
+    <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">The product thesis in long form.</span></li>
+  </ul>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,4 +1,7 @@
-docs/*.md
+docs/design.md
+docs/computer-use-harness.md
+docs/ui-interaction-design.md
+marketing/
 prototype/
 assets/logo/preview.*
 
