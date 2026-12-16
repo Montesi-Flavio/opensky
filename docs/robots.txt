@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://icodehq.github.io/icode-dive/sitemap.xml

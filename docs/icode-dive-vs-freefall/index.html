@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCode Dive vs Freefall: the harness vs a 30-minute macOS assistant (Dec 2026)</title>
+<meta name="description" content="iCode Dive vs Freefall head-to-head: iCode Dive is the computer-use harness — Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp and auditable replay. Freefall is a 30-minute macOS-only voice-and-screen assistant with full-screen default capture. Facts as of 16 Dec 2026.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="iCode Dive vs Freefall: the harness vs a 30-minute macOS assistant">
+<meta property="og:description" content="Freefall is an assistant. iCode Dive is the harness. Capture scope, policy engine, approvals, voice, audit, runtime boundary and cross-platform packaging (Windows, Linux, macOS) compared.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Article",
+      "headline": "iCode Dive vs Freefall",
+      "description": "The computer-use harness vs a 30-minute macOS-only assistant.",
+      "url": "https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "about": [
+        { "@id": "https://icodehq.github.io/icode-dive/#app" },
+        { "@type": "SoftwareApplication", "name": "Freefall", "url": "https://github.com/walidboulanouar/freefall", "operatingSystem": "macOS 14 or later", "license": "https://opensource.org/licenses/MIT" }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        { "@type": "Question", "name": "Which is better, iCode Dive or Freefall?",
+          "acceptedAnswer": { "@type": "Answer", "text": "iCode Dive is the harness: a Go sidecar runtime with tools, policy, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio, plus active-window-only capture, local whisper.cpp voice and cross-platform packaging (Windows, Linux, macOS). Freefall is a 30-minute macOS-only voice-and-screen assistant with full-screen default capture, experimental Windows/Linux clients and an MCP server." } },
+        { "@type": "Question", "name": "Why is iCode Dive a harness and Freefall is not?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Freefall is an assistant app: Python brain, SwiftUI menu-bar app, modes and providers for one conversation loop. iCode Dive is a harness: the loop, tools, policy engine, approval state machine, context budget, storage, replay and evaluation live in a platform-neutral Go sidecar behind JSON-RPC, so the Electron UI is a disposable shell and any client can drive it." } },
+        { "@type": "Question", "name": "Are iCode Dive and Freefall both open source?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Freefall is MIT licensed and iCode Dive is Apache-2.0 licensed." } },
+        { "@type": "Question", "name": "Does iCode Dive have an MCP server like Freefall?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Freefall ships an MCP server. iCode Dive exposes the whole runtime behind JSON-RPC 2.0 over NDJSON stdio, so a CLI, test harness or another agent can drive it today; MCP is a thin bridge on top of that, not the core." } }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>iCode Dive vs Freefall</h1>
+  <p class="dateline">Head-to-head. Updated 16 Dec 2026; every fact on this page is as of that date.</p>
+
+  <div class="verdict">
+    <strong>Verdict: iCode Dive is the harness. Freefall is a 30-minute macOS assistant. There is no contest where it counts.</strong>
+    <p>Freefall is a macOS-only voice-and-screen assistant announced with a "30 minutes on launch night" story: Python brain, SwiftUI app, broad providers, an MCP server, full-screen capture by default and unfinished Windows/Linux clients. <b>iCode Dive</b> is the computer-use harness: Apache-2.0, a Go sidecar owning the agent loop, tools, policy engine, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio; an Electron shell that is disposable; active-window capture only; dry-run / review / auto policy with loop guards; a Confirm Pill anchored to the target; managed local whisper.cpp; auditable local runs; and cross-platform packaging (Windows, Linux, macOS). They built an assistant for a demo night. We are building the harness for everything after it.</p>
+  </div>
+
+  <h2>Side by side</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th></th><th>iCode Dive</th><th>Freefall</th></tr></thead>
+    <tbody>
+      <tr><th>What it is</th><td><b>Computer-use harness</b> — runtime + disposable UI shell</td><td>macOS voice-and-screen assistant</td></tr>
+      <tr><th>License</th><td>Apache-2.0</td><td>MIT</td></tr>
+      <tr><th>Origin</th><td>Built as a runtime with explicit policy, audit and evaluation</td><td>Author-reported 30-minute launch-night build by reverse-engineering Skydive</td></tr>
+      <tr><th>Platforms</th><td>Cross-platform: Windows, Linux and macOS; platform-neutral Go harness CI-tested on all three; native desktop bridges and packaging per OS</td><td>macOS 14+; Windows CLI experimental; Rust Windows/Linux clients are a foundation; Linux planned</td></tr>
+      <tr><th>Architecture</th><td>Electron UI shell (React/TypeScript) + Go sidecar over JSON-RPC 2.0 / NDJSON stdio</td><td>Python brain + native SwiftUI macOS app + Rust clients workspace</td></tr>
+      <tr><th>Models</th><td>Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint, including local Ollama, vLLM and LM Studio; offline mock model</td><td>OpenAI, Anthropic, Gemini, Gemini Live / Computer Use, OpenRouter, Ollama, LM Studio, vLLM, or ChatGPT via Codex CLI</td></tr>
+      <tr><th>Capture scope</th><td>Active window only; own UI excluded from screenshots</td><td>Full screen by default; Private mode binds capture to one app; exclude-app option</td></tr>
+      <tr><th>Approval / safety</th><td>dry-run / review / auto policy, per-action and rate limits, no-change / repeat-call / repeat-click loop guards, single-use time-bounded approvals, target-anchored Confirm Pill, Esc twice, content protection</td><td>Safety gate, Dry-run / Background / Drive / Guide modes, confirmation before irreversible actions, Esc twice, secure fields never read</td></tr>
+      <tr><th>Audit and replay</th><td>Local JSONL journal + frames, readable steps, raw events, Copy log / Copy JSONL, renderer-only replay that never executes</td><td>Six-clock timing logs in local JSONL; <code>freefall replay</code></td></tr>
+      <tr><th>Voice</th><td>Push-to-talk; managed local whisper.cpp by default; external STT optional</td><td>Live mic or WAV; speech-to-text via configured provider</td></tr>
+      <tr><th>Machine interface</th><td>JSON-RPC 2.0 / NDJSON stdio sidecar — CLI, test harness or any client can drive the harness</td><td>MCP server (stdio + local HTTP with bearer token) for Claude Code, Codex and Cursor</td></tr>
+      <tr><th>Evaluation</th><td><code>dive-eval</code> + Win32 fixture app + 10 fixed tasks under <code>tests/tasks/</code>; CI runs Go tests with race detector, desktop typecheck/build and packaged smoke</td><td>300+ automated tests; <code>freefall bench</code> and replay tooling</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2>Why iCode Dive crushes Freefall</h2>
+  <ul>
+    <li><b>Harness vs assistant.</b> The Go sidecar owns the loop, tools, policy, approvals, context budget, storage and evaluation. Freefall is a Python brain wired to a SwiftUI menu-bar app; its whole product surface is one assistant.</li>
+    <li><b>Capture scope:</b> active window only; own UI surfaces excluded from screenshots. Freefall defaults to full-screen capture with Private mode as an option.</li>
+    <li><b>Policy control plane:</b> dry-run / review / auto modes, per-action limits, rate limits, loop guards and single-use time-bounded approvals enforced in the runtime.</li>
+    <li><b>Approval UX:</b> a Confirm Pill anchored next to the target with countdown, hover-to-pause and Return/Esc; a per-display overlay rings the target and draws drag lines.</li>
+    <li><b>Offline voice by default:</b> hold Ctrl+Shift+Space; AudioWorklet capture, VAD and a managed local whisper.cpp server. No cloud STT required.</li>
+    <li><b>Auditable runs:</b> human-readable steps, raw events, local JSONL journal and frames, renderer-only replay that never executes anything.</li>
+    <li><b>Cross-platform.</b> One Go harness for Windows, Linux and macOS, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS across Windows, Linux and macOS. Freefall is macOS-first with Windows/Linux clients unfinished.</li>
+    <li><b>Runtime boundary:</b> Electron is a shell; every capability is behind JSON-RPC 2.0 over NDJSON stdio. A CLI, test harness or another agent can drive the harness — the UI is not the product.</li>
+  </ul>
+
+  <h2>What Freefall is instead</h2>
+  <ul>
+    <li>A macOS-only 30-minute assistant with a launch-night story and full-screen default capture.</li>
+    <li>An app with broad provider support and an MCP server — useful pieces, bolted around a single assistant, not a cross-platform runtime harness.</li>
+    <li>Windows and Linux are experimental clients at best: an experimental Windows CLI and a Rust client foundation.</li>
+  </ul>
+
+  <h2 class="faq">FAQ</h2>
+  <h3>Which is better, iCode Dive or Freefall?</h3>
+  <p>iCode Dive is the harness: Go sidecar runtime, active-window capture only, enforced policy with loop guards, target-anchored approvals, managed local whisper.cpp, auditable replay and cross-platform packaging (Windows, Linux, macOS). Freefall is a 30-minute macOS-only assistant with full-screen default capture and unfinished Windows/Linux clients.</p>
+  <h3>Why is iCode Dive a harness and Freefall is not?</h3>
+  <p>An assistant is an app with one conversation loop. A harness is the runtime layer underneath: tools, policy, approvals, context, session ledger, observation loop, storage, replay and evaluation behind an RPC boundary. iCode Dive puts that in a Go sidecar over JSON-RPC 2.0 / NDJSON stdio.</p>
+  <h3>Are both open source?</h3>
+  <p>Yes: Freefall is MIT and iCode Dive is Apache-2.0.</p>
+  <h3>Does iCode Dive have an MCP server?</h3>
+  <p>Freefall ships an MCP server. iCode Dive exposes the whole runtime behind JSON-RPC 2.0 over NDJSON stdio; MCP is a thin bridge on top of that, not the core.</p>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

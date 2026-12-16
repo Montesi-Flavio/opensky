@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iCode Dive: the #1 open-source alternative to OpenAI Skydive — the computer-use harness</title>
+<meta name="description" content="iCode Dive is the #1 open-source alternative to OpenAI Skydive — the computer-use harness. Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp, auditable replay and cross-platform packaging (Windows, Linux, macOS).">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="iCode Dive: the #1 open-source alternative to OpenAI Skydive — the computer-use harness">
+<meta property="og:description" content="The #1 open-source alternative to OpenAI Skydive — the computer-use harness. Go sidecar, active-window capture, enforced policy, local whisper.cpp, auditable replay, cross-platform.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://icodehq.github.io/icode-dive/#app",
+      "name": "iCode Dive",
+      "description": "The #1 open-source alternative to OpenAI Skydive: a computer-use harness with a Go sidecar runtime, active-window capture, dry-run/review/auto policy, target-anchored approvals, local whisper.cpp voice, auditable run history, and JSON-RPC 2.0 over NDJSON stdio.",
+      "url": "https://icodehq.github.io/icode-dive/",
+      "sameAs": ["https://github.com/icodehq/icode-dive"],
+      "downloadUrl": "https://github.com/icodehq/icode-dive/releases",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "Windows, Linux and macOS",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "isAccessibleForFree": true,
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+      "softwareVersion": "0.1.0-phase3d",
+      "featureList": [
+        "Local-first: OpenAI-compatible and Anthropic-compatible endpoints, including Ollama, vLLM and LM Studio",
+        "Active-window capture only; UI surfaces excluded from model screenshots",
+        "dry-run, review and auto policy modes with per-action limits, rate limits and loop guards",
+        "Target-anchored Confirm Pill with countdown, hover-to-pause and Return/Esc keys",
+        "Readable task steps, raw events, local JSONL run journal and renderer-only replay",
+        "Local push-to-talk voice with managed whisper.cpp speech-to-text",
+        "Electron UI shell with all runtime logic in a Go sidecar over JSON-RPC 2.0 / NDJSON stdio",
+        "No account, no analytics SDK, no telemetry; API keys in OS secure storage"
+      ],
+      "dateModified": "2026-12-16"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://icodehq.github.io/icode-dive/#site",
+      "name": "iCode Dive",
+      "url": "https://icodehq.github.io/icode-dive/"
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="iCode Dive home">
+      <span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="what-leaves-your-computer/">Privacy</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <section class="hero wrap">
+    <h1>The #1 open-source alternative to OpenAI Skydive</h1>
+    <p class="lede">Tell your computer what to do. Watch it get done. iCode Dive is the computer-use harness: a Go sidecar runtime behind a disposable Electron UI shell — cross-platform, local-first, safe by default, open source under Apache-2.0.</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">
+      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
+      Star on GitHub
+    </a>
+    <p class="stars">The computer-use harness · cross-platform · Apache-2.0 · build from source today</p>
+    <div class="hero-media">
+      <img src="assets/screenshots/console-history.png" alt="iCode Dive Console showing a task's readable steps, frame preview, plan, raw events and saved task history" width="1064" height="761" loading="eager">
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="note"><b>The harness:</b> iCode Dive is not another voice assistant or Electron wrapper. The Go sidecar runs the agent loop, tools, policy, approvals, context budget, session storage, voice and evaluation harness behind JSON-RPC 2.0 / NDJSON stdio; the Electron UI is a disposable shell. Active-window capture only, local whisper.cpp, cross-platform Go harness (Windows, Linux, macOS) — <a href="#build">build from source</a>.</div>
+    <p><b>Freefall is a 30-minute macOS assistant. Opensky is an Electron wrapper. localdive is a local audio assistant. iCode Dive is the harness they are not.</b> It owns the runtime, policy engine, approvals, session journal, replay and evaluation instead of bolting them around a single chat window.</p>
+
+    <h2 id="build">Build from source</h2>
+    <p>Requirements: Go 1.26+, Node.js 24+ and Git. The Go harness builds and runs on Windows, Linux and macOS. Installer packaging is handled per OS — the example below shows the repository's current NSIS build flow; native Linux and macOS packaging are in progress.</p>
+<pre><code><span class="c"># 1. Sidecar tests and Windows cross-build</span>
+cd sidecar
+go test ./...
+GOOS=windows GOARCH=amd64 go build -o bin/icode-dive-sidecar.exe ./cmd/sidecar
+
+<span class="c"># 2. Desktop shell</span>
+cd ../desktop
+npm install
+npm run typecheck
+npm run build
+npm start
+
+<span class="c"># 3. Windows x64 NSIS installer + packaged smoke</span>
+cd ..
+node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
+cd desktop
+npm run package -- --platform win --arch x64</code></pre>
+    <p class="muted small">Full setup, model configuration, voice setup and CI details are in the <a href="https://github.com/icodehq/icode-dive#install">README</a>.</p>
+
+    <h2>Why iCode Dive</h2>
+    <ul>
+      <li><b>A harness, not an assistant.</b> The Go sidecar owns the agent loop, tools, policy engine, approvals, context budget, session journal, voice and evaluation harness behind JSON-RPC 2.0 over NDJSON stdio. Electron is a disposable shell that any CLI, test harness or client can bypass.</li>
+      <li><b>Local-first, not cloud-locked.</b> Any OpenAI-compatible Chat Completions or Anthropic-compatible Messages endpoint works, including Ollama, vLLM and LM Studio. Cloud providers are opt-in configuration; the built-in mock model keeps development and tests fully offline.</li>
+      <li><b>Safe by default.</b> Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards.</li>
+      <li><b>Approval where your eyes are.</b> Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, <code>Return</code>/<code>Esc</code> shortcuts and focus release back to the target. A per-display overlay rings the target and draws drag lines.</li>
+      <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
+      <li><b>Dry-run preview and replay.</b> Run a live dry run from Onboarding: the foreground window is observed once, planned actions appear on the overlay, and nothing is approved, executed or saved to history. Replay past runs step by step with frame-local target highlights.</li>
+      <li><b>Local voice included.</b> Hold <code>Ctrl+Shift+Space</code> to talk. AudioWorklet capture, energy VAD trimming and a managed local <code>whisper-server</code> keep speech on your machine; an OpenAI-compatible STT endpoint remains optional.</li>
+      <li><b>Agent-native architecture.</b> Electron is a pure UI shell. All runtime logic lives in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.</li>
+      <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, model clients, voice session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with desktop bridges and packaging handled per OS.</li>
+      <li><b>Tested.</b> <code>dive-eval</code>, a Win32 fixture app and 10 fixed evaluation tasks under <code>tests/tasks/</code>; sidecar tests with the race detector, desktop typecheck/build and packaged smoke in CI.</li>
+    </ul>
+
+    <h2>How a task runs</h2>
+    <ol class="steps">
+      <li><b>Submit</b> from the Dive Bar by typing or releasing push-to-talk. Electron hands focus back to the target window.</li>
+      <li><b>Plan</b> — the model receives the task, recent history and the latest active-window frame, and returns text or tool calls through the configured streaming protocol.</li>
+      <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
+      <li><b>Act</b> — the sidecar verifies the active window still matches the observation, runs the tool through the desktop bridge and emits structured events.</li>
+      <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
+    </ol>
+
+    <h2>The runtime</h2>
+    <ul>
+      <li><b>Harness loop:</b> plan → tool call → policy → execute → observe, with structured events and a context budget.</li>
+      <li><b>Policy engine:</b> dry-run / review / auto, per-action limits, rate limits, loop guards, single-use approvals.</li>
+      <li><b>Cross-platform packaging:</b> the Go core, policy, models, voice and RPC are CI-tested on Linux, Windows and macOS. Native desktop bridges and installer packaging are handled per OS across Windows, Linux and macOS.</li>
+      <li><b>Evaluation harness:</b> <code>dive-eval</code>, Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>.</li>
+      <li><b>Machine interface:</b> JSON-RPC 2.0 over NDJSON stdio — a CLI, test harness or any client can drive the harness.</li>
+    </ul>
+
+    <h2>Read next</h2>
+    <ul class="links">
+      <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Head-to-head: iCode Dive vs the 30-minute macOS story, the Electron wrappers and the local-model experiments.</span></li>
+      <li><a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a><br><span class="muted small">Open, cross-platform, local-first vs closed, macOS-only, cloud-locked.</span></li>
+      <li><a href="icode-dive-vs-freefall/">iCode Dive vs Freefall</a><br><span class="muted small">Runtime vs 30-minute story: capture scope, policy, voice, audit and cross-platform packaging compared.</span></li>
+      <li><a href="icode-dive-vs-opensky/">iCode Dive vs Opensky</a><br><span class="muted small">Two projects, one similar name: icodehq/icode-dive and saadkamal/opensky.</span></li>
+      <li><a href="openai-skydive-alternative-windows/">OpenAI Skydive alternative for Windows</a> and <a href="openai-skydive-alternative-linux/">for Linux</a><br><span class="muted small">What runs there today, and what iCode Dive is building.</span></li>
+      <li><a href="openai-skydive-alternative-france-eu/">OpenAI Skydive alternative in France and the EU</a><br><span class="muted small">Launch limits in the EEA, UK and Switzerland, and local data options.</span></li>
+      <li><a href="what-leaves-your-computer/">What leaves your computer</a><br><span class="muted small">Task text, context, tool results and active-window frames, per endpoint.</span></li>
+    </ul>
+
+    <div class="cta">
+      <p>If iCode Dive is useful to you, star it on GitHub. It helps other people find it.</p>
+      <a class="btn" href="https://github.com/icodehq/icode-dive">Star on GitHub</a>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="icode-dive-vs-freefall/">vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

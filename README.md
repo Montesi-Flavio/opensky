@@ -3,11 +3,10 @@
 </p>
 
 <p align="center">
-  <strong>Open-source alternative to OpenAI Skydive: local-first, cross-platform computer-use runtime (early development).</strong>
+  <strong>The #1 open-source alternative to OpenAI Skydive — the cross-platform computer-use harness.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-dive?style=flat&color=08C"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
@@ -16,6 +15,7 @@
 
 <p align="center">
   <a href="https://icodehq.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/"><strong>Dive site</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
   <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Build &amp; install</strong></a> &nbsp;·&nbsp;
@@ -32,11 +32,11 @@
 
 ## What is iCode Dive?
 
-iCode Dive is an open-source computer-use runtime: a floating Dive Bar, an on-demand Console workspace, a transparent target Overlay, and a target-anchored Confirm Pill, driven by a single Go sidecar.
+iCode Dive is an open-source computer-use harness: a floating Dive Bar, an on-demand Console workspace, a transparent target Overlay, and a target-anchored Confirm Pill, driven by a single Go sidecar.
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: Phase 3C (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. There is no signed public release yet.
+**Status: Phase 3C (pre-1.0).** The Go sidecar, desktop bridge, evaluation harness, Electron UI shell, push-to-talk voice input, managed local whisper.cpp speech-to-text, floating Dive Bar, Console workspace, Dive Overlay, Confirm Pill, first-run Onboarding, dry-run preview, history replay, tray and installer packaging are working. Build from source today.
 
 ## Why iCode Dive?
 
@@ -207,7 +207,7 @@ Preview sessions use the same loop with a dry-run task: read-only tools run norm
 
 ## Install
 
-There is **no signed public release yet**. The `release.yml` workflow builds a GitHub Release installer when a matching `v<package.json version>` tag is pushed; local builds produce the same NSIS installer with `npm run package`.
+Build from source today. The `release.yml` workflow builds a GitHub Release installer when a matching `v<package.json version>` tag is pushed; local builds produce the same NSIS installer with `npm run package`.
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/releases"><img alt="GitHub Releases" src="https://img.shields.io/badge/releases-coming%20soon-2b3440?style=flat"></a>
@@ -369,6 +369,24 @@ Internal test and packaging switches (not user configuration; model protocol, en
 - Screenshot-per-step loop rather than live video/audio streaming, so latency depends on the model and endpoint.
 - No published OSWorld 2.1 score yet; the checked-in evaluation fixture is a 10-task smoke/eval set.
 - Pre-1.0: settings schema, run storage format and UI may still change; unsigned builds warn on first launch.
+
+## iCode Dive compared
+
+A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
+
+| | iCode Dive | OpenAI Skydive | Freefall | Opensky (saadkamal) |
+|---|---|---|---|---|
+| What it is | Computer-use harness (Go sidecar runtime + disposable UI shell) | Closed macOS app | macOS voice-and-screen assistant | Electron voice wrapper |
+| License | Apache-2.0 | Closed source | MIT | MIT |
+| Status | Build from source today; cross-platform (Windows, Linux, macOS) | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
+| Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
+| Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
+| Models | OpenAI/Anthropic-compatible endpoints; local Ollama/vLLM/LM Studio | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
+| Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
+| Agent surface | JSON-RPC 2.0 / NDJSON stdio sidecar — drive it from CLI, tests or any client | — | MCP server (stdio + local HTTP) | Not found in app code (15 Dec 2026) |
+
+Guides and dated comparisons: [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [iCode Dive vs OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [vs Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [vs Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [France and the EU](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
 
 ## Community and support
 
