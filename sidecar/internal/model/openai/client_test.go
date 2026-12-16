@@ -521,3 +521,38 @@ func TestStreamEndedBeforeCompletion(t *testing.T) {
 		}
 	})
 }
+
+func TestStreamRepeatedToolNameInDeltas(t *testing.T) {
+	req := model.ModelRequest{Messages: []model.Message{model.TextMessage(model.RoleUser, "hi")}}
+	cases := []struct {
+		name  string
+		parts []string
+		want  string
+	}{
+		{name: "name resent on every delta", parts: []string{"click", "click"}, want: "click"},
+		{name: "name split across deltas", parts: []string{"cli", "ck"}, want: "click"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				writeSSEChunk(w, sseChoice(0, map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "id": "call_1", "type": "function",
+					"function": map[string]any{"name": tc.parts[0], "arguments": `{"x":1,`},
+				}}}, nil))
+				writeSSEChunk(w, sseChoice(0, map[string]any{"tool_calls": []any{map[string]any{
+					"index": 0, "function": map[string]any{"name": tc.parts[1], "arguments": `"y":2}`},
+				}}}, "tool_calls"))
+				_, _ = io.WriteString(w, "data: [DONE]\n\n")
+			}))
+			defer server.Close()
+			resp, err := newTestClient(t, server.URL, "").Stream(context.Background(), req, nil)
+			if err != nil {
+				t.Fatalf("Stream(): %v", err)
+			}
+			if len(resp.ToolCalls) != 1 || resp.ToolCalls[0].Name != tc.want {
+				t.Fatalf("tool calls = %+v, want one named %q", resp.ToolCalls, tc.want)
+			}
+		})
+	}
+}
