@@ -347,6 +347,27 @@ func TestLoopMaxSteps(t *testing.T) {
 	}
 }
 
+func TestLoopUnlimitedSteps(t *testing.T) {
+	calls := make([]model.ToolCall, 0, 10)
+	for i := 0; i < 10; i++ {
+		items, err := json.Marshal(map[string]any{"items": []string{fmt.Sprintf("step %d", i+1)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls = append(calls, model.ToolCall{Name: "plan", Input: items})
+	}
+	scripted := &sequenceModel{calls: calls}
+	loop := newTestLoop(t, scripted, desktop.NewMockBridge(), nil, 0)
+
+	result, events := runCollect(loop, context.Background(), Task{ID: "task_1", Text: "complex task"})
+	if result.FinishReason != FinishDone || result.Iterations != len(calls)+1 {
+		t.Fatalf("unexpected result: %+v", result)
+	}
+	if findEventIndex(events, func(ev Event) bool { return ev.Type == EventGuard }) >= 0 {
+		t.Fatalf("unexpected guard event: %+v", events)
+	}
+}
+
 type errorModel struct {
 	err error
 }

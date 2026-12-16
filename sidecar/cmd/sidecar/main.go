@@ -41,7 +41,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("sidecar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	journalPath := fs.String("journal", "", "optional JSONL journal file path")
-	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task")
+	maxSteps := fs.Int("max-steps", defaults.MaxSteps, "maximum model iterations per task (0 = unlimited)")
 	provider := fs.String("provider", envOrDefault("ICODE_DIVE_PROVIDER", config.Mode), "model provider: mock, openai-compatible, or anthropic-compatible")
 	baseURL := fs.String("base-url", envOrDefault("ICODE_DIVE_BASE_URL", ""), "model API base URL, e.g. http://127.0.0.1:11434/v1 or https://api.deepseek.com/anthropic")
 	modelName := fs.String("model", envOrDefault("ICODE_DIVE_MODEL", ""), "model name for the selected provider")
@@ -82,6 +82,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "policy limits must not be negative")
 		return 2
 	}
+	if *maxSteps < 0 {
+		fmt.Fprintln(stderr, "max-steps must not be negative")
+		return 2
+	}
 	if *sttTimeout < 0 || *voiceMaxDuration < 0 {
 		fmt.Fprintln(stderr, "voice limits must not be negative")
 		return 2
@@ -117,9 +121,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.STTLanguage = strings.TrimSpace(*sttLanguage)
 	cfg.STTTimeout = *sttTimeout
 	cfg.VoiceMaxDuration = *voiceMaxDuration
-	if *maxSteps > 0 {
-		cfg.MaxSteps = *maxSteps
-	}
+	cfg.MaxSteps = *maxSteps
 	if dir := strings.TrimSpace(*dataDir); dir != "" {
 		cfg.DataDir = dir
 	}

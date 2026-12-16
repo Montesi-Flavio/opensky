@@ -100,7 +100,7 @@ func (g *runGuard) checkBeforeCall(call model.ToolCall) *guardSignal {
 	}
 	// Waiting is a single long-poll operation, not a repeated side-effect loop.
 	// Long builds and downloads can legitimately need several waiting turns, and
-	// the iteration limit and task timeout still bound the run.
+	// the task timeout and optional iteration limit still bound the run.
 	if call.Name != "wait_for_change" && g.repeatCount >= g.cfg.RepeatCallThreshold {
 		return &guardSignal{
 			Reason:  "repeated_call",

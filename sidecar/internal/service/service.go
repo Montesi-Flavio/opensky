@@ -79,9 +79,6 @@ type Service struct {
 }
 
 func New(cfg config.Config, m model.Model, bridge desktop.Bridge, journal store.Journal) *Service {
-	if cfg.MaxSteps <= 0 {
-		cfg.MaxSteps = 8
-	}
 	if strings.TrimSpace(cfg.Policy) == "" {
 		cfg.Policy = config.PolicyReview
 	}

@@ -51,8 +51,10 @@ func WithContext(cfg ContextConfig) LoopOption {
 }
 
 func NewLoop(m model.Model, registry *tools.Registry, env tools.ToolEnv, journal store.Journal, maxSteps int, opts ...LoopOption) *Loop {
-	if maxSteps <= 0 {
-		maxSteps = 8
+	// maxSteps <= 0 means unlimited. Task timeout, policy limits and loop guards
+	// still bound the run.
+	if maxSteps < 0 {
+		maxSteps = 0
 	}
 	loop := &Loop{
 		model:    m,
@@ -106,7 +108,7 @@ func (l *Loop) Run(ctx context.Context, task Task, sink EventSink) RunResult {
 		return result
 	}
 
-	for iteration := 0; iteration < l.maxSteps; iteration++ {
+	for iteration := 0; l.maxSteps <= 0 || iteration < l.maxSteps; iteration++ {
 		if ctx.Err() != nil {
 			return l.finishContext(ctx, emit, result)
 		}

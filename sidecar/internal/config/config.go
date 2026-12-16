@@ -24,13 +24,15 @@ const (
 
 // Config is the minimal sidecar configuration exposed over RPC.
 type Config struct {
-	Version  string `json:"version"`
-	Mode     string `json:"mode"`
-	Model    string `json:"model"`
-	BaseURL  string `json:"baseUrl,omitempty"`
-	Bridge   string `json:"bridge,omitempty"`
-	Policy   string `json:"policy"`
-	MaxSteps int    `json:"-"`
+	Version string `json:"version"`
+	Mode    string `json:"mode"`
+	Model   string `json:"model"`
+	BaseURL string `json:"baseUrl,omitempty"`
+	Bridge  string `json:"bridge,omitempty"`
+	Policy  string `json:"policy"`
+	// MaxSteps caps model iterations per task; 0 means unlimited, leaving the
+	// task timeout, action limit and loop guards to bound the run.
+	MaxSteps int `json:"-"`
 
 	MaxOutputTokens  int    `json:"-"`
 	AnthropicVersion string `json:"-"`
@@ -59,7 +61,7 @@ func Default() Config {
 		Model:             Model,
 		Bridge:            BridgeAuto,
 		Policy:            PolicyReview,
-		MaxSteps:          8,
+		MaxSteps:          0,
 		MaxOutputTokens:   8192,
 		AnthropicVersion:  "2023-06-01",
 		AuthScheme:        "x-api-key",
