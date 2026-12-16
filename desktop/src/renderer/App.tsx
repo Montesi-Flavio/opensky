@@ -365,6 +365,9 @@ export default function App() {
       );
       if (status.alive) {
         refreshConfig();
+        // The engine restarts after every settings save, including saves made by
+        // the setup guide, so reload what Settings shows too.
+        refreshSettings();
       }
     };
 
