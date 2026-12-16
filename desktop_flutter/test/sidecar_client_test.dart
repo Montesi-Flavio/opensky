@@ -121,6 +121,38 @@ void main() {
       expect(client.isRunning, isFalse);
     }, timeout: const Timeout(Duration(seconds: 30)));
 
+    test('a dry-run preview plans without executing or saving a run', () async {
+      final dataDir = await Directory.systemTemp.createTemp('dive-preview-');
+      final client = SidecarClient(
+        binaryPath: binary,
+        args: ['--policy', 'review', '--data-dir', dataDir.path, '--bridge', 'mock'],
+      );
+      addTearDown(() async {
+        await client.dispose();
+        await dataDir.delete(recursive: true);
+      });
+      await client.start();
+
+      final events = <PreviewEvent>[];
+      client.previewEvents.listen(events.add);
+      final ended = client.previewEnds.first;
+      final started = await client.startPreview('Look at the current window and show what you would do next.');
+      expect(started.accepted, isTrue);
+      expect(started.previewId, isNotEmpty);
+
+      final end = await ended.timeout(const Duration(seconds: 20));
+      expect(end.previewId, started.previewId);
+      expect(end.dryRun, isTrue);
+      expect(end.error ?? '', isEmpty);
+      expect(events, isNotEmpty);
+      expect(events.every((e) => e.previewId == started.previewId), isTrue);
+      final planned = events.where((e) => e.event.type == 'tool_call' && e.event.planned).toList();
+      expect(end.plannedCount, planned.length);
+      expect(end.summary, contains('Nothing was clicked or typed'));
+      // A preview never becomes a run in history.
+      expect(await client.listRuns(), isEmpty);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
     test('saving settings restarts the sidecar with them', () async {
       final dir = await Directory.systemTemp.createTemp('dive-restart-');
       final settingsPath = p.join(dir.path, 'settings.json');
