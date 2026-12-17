@@ -84,6 +84,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	svc := service.New(cfg, activeBridge)
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
+	svc.RegisterLiveAdapter(liveproviders.NewClaudeAdapter())
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

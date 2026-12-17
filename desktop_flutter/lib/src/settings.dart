@@ -275,6 +275,7 @@ String liveProviderSummary(String providerId, {String fallback = 'Realtime voice
     switch (providerId) {
       'qwen' => 'Alibaba Cloud · API key + Workspace ID',
       'gemini' => 'Google AI Studio · API key only',
+      'claude' => 'Anthropic Console · API key · turn-based, voice via local Whisper',
       'mock' => 'Built-in offline test provider · no key needed',
       _ => fallback,
     };

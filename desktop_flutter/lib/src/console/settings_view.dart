@@ -521,7 +521,7 @@ class SettingsViewState extends State<SettingsView> {
         _setupGuide(selected, isQwen: isQwen, isMock: isMock),
         if (isMock)
           const _Hint(
-            'No credentials are needed for Mock Live. Select Qwen or Gemini when you are ready to '
+            'No credentials are needed for Mock Live. Select Qwen, Gemini or Claude when you are ready to '
             'connect a real model.',
           )
         else
@@ -613,6 +613,22 @@ class SettingsViewState extends State<SettingsView> {
           TextSpan(text: 'Paste both below. Region stays '),
           TextSpan(text: 'Beijing', style: _strong),
           TextSpan(text: ' unless your workspace is in Singapore (change it under Advanced).'),
+        ],
+      ];
+    } else if (provider.id == 'claude') {
+      steps = const [
+        [TextSpan(text: 'Open the Claude Console, create an API key, and copy it. Paste it below.')],
+        [
+          TextSpan(text: 'Claude is '),
+          TextSpan(text: 'turn-based', style: _strong),
+          TextSpan(text: ': it sees a screenshot with each turn and replies in text (no spoken replies).'),
+        ],
+        [
+          TextSpan(text: 'For voice input, set '),
+          TextSpan(text: 'ICODE_DIVE_WHISPER_BIN', style: _strong),
+          TextSpan(text: ' and '),
+          TextSpan(text: 'ICODE_DIVE_WHISPER_MODEL', style: _strong),
+          TextSpan(text: ' to a local whisper.cpp; otherwise type in the Dive Bar.'),
         ],
       ];
     } else {

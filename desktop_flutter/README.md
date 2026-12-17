@@ -12,6 +12,19 @@ methods (`live.providers.list`, `live.start`, `live.audio`, `live.text`,
 whisper/speech-to-text step, push-to-talk, text planning model, `task.submit`,
 dry-run preview or model check any more.
 
+**Claude (fork addition, experimental).** The sidecar also lists a `claude`
+provider (`internal/live/providers/claude.go`). Claude has no realtime audio
+API, so this provider is turn-based: each typed turn (or spoken one, see below)
+goes to the Claude Messages API with the latest active-window frame, the reply
+streams back as text (no spoken replies), and `tool_use` blocks run through the
+same policy/approval tool bridge as the other providers. Models: Claude Opus 5.5
+(default), Sonnet 5.5, Haiku 5.5; the key comes from the Claude Console and is
+stored like the other live keys. Voice input needs a local
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) binary and model:
+set `ICODE_DIVE_WHISPER_BIN` and `ICODE_DIVE_WHISPER_MODEL` (optionally
+`ICODE_DIVE_WHISPER_LANG`, default `auto`) before starting the app. Without
+them the mic shows a hint and only typed turns work.
+
 | Electron (`../desktop`)                         | Flutter (`lib/`)                                               |
 | ----------------------------------------------- | -------------------------------------------------------------- |
 | `src/main/sidecar.ts`                           | `src/sidecar_client.dart`                                      |

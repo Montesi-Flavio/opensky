@@ -963,7 +963,15 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         }
       case 'hotkey':
         if (onboardingActive) return;
-        if (event['id'] == showBarHotkeyId && !consoleVisible) showBarFocus();
+        if (event['id'] != showBarHotkeyId) return;
+        // Upstream ignores the shortcut while the console is open; a console
+        // hidden behind other windows then looks like a dead shortcut, so
+        // bring it to the front instead.
+        if (consoleVisible) {
+          unawaited(shell.showMain());
+        } else {
+          showBarFocus();
+        }
       case 'tray':
         _onTray(event);
       case 'displayChanged':

@@ -549,7 +549,11 @@ class OnboardingPageState extends State<OnboardingPage> {
                       ? 'Mock Live is built in for offline testing — no credentials or network needed.'
                       : _isQwen
                           ? 'In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).'
-                          : 'Create an API key in Google AI Studio. No workspace or region is needed.',
+                          : _form.liveProvider == 'claude'
+                              ? 'Create an API key in the Claude Console. Claude is turn-based and replies in '
+                                  'text; for voice input set ICODE_DIVE_WHISPER_BIN and ICODE_DIVE_WHISPER_MODEL '
+                                  'to a local whisper.cpp.'
+                              : 'Create an API key in Google AI Studio. No workspace or region is needed.',
                 ),
                 if (selected.consoleUrl != null)
                   _LinkButton(
