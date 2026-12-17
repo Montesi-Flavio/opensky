@@ -4,14 +4,18 @@ iCode Dive evaluates Realtime models with a **voice-first** 16-task suite: every
 
 ## Current Realtime evaluation (18 Dec 2026)
 
+Qualification gate: a model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. GLM-Realtime Flash does not qualify (video mode lacks Function Calling) and is retained below as a non-qualifying report. OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key.
+
 | Model | Voice-first 16-task suite (3 runs) | Notes |
 |---|---|---|
 | Qwen-Omni-Realtime | **12/16 (75%) per run — 36/48** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; native text input supported |
 | Doubao-Seed-Realtime-1.0 | **28/48 (58%) — runs 9/16, 11/16, 8/16** | tool-argument corruption; 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; text input unsupported |
-| GLM-Realtime Flash | **15/48 (31%) — 5/16 per run** | video mode lacks Function Calling; screen reading and Chinese ambiguity pass; 0/9 visual grounding |
 | Gemini 4 Live | **35/48 (73%) — runs 12/16, 12/16, 11/16** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; strong screen reading / voice grounding / tool calling; spoken barge-in/recovery 3/3; typed text supported; free tier sufficient; spoken-number transcript corrected from raw 33/48 |
+| OpenAI gpt-realtime-2.1 | **pending** | Qualified candidate; adapter + API key not yet available |
 
-Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [GLM-Realtime](./evaluation/results/2026-12-18-glm-realtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+Not qualified: **GLM-Realtime Flash** — 15/48 (31%), video mode lacks Function Calling ([report](./evaluation/results/2026-12-18-glm-realtime.md)).
+
+Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [GLM-Realtime (not qualified)](./evaluation/results/2026-12-18-glm-realtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
 
 ## Legacy Win32 `dive-eval` protocol
 
@@ -84,7 +88,7 @@ can be inspected and replayed alongside desktop actions.
 - Evaluation harness: `sidecar/internal/eval` and `sidecar/cmd/dive-eval` are in the
   repository with the 10 fixed task definitions above and a Win32 fixture app.
 - Desktop shell: typecheck, build and packaged smoke run in CI.
-- Real-model Realtime benchmark runs: published for Qwen-Omni-Realtime, Doubao-Seed-Realtime-1.0, GLM-Realtime Flash and Gemini 4 Live on the voice-first 16-task suite (see reports above). `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
+- Real-model Realtime benchmark runs: qualified results published for Qwen-Omni-Realtime, Doubao-Seed-Realtime-1.0 and Gemini 4 Live on the voice-first 16-task suite (see reports above). GLM-Realtime Flash is retained as a non-qualifying case (video mode lacks Function Calling); OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key. `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
 
 ## Reproducing locally
 

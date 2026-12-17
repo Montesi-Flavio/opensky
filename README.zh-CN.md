@@ -54,26 +54,27 @@
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">GLM-Realtime Flash</th>
       <th align="left">Gemini 4 Live</th>
+      <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>6/9（67%）</strong></td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td><strong>0/6（0%）</strong></td><td><strong>5/6（83%）</strong></td></tr>
-    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>9/9（100%）</strong></td></tr>
-    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>0/3（0%）</strong></td><td><strong>3/3（100%）</strong></td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>3/9（33%）</strong></td><td><strong>0/9（0%）</strong></td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>未运行</td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3</strong></td><td><strong>28/48（58%）</strong></td><td><strong>15/48（31%）</strong></td><td><strong>35/48（73%）</strong></td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>空响应 / 未确认</td><td>原生文本 turn：支持</td></tr>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td><strong>5/6（83%）</strong></td><td>待测</td></tr>
+    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td>待测</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3</strong></td><td><strong>28/48（58%）</strong></td><td><strong>35/48（73%）</strong></td><td>待测</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>原生文本 turn：支持</td><td>待测</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <sub>Gemini 4 Live 的 35/48 包含两次语音形式的回答（“Four eight two one.”）按 <code>4821</code> 判为通过；原始严格关键词判分为 33/48。</sub>
+  <sub>Gemini 4 Live 的 35/48 包含两次语音形式的回答（“Four eight two one.”）按 <code>4821</code> 判为通过；原始严格关键词判分为 33/48。</sub><br/>
+  <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。GLM-Realtime Flash 未通过门槛（视频模式没有 Function Calling），仅保留为未入围报告。</sub>
 </p>
 
 <p align="center">
@@ -477,7 +478,7 @@ npm run build
 | 状态 | 跨平台（Windows、Linux、macOS）；提供发行版与源码构建 | macOS 可用 | 30 分钟 macOS 专用应用；需从源码构建 | v0.6.2/v0.6.3 下载 |
 | 平台 | 跨平台：Windows、Linux、macOS 为平等目标；平台中立核心在三端 CI 测试；逐 OS 原生桌面 bridge 与打包 | 发布时为 macOS | macOS 14+；Rust Windows/Linux 客户端基础 | macOS、Windows、Linux |
 | 技术栈 | Electron UI 壳 + Go sidecar（JSON-RPC/NDJSON） | OpenAI 桌面应用 | Python 大脑 + SwiftUI 应用 | Electron + JavaScript |
-| 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live（+ 离线 mock）；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
+| 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
 | 捕获 | 仅活动窗口；自身 UI 被排除 | 桌面视频 + 音频流 | 全屏；Private 模式绑定单个应用 | 屏幕捕获 |
 | 安全 | dry-run/review/auto、限制、循环保护、Confirm Pill、Esc×2、本地审计 + replay | 停止控制和 Esc×2 | 安全门、模式、不可逆操作确认、Esc×2 | 权限和输入保护 |
 | Agent voice | 一个声音在同一条 harness 循环里指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi —— 同一套 policy、journal 和 replay | 用于屏幕的 computer-use 语音 | 为 Claude Code、Codex、Cursor 提供 MCP server；未发现集成语音循环 | 应用代码中未发现（2026-12-15） |

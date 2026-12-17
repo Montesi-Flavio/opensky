@@ -1,6 +1,6 @@
 # GLM-Realtime voice-first evaluation — 2026-12-18
 
-Status: **valid voice-first baseline with a documented blocking limitation** — three repeated runs of the 16-task all-voice suite through a GLM sidecar adapter in the evaluation build, plus live protocol probes. No API key, account id or private application content is stored in this report.
+Status: **evaluated, not qualified** under iCode Dive's qualification gate (hosted realtime API with native audio, screen frames and Function Calling in the same session) — three repeated runs of the 16-task all-voice suite through a GLM sidecar adapter in the evaluation build, plus live protocol probes. No API key, account id or private application content is stored in this report.
 
 - Provider: 智谱开放平台 / Zhipu
 - Model: `glm-realtime-flash` (9B); `glm-realtime-air` (32B) also available

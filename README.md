@@ -54,26 +54,27 @@
       <th align="left">Capability dimension</th>
       <th align="left">Qwen-Omni-Realtime</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">GLM-Realtime Flash</th>
       <th align="left">Gemini 4 Live</th>
+      <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>6/9 (67%)</strong></td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td><strong>0/6 (0%)</strong></td><td><strong>5/6 (83%)</strong></td></tr>
-    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td></tr>
-    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>9/9 (100%)</strong></td></tr>
-    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>0/3 (0%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
-    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>3/9 (33%)</strong></td><td><strong>0/9 (0%)</strong></td></tr>
-    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>not run</td><td><strong>PASS 3/3</strong> (VAD barge-in)</td></tr>
-    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>15/48 (31%)</strong></td><td><strong>35/48 (73%)</strong></td></tr>
-    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>empty response / unconfirmed</td><td>native text turn: supported</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>pending</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td><strong>5/6 (83%)</strong></td><td>pending</td></tr>
+    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td>pending</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong> (VAD barge-in)</td><td>pending</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>35/48 (73%)</strong></td><td>pending</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>native text turn: supported</td><td>pending</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <sub>Gemini 4 Live's 35/48 includes two spoken-form answers (“Four eight two one.”) accepted as <code>4821</code>; the raw strict keyword score was 33/48.</sub>
+  <sub>Gemini 4 Live's 35/48 includes two spoken-form answers (“Four eight two one.”) accepted as <code>4821</code>; the raw strict keyword score was 33/48.</sub><br/>
+  <sub>Qualification gate: hosted realtime API with native audio, screen frames and Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash did not qualify (video mode lacks Function Calling) and is kept as a non-qualifying report.</sub>
 </p>
 
 <p align="center">
@@ -477,7 +478,7 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 | Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
 | Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
 | Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
-| Models | Realtime Qwen-Omni-Realtime and Gemini Live (+ offline mock); no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Models | Realtime Qwen-Omni-Realtime and Gemini Live; no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
 | Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Agent voice | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026) |
