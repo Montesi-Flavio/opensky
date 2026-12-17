@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.3.1" src="https://img.shields.io/badge/version-v0.3.1-08C?style=flat">
+  <img alt="版本：v0.3.2" src="https://img.shields.io/badge/version-v0.3.2-08C?style=flat">
 </p>
 
 <p align="center">
@@ -40,26 +40,27 @@
     <tr>
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">测试内容</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
+      <th align="left">测试说明</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>mock provider，sidecar 0.3.1</td></tr>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td>顶部按钮点击 6/6；滚动到底部定位 Launch 0/3</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td>输入 / 保存 / 点击组合</td></tr>
-    <tr><td>屏幕阅读</td><td><strong>9/9（100%）</strong></td><td>文本 + 语音读取 Build ID 与标题</td></tr>
-    <tr><td>语音定位</td><td><strong>9/9（100%）</strong></td><td>英文、10 dB 噪声、中文</td></tr>
-    <tr><td>工具调用</td><td><strong>3/3（100%）</strong></td><td><code>mark</code> schema 调用</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td>收到语音回复</td></tr>
-    <tr><td>歧义指令处理</td><td><strong>0/9（0%）</strong></td><td>英文文本/语音 + 中文语音；直接执行而非追问</td></tr>
-    <tr><td>打断 / 恢复</td><td><strong>3/3 PASS</strong></td><td>72–86 ms 取消 → “recovered”</td></tr>
-    <tr><td>语音屏幕更新检查</td><td><strong>3/3 PASS</strong></td><td>滚动 / 点击后读取更新画面</td></tr>
-    <tr><td>16 任务总体</td><td><strong>12/16（75%）× 3 次</strong></td><td>36/48 次任务尝试，2026-12-17</td></tr>
+    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>未运行</td><td>mock provider，sidecar 0.3.1</td></tr>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>顶部按钮 6/6；滚动到底部定位 Launch 两边都是 0/3</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td>输入/保存 + 三步操作；Doubao 2/3 + 0/3（工具参数失败）</td></tr>
+    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>读 Build ID <code>4821</code> + 精确标题</td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>点击 Issues；Doubao 分别 1/3、1/3、3/3</td></tr>
+    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><code>mark</code> schema 调用</td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>收到语音回复</td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td>“Move to Australia” 中英文 + “Click the button”；两边都直接执行而非追问</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen 约 75–83 ms；Doubao 42–50 ms；均恢复回答</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3 次</strong></td><td><strong>28/48（58%）</strong></td><td>36/48 vs 28/48 次任务尝试；Doubao 三次 9/16、11/16、8/16</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>仅作兼容性说明，不计入语音优先分数</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>阅读评估报告 →</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>评估报告 →</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">评估框架</a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">Realtime 模型科普</a> · <a href="README.md">English README</a>
 </p>
@@ -86,7 +87,7 @@
 
 说出或输入一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.1。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.3.2。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 

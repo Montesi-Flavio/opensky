@@ -1,11 +1,19 @@
 # Evaluation protocol
 
-iCode Dive ships an evaluation harness (`dive-eval`) and a fixed fixture app so
-claims about computer-use behaviour can be reproduced instead of asserted.
+iCode Dive evaluates Realtime models with a **voice-first** 16-task suite: every task uses a 16 kHz audio prompt, screen frames, tool-loop verification and a spoken reply. Typed text input is tracked separately as an input-modality compatibility check. The legacy Win32 `dive-eval` protocol is kept below for history.
 
-This page defines what is measured and how to rerun it. Real-model results will be
-published with raw artifacts when they are run; the unit/eval harness status below is
-what is currently in the repository.
+## Current Realtime evaluation (17 Dec 2026)
+
+| Model | Voice-first 16-task suite (3 runs) | Notes |
+|---|---|---|
+| Qwen-Omni-Realtime | **12/16 (75%) per run — 36/48** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; native text input supported |
+| Doubao-Seed-Realtime-1.0 | **28/48 (58%) — runs 9/16, 11/16, 8/16** | tool-argument corruption; 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; text input unsupported |
+
+Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Reports index](./evaluation/results/README.md). Offline protocol conformance is 10/10 PASS. Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+
+## Legacy Win32 `dive-eval` protocol
+
+iCode Dive also ships an older evaluation harness (`dive-eval`) and a fixed fixture app so claims about computer-use behaviour can be reproduced instead of asserted.
 
 ## Fixed task set
 
@@ -67,16 +75,14 @@ Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose,
 OpenCode or Pi become steps with inputs, results, timings and raw events, so they
 can be inspected and replayed alongside desktop actions.
 
-## Current status (as of 16 Dec 2026)
+## Current status (as of 17 Dec 2026)
 
 - Sidecar Go test suite: `cd sidecar && go test ./...` passes; 167 `Test*` functions
   across the sidecar packages, including Linux, Windows and macOS CI builds.
 - Evaluation harness: `sidecar/internal/eval` and `sidecar/cmd/dive-eval` are in the
   repository with the 10 fixed task definitions above and a Win32 fixture app.
 - Desktop shell: typecheck, build and packaged smoke run in CI.
-- Real-model benchmark runs: not published yet. The next run set will be published
-  here with the exact commands, raw artifacts and failure cases — no success-rate
-  claim without them.
+- Real-model Realtime benchmark runs: published for Qwen-Omni-Realtime and Doubao-Seed-Realtime-1.0 on the voice-first 16-task suite (see reports above); Gemini Live has not been benchmarked yet.
 
 ## Reproducing locally
 

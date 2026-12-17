@@ -13,6 +13,7 @@ func TestServiceLiveMockFlow(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	svc := New(cfg, desktop.NewMockBridge())
+	svc.RegisterLiveAdapter(live.NewMockAdapter())
 	defer func() {
 		if err := svc.Shutdown(2 * time.Second); err != nil {
 			t.Fatalf("Shutdown: %v", err)

@@ -13,8 +13,8 @@ type LiveStopResult struct {
 	SessionID string `json:"sessionId,omitempty"`
 }
 
-// RegisterLiveAdapter adds a realtime provider adapter. The mock provider is
-// registered at service construction; real providers are registered at startup.
+// RegisterLiveAdapter adds a realtime provider adapter. Real providers are
+// registered at startup; tests register the mock adapter explicitly.
 func (s *Service) RegisterLiveAdapter(adapter live.Adapter) {
 	if s.live != nil {
 		s.live.RegisterAdapter(adapter)

@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.3.1" src="https://img.shields.io/badge/version-v0.3.1-08C?style=flat">
+  <img alt="Version: v0.3.2" src="https://img.shields.io/badge/version-v0.3.2-08C?style=flat">
 </p>
 
 <p align="center">
@@ -40,26 +40,27 @@
     <tr>
       <th align="left">Capability dimension</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">What was tested</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
+      <th align="left">Evidence</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>mock provider, sidecar 0.3.1</td></tr>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3</td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td>type / save / click sequences</td></tr>
-    <tr><td>Screen reading</td><td><strong>9/9 (100%)</strong></td><td>text + voice read Build ID and title</td></tr>
-    <tr><td>Voice grounding</td><td><strong>9/9 (100%)</strong></td><td>English, 10 dB noise, Mandarin</td></tr>
-    <tr><td>Tool calling</td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
-    <tr><td>Ambiguous instructions</td><td><strong>0/9 (0%)</strong></td><td>English text/voice + Mandarin voice; acted instead of asking</td></tr>
-    <tr><td>Interruption / recovery</td><td><strong>3/3 PASS</strong></td><td>72–86 ms cancel → “recovered”</td></tr>
-    <tr><td>Voice screen-update probes</td><td><strong>3/3 PASS</strong></td><td>reads updated frame after scroll / click</td></tr>
-    <tr><td>Overall 16-task suite</td><td><strong>12/16 (75%) × 3 runs</strong></td><td>36/48 task attempts, 17 Dec 2026</td></tr>
+    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>not run</td><td>mock provider, sidecar 0.3.1</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3 for both</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td>type/save + 3-step; Doubao 2/3 + 0/3 (tool-argument failures)</td></tr>
+    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>Build ID <code>4821</code> + exact heading</td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td>click Issues; Doubao 1/3, 1/3, 3/3</td></tr>
+    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td>“Move to Australia” EN/ZH + “Click the button”; both acted instead of asking</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen ~75–83 ms; Doubao 42–50 ms; both recovered</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3 runs</strong></td><td><strong>28/48 (58%)</strong></td><td>36/48 vs 28/48 task attempts; Doubao runs 9/16, 11/16, 8/16</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>compatibility only; not part of the voice-first score</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>Read the evaluation report →</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>Evaluation reports →</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">Evaluation framework</a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/realtime-models/">Realtime models primer</a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
 </p>
@@ -86,7 +87,7 @@
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.3.1.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
+**Status: v0.3.2.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 

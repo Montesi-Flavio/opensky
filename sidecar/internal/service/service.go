@@ -94,7 +94,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		baseCancel: baseCancel,
 	}
 	svc.live = live.NewManager(
-		live.NewRegistry(live.NewMockAdapter()),
+		live.NewRegistry(),
 		baseCtx,
 		live.WithDependencies(live.Dependencies{
 			Bridge:   bridge,
