@@ -38,7 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveModel: '',
   liveRegion: 'cn-beijing',
   liveWorkspaceId: '',
-  liveVideoEnabled: false,
+  liveVideoEnabled: true,
   liveSpeakReplies: true,
   liveFps: 1,
   policy: 'review',

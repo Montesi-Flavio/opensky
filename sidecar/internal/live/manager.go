@@ -332,6 +332,12 @@ func (m *Manager) run(sess *session) {
 		case text := <-sess.textCh:
 			if runtime != nil {
 				runtime.noteUserText(text)
+				// Attach the latest active-window frame to typed turns when screen
+				// sharing is on. This also gives Qwen manual-mode text turns an
+				// image buffer to commit before the text item is sent.
+				if runtime.scheduler != nil && runtime.scheduler.Enabled() {
+					_, _ = runtime.scheduler.CaptureNow(sess.ctx)
+				}
 			}
 			if err := providerSession.SendText(sess.ctx, text); err != nil {
 				m.emitSession(sess, Event{

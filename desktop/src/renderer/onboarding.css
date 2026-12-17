@@ -788,3 +788,66 @@ body {
   background: #c42b1c;
   color: #ffffff;
 }
+
+.onboarding-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 51, 82, 0.65);
+  background: rgba(11, 20, 37, 0.42);
+  cursor: pointer;
+}
+
+.onboarding-toggle:hover {
+  border-color: #2f4a73;
+}
+
+.onboarding-toggle.active {
+  border-color: var(--ob-accent-strong);
+  background: rgba(14, 44, 54, 0.35);
+}
+
+.onboarding-toggle input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.onboarding-toggle-track {
+  width: 28px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: #2c4166;
+  border: 1px solid #3a5680;
+  position: relative;
+  flex: none;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.onboarding-toggle-thumb {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #a9bbd6;
+  transition: transform 140ms ease, background 140ms ease;
+}
+
+.onboarding-toggle.active .onboarding-toggle-track {
+  background: rgba(45, 212, 191, 0.35);
+  border-color: var(--ob-accent);
+}
+
+.onboarding-toggle.active .onboarding-toggle-thumb {
+  transform: translateX(12px);
+  background: var(--ob-accent);
+}
+
+.onboarding-toggle input:focus-visible + .onboarding-toggle-track {
+  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.18);
+}

@@ -188,6 +188,8 @@ export default function BarApp() {
           model: snapshot.settings.liveModel || undefined,
           region: snapshot.settings.liveRegion || undefined,
           workspaceId: snapshot.settings.liveWorkspaceId || undefined,
+          vadMode:
+            !captureAudio && snapshot.settings.liveVideoEnabled ? 'manual' : undefined,
           outputAudio: snapshot.settings.liveSpeakReplies !== false,
           video: {
             enabled: snapshot.settings.liveVideoEnabled,

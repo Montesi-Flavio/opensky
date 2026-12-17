@@ -574,6 +574,28 @@ export default function OnboardingApp() {
                   )}
                 </div>
               )}
+
+              {selectedProvider && selectedProvider.capabilities.videoMode !== 'none' && (
+                <label className={`onboarding-toggle ${form.liveVideoEnabled ? 'active' : ''}`}>
+                  <input
+                    type="checkbox"
+                    data-setting="liveVideoEnabled"
+                    checked={form.liveVideoEnabled}
+                    onChange={(event) => update('liveVideoEnabled', event.target.checked)}
+                  />
+                  <span className="onboarding-toggle-track" aria-hidden="true">
+                    <span className="onboarding-toggle-thumb" />
+                  </span>
+                  <span className="onboarding-policy-copy">
+                    <span className="onboarding-policy-title">Let the model see my screen</span>
+                    <span className="onboarding-policy-description">
+                      Sends the active window to the realtime model at about {form.liveFps} FPS while
+                      a session is running. Frames are not saved to disk. You can change this later
+                      in Settings → Model.
+                    </span>
+                  </span>
+                </label>
+              )}
             </section>
           </>
         )}

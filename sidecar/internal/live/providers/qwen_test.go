@@ -266,20 +266,14 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 		t.Fatalf("unexpected interrupt message: %#v", cancelMsg)
 	}
 	frameJPEG := []byte{0xff, 0xd8, 0xff, 0xd9}
-	qwenSess, ok := session.(*qwenSession)
-	if !ok {
-		t.Fatalf("unexpected session type %T", session)
-	}
-	// Audio older than the freshness window must be preceded by silent PCM.
-	qwenSess.lastAudioNano.Store(time.Now().Add(-time.Second).UnixNano())
+	// Every image is preceded by a silent audio frame so VAD commits and
+	// text-only sessions never hit Qwen's "append image before append audio".
 	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
 		t.Fatalf("SendFrame: %v", err)
 	}
 	assertQwenSilenceBeforeImage(t, clientMsgs, frameJPEG)
-	// A session that has never sent audio (text-only) must also work.
-	qwenSess.audioSeen.Store(false)
 	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
-		t.Fatalf("SendFrame without audio: %v", err)
+		t.Fatalf("SendFrame second frame: %v", err)
 	}
 	assertQwenSilenceBeforeImage(t, clientMsgs, frameJPEG)
 }
@@ -448,4 +442,102 @@ func asOpenError(err error, target **live.OpenError) bool {
 	}
 	*target = openErr
 	return true
+}
+
+func TestQwenManualTextCommitsPendingImages(t *testing.T) {
+	clientMsgs := make(chan map[string]any, 32)
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var update map[string]any
+		_ = json.Unmarshal(data, &update)
+		clientMsgs <- update
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			clientMsgs <- msg
+			if msg["type"] == "input_audio_buffer.commit" {
+				_ = conn.WriteJSON(map[string]any{
+					"type":             "input_audio_buffer.committed",
+					"previous_item_id": nil,
+					"item":             map[string]any{"id": "item_img", "type": "message"},
+				})
+			}
+		}
+	}))
+	defer server.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	adapter := NewQwenAdapter()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	session, err := adapter.Open(ctx, live.Config{
+		Provider:    "qwen",
+		Model:       "qwen3.8-omni-flash-realtime",
+		Region:      "cn-beijing",
+		WorkspaceID: "ws-test",
+		BaseURL:     wsURL,
+		APIKey:      "test-key",
+		VADMode:     "manual",
+		Video:       live.VideoConfig{Enabled: true, FPS: 1},
+	}, live.SinkFunc(func(live.Event) {}))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	update := <-clientMsgs
+	if update["type"] != "session.update" {
+		t.Fatalf("first client message = %#v", update)
+	}
+	sessionCfg, _ := update["session"].(map[string]any)
+	if td, exists := sessionCfg["turn_detection"]; exists && td != nil {
+		t.Fatalf("manual session should disable turn_detection, got %#v", td)
+	}
+
+	frameJPEG := []byte{0xff, 0xd8, 0xff, 0xd9}
+	if err := session.SendFrame(ctx, live.ImageFrame{JPEG: frameJPEG}); err != nil {
+		t.Fatalf("SendFrame: %v", err)
+	}
+	assertQwenSilenceBeforeImage(t, clientMsgs, frameJPEG)
+
+	if err := session.SendText(ctx, "移动到澳大利亚"); err != nil {
+		t.Fatalf("SendText: %v", err)
+	}
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case msg := <-clientMsgs:
+			return msg
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for client message")
+			return nil
+		}
+	}
+	if msg := next(); msg["type"] != "input_audio_buffer.commit" {
+		t.Fatalf("expected image buffer commit, got %#v", msg)
+	}
+	item := next()
+	if item["type"] != "conversation.item.create" {
+		t.Fatalf("expected text item after commit, got %#v", item)
+	}
+	if resp := next(); resp["type"] != "response.create" {
+		t.Fatalf("expected response.create after text item, got %#v", resp)
+	}
 }

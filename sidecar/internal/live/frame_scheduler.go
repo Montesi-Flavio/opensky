@@ -89,6 +89,14 @@ func (s *FrameScheduler) Enabled() bool {
 	return s.enabled()
 }
 
+// ScreenSharingEnabled reports whether the user enabled screen sharing for this
+// session and the provider supports image frames. It stays true if frame
+// sending later degrades so tools can report the underlying capture error
+// instead of a configuration error.
+func (s *FrameScheduler) ScreenSharingEnabled() bool {
+	return s != nil && s.cfg.Enabled && s.caps.VideoMode == VideoModeFrames
+}
+
 func (s *FrameScheduler) Start(ctx context.Context) {
 	if !s.enabled() {
 		return

@@ -29,8 +29,8 @@ const (
 	qwenMaxMessageBytes  = 2 << 20
 	qwenOutputAudioRate  = 24000
 	qwenInputAudioRate   = 16000
-	qwenImageAudioMaxAge = 500 * time.Millisecond
 	qwenSilenceFrameSize = 640 // 20 ms of 16 kHz mono PCM16
+	qwenCommitTimeout    = 3 * time.Second
 )
 
 var qwenWorkspacePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
@@ -116,13 +116,15 @@ func (a *QwenAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink)
 
 	sessCtx, cancel := context.WithCancel(ctx)
 	session := &qwenSession{
-		cfg:       cfg,
-		ctx:       sessCtx,
-		cancel:    cancel,
-		conn:      conn,
-		sink:      sink,
-		toolNames: make(map[string]string),
-		done:      make(chan struct{}),
+		cfg:        cfg,
+		ctx:        sessCtx,
+		cancel:     cancel,
+		conn:       conn,
+		sink:       sink,
+		toolNames:  make(map[string]string),
+		manualMode: isQwenManualVAD(cfg.VADMode),
+		commitAck:  make(chan struct{}, 1),
+		done:       make(chan struct{}),
 	}
 
 	watchStop := context.AfterFunc(sessCtx, func() {
@@ -197,9 +199,11 @@ type qwenSession struct {
 	conn   *websocket.Conn
 	sink   live.Sink
 
-	audioSeen     atomic.Bool
-	lastAudioNano atomic.Int64
-	toolNames     map[string]string
+	toolNames    map[string]string
+	manualMode   bool
+	imageSeq     atomic.Uint64
+	committedSeq atomic.Uint64
+	commitAck    chan struct{}
 
 	writeMu sync.Mutex
 	closing atomic.Bool
@@ -276,6 +280,15 @@ func (s *qwenSession) handshake() error {
 		default:
 			// Some servers may emit session.created/resource events; wait for updated.
 		}
+	}
+}
+
+func isQwenManualVAD(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "manual", "none":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -544,6 +557,11 @@ func (s *qwenSession) handleEventData(data []byte) {
 			Name:      name,
 			Arguments: args,
 		})
+	case "input_audio_buffer.committed", "input_audio_buffer.cleared":
+		select {
+		case s.commitAck <- struct{}{}:
+		default:
+		}
 	case "response.done":
 		reason := "completed"
 		if env.Response != nil && env.Response.Status != "" && env.Response.Status != "completed" {
@@ -591,12 +609,7 @@ func (s *qwenSession) SendAudio(_ context.Context, frame live.AudioFrame) error 
 	if frame.SampleRate != 0 && frame.SampleRate != qwenInputAudioRate {
 		return fmt.Errorf("%w: qwen expects 16 kHz PCM input", live.ErrUnsupported)
 	}
-	if err := s.sendPCM(frame.PCM); err != nil {
-		return err
-	}
-	s.audioSeen.Store(true)
-	s.lastAudioNano.Store(time.Now().UnixNano())
-	return nil
+	return s.sendPCM(frame.PCM)
 }
 
 func (s *qwenSession) sendPCM(pcm []byte) error {
@@ -614,27 +627,33 @@ func (s *qwenSession) SendFrame(_ context.Context, frame live.ImageFrame) error 
 	if len(encoded) > 256*1024 {
 		return fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit", live.ErrInvalid)
 	}
-	// Qwen WebSocket rejects an image append unless recent audio was appended.
-	// Keep text-only sessions (and paused microphones) working by prepending a
-	// short silent frame when no audio arrived recently.
-	lastAudio := s.lastAudioNano.Load()
-	if !s.audioSeen.Load() || time.Since(time.Unix(0, lastAudio)) > qwenImageAudioMaxAge {
-		if err := s.sendPCM(make([]byte, qwenSilenceFrameSize)); err != nil {
-			return err
-		}
-		s.audioSeen.Store(true)
-		s.lastAudioNano.Store(time.Now().UnixNano())
+	// Qwen anchors images to the audio timeline and requires an audio append
+	// in the current input buffer before each image. Server VAD can commit and
+	// clear the buffer between frames (and text-only sessions have no mic
+	// stream), so always prepend a short silent frame before the image.
+	if err := s.sendPCM(make([]byte, qwenSilenceFrameSize)); err != nil {
+		return err
 	}
-	return s.sendJSON(map[string]any{
+	if err := s.sendJSON(map[string]any{
 		"type":  "input_image_buffer.append",
 		"image": encoded,
-	})
+	}); err != nil {
+		return err
+	}
+	s.imageSeq.Add(1)
+	return nil
 }
 
-func (s *qwenSession) SendText(_ context.Context, text string) error {
+func (s *qwenSession) SendText(ctx context.Context, text string) error {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return fmt.Errorf("%w: text is required", live.ErrInvalid)
+	}
+	if pending := s.imageSeq.Load(); s.manualMode && pending > s.committedSeq.Load() {
+		if err := s.commitPendingImages(ctx); err != nil {
+			return err
+		}
+		s.committedSeq.Store(pending)
 	}
 	if err := s.sendJSON(map[string]any{
 		"type": "conversation.item.create",
@@ -651,10 +670,44 @@ func (s *qwenSession) SendText(_ context.Context, text string) error {
 	return s.sendJSON(map[string]any{"type": "response.create"})
 }
 
-func (s *qwenSession) SendToolResult(_ context.Context, result live.ToolResult) error {
+// commitPendingImages flushes frames appended by the scheduler into a user
+// message item. Qwen only accepts image buffers through the audio commit
+// path, so text-only sessions with screen sharing enabled use manual mode.
+func (s *qwenSession) commitPendingImages(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-s.commitAck:
+	default:
+	}
+	if err := s.sendJSON(map[string]any{"type": "input_audio_buffer.commit"}); err != nil {
+		return err
+	}
+	timer := time.NewTimer(qwenCommitTimeout)
+	defer timer.Stop()
+	select {
+	case <-s.commitAck:
+		return nil
+	case <-timer.C:
+		return fmt.Errorf("qwen input_audio_buffer.commit timed out")
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.done:
+		return fmt.Errorf("qwen connection closed before image commit")
+	}
+}
+
+func (s *qwenSession) SendToolResult(ctx context.Context, result live.ToolResult) error {
 	output := result.Output
 	if !result.OK && strings.TrimSpace(result.Error) != "" {
 		output = result.Error
+	}
+	if pending := s.imageSeq.Load(); s.manualMode && pending > s.committedSeq.Load() {
+		if err := s.commitPendingImages(ctx); err != nil {
+			return err
+		}
+		s.committedSeq.Store(pending)
 	}
 	if err := s.sendJSON(map[string]any{
 		"type": "conversation.item.create",

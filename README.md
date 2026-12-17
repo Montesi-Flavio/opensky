@@ -117,7 +117,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <sub>First-run Onboarding connects the realtime model and checks runtime, screen and microphone access; side-effect actions raise a target-anchored Confirm Pill with countdown, Deny and Allow.</sub>
+  <sub>First-run Onboarding connects the realtime model, chooses whether to share the active window, and checks runtime, screen and microphone access; side-effect actions raise a target-anchored Confirm Pill with countdown, Deny and Allow.</sub>
 </p>
 
 <p align="center">
@@ -190,7 +190,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 ### Onboarding and packaging
 
-- **First-run Onboarding** — provider selection with guided credentials, runtime / screen capture / microphone checks, approval policy selection and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → About reopens the guide.
+- **First-run Onboarding** — provider selection with guided credentials, a screen-sharing toggle, runtime / screen capture / microphone checks, approval policy selection and a summary before starting the Dive Bar. Completion persists in `settings.json`; Settings → About reopens the guide.
 - **Installer packaging** — electron-builder NSIS installer for Windows x64 bundles the compiled sidecar, icon, `LICENSE` and `THIRD_PARTY_NOTICES.md` (no whisper runtime or model). A packaged smoke run checks sidecar ping, Dive Bar render and a screenshot before upload. Unsigned builds are the default; `WINDOWS_CSC_LINK` / `WINDOWS_CSC_KEY_PASSWORD` enable signing and Authenticode verification in CI.
 
 ## Privacy by default
@@ -203,7 +203,7 @@ iCode Dive has no hosted account service, no analytics SDK and no telemetry endp
 | **Typed input** | When you send text in the Dive Bar | Text and session context | The configured realtime provider |
 
 - API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to `settings.json`, returned through RPC, rendered back into the UI, or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.
-- Active-window capture is the default observation boundary; iCode Dive does not stream the whole desktop. Microphone audio and screen frames are sent only while a realtime session is active.
+- Active-window screen sharing is on by default for new installs and can be turned off in Onboarding or Settings → Model. iCode Dive does not stream the whole desktop; microphone audio and screen frames are sent only while a realtime session is active.
 - The `mock` realtime provider keeps development, tests and packaged smoke fully offline.
 - If privacy behavior ever changes, it will be opt-in, off by default and recorded in the changelog.
 
