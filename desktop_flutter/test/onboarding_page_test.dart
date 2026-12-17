@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icode_dive_desktop/src/app_controller.dart';
 import 'package:icode_dive_desktop/src/keep_awake.dart';
@@ -16,19 +14,92 @@ class _NoopKeepAwake extends KeepAwake {
   void set(bool active) {}
 }
 
+const _providers = [
+  LiveProviderInfo(
+    id: 'mock',
+    name: 'Mock Live',
+    models: [LiveModelInfo(id: 'mock-live', isDefault: true)],
+    capabilities: LiveCapabilities({'audioOut': true, 'videoMode': 'none'}),
+  ),
+  LiveProviderInfo(
+    id: 'qwen',
+    name: 'Qwen-Omni-Realtime',
+    models: [
+      LiveModelInfo(id: 'qwen-omni-turbo-realtime'),
+      LiveModelInfo(id: 'qwen3-omni-flash-realtime', isDefault: true),
+    ],
+    capabilities: LiveCapabilities({'audioOut': true, 'videoMode': 'image_items'}),
+    consoleUrl: 'https://bailian.console.aliyun.com/',
+    docsUrl: 'https://help.aliyun.com/qwen-omni-realtime',
+  ),
+  LiveProviderInfo(
+    id: 'gemini',
+    name: 'Gemini Live',
+    models: [LiveModelInfo(id: 'gemini-live-2.5-flash', isDefault: true)],
+    capabilities: LiveCapabilities({'audioOut': true, 'videoMode': 'frames'}),
+    consoleUrl: 'https://aistudio.google.com/apikey',
+  ),
+];
+
+class _FakeClient extends SidecarClient {
+  _FakeClient() : super(binaryPath: 'missing', args: const []);
+
+  @override
+  Future<ConfigView> getConfig() async => const ConfigView(version: 'test', bridge: 'mock');
+}
+
+/// An AppController without a sidecar process: providers, the runtime ping
+/// and config come from the test.
+class _FakeApp extends AppController {
+  _FakeApp()
+      : super(
+          sidecarFactory: (args, _) => SidecarClient(binaryPath: 'missing', args: args),
+          dataDir: 'C:/dive-data',
+          environment: const {},
+          keepAwake: _NoopKeepAwake(),
+        );
+
+  List<LiveProviderInfo>? providers = _providers;
+  bool runtimeUp = true;
+  bool keyConfigured = false;
+  final client = _FakeClient();
+
+  void comeOnline() {
+    sidecarAlive = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<List<LiveProviderInfo>> listLiveProviders() async {
+    final list = providers;
+    if (list == null) throw SidecarException('sidecar is not available');
+    return list;
+  }
+
+  @override
+  Future<void> waitForRuntime({Duration timeout = const Duration(seconds: 8)}) async {
+    if (!runtimeUp) throw SidecarException('runtime did not respond');
+  }
+
+  @override
+  int? get sidecarPid => 4242;
+
+  @override
+  SidecarClient requireClient() => client;
+
+  @override
+  SettingsSnapshot get settingsSnapshot =>
+      SettingsSnapshot(settings: settings, liveApiKeyConfigured: keyConfigured, dataDir: dataDir);
+}
+
 class _FakeHost implements OnboardingHost {
   _FakeHost(this.app);
 
   @override
-  final AppController app;
-  final signals = StreamController<OnboardingSignal>.broadcast(sync: true);
+  final _FakeApp app;
   final saves = <(AppSettings, SecretUpdate?)>[];
-  final previews = <String>[];
   bool finished = false;
   bool closed = false;
-
-  @override
-  Stream<OnboardingSignal> get onboardingSignals => signals.stream;
 
   @override
   Future<void> saveSettings(
@@ -38,13 +109,8 @@ class _FakeHost implements OnboardingHost {
   }) async {
     saves.add((next, secret));
     app.settings = next;
+    if (secret?.liveApiKey != null) app.keyConfigured = true;
     onProgress?.call('ready');
-  }
-
-  @override
-  Future<PreviewStartResult> startDryRunPreview(String text) async {
-    previews.add(text);
-    return const PreviewStartResult(previewId: 'preview-1', accepted: true);
   }
 
   @override
@@ -56,17 +122,12 @@ class _FakeHost implements OnboardingHost {
 
 void main() {
   late _FakeHost host;
+  late List<String> opened;
 
   setUp(() {
-    host = _FakeHost(AppController(
-      sidecarFactory: (args, _) => SidecarClient(binaryPath: 'missing', args: args),
-      dataDir: 'C:/dive-data',
-      environment: const {},
-      keepAwake: _NoopKeepAwake(),
-    ));
+    host = _FakeHost(_FakeApp());
+    opened = [];
   });
-
-  tearDown(() => host.signals.close());
 
   Future<void> pumpGuide(WidgetTester tester) async {
     tester.view.physicalSize = const Size(520, 760);
@@ -74,8 +135,22 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
       theme: buildDiveTheme(),
-      home: Scaffold(body: OnboardingPage(host: host, microphoneCheck: () async => null)),
+      home: Scaffold(
+        body: OnboardingPage(
+          host: host,
+          microphoneCheck: () async => null,
+          openExternal: (url) async => opened.add(url),
+        ),
+      ),
     ));
+    await tester.pump(); // providers load
+  }
+
+  /// Lets the environment checks (runtime, config, microphone) finish.
+  Future<void> settleChecks(WidgetTester tester) async {
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 10));
+    }
   }
 
   Future<void> tapKey(WidgetTester tester, String key) async {
@@ -84,100 +159,162 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('walks from model setup to Finish', (tester) async {
+  testWidgets('walks from Qwen setup to Finish', (tester) async {
     await pumpGuide(tester);
-    expect(find.text('Step 1 of 5'), findsOneWidget);
-    expect(find.text('OpenAI-compatible'), findsOneWidget, reason: 'mock is replaced by a real protocol');
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+    expect(find.text('Alibaba Cloud · API key + Workspace ID'), findsOneWidget);
+    expect(find.text('Built-in offline test provider · no key needed'), findsOneWidget);
+    // Mock is listed last.
+    expect(
+      tester.getTopLeft(find.byKey(const ValueKey('provider-mock'))).dy,
+      greaterThan(tester.getTopLeft(find.byKey(const ValueKey('provider-gemini'))).dy),
+    );
+    // The first real provider is picked: Qwen asks for a workspace and region.
+    expect(find.byKey(const ValueKey('onboarding-liveWorkspaceId')), findsOneWidget);
+    expect(find.text('Beijing (cn-beijing)'), findsOneWidget);
 
-    // A remote endpoint needs a model and a key.
-    await tapKey(tester, 'model-continue');
-    expect(find.text('Model is required.'), findsOneWidget);
-    await tester.enterText(find.byKey(const ValueKey('onboarding-baseUrl')), 'https://api.example.com/v1');
-    await tester.enterText(find.byKey(const ValueKey('onboarding-model')), 'model-a');
-    await tapKey(tester, 'model-continue');
-    expect(find.text('Enter an API key to continue.'), findsOneWidget);
+    await tapKey(tester, 'open-console');
+    await tapKey(tester, 'open-docs');
+    expect(opened, ['https://bailian.console.aliyun.com/', 'https://help.aliyun.com/qwen-omni-realtime']);
 
-    await tester.enterText(find.byKey(const ValueKey('onboarding-apiKey')), 'sk-onboarding');
+    // An API key, then a workspace, are required.
+    await tapKey(tester, 'model-continue');
+    expect(find.text('Paste your API key to continue.'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('onboarding-apiKey')), 'sk-live');
+    await tapKey(tester, 'model-continue');
+    expect(find.text('Add your Workspace ID from Bailian (starts with ws-).'), findsOneWidget);
+
+    // A pasted workspace URL keeps only the ws-… id.
+    await tester.enterText(
+      find.byKey(const ValueKey('onboarding-liveWorkspaceId')),
+      'https://bailian.console.aliyun.com/?workspace=ws-abc123#/home',
+    );
+    await tester.pump();
+    expect(find.text('ws-abc123'), findsOneWidget);
+
     await tapKey(tester, 'model-continue');
     await tester.pump();
     final (settings, secret) = host.saves.single;
-    expect(settings.provider, 'openai-compatible');
-    expect(settings.model, 'model-a');
-    expect(secret?.apiKey, 'sk-onboarding');
+    expect(settings.liveProvider, 'qwen');
+    expect(settings.liveModel, 'qwen3-omni-flash-realtime');
+    expect(settings.liveWorkspaceId, 'ws-abc123');
+    expect(settings.liveRegion, 'cn-beijing');
+    expect(secret?.liveApiKey, 'sk-live');
 
-    // Environment: no sidecar here, so the runtime check fails after its wait.
-    expect(find.text('Step 2 of 5'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 9));
+    // Environment checks run on arrival.
+    expect(find.text('Step 2 of 4'), findsOneWidget);
+    await settleChecks(tester);
+    expect(find.text('Sidecar online · pid 4242'), findsOneWidget);
+    expect(find.text('Desktop bridge ready (mock)'), findsOneWidget);
     expect(find.text('Microphone is available'), findsOneWidget);
-    expect(find.text('sidecar is not available'), findsWidgets);
+    expect(find.text('Platform: win32 · bridge: mock'), findsOneWidget);
     await tapKey(tester, 'environment-continue');
 
-    // Voice: skip with text only.
-    expect(find.text('Step 3 of 5'), findsOneWidget);
-    await tapKey(tester, 'use-text-only');
-
-    // Safety: pick a policy and run a dry run.
-    expect(find.text('Step 4 of 5'), findsOneWidget);
+    // Safety: pick a policy.
+    expect(find.text('Step 3 of 4'), findsOneWidget);
     await tapKey(tester, 'policy-auto');
-    await tapKey(tester, 'run-dry-run');
-    expect(host.previews.single, dryRunPrompt);
-    expect(find.text('Planning dry run…'), findsOneWidget);
-    host.signals
-      ..add(const OnboardingPreviewEvent(PreviewEvent(
-        previewId: 'preview-1',
-        event: RunEvent({
-          'type': 'tool_call',
-          'toolCallId': 't1',
-          'name': 'click',
-          'input': {'x': 10, 'y': 20},
-          'planned': true,
-        }),
-      )))
-      ..add(const OnboardingPreviewEnd(PreviewEnd(previewId: 'preview-1', plannedCount: 1)));
-    await tester.pump();
-    expect(find.text('1. Would click'), findsOneWidget);
-    expect(find.textContaining('Planned 1 step. Nothing was clicked or typed.'), findsOneWidget);
-    expect(find.text('Run dry run again'), findsOneWidget);
     await tapKey(tester, 'safety-continue');
 
-    // Done: Finish saves onboardingComplete with the chosen policy.
+    // Done: the summary, then Finish saves onboardingComplete.
     expect(find.text('Ready to dive'), findsOneWidget);
-    expect(find.text('Text input only'), findsOneWidget);
+    expect(find.text('Qwen-Omni-Realtime · qwen3-omni-flash-realtime'), findsOneWidget);
+    expect(find.text('Spoken replies on'), findsOneWidget);
+    expect(find.text('Active window shared'), findsOneWidget);
     await tapKey(tester, 'finish-onboarding');
     await tester.pump();
-    final (last, _) = host.saves.last;
+    final (last, lastSecret) = host.saves.last;
     expect(last.onboardingComplete, isTrue);
     expect(last.policy, 'auto');
+    expect(lastSecret, isNull);
     expect(host.finished, isTrue);
   });
 
-  testWidgets('a local endpoint needs no API key', (tester) async {
+  testWidgets('Gemini needs only a key; screen sharing can be turned off', (tester) async {
     await pumpGuide(tester);
-    await tester.enterText(find.byKey(const ValueKey('onboarding-baseUrl')), 'http://127.0.0.1:11434/v1');
-    await tester.enterText(find.byKey(const ValueKey('onboarding-model')), 'llama');
+    await tapKey(tester, 'provider-gemini');
+    expect(find.byKey(const ValueKey('onboarding-liveWorkspaceId')), findsNothing);
+    expect(find.byKey(const ValueKey('open-docs')), findsNothing);
+    expect(
+      find.text('Create an API key in Google AI Studio. No workspace or region is needed.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('at about 1 FPS'), findsOneWidget);
+    await tapKey(tester, 'onboarding-liveVideoEnabled');
+
+    await tester.enterText(find.byKey(const ValueKey('onboarding-apiKey')), 'g-key');
+    await tapKey(tester, 'model-continue');
+    await tester.pump();
+    final (settings, secret) = host.saves.single;
+    expect(settings.liveProvider, 'gemini');
+    expect(settings.liveModel, 'gemini-live-2.5-flash');
+    expect(settings.liveVideoEnabled, isFalse);
+    expect(secret?.liveApiKey, 'g-key');
+
+    await settleChecks(tester);
+    await tapKey(tester, 'environment-continue');
+    await tapKey(tester, 'safety-continue');
+    expect(find.text('Gemini Live · gemini-live-2.5-flash'), findsOneWidget);
+    expect(find.text('Screen sharing off'), findsOneWidget);
+
+    // Back returns to the previous step.
+    await tapKey(tester, 'onboarding-back');
+    expect(find.text('Step 3 of 4'), findsOneWidget);
+  });
+
+  testWidgets('the mock provider needs no API key', (tester) async {
+    await pumpGuide(tester);
+    await tapKey(tester, 'provider-mock');
+    expect(find.byKey(const ValueKey('onboarding-apiKey')), findsNothing);
+    expect(find.byKey(const ValueKey('onboarding-liveVideoEnabled')), findsNothing);
+    expect(
+      find.text('Mock Live is built in for offline testing — no credentials or network needed.'),
+      findsOneWidget,
+    );
+    await tapKey(tester, 'model-continue');
+    await tester.pump();
+    final (settings, secret) = host.saves.single;
+    expect(settings.liveProvider, 'mock');
+    expect(secret, isNull);
+    expect(find.text('Step 2 of 4'), findsOneWidget);
+    await settleChecks(tester);
+  });
+
+  testWidgets('a saved key is not asked for again', (tester) async {
+    host.app
+      ..keyConfigured = true
+      ..settings = const AppSettings(liveProvider: 'gemini', liveModel: 'gemini-live-2.5-flash');
+    await pumpGuide(tester);
+    expect(find.text('A key is saved securely on this device. Enter a new key to replace it.'), findsOneWidget);
     await tapKey(tester, 'model-continue');
     await tester.pump();
     expect(host.saves.single.$2, isNull);
-    expect(find.text('Step 2 of 5'), findsOneWidget);
-    await tester.pump(const Duration(seconds: 9));
+    expect(find.text('Step 2 of 4'), findsOneWidget);
+    await settleChecks(tester);
   });
 
-  testWidgets('voice step shows the transcript and push-to-talk is routed here', (tester) async {
+  testWidgets('an offline runtime keeps the guide on the model step', (tester) async {
+    host.app.runtimeUp = false;
     await pumpGuide(tester);
-    final state = tester.state<OnboardingPageState>(find.byType(OnboardingPage));
-    expect(state.step, 0);
-    await tester.enterText(find.byKey(const ValueKey('onboarding-baseUrl')), 'http://localhost:8080/v1');
-    await tester.enterText(find.byKey(const ValueKey('onboarding-model')), 'm');
+    await tapKey(tester, 'provider-mock');
     await tapKey(tester, 'model-continue');
-    await tester.pump(const Duration(seconds: 9));
-    await tapKey(tester, 'environment-continue');
-
-    expect(find.text('Hold to talk'), findsOneWidget);
-    host.signals.add(const OnboardingTranscript('Ready', durationMs: 1200, processingMs: 340));
     await tester.pump();
-    expect(find.text('“Ready”'), findsOneWidget);
-    expect(find.text('1.2s audio · 340ms processing'), findsOneWidget);
-    await tapKey(tester, 'voice-continue');
-    expect(find.text('Step 4 of 5'), findsOneWidget);
+    expect(host.saves, hasLength(1));
+    expect(find.text('runtime did not respond'), findsOneWidget);
+    expect(find.text('Step 1 of 4'), findsOneWidget);
+  });
+
+  testWidgets('providers load once the runtime comes up', (tester) async {
+    host.app.providers = null;
+    await pumpGuide(tester);
+    expect(find.text('sidecar is not available'), findsOneWidget);
+    expect(find.byKey(const ValueKey('provider-qwen')), findsNothing);
+
+    host.app
+      ..providers = _providers
+      ..comeOnline();
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('sidecar is not available'), findsNothing);
+    expect(find.byKey(const ValueKey('provider-qwen')), findsOneWidget);
   });
 }

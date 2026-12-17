@@ -11,19 +11,15 @@ class DivePaths {
     required this.settingsPath,
     required this.secretsPath,
     required this.sidecarBinary,
-    required this.whisperDir,
   });
 
   final String dataDir;
   final String logPath;
   final String settingsPath;
 
-  /// The DPAPI-encrypted provider API key (see secrets.dart).
+  /// The DPAPI-encrypted realtime API key (see secrets.dart).
   final String secretsPath;
   final String sidecarBinary;
-
-  /// Folder with whisper.cpp's manifest.json, if one was found.
-  final String? whisperDir;
 }
 
 String? _nonEmpty(String? value) => value == null || value.isEmpty ? null : value;
@@ -53,7 +49,6 @@ Future<DivePaths> resolveDivePaths({String? userDataDir}) async {
     settingsPath: p.join(support.path, 'settings.json'),
     secretsPath: p.join(support.path, 'secrets.json'),
     sidecarBinary: resolveSidecarBinary(env),
-    whisperDir: resolveWhisperDir(),
   );
 }
 
@@ -107,16 +102,6 @@ String resolveSidecarBinary(Map<String, String> env) {
     (candidate) => File(candidate).existsSync(),
     orElse: () => p.join(p.dirname(Platform.resolvedExecutable), 'sidecar', _sidecarExecutable),
   );
-}
-
-/// Finds the folder written by `sidecar/scripts/fetch-whisper.mjs`.
-String? resolveWhisperDir() {
-  for (final manifest in _candidates(['whisper', 'manifest.json'], ['whisper', 'manifest.json'])) {
-    if (File(manifest).existsSync()) {
-      return p.dirname(manifest);
-    }
-  }
-  return null;
 }
 
 /// Whether [target] is [base] or inside it. Case-insensitive on Windows.

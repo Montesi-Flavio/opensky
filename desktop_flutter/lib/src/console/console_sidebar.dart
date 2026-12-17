@@ -9,21 +9,9 @@ import 'console_widgets.dart';
 
 // Port of desktop/src/renderer/ConsoleSidebar.tsx.
 
-sealed class TaskSelection {
-  const TaskSelection();
-}
-
-class LiveSelection extends TaskSelection {
-  const LiveSelection();
-
-  @override
-  bool operator ==(Object other) => other is LiveSelection;
-
-  @override
-  int get hashCode => 0;
-}
-
-class HistorySelection extends TaskSelection {
+/// The saved session shown in the Console (TaskSelection in ConsoleSidebar.tsx;
+/// live tasks are gone since sessions only appear in history).
+class HistorySelection {
   const HistorySelection(this.runId);
 
   final String runId;
@@ -33,22 +21,6 @@ class HistorySelection extends TaskSelection {
 
   @override
   int get hashCode => runId.hashCode;
-}
-
-class SidebarLiveTask {
-  const SidebarLiveTask({
-    required this.prompt,
-    required this.statusLabel,
-    required this.statusClass,
-    required this.duration,
-    required this.running,
-  });
-
-  final String prompt;
-  final String statusLabel;
-  final String statusClass;
-  final String duration;
-  final bool running;
 }
 
 class ConsoleSidebar extends StatelessWidget {
@@ -62,11 +34,8 @@ class ConsoleSidebar extends StatelessWidget {
     required this.onOpenSettings,
     required this.sidecarAlive,
     required this.sidecarMessage,
-    required this.voiceState,
     required this.config,
-    required this.liveTask,
     required this.selection,
-    required this.onSelectLive,
     required this.onSelectRun,
     required this.runs,
     required this.savedRunsCount,
@@ -91,11 +60,8 @@ class ConsoleSidebar extends StatelessWidget {
   final VoidCallback onOpenSettings;
   final bool sidecarAlive;
   final String sidecarMessage;
-  final VoiceState voiceState;
   final ConfigView? config;
-  final SidebarLiveTask? liveTask;
-  final TaskSelection? selection;
-  final VoidCallback onSelectLive;
+  final HistorySelection? selection;
   final ValueChanged<String> onSelectRun;
   final List<RunMeta> runs;
   final int savedRunsCount;
@@ -159,7 +125,7 @@ class ConsoleSidebar extends StatelessWidget {
                 cursorColor: DiveColors.accent,
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Search tasks…',
+                  hintText: 'Search sessions…',
                   hintStyle: const TextStyle(color: DiveColors.dim, fontSize: 12),
                   filled: true,
                   fillColor: DiveColors.inputBg,
@@ -223,8 +189,8 @@ class ConsoleSidebar extends StatelessWidget {
   }
 
   Widget _taskList() {
-    if (runsLoading && runs.isEmpty && liveTask == null) {
-      return const _SidebarEmpty('Loading tasks…');
+    if (runsLoading && runs.isEmpty) {
+      return const _SidebarEmpty('Loading sessions…');
     }
     if (runsError != null) {
       return ListView(
@@ -253,7 +219,7 @@ class ConsoleSidebar extends StatelessWidget {
     final filtered = query.isEmpty
         ? runs
         : runs
-            .where((run) => (run.text.isEmpty ? '(empty task)' : run.text).toLowerCase().contains(query))
+            .where((run) => (run.text.isEmpty ? '(empty session)' : run.text).toLowerCase().contains(query))
             .toList();
     final buckets = {for (final bucket in DayBucket.values) bucket: <RunMeta>[]};
     for (final run in filtered) {
@@ -266,14 +232,9 @@ class ConsoleSidebar extends StatelessWidget {
       DayBucket.earlier: 'Earlier',
     };
     final children = <Widget>[
-      if (liveTask != null) ...[
-        const _GroupHeader('Current'),
-        const SizedBox(height: 6),
-        _liveRow(liveTask!),
-      ],
       for (final bucket in DayBucket.values)
         if (buckets[bucket]!.isNotEmpty) ...[
-          if (liveTask != null || bucket != DayBucket.values.first) const SizedBox(height: 12),
+          if (bucket != DayBucket.values.first) const SizedBox(height: 12),
           _GroupHeader(labels[bucket]!, count: buckets[bucket]!.length),
           for (final run in buckets[bucket]!) ...[
             const SizedBox(height: 6),
@@ -283,8 +244,8 @@ class ConsoleSidebar extends StatelessWidget {
       if (filtered.isEmpty)
         _SidebarEmpty(
           query.isNotEmpty
-              ? 'No tasks match “${search.text.trim()}”.'
-              : 'No saved tasks yet. Start one from the Dive Bar.',
+              ? 'No sessions match “${search.text.trim()}”.'
+              : 'No saved sessions yet. Start one from the Dive Bar.',
         ),
     ];
     return ListView(padding: const EdgeInsets.only(right: 2), children: children);
@@ -343,47 +304,6 @@ class ConsoleSidebar extends StatelessWidget {
         ),
       );
 
-  Widget _liveRow(SidebarLiveTask live) {
-    return _row(
-      selected: selection is LiveSelection,
-      onTap: onSelectLive,
-      top: Row(
-        children: [
-          StatusDot(live.statusClass, glow: live.running),
-          const SizedBox(width: 7),
-          _title(live.prompt.isEmpty ? '(empty task)' : live.prompt),
-          const SizedBox(width: 7),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: live.running ? DiveColors.accent : const Color(0x295EEAD4),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(
-              live.running ? 'LIVE' : 'CURRENT',
-              style: TextStyle(
-                fontSize: 8,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 0.64,
-                color: live.running ? const Color(0xFF052E2B) : DiveColors.accent,
-              ),
-            ),
-          ),
-        ],
-      ),
-      meta: Padding(
-        padding: const EdgeInsets.only(left: 14),
-        child: Row(
-          children: [
-            _state(live.statusLabel, live.statusClass),
-            const SizedBox(width: 7),
-            Text(live.duration, style: mono(size: 10, color: DiveColors.muted)),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _runRow(RunMeta run, DayBucket bucket) {
     final status = historyStatus(run);
     return _row(
@@ -393,7 +313,7 @@ class ConsoleSidebar extends StatelessWidget {
         children: [
           StatusDot(status.cls),
           const SizedBox(width: 7),
-          _title(run.text.isEmpty ? '(empty task)' : run.text),
+          _title(run.text.isEmpty ? '(empty session)' : run.text),
           const SizedBox(width: 7),
           Text(runTimeLabel(run, bucket), style: mono(size: 10, color: DiveColors.dim)),
         ],
@@ -436,7 +356,7 @@ class ConsoleSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Clear $savedRunsCount saved run${savedRunsCount == 1 ? '' : 's'}? This cannot be undone.',
+              'Clear $savedRunsCount saved session${savedRunsCount == 1 ? '' : 's'}? This cannot be undone.',
               style: const TextStyle(fontSize: 11, height: 1.4, color: Color(0xFFFECACA)),
             ),
             const SizedBox(height: 8),
@@ -496,7 +416,7 @@ class ConsoleSidebar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '← Back to tasks',
+                '← Back to sessions',
                 style: TextStyle(fontSize: 11, color: hovered ? DiveColors.text : DiveColors.muted),
               ),
             ),
@@ -562,8 +482,8 @@ class ConsoleSidebar extends StatelessWidget {
   }
 
   Widget _footer() {
-    final model = (config?.model ?? '').isEmpty ? 'model' : config!.model;
-    final policy = (config?.policy ?? '').isEmpty ? 'policy' : config!.policy!;
+    final bridge = (config?.bridge ?? '').isEmpty ? 'desktop' : config!.bridge!;
+    final policy = (config?.policy ?? '').isEmpty ? 'review' : config!.policy!;
     return Container(
       padding: const EdgeInsets.only(top: 10),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xB3223352)))),
@@ -599,26 +519,6 @@ class ConsoleSidebar extends StatelessWidget {
                     style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: DiveColors.body),
                   ),
                 ),
-                if (voiceState != VoiceState.idle)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      border: Border.all(
-                        color: voiceState == VoiceState.processing ? DiveColors.amber : DiveColors.red,
-                      ),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      voiceState == VoiceState.processing ? 'TRANSCRIBING' : 'LISTENING',
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w600,
-                        color: voiceState == VoiceState.processing
-                            ? const Color(0xFFFDE68A)
-                            : const Color(0xFFFECACA),
-                      ),
-                    ),
-                  ),
               ],
             ),
             const SizedBox(height: 6),
@@ -626,7 +526,7 @@ class ConsoleSidebar extends StatelessWidget {
               message: sidecarMessage,
               child: Text(
                 sidecarAlive
-                    ? '$model · $policy'
+                    ? '$bridge · $policy'
                     : (sidecarMessage.isEmpty ? 'sidecar unavailable' : sidecarMessage),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

@@ -27,7 +27,7 @@ class SidecarClient {
     this.environment,
   });
 
-  /// Largest base64 PCM frame accepted from the voice pipeline.
+  /// Largest base64 PCM frame accepted from the microphone.
   static const maxPcmBase64Length = 2000000;
 
   final String binaryPath;
@@ -37,12 +37,8 @@ class SidecarClient {
   /// The sidecar's whole environment; null inherits the app's.
   final Map<String, String>? environment;
 
-  final _events = StreamController<RunEvent>.broadcast();
   final _status = StreamController<SidecarStatus>.broadcast();
-  final _voice = StreamController<VoiceEvent>.broadcast();
-  final _ptt = StreamController<PttEvent>.broadcast();
-  final _previewEvents = StreamController<PreviewEvent>.broadcast();
-  final _previewEnds = StreamController<PreviewEnd>.broadcast();
+  final _live = StreamController<LiveEvent>.broadcast();
   final _pending = <int, Completer<Object?>>{};
 
   Process? _process;
@@ -53,12 +49,10 @@ class SidecarClient {
   SidecarStatus _lastStatus =
       const SidecarStatus(alive: false, message: 'starting sidecar…');
 
-  Stream<RunEvent> get events => _events.stream;
   Stream<SidecarStatus> get status => _status.stream;
-  Stream<VoiceEvent> get voiceEvents => _voice.stream;
-  Stream<PttEvent> get pttEvents => _ptt.stream;
-  Stream<PreviewEvent> get previewEvents => _previewEvents.stream;
-  Stream<PreviewEnd> get previewEnds => _previewEnds.stream;
+
+  /// `live.event` notifications of realtime sessions.
+  Stream<LiveEvent> get liveEvents => _live.stream;
   SidecarStatus get lastStatus => _lastStatus;
   bool get isRunning => _process != null && _stdinOpen;
 
@@ -174,9 +168,6 @@ class SidecarClient {
   Future<ConfigView> getConfig() async =>
       ConfigView.fromJson(asJsonMap(await request('config.get')));
 
-  Future<ModelCheckResult> checkModel() async =>
-      ModelCheckResult.fromJson(asJsonMap(await request('model.check')));
-
   Future<List<RunMeta>> listRuns({int? limit}) async {
     final result = asJsonMap(await request('runs.list', {'limit': ?limit}));
     final runs = result['runs'];
@@ -191,19 +182,6 @@ class SidecarClient {
 
   Future<void> clearRuns() => request('runs.clear');
 
-  Future<SubmitResult> submitTask(String text) async =>
-      SubmitResult.fromJson(asJsonMap(await request('task.submit', {'text': text})));
-
-  Future<void> stopTask() => request('stop', const <String, Object?>{});
-
-  /// Starts a dry-run preview: the model plans from one observation of the
-  /// foreground window and nothing is executed or saved to history.
-  Future<PreviewStartResult> startPreview(String text) async =>
-      PreviewStartResult.fromJson(asJsonMap(await request('preview.start', {'text': text})));
-
-  Future<void> cancelPreview(String previewId) =>
-      request('preview.cancel', {'previewId': previewId});
-
   /// The foreground window, in physical screen pixels.
   Future<WindowInfo?> activeWindow() async => WindowInfo.tryParse(await request('window.active'));
 
@@ -212,26 +190,56 @@ class SidecarClient {
   Future<void> confirm(String requestId, bool allow) =>
       request('confirm.response', {'requestId': requestId, 'allow': allow});
 
-  Future<VoiceStartResult> voiceStart(int sampleRate, int channels, String format) async =>
-      VoiceStartResult.fromJson(asJsonMap(await request('voice.start', {
-        'sampleRate': sampleRate,
-        'channels': channels,
-        'format': format,
-      })));
-
-  void voicePcm(String sessionId, int seq, String pcmBase64) {
-    if (sessionId.isEmpty) {
-      throw SidecarException('invalid voice.pcm parameters');
-    }
-    if (pcmBase64.length > maxPcmBase64Length) {
-      throw SidecarException('voice frame is too large');
-    }
-    notify('voice.pcm', {'sessionId': sessionId, 'seq': seq, 'pcm': pcmBase64});
+  Future<List<LiveProviderInfo>> listLiveProviders() async {
+    final result = asJsonMap(await request('live.providers.list'));
+    final providers = result['providers'];
+    return [
+      if (providers is List)
+        for (final provider in providers)
+          if (provider is Map) LiveProviderInfo.fromJson(asJsonMap(provider)),
+    ];
   }
 
-  Future<void> voiceStop(String sessionId) => request('voice.stop', {'sessionId': sessionId});
+  Future<LiveStartResult> liveStart(LiveStartParams params) async {
+    if (params.provider.trim().isEmpty) {
+      throw SidecarException('live.start requires a provider');
+    }
+    return LiveStartResult.fromJson(asJsonMap(await request('live.start', params.toJson())));
+  }
 
-  Future<void> voiceCancel(String sessionId) => request('voice.cancel', {'sessionId': sessionId});
+  /// Streams one microphone frame (base64 PCM16) as a `live.audio` notification.
+  void liveAudio(String sessionId, int seq, String pcmBase64, {int sampleRate = 16000, int? timestampMs}) {
+    if (sessionId.isEmpty) {
+      throw SidecarException('invalid live.audio parameters');
+    }
+    if (pcmBase64.length > maxPcmBase64Length) {
+      throw SidecarException('live audio frame is too large');
+    }
+    notify('live.audio', {
+      'sessionId': sessionId,
+      'seq': seq,
+      'pcm': pcmBase64,
+      'sampleRate': sampleRate,
+      'timestampMs': timestampMs ?? DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> liveText(String sessionId, String text) {
+    final trimmed = text.trim();
+    if (sessionId.isEmpty || trimmed.isEmpty) {
+      return Future.error(SidecarException('live.text requires sessionId and text'));
+    }
+    return request('live.text', {'sessionId': sessionId, 'text': trimmed});
+  }
+
+  Future<void> liveInterrupt(String sessionId) {
+    if (sessionId.isEmpty) {
+      return Future.error(SidecarException('live.interrupt requires sessionId'));
+    }
+    return request('live.interrupt', {'sessionId': sessionId});
+  }
+
+  Future<void> liveStop(String sessionId) => request('live.stop', {'sessionId': sessionId});
 
   /// Closes stdin so the sidecar exits on EOF, then kills it after [timeout].
   Future<void> shutdown({Duration timeout = const Duration(seconds: 2)}) async {
@@ -257,14 +265,7 @@ class SidecarClient {
 
   Future<void> dispose() async {
     await shutdown();
-    await Future.wait([
-      _events.close(),
-      _status.close(),
-      _voice.close(),
-      _ptt.close(),
-      _previewEvents.close(),
-      _previewEnds.close(),
-    ]);
+    await Future.wait([_status.close(), _live.close()]);
   }
 
   @visibleForTesting
@@ -287,25 +288,9 @@ class SidecarClient {
     final message = asJsonMap(decoded);
     final method = message['method'];
     final params = message['params'];
-    if (method is String && params is Map) {
-      final data = asJsonMap(params);
-      switch (method) {
-        case 'event':
-          _events.add(RunEvent(data));
-          return;
-        case 'voice.event':
-          _voice.add(VoiceEvent(data));
-          return;
-        case 'ptt.event':
-          _ptt.add(PttEvent(data));
-          return;
-        case 'preview.event':
-          _previewEvents.add(PreviewEvent.fromJson(data));
-          return;
-        case 'preview.end':
-          _previewEnds.add(PreviewEnd.fromJson(data));
-          return;
-      }
+    if (method == 'live.event' && params is Map) {
+      if (!_live.isClosed) _live.add(LiveEvent(asJsonMap(params)));
+      return;
     }
 
     final rawId = message['id'];

@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 
 import 'keep_awake.dart';
+import 'live_controller.dart';
 import 'models.dart';
 import 'secrets.dart';
 import 'settings.dart';
 import 'sidecar_client.dart';
-import 'voice_controller.dart';
 
 /// Starts a sidecar with [args] and the whole [environment] it runs with.
 typedef SidecarFactory = SidecarClient Function(
@@ -16,46 +16,32 @@ typedef SidecarFactory = SidecarClient Function(
   Map<String, String> environment,
 );
 
-class TimelineEntry {
-  const TimelineEntry(this.id, this.event, this.time, this.receivedAt);
-
-  final int id;
-  final RunEvent event;
-  final String time;
-
-  /// Milliseconds since epoch.
-  final int receivedAt;
-}
-
 /// Lets the desktop shell (Dive Bar, pill, overlays, tray) follow the
-/// sidecar. Port of the event fan-out in desktop/src/main/main.ts.
+/// sidecar and the realtime session. Port of the event fan-out in
+/// desktop/src/main/main.ts.
 mixin AppHooks {
-  void onRunEvent(RunEvent event) {}
   void onSidecarStatus(SidecarStatus status) {}
-  void onVoiceEvent(VoiceEvent event) {}
 
-  /// Returns true when the shell handled the push-to-talk event.
-  bool onPttEvent(PttEvent event) => false;
+  /// A `live.event` of the current session (audio included), or the synthetic
+  /// `closed` event sent when the runtime goes offline.
+  void onLiveEvent(LiveEvent event) {}
 
-  /// Returns true when the shell handled the transcript. [event] carries the
-  /// audio duration and processing time when the sidecar reported them.
-  bool onTranscript(String text, [VoiceEvent? event]) => false;
-  void onVoiceError(String message) {}
+  /// The session's state changed (also for local changes such as `connecting`).
+  void onLiveState(LiveState state) {}
 
-  /// The sidecar was restarted and the run state cleared.
+  /// A session error meant for the Dive Bar.
+  void onLiveError(String message) {}
+
+  /// The sidecar was restarted and the runtime state cleared.
   void onRuntimeReset() {}
   void onConfigChanged() {}
-
-  /// A `preview.event` / `preview.end` notification of a dry-run preview.
-  void onPreviewEvent(PreviewEvent event) {}
-  void onPreviewEnd(PreviewEnd end) {}
 }
 
-/// Sidecar wiring and the Console's live-task state.
+/// Sidecar wiring and the realtime session.
 ///
-/// Port of the state in desktop/src/renderer/App.tsx plus the sidecar wiring
-/// in desktop/src/main/main.ts. Window management lives in
-/// [ShellController](shell/shell_controller.dart).
+/// Port of the sidecar wiring and runtime state in desktop/src/main/main.ts,
+/// plus the LiveController that Electron keeps in the Dive Bar's renderer.
+/// Window management lives in [ShellController](shell/shell_controller.dart).
 class AppController extends ChangeNotifier {
   AppController({
     required this._sidecarFactory,
@@ -64,30 +50,20 @@ class AppController extends ChangeNotifier {
     this.secrets,
     AppSettings? settings,
     Map<String, String>? environment,
-    WhisperPaths? Function()? whisperResolver,
-    bool? isWindows,
     KeepAwake? keepAwake,
+    LiveController Function(AppController app)? liveFactory,
   })  : env = environment ?? Platform.environment,
-        _whisperResolver = whisperResolver ?? (() => null),
-        _isWindows = isWindows ?? Platform.isWindows,
         _keepAwake = keepAwake ?? KeepAwake() {
     this.settings = settings ??
         (settingsPath != null ? loadSettingsFile(settingsPath!) : const AppSettings());
-    voice = VoiceController(
-      client: requireClient,
-      onState: _onVoiceState,
-      onTranscript: _onTranscript,
-      onError: (message, [_]) => _onVoiceError(message),
-    );
+    live = liveFactory?.call(this) ??
+        LiveController(
+          client: requireClient,
+          onState: _onLiveState,
+          onEvent: _onLiveEvent,
+          onError: _onLiveError,
+        );
   }
-
-  static const maxTimelineEntries = 200;
-  static const _runningStates = {
-    SidecarState.planning,
-    SidecarState.executing,
-    SidecarState.reviewing,
-  };
-  static const _errorFinishReasons = {'error', 'failed', 'guard', 'timeout', 'max_steps'};
 
   final SidecarFactory _sidecarFactory;
   final String dataDir;
@@ -98,12 +74,10 @@ class AppController extends ChangeNotifier {
   /// The process environment (launch switches such as ICODE_DIVE_BRIDGE).
   final Map<String, String> env;
 
-  /// Where the provider API key is kept; null keeps no key.
+  /// Where the realtime API key is kept; null keeps no key.
   final SecretStore? secrets;
-  final WhisperPaths? Function() _whisperResolver;
-  final bool _isWindows;
   final KeepAwake _keepAwake;
-  late final VoiceController voice;
+  late final LiveController live;
   final _subscriptions = <StreamSubscription<Object?>>[];
   SidecarClient? _client;
 
@@ -118,30 +92,15 @@ class AppController extends ChangeNotifier {
   bool sidecarAlive = false;
   String sidecarMessage = 'starting sidecar…';
   ConfigView? config;
-  SidecarState taskState = SidecarState.idle;
-  String? activeTaskId;
 
-  /// The prompt of the live task.
-  String taskPrompt = '';
-  final List<TimelineEntry> timeline = [];
-  final Map<String, RunEvent> approvals = {};
-  bool submitting = false;
-  VoiceState voiceState = VoiceState.idle;
+  /// The realtime session's state (`idle` when there is none).
+  LiveState liveState = LiveState.idle;
 
-  int _nextEntryId = 1;
-  bool _taskBusy = false;
   bool _disposed = false;
   bool _shuttingDown = false;
 
-  bool get isRunning =>
-      _runningStates.contains(taskState) ||
-      (activeTaskId != null && taskState == SidecarState.idle);
-
-  /// Whether the Console has a live task to show.
-  bool get hasLive =>
-      activeTaskId != null || timeline.isNotEmpty || _runningStates.contains(taskState);
-
-  bool get voiceBusy => voiceState != VoiceState.idle;
+  /// A realtime session is open, opening or closing.
+  bool get liveActive => liveState.isActive;
 
   /// Process id of the running sidecar, if it reported one.
   int? get sidecarPid => sidecarAlive ? _sidecarPid : null;
@@ -175,8 +134,8 @@ class AppController extends ChangeNotifier {
 
   SettingsSnapshot get settingsSnapshot => SettingsSnapshot(
         settings: settings,
-        whisper: _whisperResolver(),
-        apiKeyConfigured: secrets?.hasApiKey() ?? false,
+        liveApiKeyConfigured: secrets?.hasLiveApiKey() ?? false,
+        dataDir: dataDir,
       );
 
   Future<void> init() async {
@@ -201,119 +160,83 @@ class AppController extends ChangeNotifier {
     }));
   }
 
-  @visibleForTesting
-  void handleEvent(RunEvent event) {
-    final now = DateTime.now();
-    timeline.add(TimelineEntry(_nextEntryId++, event, _clock(now), now.millisecondsSinceEpoch));
-    if (timeline.length > maxTimelineEntries) {
-      timeline.removeRange(0, timeline.length - maxTimelineEntries);
-    }
+  // ---------------------------------------------------------------------------
+  // Realtime session (ensureSession, stopLive, … in BarApp.tsx)
 
-    switch (event.type) {
-      case 'state':
-        final state = event.state;
-        if (state != null) {
-          taskState = state;
-        }
-      case 'approval_request':
-        final requestId = event.requestId;
-        if (requestId != null) {
-          approvals[requestId] = event;
-        }
-      case 'approval_resolved':
-        final requestId = event.requestId;
-        if (requestId != null) {
-          approvals.remove(requestId);
-        }
-      case 'run_end':
-        _taskBusy = false;
-        approvals.clear();
-        final reason = event.finishReason;
-        if (reason == 'done') {
-          taskState = SidecarState.done;
-        } else if (reason == 'stopped') {
-          taskState = SidecarState.stopped;
-        } else if (_errorFinishReasons.contains(reason)) {
-          taskState = SidecarState.error;
-        }
-    }
-    _notify();
-    hooks?.onRunEvent(event);
-  }
-
-  /// Submits a task. Throws [SidecarException] when it was not accepted.
-  Future<String> submitTaskText(String rawText) async {
-    final text = rawText.trim();
-    if (text.isEmpty) {
-      throw SidecarException('Task is empty');
-    }
-    if (isRunning || submitting || _taskBusy) {
-      throw SidecarException('A task is already running');
-    }
-    submitting = true;
-    _taskBusy = true;
-    _notify();
-    try {
-      final result = await requireClient().submitTask(text);
-      if (!result.accepted) {
-        _taskBusy = false;
-        throw SidecarException('Task was not accepted');
-      }
-      // Like the Console's CONSOLE_TASK handler: keep only this task's events.
-      activeTaskId = result.taskId;
-      taskPrompt = text;
-      timeline.removeWhere((entry) => entry.event.taskId != result.taskId);
-      approvals.clear();
-      taskState = SidecarState.idle;
-      return result.taskId;
-    } on SidecarException {
-      _taskBusy = false;
-      rethrow;
-    } on Object catch (err) {
-      _taskBusy = false;
-      throw SidecarException('$err');
-    } finally {
-      submitting = false;
-      _notify();
-    }
-  }
-
-  Future<void> stopTask() => requireClient().stopTask();
-
-  /// Starts a voice session. Throws [SidecarException] when it cannot.
-  Future<void> startVoice() async {
+  /// Opens a realtime session with the saved provider unless one is open.
+  /// [captureAudio] false opens it for typed turns: no microphone, and manual
+  /// turn detection when the screen is shared. Throws [SidecarException] with
+  /// a message for the Dive Bar.
+  Future<void> ensureLiveSession({bool captureAudio = true}) async {
     if (!sidecarAlive) {
       throw SidecarException('Runtime is offline');
     }
-    if (_taskBusy || isRunning || submitting) {
-      throw SidecarException('A task is already running');
-    }
-    if (voiceState != VoiceState.idle) {
+    if (liveActive) {
       return;
     }
-    await voice.start();
-  }
-
-  Future<void> stopVoice() async {
-    if (voiceState == VoiceState.listening) {
-      await voice.stop();
+    final s = settings;
+    final provider = s.liveProvider.trim();
+    if (provider.isEmpty) {
+      throw SidecarException('Open Settings → Model to connect a realtime provider first');
+    }
+    String? error;
+    final previousOnError = _liveErrorSink;
+    _liveErrorSink = (message) => error ??= message;
+    try {
+      await live.start(
+        LiveStartParams(
+          provider: provider,
+          model: s.liveModel,
+          region: s.liveRegion,
+          workspaceId: s.liveWorkspaceId,
+          vadMode: !captureAudio && s.liveVideoEnabled ? 'manual' : null,
+          outputAudio: s.liveSpeakReplies,
+          video: LiveVideoConfig(enabled: s.liveVideoEnabled, fps: s.liveFps),
+        ),
+        captureAudio: captureAudio,
+      );
+    } finally {
+      _liveErrorSink = previousOnError;
+    }
+    final failure = error;
+    if (failure != null && !liveActive) {
+      throw SidecarException(failure);
+    }
+    if (failure != null) {
+      _onLiveError(failure);
     }
   }
 
-  Future<void> cancelVoice() => voice.cancel();
+  /// The mic button: interrupts a running session, otherwise opens one.
+  Future<void> startOrInterruptLive() async {
+    if (liveActive) {
+      await live.interrupt();
+      return;
+    }
+    await ensureLiveSession();
+  }
+
+  /// Sends a typed turn, opening a session for it when needed.
+  Future<void> sendLiveText(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) {
+      return;
+    }
+    await ensureLiveSession(captureAudio: false);
+    await live.sendText(trimmed);
+  }
+
+  Future<void> stopLive() => live.stop();
+
+  Future<void> interruptLive() => live.interrupt();
+
+  Future<List<LiveProviderInfo>> listLiveProviders() => requireClient().listLiveProviders();
 
   Future<List<RunMeta>> listRuns({int limit = 100}) => requireClient().listRuns(limit: limit);
 
   Future<RunDetail> getRun(String runId) => requireClient().getRun(runId);
 
   Future<void> clearRuns() => requireClient().clearRuns();
-
-  Future<ModelCheckResult> checkModel() => requireClient().checkModel();
-
-  /// Starts a dry-run preview of [text]; see [SidecarClient.startPreview].
-  Future<PreviewStartResult> startPreview(String text) => requireClient().startPreview(text);
-
-  Future<void> cancelPreview(String previewId) => requireClient().cancelPreview(previewId);
 
   /// Validates and saves [next] and the API key change in [secret], then
   /// restarts the sidecar with them. Throws [SettingsException],
@@ -328,8 +251,8 @@ class AppController extends ChangeNotifier {
     if (invalid != null) {
       throw SettingsException(invalid);
     }
-    if (isRunning || submitting || _taskBusy || voiceBusy) {
-      throw SettingsException('Cannot change settings while a task or voice session is active');
+    if (liveActive) {
+      throw SettingsException('Cannot change settings while a realtime session is active');
     }
     onProgress?.call('saving');
     try {
@@ -338,11 +261,11 @@ class AppController extends ChangeNotifier {
         if (store == null) {
           throw const SecretStoreException('secure storage is not initialized');
         }
-        final key = secret.apiKey?.trim() ?? '';
+        final key = secret.liveApiKey?.trim() ?? '';
         if (secret.clear) {
-          await store.clearApiKey();
+          await store.clearLiveApiKey();
         } else if (key.isNotEmpty) {
-          await store.setApiKey(key);
+          await store.setLiveApiKey(key);
         }
       }
       final path = settingsPath;
@@ -359,14 +282,15 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  /// Releases the microphone and stops the sidecar. Safe to call twice.
+  /// Ends the session, releases the microphone and stops the sidecar. Safe to
+  /// call twice.
   Future<void> shutdown() async {
     if (_shuttingDown) {
       return;
     }
     _shuttingDown = true;
     _keepAwake.set(false);
-    await voice.dispose();
+    await live.dispose();
     await _stopSidecar();
   }
 
@@ -383,25 +307,15 @@ class AppController extends ChangeNotifier {
   }
 
   Future<SidecarClient> _startSidecar() async {
-    final apiKey = await secrets?.getApiKey();
+    final liveApiKey = await secrets?.getLiveApiKey();
     final client = _sidecarFactory(
-      buildSidecarArgs(
-        settings: settings,
-        env: env,
-        dataDir: dataDir,
-        whisper: _whisperResolver(),
-        isWindows: _isWindows,
-      ),
-      buildSidecarEnvironment(env, apiKey),
+      buildSidecarArgs(settings: settings, env: env, dataDir: dataDir),
+      buildSidecarEnvironment(env, liveApiKey),
     );
     _client = client;
     _subscriptions
-      ..add(client.events.listen(handleEvent))
       ..add(client.status.listen(_applyStatus))
-      ..add(client.voiceEvents.listen(_onVoiceEvent))
-      ..add(client.pttEvents.listen(_onPttEvent))
-      ..add(client.previewEvents.listen((event) => hooks?.onPreviewEvent(event)))
-      ..add(client.previewEnds.listen((end) => hooks?.onPreviewEnd(end)));
+      ..add(client.liveEvents.listen(live.handleEvent));
     _applyStatus(client.lastStatus);
     return client;
   }
@@ -424,7 +338,6 @@ class AppController extends ChangeNotifier {
     hooks?.onSidecarStatus(SidecarStatus(alive: false, message: sidecarMessage));
     try {
       await _stopSidecar();
-      _resetRunState();
       config = null;
       hooks?.onRuntimeReset();
       final client = await _startSidecar();
@@ -465,15 +378,6 @@ class AppController extends ChangeNotifier {
     );
   }
 
-  void _resetRunState() {
-    _taskBusy = false;
-    timeline.clear();
-    approvals.clear();
-    taskState = SidecarState.idle;
-    activeTaskId = null;
-    taskPrompt = '';
-  }
-
   @override
   void dispose() {
     _disposed = true;
@@ -489,12 +393,7 @@ class AppController extends ChangeNotifier {
     if (restarting && !status.alive) {
       return;
     }
-    // Task ids start again at task_1 in a new engine process, so the previous
-    // process's live events would show under the next task.
     if (status.alive && status.pid != null) {
-      if (_sidecarPid != null && _sidecarPid != status.pid) {
-        _resetRunState();
-      }
       _sidecarPid = status.pid;
     }
     sidecarAlive = status.alive;
@@ -502,9 +401,12 @@ class AppController extends ChangeNotifier {
       sidecarMessage = status.pid != null ? 'connected · pid ${status.pid}' : 'connected';
     } else {
       sidecarMessage = status.message ?? 'sidecar disconnected';
+      config = null;
       _keepAwake.set(false);
-      _taskBusy = false;
-      unawaited(voice.cancel());
+      if (live.state != LiveState.idle || live.sessionId != null) {
+        unawaited(live.abandon());
+        hooks?.onLiveEvent(const LiveEvent({'type': 'closed', 'reason': 'runtime_offline'}));
+      }
     }
     _notify();
     hooks?.onSidecarStatus(status);
@@ -513,65 +415,32 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  void _onVoiceEvent(VoiceEvent event) {
-    if (event.type == 'voice_state') {
-      if (event.state == VoiceState.listening) {
-        _keepAwake.set(true);
-      } else if (event.state == VoiceState.idle) {
-        _keepAwake.set(false);
-      }
-    }
-    voice.handleEvent(event);
-    hooks?.onVoiceEvent(event);
-  }
-
-  void _onPttEvent(PttEvent event) {
-    if (event.action == 'stop') {
-      _keepAwake.set(false);
-    }
-    if (hooks?.onPttEvent(event) ?? false) {
-      return;
-    }
-    switch (event.action) {
-      case 'pressed':
-        unawaited(startVoice().catchError((Object err) => _onVoiceError('$err')));
-      case 'released':
-        unawaited(stopVoice());
-      case 'stop':
-        unawaited(voice.cancel());
-    }
-  }
-
-  void _onVoiceState(VoiceState state) {
-    voiceState = state;
+  void _onLiveState(LiveState state) {
+    liveState = state;
+    _keepAwake.set(state.isActive);
     _notify();
+    hooks?.onLiveState(state);
   }
 
-  void _onTranscript(String text, [VoiceEvent? event]) {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) {
-      return;
-    }
-    if (hooks?.onTranscript(trimmed, event) ?? false) {
-      return;
-    }
-    if (settings.autoSubmitVoice && !(_taskBusy || isRunning || submitting)) {
-      unawaited(submitTaskText(trimmed).then((_) {}, onError: (Object err) => _onVoiceError('$err')));
-    }
+  void _onLiveEvent(LiveEvent event) {
+    hooks?.onLiveEvent(event);
   }
 
-  void _onVoiceError(String message) {
-    hooks?.onVoiceError(message);
+  /// Where session errors go; [ensureLiveSession] catches start failures.
+  void Function(String message)? _liveErrorSink;
+
+  void _onLiveError(String message) {
+    final sink = _liveErrorSink;
+    if (sink != null) {
+      sink(message);
+      return;
+    }
+    hooks?.onLiveError(message);
   }
 
   void _notify() {
     if (!_disposed) {
       notifyListeners();
     }
-  }
-
-  static String _clock(DateTime time) {
-    String two(int value) => value.toString().padLeft(2, '0');
-    return '${two(time.hour)}:${two(time.minute)}:${two(time.second)}';
   }
 }

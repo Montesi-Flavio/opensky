@@ -4,8 +4,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-// Port of desktop/src/main/secrets.ts. The provider API key is encrypted with
-// the OS (DPAPI on Windows) and stored in secrets.json. The plaintext key is
+// Port of desktop/src/main/secrets.ts. The realtime provider API key is
+// encrypted with the OS (DPAPI on Windows) and stored in secrets.json. The plaintext key is
 // never written to disk, shown in the UI or logged; it only goes to the
 // sidecar's private environment.
 
@@ -60,11 +60,11 @@ class SecretStore {
   final String filePath;
   final SecretCipher _cipher;
 
-  bool hasApiKey() => _readEncrypted() != null;
+  bool hasLiveApiKey() => _readEncrypted() != null;
 
   /// The stored key, or null when there is none or it cannot be decrypted
   /// (for example after the profile was copied to another Windows user).
-  Future<String?> getApiKey() async {
+  Future<String?> getLiveApiKey() async {
     final encrypted = _readEncrypted();
     if (encrypted == null) {
       return null;
@@ -78,7 +78,7 @@ class SecretStore {
     }
   }
 
-  Future<void> setApiKey(String key) async {
+  Future<void> setLiveApiKey(String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
       throw const SecretStoreException('API key must not be empty');
@@ -89,19 +89,19 @@ class SecretStore {
     final encrypted = await _cipher.protect(Uint8List.fromList(utf8.encode(trimmed)));
     await _write({
       'version': 1,
-      'providerApiKey': {
+      'liveApiKey': {
         'encrypted': base64Encode(encrypted),
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       },
     });
   }
 
-  Future<void> clearApiKey() => _write({'version': 1});
+  Future<void> clearLiveApiKey() => _write({'version': 1});
 
   String? _readEncrypted() {
     try {
       final raw = jsonDecode(File(filePath).readAsStringSync());
-      final key = raw is Map ? raw['providerApiKey'] : null;
+      final key = raw is Map ? raw['liveApiKey'] : null;
       final encrypted = key is Map ? key['encrypted'] : null;
       return encrypted is String && encrypted.isNotEmpty ? encrypted : null;
     } on Object {

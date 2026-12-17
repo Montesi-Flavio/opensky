@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
@@ -17,30 +18,19 @@ typedef SaveSettings = Future<void> Function(
   void Function(String stage, [String? message]) onProgress,
 );
 
-/// Links the About card may open (same allowlist as the Electron shell's
+/// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const websiteUrl = 'https://icodehq.vercel.app/';
-const releaseLabel = 'v0.2.0';
+const releaseLabel = 'v0.3.1';
 
-const _shortcuts = [
-  (keys: ['Ctrl', 'Shift', 'Space'], label: 'Push to talk', note: 'Windows global hook'),
-  (keys: ['Ctrl', 'Alt', 'Space'], label: 'Show and focus the Dive Bar', note: null),
-  (keys: ['Enter'], label: 'Allow', note: 'Confirm Pill focused'),
-  (keys: ['Esc'], label: 'Deny', note: 'Confirm Pill focused'),
-  (keys: ['Esc', 'Esc'], label: 'Emergency stop', note: 'Double-press while running'),
-];
+String platformLabel(String platform) => switch (platform) {
+      'win32' => 'Windows',
+      'darwin' => 'macOS',
+      'linux' => 'Linux',
+      _ => platform,
+    };
 
-const _textFields = [
-  'baseUrl',
-  'model',
-  'apiKey',
-  'anthropicVersion',
-  'maxTokens',
-  'sttLanguage',
-  'sttBaseUrl',
-  'sttModel',
-];
+const _strong = TextStyle(color: Color(0xFFF0F5FF), fontWeight: FontWeight.w600);
 
 class SettingsView extends StatefulWidget {
   const SettingsView({
@@ -50,35 +40,37 @@ class SettingsView extends StatefulWidget {
     required this.dataDir,
     required this.sidecarAlive,
     required this.running,
-    required this.voiceBusy,
     required this.config,
     required this.onDirtyGroupsChange,
     required this.onSave,
     required this.onSaved,
-    required this.checkModel,
+    required this.listLiveProviders,
     required this.openDataFolder,
     this.openOnboarding,
     this.openExternal,
-    this.pttSupported = true,
+    this.platform = 'win32',
   });
 
   final SettingsSnapshot snapshot;
   final SettingsGroup activeGroup;
   final String dataDir;
   final bool sidecarAlive;
+
+  /// A realtime session is active; saving waits until it ends.
   final bool running;
-  final bool voiceBusy;
   final ConfigView? config;
   final ValueChanged<List<SettingsGroup>> onDirtyGroupsChange;
   final SaveSettings onSave;
   final VoidCallback onSaved;
-  final Future<ModelCheckResult> Function() checkModel;
+  final Future<List<LiveProviderInfo>> Function() listLiveProviders;
   final Future<void> Function() openDataFolder;
 
   /// Re-runs the setup guide.
   final VoidCallback? openOnboarding;
   final Future<void> Function(String url)? openExternal;
-  final bool pttSupported;
+
+  /// `process.platform`-style id for the Desktop group.
+  final String platform;
 
   @override
   State<SettingsView> createState() => SettingsViewState();
@@ -87,75 +79,97 @@ class SettingsView extends StatefulWidget {
 @visibleForTesting
 class SettingsViewState extends State<SettingsView> {
   late AppSettings _form;
-  final _text = <String, TextEditingController>{};
+  final _apiKey = TextEditingController();
+  final _workspace = TextEditingController();
   bool _saving = false;
   String _stage = 'idle';
   String? _saveMessage;
-  bool _checking = false;
-  ModelCheckResult? _check;
-  String? _checkError;
   String? _error;
   String? _folderError;
   bool _showApiKey = false;
   bool _clearApiKey = false;
+  bool _advancedOpen = false;
+  List<LiveProviderInfo> _providers = const [];
+  String? _providersError;
+  int _providersRequest = 0;
   List<SettingsGroup> _reportedDirty = const [];
 
   @override
   void initState() {
     super.initState();
-    for (final field in _textFields) {
-      _text[field] = TextEditingController()..addListener(_onText);
-    }
+    _apiKey.addListener(_onApiKey);
+    _workspace.addListener(_onWorkspace);
     _reset(widget.snapshot.settings);
+    if (widget.sidecarAlive) unawaited(_loadProviders());
   }
 
   @override
   void didUpdateWidget(SettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.snapshot, widget.snapshot)) _reset(widget.snapshot.settings);
+    if (widget.sidecarAlive &&
+        (!oldWidget.sidecarAlive ||
+            oldWidget.snapshot.settings.liveProvider != widget.snapshot.settings.liveProvider)) {
+      unawaited(_loadProviders());
+    }
   }
 
   @override
   void dispose() {
-    for (final controller in _text.values) {
-      controller.dispose();
-    }
+    _providersRequest++;
+    _apiKey.dispose();
+    _workspace.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadProviders() async {
+    final request = ++_providersRequest;
+    try {
+      final providers = await widget.listLiveProviders();
+      if (!mounted || request != _providersRequest) return;
+      setState(() {
+        _providers = providers;
+        _providersError = null;
+      });
+    } on Object catch (err) {
+      if (!mounted || request != _providersRequest) return;
+      setState(() => _providersError = '$err');
+    }
   }
 
   void _reset(AppSettings settings) {
     _form = settings;
     _showApiKey = false;
     _clearApiKey = false;
-    final json = settings.toJson();
-    for (final field in _textFields) {
-      final controller = _text[field]!;
-      controller.removeListener(_onText);
-      // The API key is never read back; the field only takes a new one.
-      controller.text = field == 'apiKey' ? '' : '${json[field]}';
-      controller.addListener(_onText);
-    }
+    _setText(_apiKey, _onApiKey, '');
+    _setText(_workspace, _onWorkspace, settings.liveWorkspaceId);
   }
 
-  String get _apiKeyInput => _text['apiKey']!.text.trim();
+  static void _setText(TextEditingController controller, VoidCallback listener, String text) {
+    controller.removeListener(listener);
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    controller.addListener(listener);
+  }
+
+  String get _apiKeyInput => _apiKey.text.trim();
 
   bool get _secretDirty => _apiKeyInput.isNotEmpty || _clearApiKey;
 
-  void _onText() {
-    String t(String key) => _text[key]!.text;
-    setState(() {
-      _form = _form.copyWith(
-        baseUrl: t('baseUrl').trim(),
-        model: t('model').trim(),
-        anthropicVersion: t('anthropicVersion').trim(),
-        maxTokens: int.tryParse(t('maxTokens').trim()) ?? 0,
-        sttLanguage: t('sttLanguage').trim(),
-        sttBaseUrl: t('sttBaseUrl').trim(),
-        sttModel: t('sttModel').trim(),
-      );
-      if (t('apiKey').isNotEmpty) _clearApiKey = false;
-      _touched();
-    });
+  void _onApiKey() => setState(() {
+        if (_apiKey.text.isNotEmpty) _clearApiKey = false;
+      });
+
+  void _onWorkspace() {
+    final normalized = normalizeWorkspaceIdInput(_workspace.text);
+    if (normalized != _workspace.text) _setText(_workspace, _onWorkspace, normalized);
+    if (normalized != _form.liveWorkspaceId) {
+      _update(_form.copyWith(liveWorkspaceId: normalized));
+    } else {
+      setState(() {});
+    }
   }
 
   void _update(AppSettings next) => setState(() {
@@ -168,6 +182,14 @@ class SettingsViewState extends State<SettingsView> {
     _saveMessage = null;
     _error = null;
     _folderError = null;
+  }
+
+  void _selectProvider(String providerId) {
+    LiveProviderInfo? provider;
+    for (final item in _providers) {
+      if (item.id == providerId) provider = item;
+    }
+    _update(_form.copyWith(liveProvider: providerId, liveModel: provider?.defaultModel ?? ''));
   }
 
   List<SettingsGroup> get _dirty {
@@ -185,12 +207,11 @@ class SettingsViewState extends State<SettingsView> {
         _error = null;
         _stage = 'idle';
         _saveMessage = null;
-        _checkError = null;
         _folderError = null;
       });
 
   Future<void> _save() async {
-    if (_saving || widget.running || widget.voiceBusy || _dirty.isEmpty) return;
+    if (_saving || widget.running || _dirty.isEmpty) return;
     setState(() {
       _saving = true;
       _stage = 'saving';
@@ -205,19 +226,20 @@ class SettingsViewState extends State<SettingsView> {
               ? SecretUpdate.replace(key)
               : null;
       await widget.onSave(_form, secret, (stage, [message]) {
-        if (!mounted) return;
+        if (!mounted || !_saving) return;
         setState(() {
           _stage = stage;
-          if (stage == 'error') _saveMessage = message;
+          if (stage == 'error') {
+            _saveMessage = message;
+            _error = message ?? 'Failed to save settings';
+          }
         });
       });
       if (!mounted) return;
       setState(() {
-        _text['apiKey']!.clear();
+        _setText(_apiKey, _onApiKey, '');
         _showApiKey = false;
         _clearApiKey = false;
-        _check = null;
-        _checkError = null;
         _stage = 'ready';
       });
       widget.onSaved();
@@ -233,40 +255,6 @@ class SettingsViewState extends State<SettingsView> {
     }
   }
 
-  Future<void> _runCheck() async {
-    if (!widget.sidecarAlive || _checking) return;
-    final saved = widget.snapshot;
-    final connectionError = modelConnectionError(
-      saved.settings.provider,
-      saved.settings.baseUrl,
-      hasApiKey: saved.apiKeyConfigured,
-    );
-    if (connectionError != null) {
-      setState(() {
-        _check = null;
-        _checkError = connectionError;
-      });
-      return;
-    }
-    setState(() {
-      _checking = true;
-      _checkError = null;
-    });
-    try {
-      final result = await widget.checkModel();
-      if (mounted) setState(() => _check = result);
-    } on Object catch (err) {
-      if (mounted) {
-        setState(() {
-          _check = null;
-          _checkError = '$err';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _checking = false);
-    }
-  }
-
   Future<void> _openFolder() async {
     setState(() => _folderError = null);
     try {
@@ -274,6 +262,12 @@ class SettingsViewState extends State<SettingsView> {
     } on Object catch (err) {
       if (mounted) setState(() => _folderError = '$err');
     }
+  }
+
+  VoidCallback? _external(String? url) {
+    final open = widget.openExternal;
+    if (open == null || url == null || url.isEmpty) return null;
+    return () => unawaited(open(url).catchError((Object _) {}));
   }
 
   @override
@@ -293,31 +287,19 @@ class SettingsViewState extends State<SettingsView> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          group.label,
-                          style: const TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: -0.2,
-                            color: Color(0xFFF0F5FF),
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          group.description,
-                          style: const TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              Text(
+                group.label,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.2,
+                  color: Color(0xFFF0F5FF),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                group.description,
+                style: const TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
               ),
               const SizedBox(height: 14),
               if (_error != null) ...[ErrorBanner(_error!), const SizedBox(height: 14)],
@@ -327,7 +309,7 @@ class SettingsViewState extends State<SettingsView> {
                   constraints: const BoxConstraints(maxWidth: 780),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _gap(_cards(group, dirty.isNotEmpty), 14),
+                    children: _gap(_cards(group), 14),
                   ),
                 ),
               ),
@@ -346,276 +328,45 @@ class SettingsViewState extends State<SettingsView> {
         ],
       ];
 
-  List<Widget> _cards(SettingsGroup group, bool dirty) {
+  List<Widget> _cards(SettingsGroup group) {
     final snapshot = widget.snapshot;
-    final saved = snapshot.settings;
     switch (group) {
-      case SettingsGroup.general:
-        return [
-          _Card('Behavior', [
-            _toggle(
-              'autoSubmitVoice',
-              'Automatically submit voice transcripts',
-              'Send a finished voice transcript to the harness as soon as recording stops.',
-              (v) => _update(_form.copyWith(autoSubmitVoice: v)),
-            ),
-          ]),
-          _Card('Runtime at a glance', [
-            _summary([
-              ('Protocol', saved.provider, false),
-              ('Model', saved.model.isEmpty ? '—' : saved.model, false),
-              ('Policy', saved.policy, false),
-              ('Speech-to-text', saved.sttProvider, false),
-            ]),
-            const _Hint(
-              'Current saved runtime configuration. API keys are stored with OS encryption, never '
-              'in settings.json.',
-            ),
-          ]),
-          _Card('Setup guide', [
-            const _Hint(
-              'Re-run the model, environment, voice and safety walkthrough. Finishing returns to '
-              'the Dive Bar.',
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SmallButton(
-                key: const ValueKey('open-onboarding'),
-                label: 'Open setup guide',
-                onPressed: widget.running || widget.voiceBusy ? null : widget.openOnboarding,
-              ),
-            ),
-          ]),
-        ];
       case SettingsGroup.model:
-        return [
-          _Card('Provider', [
-            _grid([
-              _select(
-                'provider',
-                'Protocol',
-                const ['openai-compatible', 'anthropic-compatible'],
-                const {
-                  'openai-compatible': 'OpenAI-compatible',
-                  'anthropic-compatible': 'Anthropic-compatible',
-                },
-                (v) => _update(_form.copyWith(provider: v)),
-                placeholder: 'Select protocol',
-              ),
-              _textField('baseUrl', 'Base URL', placeholder: 'https://api.example.com/v1'),
-              _textField('model', 'Model', placeholder: 'model-name'),
-              _apiKeyField(),
-              if (_form.provider == 'anthropic-compatible') ...[
-                _select('authScheme', 'Auth scheme (Anthropic)', authSchemes, const {},
-                    (v) => _update(_form.copyWith(authScheme: v))),
-                _textField('anthropicVersion', 'Anthropic version'),
-              ],
-              _textField('maxTokens', 'Max output tokens', numeric: true),
-            ]),
-          ]),
-          _Card('Connection check', [
-            Wrap(
-              spacing: 9,
-              runSpacing: 9,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                SmallButton(
-                  label: _checking ? 'Checking…' : 'Check current model',
-                  onPressed: widget.sidecarAlive && !_checking && !_saving ? _runCheck : null,
-                ),
-                if (_check != null)
-                  Tooltip(
-                    message: _check!.detail ?? '',
-                    child: Text(
-                      _check!.label,
-                      style: mono(color: _check!.healthy ? DiveColors.green : DiveColors.red),
-                    ),
-                  ),
-                if (_checkError != null) Text(_checkError!, style: mono(color: DiveColors.red)),
-              ],
-            ),
-            _Hint(dirty
-                ? 'Save changes first to test the new settings. Check tests the currently running runtime.'
-                : 'Checks the currently running runtime configuration without saving.'),
-          ]),
-        ];
-      case SettingsGroup.voice:
-        final whisper = snapshot.whisper;
-        return [
-          _Card('Speech-to-text', [
-            _grid([
-              _select(
-                'sttProvider',
-                'STT provider',
-                sttProviders,
-                {
-                  'auto': 'auto (local whisper when available)',
-                  'local-whisper': whisper != null ? 'local-whisper' : 'local-whisper (not installed)',
-                },
-                (v) => _update(_form.copyWith(sttProvider: v)),
-                disabled: whisper == null ? const {'local-whisper'} : const {},
-              ),
-              _textField(
-                'sttLanguage',
-                'Language',
-                placeholder: 'auto / zh / en',
-                hint: 'auto, zh, en, or another language code supported by the STT model.',
-              ),
-              _textField(
-                'sttBaseUrl',
-                'STT base URL',
-                placeholder: 'http://127.0.0.1:8080/v1',
-                hint: 'Only used for the openai-compatible STT provider.',
-              ),
-              _textField(
-                'sttModel',
-                'STT model',
-                placeholder: 'whisper-large-v3-turbo',
-                hint: 'Only used for the openai-compatible STT provider.',
-              ),
-            ]),
-          ]),
-          _Card('Local whisper.cpp', [
-            if (whisper != null)
-              _summary([
-                ('Status', 'available', false),
-                ('Model', whisper.model, true),
-                ('Binary', whisper.binary, true),
-              ], wideLast: true)
-            else
-              const _Hint(
-                'Not installed. Run node sidecar/scripts/fetch-whisper.mjs --model base to download '
-                'the managed whisper.cpp server and model.',
-              ),
-          ]),
-        ];
+        return [_modelCard()];
       case SettingsGroup.approval:
-        final policy = _value('policy');
-        Widget option(String name, String text) {
-          final active = policy == name;
-          return Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            decoration: BoxDecoration(
-              color: active ? const Color(0x590E2C36) : const Color(0x660B1425),
-              border: Border.all(color: active ? const Color(0x735EEAD4) : const Color(0x8C223352)),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 58,
-                  child: Text(
-                    name.toUpperCase(),
-                    style: mono(
-                      size: 10.5,
-                      color: active ? DiveColors.accent : const Color(0xFFCBD5E1),
-                      weight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    text,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.4,
-                      color: active ? const Color(0xFFD7E9F4) : const Color(0xFFA9BCD8),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
         return [
           _Card('Side-effect policy', [
-            _grid([
-              _select('policy', 'Policy mode', const ['review', 'auto', 'dry-run'], {
-                'review': 'review — ask before every side-effect action',
-                'auto': 'auto — run safe actions, ask for sensitive ones',
-                'dry-run': 'dry-run — plan only, never act',
-              }, (v) => _update(_form.copyWith(policy: v))),
-            ]),
-            option('review', 'Every side-effect action waits for Allow in the Confirm Pill or Dive Bar.'),
-            option('auto', 'Routine actions run; sensitive shortcuts such as Win or Alt+F4 still ask first.'),
-            option('dry-run', 'The harness plans and observes, but side-effect actions are always denied.'),
-          ]),
-          const _Card('Confirmation surfaces', [
-            _Hint(
-              'Approvals appear in the target-anchored Confirm Pill, inline in the Dive Bar, and as a '
-              'fallback card in the Console. The Confirm Pill countdown defaults to 30 seconds and '
-              'pauses while hovered.',
+            _select('policy', 'Policy mode', const ['review', 'auto', 'dry-run'], const {
+              'review': 'Review — ask before side effects',
+              'auto': 'Auto — run routine actions',
+              'dry-run': 'Dry-run — plan without acting',
+            }, (v) => _update(_form.copyWith(policy: v))),
+            const _Hint(
+              'Every tool call from the realtime model goes through this policy, the approval '
+              'card/Confirm Pill, action limits and the local journal.',
             ),
           ]),
         ];
       case SettingsGroup.desktop:
         return [
-          _Card('Runtime environment', [
+          _Card('Runtime', [
             _summary([
-              ('Platform', 'Windows', false),
+              ('Platform', platformLabel(widget.platform), false),
               ('Desktop bridge', widget.config?.bridge ?? 'auto', false),
               ('Capture source', 'Active window (foreground)', false),
-              ('Runtime mode', widget.config?.mode ?? '—', false),
+              ('Policy', widget.config?.policy ?? _form.policy, false),
             ]),
           ]),
         ];
-      case SettingsGroup.shortcuts:
-        return [
-          _Card('Push to talk', [
-            _toggle(
-              'pttEnabled',
-              'Enable global push-to-talk',
-              widget.pttSupported
-                  ? 'Hold Ctrl+Shift+Space to record from anywhere.'
-                  : 'Global push-to-talk is available when the desktop bridge supports it.',
-              (v) => _update(_form.copyWith(pttEnabled: v)),
-              disabled: !widget.pttSupported,
-            ),
-          ]),
-          _Card('Keyboard reference', [
-            for (var i = 0; i < _shortcuts.length; i++)
-              Container(
-                padding: EdgeInsets.only(top: i == 0 ? 0 : 9, bottom: 9),
-                decoration: BoxDecoration(
-                  border: i == 0
-                      ? null
-                      : const Border(top: BorderSide(color: Color(0x73223352))),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(_shortcuts[i].label, style: const TextStyle(fontSize: 12, color: DiveColors.body)),
-                          if (_shortcuts[i].note != null)
-                            Text(
-                              _shortcuts[i].note!,
-                              style: const TextStyle(fontSize: 10.5, color: DiveColors.muted),
-                            ),
-                        ],
-                      ),
-                    ),
-                    Wrap(
-                      spacing: 4,
-                      children: [for (final key in _shortcuts[i].keys) Kbd(key)],
-                    ),
-                  ],
-                ),
-              ),
-          ]),
-        ];
       case SettingsGroup.privacy:
+        final dataDir = widget.dataDir.isNotEmpty ? widget.dataDir : (snapshot.dataDir ?? '—');
         return [
           _Card('Screen capture protection', [
             _toggle(
               'contentProtection',
               'Exclude iCode Dive windows from screen capture',
               'Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and '
-                  'screen-sharing tools. Turn off for demos, recording, or remote troubleshooting.',
+                  'screen-sharing tools.',
               (v) => _update(_form.copyWith(contentProtection: v)),
             ),
           ]),
@@ -631,16 +382,20 @@ class SettingsViewState extends State<SettingsView> {
                 border: Border.all(color: const Color(0xB3223352)),
                 borderRadius: BorderRadius.circular(9),
               ),
-              child: SelectableText(widget.dataDir, style: mono(size: 10.5, color: DiveColors.header)),
+              child: SelectableText(dataDir, style: mono(size: 10.5, color: DiveColors.header)),
             ),
             Align(
               alignment: Alignment.centerLeft,
-              child: SmallButton(label: 'Open data folder', onPressed: _openFolder),
+              child: SmallButton(
+                key: const ValueKey('open-data-folder'),
+                label: 'Open data folder',
+                onPressed: () => unawaited(_openFolder()),
+              ),
             ),
             if (_folderError != null) ErrorBanner(_folderError!),
             const _Hint(
-              'Run metadata, journals and screenshots stay on this machine. Clear history from the '
-              'Tasks sidebar when you want to remove saved runs.',
+              'Session metadata, journals and frames stay on this machine. Clear history from the '
+              'Tasks sidebar when you want to remove saved sessions.',
             ),
           ]),
         ];
@@ -652,97 +407,367 @@ class SettingsViewState extends State<SettingsView> {
               ('Desktop shell', 'Flutter', false),
               ('Release', releaseLabel, false),
             ]),
-            _linkRow('Repository', 'icodehq/icode-dive', repositoryUrl, monospace: true),
-            _linkRow('Website', 'icodehq.vercel.app', websiteUrl),
+            _linkRow(
+              'Repository',
+              'icodehq/icode-dive',
+              repositoryUrl,
+              key: const ValueKey('open-repository'),
+              monospace: true,
+            ),
             const _Hint(
-              'Local-first, cross-platform computer-use runtime. API keys are encrypted with OS '
-              'secure storage; settings are stored in settings.json next to the app data.',
+              'Realtime-only computer-use harness: one realtime model handles audio, screen frames '
+              'and tools; the sidecar keeps policy, approvals and local history.',
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: SmallButton(
+                key: const ValueKey('open-onboarding'),
+                label: 'Open setup guide',
+                onPressed: widget.running ? null : widget.openOnboarding,
+              ),
             ),
           ]),
         ];
     }
   }
 
-  Widget _saveBar(bool dirty) {
-    var status = 'Changes are saved. Saving restarts the sidecar.';
-    if (widget.running || widget.voiceBusy) {
-      status = 'Wait for the active task or voice session to finish before saving.';
-    } else if (_saving) {
-      status = switch (_stage) {
-        'restarting' => 'Restarting runtime…',
-        'saving' => 'Saving…',
-        _ => 'Saving changes…',
-      };
-    } else if (_stage == 'ready') {
-      status = 'Saved · runtime restarted';
-    } else if (_stage == 'error') {
-      status = 'Save failed';
-    } else if (dirty) {
-      status = 'Unsaved changes';
+  // ---------------------------------------------------------------- Model group
+
+  Widget _modelCard() {
+    final snapshot = widget.snapshot;
+    final form = _form;
+    LiveProviderInfo? selected;
+    for (final provider in _providers) {
+      if (provider.id == form.liveProvider) selected = provider;
     }
-    if (_stage == 'error' && (_saveMessage ?? '').isNotEmpty) status += ' · $_saveMessage';
-    final saveDisabled = _saving || widget.running || widget.voiceBusy || !dirty;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-      decoration: const BoxDecoration(
-        color: Color(0xD9080F1C),
-        border: Border(top: BorderSide(color: Color(0xCC223352))),
+    final isQwen = form.liveProvider == 'qwen';
+    final isMock = form.liveProvider == 'mock';
+    final ordered = [..._providers]..sort((a, b) => (a.id == 'mock' ? 1 : 0) - (b.id == 'mock' ? 1 : 0));
+    final keyInput = _apiKeyInput;
+    final keyReady = isMock ||
+        (snapshot.liveApiKeyConfigured && !_clearApiKey) ||
+        (keyInput.isNotEmpty && !_clearApiKey);
+    final workspaceReady = !isQwen || form.liveWorkspaceId.trim().isNotEmpty;
+    final savedJson = snapshot.settings.toJson();
+    final formJson = form.toJson();
+    final liveDirty = liveSettingFields.any((field) => formJson[field] != savedJson[field]) ||
+        keyInput.isNotEmpty ||
+        _clearApiKey;
+    final tone = form.liveProvider.isEmpty
+        ? 'idle'
+        : !keyReady || !workspaceReady
+            ? 'warn'
+            : liveDirty
+                ? 'warn'
+                : 'ready';
+    const almostDone = 'Almost done — click Save changes at the bottom to apply this setup.';
+    const ready = 'Ready. Open the Dive Bar and press the mic.';
+    final statusText = form.liveProvider.isEmpty
+        ? 'Choose a provider to get started.'
+        : isMock
+            ? (liveDirty ? almostDone : ready)
+            : !keyReady
+                ? 'Paste your API key below to continue.'
+                : !workspaceReady
+                    ? 'Add your Workspace ID from Bailian — it starts with ws-.'
+                    : liveDirty
+                        ? almostDone
+                        : ready;
+
+    return _Card('Realtime model', [
+      const _Hint(
+        'One realtime model drives everything: audio, optional active-window frames and '
+        'policy-gated tool calls. There is no separate whisper or text-planning model.',
       ),
-      child: Row(
+      if (_providersError != null) ErrorBanner(_providersError!),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(
-            child: Text(
-              status,
-              style: TextStyle(
-                fontSize: 11.5,
-                color: _stage == 'error'
-                    ? const Color(0xFFFECACA)
-                    : (_stage == 'ready' ? DiveColors.green : DiveColors.muted),
+          const Text(
+            '1. Choose a provider',
+            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DiveColors.header),
+          ),
+          const SizedBox(height: 8),
+          _providerGrid([
+            for (final provider in ordered)
+              _ProviderCard(
+                key: ValueKey('setting-liveProvider-${provider.id}'),
+                name: provider.name,
+                meta: liveProviderSummary(provider.id),
+                selected: form.liveProvider == provider.id,
+                onTap: () => _selectProvider(provider.id),
               ),
+            if (form.liveProvider.isNotEmpty && selected == null)
+              _ProviderCard(
+                key: const ValueKey('live-provider-unknown'),
+                name: form.liveProvider,
+                meta: 'Saved provider (unavailable)',
+                selected: true,
+                unknown: true,
+                trailing: SmallButton(
+                  key: const ValueKey('clear-live-provider'),
+                  label: 'Clear',
+                  onPressed: () => _selectProvider(''),
+                ),
+              ),
+          ]),
+          if (_providers.isEmpty && widget.sidecarAlive && _providersError == null) ...[
+            const SizedBox(height: 8),
+            const _Hint('Loading providers…'),
+          ],
+        ],
+      ),
+      if (selected != null) ...[
+        _setupGuide(selected, isQwen: isQwen, isMock: isMock),
+        if (isMock)
+          const _Hint(
+            'No credentials are needed for Mock Live. Select Qwen or Gemini when you are ready to '
+            'connect a real model.',
+          )
+        else
+          _apiKeyField(),
+        if (isQwen)
+          _labeled(
+            'Workspace ID',
+            TextField(
+              key: const ValueKey('setting-liveWorkspaceId'),
+              controller: _workspace,
+              enableSuggestions: false,
+              autocorrect: false,
+              style: const TextStyle(color: DiveColors.text, fontSize: 12),
+              cursorColor: DiveColors.accent,
+              decoration: _inputDecoration('ws-xxxxxxxx'),
             ),
+            hint: 'Starts with ws-. Copy it from Bailian; you can also paste the workspace URL.',
           ),
-          const SizedBox(width: 16),
-          SmallButton(label: 'Discard', onPressed: !dirty || _saving ? null : _discard),
-          const SizedBox(width: 8),
-          ConsoleButton(
-            label: _saving ? 'Saving…' : 'Save changes',
-            kind: ConsoleButtonKind.primary,
-            onPressed: saveDisabled ? null : () => unawaited(_save()),
+        _Readiness(key: const ValueKey('live-readiness'), tone: tone, text: statusText),
+        _advanced(selected, isQwen: isQwen),
+        Container(
+          padding: const EdgeInsets.only(top: 10),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: Color(0xB32C4166))),
           ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _toggle(
+                'liveSpeakReplies',
+                'Speak replies aloud',
+                "Streams the model's voice answer through your speakers. Use headphones if you hear echo.",
+                (v) => _update(_form.copyWith(liveSpeakReplies: v)),
+                disabled: !selected.capabilities.audioOut,
+              ),
+              const SizedBox(height: 10),
+              _toggle(
+                'liveVideoEnabled',
+                'Let the model see my screen',
+                'Sends the active window at about 1 FPS while a session is running. Frames are not '
+                    'written to disk.',
+                (v) => _update(_form.copyWith(liveVideoEnabled: v)),
+                disabled: selected.capabilities.videoMode == 'none',
+              ),
+            ],
+          ),
+        ),
+      ],
+    ]);
+  }
+
+  Widget _providerGrid(List<Widget> cards) => LayoutBuilder(builder: (context, constraints) {
+        const gap = 10.0;
+        final columns = math.max(1, ((constraints.maxWidth + gap) / (220 + gap)).floor());
+        final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [for (final card in cards) SizedBox(width: width, child: card)],
+        );
+      });
+
+  Widget _setupGuide(LiveProviderInfo provider, {required bool isQwen, required bool isMock}) {
+    final List<List<InlineSpan>> steps;
+    if (isMock) {
+      steps = const [
+        [TextSpan(text: 'Built-in offline provider for development and smoke tests.')],
+        [
+          TextSpan(
+            text: 'No API key, workspace or network needed — just press the mic or type in the Dive Bar.',
+          ),
+        ],
+      ];
+    } else if (isQwen) {
+      steps = [
+        const [
+          TextSpan(text: 'Open the Bailian console, go to '),
+          TextSpan(text: 'API Key', style: _strong),
+          TextSpan(text: ', and copy a key.'),
+        ],
+        [
+          const TextSpan(text: 'Copy your '),
+          const TextSpan(text: 'Workspace ID', style: _strong),
+          const TextSpan(text: ' — it starts with '),
+          TextSpan(text: 'ws-', style: mono(size: 11, color: DiveColors.monoText)),
+          const TextSpan(text: ' and appears in the console URL or workspace selector.'),
+        ],
+        const [
+          TextSpan(text: 'Paste both below. Region stays '),
+          TextSpan(text: 'Beijing', style: _strong),
+          TextSpan(text: ' unless your workspace is in Singapore (change it under Advanced).'),
+        ],
+      ];
+    } else {
+      steps = const [
+        [TextSpan(text: 'Open Google AI Studio, create an API key, and copy it.')],
+        [TextSpan(text: 'Paste it below. No workspace ID or region is needed.')],
+      ];
+    }
+    const stepStyle = TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFFD6E2F5));
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: const Color(0x660C2B45),
+        border: Border.all(color: const Color(0x407DD3FC)),
+        borderRadius: BorderRadius.circular(11),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 6,
+            children: [
+              Text(
+                'How to connect ${provider.name}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFBAE6FD),
+                ),
+              ),
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                children: [
+                  if ((provider.consoleUrl ?? '').isNotEmpty)
+                    _linkButton(
+                      'Open console ↗',
+                      _external(provider.consoleUrl),
+                      key: const ValueKey('open-live-console'),
+                    ),
+                  if ((provider.docsUrl ?? '').isNotEmpty)
+                    _linkButton(
+                      'Setup docs ↗',
+                      _external(provider.docsUrl),
+                      key: const ValueKey('open-live-docs'),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < steps.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 18, child: Text('${i + 1}.', style: stepStyle)),
+                Expanded(child: Text.rich(TextSpan(children: steps[i]), style: stepStyle)),
+              ],
+            ),
+          ],
         ],
       ),
     );
   }
 
-  Widget _labeled(String field, String label, Widget control, {String? hint}) => Column(
+  Widget _advanced(LiveProviderInfo provider, {required bool isQwen}) {
+    final models = provider.models;
+    final model = _form.liveModel;
+    final modelOptions = <String>[
+      if (models.isEmpty) model,
+      if (model.isNotEmpty && models.isNotEmpty && !models.any((m) => m.id == model)) model,
+      for (final m in models) m.id,
+    ];
+    final modelLabels = <String, String>{
+      if (models.isEmpty) model: model.isEmpty ? 'Select a provider first' : model,
+      for (final m in models) m.id: (m.label ?? '').isNotEmpty ? m.label! : m.id,
+    };
+    return Container(
+      padding: const EdgeInsets.only(top: 10),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: Color(0xB32C4166))),
+      ),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            label,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: HoverBox(
+              key: const ValueKey('live-advanced'),
+              onTap: () => setState(() => _advancedOpen = !_advancedOpen),
+              builder: (hovered) => Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedRotation(
+                    turns: _advancedOpen ? 0.25 : 0,
+                    duration: const Duration(milliseconds: 120),
+                    child: const Text('▸', style: TextStyle(fontSize: 11.5, color: DiveColors.muted)),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Advanced options — model${isQwen ? ' & region' : ''}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w500,
+                      color: hovered ? const Color(0xFFC8D6EA) : DiveColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(height: 6),
-          control,
-          if (hint != null) ...[const SizedBox(height: 6), _Hint(hint)],
+          if (_advancedOpen) ...[
+            const SizedBox(height: 10),
+            _grid([
+              _select(
+                'liveModel',
+                'Model',
+                modelOptions,
+                modelLabels,
+                (v) => _update(_form.copyWith(liveModel: v)),
+                enabled: models.isNotEmpty,
+              ),
+              if (isQwen)
+                _select('liveRegion', 'Region', const ['cn-beijing', 'cn-singapore'], const {
+                  'cn-beijing': 'Beijing (cn-beijing)',
+                  'cn-singapore': 'Singapore (cn-singapore)',
+                }, (v) => _update(_form.copyWith(liveRegion: v))),
+            ]),
+          ],
         ],
-      );
+      ),
+    );
+  }
 
   Widget _apiKeyField() {
-    final configured = widget.snapshot.apiKeyConfigured;
+    final configured = widget.snapshot.liveApiKeyConfigured;
     final status = _clearApiKey
         ? 'Saved key will be removed when you save.'
-        : configured
-            ? 'Configured securely'
-            : 'Not configured';
+        : _apiKeyInput.isNotEmpty
+            ? 'New key — click Save changes to store it.'
+            : configured
+                ? 'Saved securely'
+                : 'Not configured yet';
     return _labeled(
-      'apiKey',
       'API key',
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             status,
-            key: const ValueKey('api-key-status'),
+            key: const ValueKey('live-api-key-status'),
             style: TextStyle(
               fontSize: 11,
               color: _clearApiKey
@@ -757,8 +782,8 @@ class SettingsViewState extends State<SettingsView> {
             children: [
               Expanded(
                 child: TextField(
-                  key: const ValueKey('setting-apiKey'),
-                  controller: _text['apiKey'],
+                  key: const ValueKey('setting-liveApiKey'),
+                  controller: _apiKey,
                   obscureText: !_showApiKey,
                   enableSuggestions: false,
                   autocorrect: false,
@@ -771,18 +796,18 @@ class SettingsViewState extends State<SettingsView> {
               ),
               const SizedBox(width: 6),
               SmallButton(
-                key: const ValueKey('toggle-api-key'),
+                key: const ValueKey('toggle-live-api-key'),
                 label: _showApiKey ? 'Hide' : 'Show',
                 onPressed: () => setState(() => _showApiKey = !_showApiKey),
               ),
               if (configured && !_clearApiKey) ...[
                 const SizedBox(width: 6),
                 SmallButton(
-                  key: const ValueKey('clear-api-key'),
+                  key: const ValueKey('clear-live-api-key'),
                   label: 'Remove',
                   onPressed: () => setState(() {
+                    _setText(_apiKey, _onApiKey, '');
                     _clearApiKey = true;
-                    _text['apiKey']!.clear();
                   }),
                 ),
               ],
@@ -790,47 +815,105 @@ class SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
-      hint: 'Encrypted with OS secure storage on this device. Never written to settings.json, '
-          'logs, or shown again.',
+      hint: 'Encrypted and stored on this device. Only sent to the selected provider during a session.',
     );
   }
 
-  Widget _linkRow(String label, String text, String url, {bool monospace = false}) => Column(
+  // ------------------------------------------------------------------ Save bar
+
+  Widget _saveBar(bool dirty) {
+    var status = 'Changes are saved. Saving restarts the sidecar.';
+    if (widget.running) {
+      status = 'Wait for the active realtime session to finish before saving.';
+    } else if (_saving) {
+      status = switch (_stage) {
+        'restarting' => 'Restarting runtime…',
+        'saving' => 'Saving…',
+        _ => 'Saving changes…',
+      };
+    } else if (_stage == 'ready') {
+      status = 'Saved · runtime restarted';
+    } else if (_stage == 'error') {
+      status = 'Save failed';
+    } else if (dirty) {
+      status = 'Unsaved changes';
+    }
+    if (_stage == 'error' && (_saveMessage ?? '').isNotEmpty) status += ' · $_saveMessage';
+    final saveDisabled = _saving || widget.running || !dirty;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+      decoration: const BoxDecoration(
+        color: Color(0xD9080F1C),
+        border: Border(top: BorderSide(color: Color(0xCC223352))),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              status,
+              key: const ValueKey('settings-save-status'),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: _stage == 'error'
+                    ? const Color(0xFFFECACA)
+                    : (_stage == 'ready' ? DiveColors.green : DiveColors.muted),
+              ),
+            ),
+          ),
+          const SizedBox(width: 16),
+          SmallButton(
+            key: const ValueKey('discard-settings'),
+            label: 'Discard',
+            onPressed: !dirty || _saving ? null : _discard,
+          ),
+          const SizedBox(width: 8),
+          ConsoleButton(
+            key: const ValueKey('save-settings'),
+            label: _saving ? 'Saving…' : 'Save changes',
+            kind: ConsoleButtonKind.primary,
+            onPressed: saveDisabled ? null : () => unawaited(_save()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------- Helpers
+
+  Widget _labeled(String label, Widget control, {String? hint}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
+          ),
+          const SizedBox(height: 6),
+          control,
+          if (hint != null) ...[const SizedBox(height: 6), _Hint(hint)],
+        ],
+      );
+
+  Widget _linkButton(String text, VoidCallback? onTap, {Key? key, bool monospace = false}) => HoverBox(
+        key: key,
+        onTap: onTap,
+        builder: (hovered) => Text(
+          text,
+          style: (monospace ? mono(size: 11) : const TextStyle(fontSize: 12)).copyWith(
+            color: DiveColors.accent,
+            decoration: hovered && onTap != null ? TextDecoration.underline : TextDecoration.none,
+            decorationColor: DiveColors.accent,
+          ),
+        ),
+      );
+
+  Widget _linkRow(String label, String text, String url, {Key? key, bool monospace = false}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           MetaLabel(label),
           const SizedBox(height: 3),
-          HoverBox(
-            onTap: widget.openExternal == null ? null : () => unawaited(widget.openExternal!(url)),
-            builder: (hovered) => Text(
-              text,
-              style: (monospace ? mono(size: 11) : const TextStyle(fontSize: 12)).copyWith(
-                color: DiveColors.accent,
-                decoration: hovered ? TextDecoration.underline : TextDecoration.none,
-                decorationColor: DiveColors.accent,
-              ),
-            ),
-          ),
+          _linkButton(text, _external(url), key: key, monospace: monospace),
         ],
       );
-
-  Widget _textField(
-    String field,
-    String label, {
-    String? placeholder,
-    String? hint,
-    bool numeric = false,
-  }) {
-    final control = TextField(
-      key: ValueKey('setting-$field'),
-      controller: _text[field],
-      keyboardType: numeric ? TextInputType.number : TextInputType.text,
-      style: const TextStyle(color: DiveColors.text, fontSize: 12),
-      cursorColor: DiveColors.accent,
-      decoration: _inputDecoration(placeholder),
-    );
-    return _labeled(field, label, control, hint: hint);
-  }
 
   Widget _select(
     String field,
@@ -838,12 +921,11 @@ class SettingsViewState extends State<SettingsView> {
     List<String> options,
     Map<String, String> labels,
     ValueChanged<String> onChanged, {
-    Set<String> disabled = const {},
+    bool enabled = true,
     String? placeholder,
   }) {
     final value = '${_value(field)}';
     return _labeled(
-      field,
       label,
       DropdownButtonFormField<String>(
         key: ValueKey('setting-$field-$value'),
@@ -856,25 +938,24 @@ class SettingsViewState extends State<SettingsView> {
         dropdownColor: const Color(0xFF0F1A2E),
         style: const TextStyle(color: DiveColors.text, fontSize: 12),
         iconEnabledColor: DiveColors.muted,
+        iconDisabledColor: DiveColors.dim,
         decoration: _inputDecoration(null),
         items: [
           for (final option in options)
             DropdownMenuItem(
               value: option,
-              enabled: !disabled.contains(option),
               child: Text(
                 labels[option] ?? option,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: disabled.contains(option) ? DiveColors.dim : DiveColors.text,
-                  fontSize: 12,
-                ),
+                style: TextStyle(color: enabled ? DiveColors.text : DiveColors.dim, fontSize: 12),
               ),
             ),
         ],
-        onChanged: (selected) {
-          if (selected != null) onChanged(selected);
-        },
+        onChanged: enabled
+            ? (selected) {
+                if (selected != null) onChanged(selected);
+              }
+            : null,
       ),
     );
   }
@@ -889,44 +970,37 @@ class SettingsViewState extends State<SettingsView> {
     final checked = _value(field) == true;
     final enabled = !disabled;
     return Opacity(
-      opacity: 1,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Opacity(
-            opacity: enabled ? 1 : 0.6,
-            child: HoverBox(
-              onTap: enabled ? () => onChanged(!checked) : null,
-              builder: (_) => Row(
+      opacity: enabled ? 1 : 0.6,
+      child: HoverBox(
+        key: ValueKey('setting-$field'),
+        onTap: enabled ? () => onChanged(!checked) : null,
+        builder: (_) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: _Toggle(checked: checked),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.only(top: 1),
-                    child: _Toggle(checked: checked),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          label,
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: DiveColors.text,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        _Hint(hint),
-                      ],
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: DiveColors.text,
                     ),
                   ),
+                  const SizedBox(height: 3),
+                  _Hint(hint),
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -941,29 +1015,25 @@ class SettingsViewState extends State<SettingsView> {
         );
       });
 
-  Widget _summary(List<(String, String, bool)> items, {bool wideLast = false}) =>
-      LayoutBuilder(builder: (context, constraints) {
+  Widget _summary(List<(String, String, bool)> items) => LayoutBuilder(builder: (context, constraints) {
         final width = (constraints.maxWidth - 16) / 2;
         return Wrap(
           spacing: 16,
           runSpacing: 10,
           children: [
-            for (var i = 0; i < items.length; i++)
+            for (final item in items)
               SizedBox(
-                width: wideLast && i == items.length - 1 ? constraints.maxWidth : width,
+                width: width,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    MetaLabel(items[i].$1),
+                    MetaLabel(item.$1),
                     const SizedBox(height: 3),
                     SelectableText(
-                      items[i].$2,
-                      style: items[i].$3
+                      item.$2,
+                      style: item.$3
                           ? mono(size: 11, color: DiveColors.body)
-                          : TextStyle(
-                              fontSize: 12,
-                              color: items[i].$2 == 'available' ? DiveColors.green : DiveColors.body,
-                            ),
+                          : const TextStyle(fontSize: 12, color: DiveColors.body),
                     ),
                   ],
                 ),
@@ -1028,6 +1098,145 @@ class _Hint extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Text(text, style: const TextStyle(fontSize: 11, height: 1.45, color: DiveColors.muted));
+}
+
+/// A `.live-provider-card` radio card.
+class _ProviderCard extends StatelessWidget {
+  const _ProviderCard({
+    super.key,
+    required this.name,
+    required this.meta,
+    required this.selected,
+    this.unknown = false,
+    this.onTap,
+    this.trailing,
+  });
+
+  final String name;
+  final String meta;
+  final bool selected;
+  final bool unknown;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) => HoverBox(
+        onTap: onTap,
+        builder: (hovered) {
+          final hover = hovered && onTap != null;
+          final borderColor = selected
+              ? const Color(0xBF2DD4BF)
+              : hover
+                  ? const Color(0xFF4D6B9A)
+                  : DiveColors.inputBorder;
+          return AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: selected
+                  ? const Color(0x142DD4BF)
+                  : hover
+                      ? const Color(0xFF0E1A2E)
+                      : DiveColors.inputBg,
+              // Flutter has no dashed border; the unknown card keeps a solid one.
+              border: Border.all(color: borderColor),
+              borderRadius: BorderRadius.circular(11),
+              boxShadow: selected
+                  ? const [BoxShadow(color: Color(0x262DD4BF), spreadRadius: 1)]
+                  : null,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: DiveColors.text,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        meta,
+                        style: const TextStyle(fontSize: 10.5, height: 1.35, color: DiveColors.muted),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (trailing != null)
+                  trailing!
+                else
+                  Container(
+                    width: 16,
+                    height: 16,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: selected ? DiveColors.accentStrong : const Color(0xFF4D6B9A),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: selected
+                        ? Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: DiveColors.accentStrong,
+                            ),
+                          )
+                        : null,
+                  ),
+              ],
+            ),
+          );
+        },
+      );
+}
+
+/// The `.live-readiness` line under the credentials.
+class _Readiness extends StatelessWidget {
+  const _Readiness({super.key, required this.tone, required this.text});
+
+  /// `idle`, `warn` or `ready`.
+  final String tone;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final (border, background, color) = switch (tone) {
+      'warn' => (const Color(0x59FBBF24), const Color(0x42583D0C), const Color(0xFFFCD34D)),
+      'ready' => (const Color(0x6634D399), const Color(0x520C3B2D), const Color(0xFF6EE7B7)),
+      _ => (const Color(0x478EA2C0), const Color(0xB30F192C), DiveColors.muted),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: background,
+        border: Border.all(color: border),
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 11.5, height: 1.4, color: color)),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Toggle extends StatelessWidget {

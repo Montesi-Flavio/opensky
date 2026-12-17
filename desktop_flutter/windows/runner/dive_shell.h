@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "audio_output.h"
 #include "popup_proxy.h"
 
 // Native desktop services for the Dart side: popup windows, the tray icon,
@@ -67,6 +68,7 @@ class DiveShell {
   HANDLE popup_job_ = nullptr;
   bool close_to_tray_ = false;
   bool content_protection_ = true;
+  AudioOutput audio_;
   bool tray_added_ = false;
   // Smallest size the user can resize the main window to, in logical pixels.
   int min_width_ = 840;

@@ -1,20 +1,20 @@
 import 'dart:async';
 import 'dart:io' show File;
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../shell/native_shell.dart' show ScreenRect;
 import '../shell/popup_channel.dart';
 import '../shell/protocol.dart';
 import 'pill_app.dart' show PillButton, PillButtonKind;
 import 'popup_common.dart';
 
-// Port of desktop/src/renderer/BarApp.tsx and bar.css.
+// Port of desktop/src/renderer/BarApp.tsx and bar.css. Electron's Bar owns the
+// realtime LiveController; here the main engine does (it owns the sidecar and
+// the microphone), so the Bar sends `liveMic`/`liveText`/`liveStop`/
+// `liveInterrupt` requests and renders the `live` events it is sent.
 
 const _surface = Color(0xF50B1322);
 const _border = Color(0xFF223352);
@@ -24,25 +24,30 @@ const _accent = Color(0xFF5EEAD4);
 const _blue = Color(0xFF7DD3FC);
 const _amber = Color(0xFFFBBF24);
 const _red = Color(0xFFF87171);
-const _green = Color(0xFF34D399);
 
-String formatBarDuration(int? ms) {
-  if (ms == null || ms < 0) return '';
-  if (ms < 60000) return '${(ms / 1000).toStringAsFixed(1)}s';
-  final totalSeconds = ms ~/ 1000;
-  return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
-}
+/// The card's look (the `phase-*` classes in bar.css).
+enum BarPhase { offline, idle, listening, working, reviewing }
 
-String formatElapsed(int ms) {
-  final totalSeconds = math.max(0, ms ~/ 1000);
-  return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
-}
+const _activeLiveStates = {'connecting', 'ready', 'listening', 'speaking', 'thinking', 'acting', 'closing'};
 
-String sidecarLabel(String? message) {
-  final normalized = (message ?? '').toLowerCase();
-  if (normalized.contains('restarting')) return 'Restarting runtime…';
-  if (normalized.contains('starting')) return 'Starting runtime…';
-  return 'Runtime offline · ${(message ?? '').isEmpty ? 'sidecar unavailable' : message}';
+String liveStateLabel(String state) => switch (state) {
+      'connecting' => 'Connecting…',
+      'ready' => 'Realtime ready',
+      'thinking' => 'Thinking…',
+      'acting' => 'Using tools…',
+      'speaking' => 'Speaking…',
+      'closing' => 'Closing…',
+      _ => 'Listening…',
+    };
+
+/// An approval the realtime model is waiting for.
+class BarLiveApproval {
+  const BarLiveApproval({required this.requestId, required this.name, this.callId, this.reason});
+
+  final String requestId;
+  final String? callId;
+  final String name;
+  final String? reason;
 }
 
 class BarApp extends StatefulWidget {
@@ -62,22 +67,31 @@ class BarAppState extends State<BarApp> {
   bool _submitting = false;
   bool _confirmingApproval = false;
   String? _localError;
-  bool _micHeld = false;
-  bool _focusInputOnIdle = false;
-  bool _clickThrough = false;
-  Timer? _ticker;
-  final _stageKey = GlobalKey();
-  final _detailsKey = GlobalKey();
-  final _stopKey = GlobalKey();
+  String _liveTranscript = '';
+  String _liveReply = '';
+  String? _liveToolStatus;
+  BarLiveApproval? _liveApproval;
+  String _liveInput = '';
   final _captureKey = GlobalKey();
   StreamSubscription<Map<String, dynamic>>? _subscription;
 
   BarState? get state => _state;
+  String get liveState => _state?.liveState ?? 'idle';
+  bool get liveActive => _activeLiveStates.contains(liveState);
+  String get liveTranscript => _liveTranscript;
+  String get liveReply => _liveReply;
+  String? get liveToolStatus => _liveToolStatus;
+  BarLiveApproval? get liveApproval => _liveApproval;
+  String? get localError => _localError;
 
   BarPhase get phase {
     final state = _state;
     if (state == null || !state.sidecarAlive) return BarPhase.offline;
-    return state.phase;
+    if (_liveApproval != null) return BarPhase.reviewing;
+    if (liveActive) {
+      return liveState == 'listening' || liveState == 'ready' ? BarPhase.listening : BarPhase.working;
+    }
+    return BarPhase.idle;
   }
 
   @override
@@ -90,7 +104,6 @@ class BarAppState extends State<BarApp> {
 
   @override
   void dispose() {
-    _ticker?.cancel();
     unawaited(_subscription?.cancel());
     _input.dispose();
     _inputFocus.dispose();
@@ -104,8 +117,9 @@ class BarAppState extends State<BarApp> {
         if (raw is Map) _applyState(BarState.fromJson(raw.cast<String, dynamic>()));
       case 'focusInput':
         _focusInput();
-      case 'transcript':
-        _handleTranscript(message['text'] as String? ?? '');
+      case 'live':
+        final raw = message['event'];
+        if (raw is Map) handleLiveEvent(raw.cast<String, dynamic>());
       case 'error':
         setState(() => _localError = message['message'] as String?);
       case 'capture':
@@ -132,54 +146,74 @@ class BarAppState extends State<BarApp> {
     }
   }
 
+  /// The LiveController's onState callback in BarApp.tsx.
   void _applyState(BarState next) {
-    final previous = _state;
-    final approvalChanged = previous?.approval?.requestId != next.approval?.requestId;
+    final previous = _state?.liveState;
     setState(() {
       _state = next;
-      if (approvalChanged) {
-        _confirmingApproval = false;
-        if (next.approval != null) _localError = null;
+      if (next.liveState != previous) {
+        if (next.liveState == 'listening') _localError = null;
+        if (!_activeLiveStates.contains(next.liveState)) {
+          _liveInput = '';
+          _liveApproval = null;
+        }
       }
-      if (next.voiceState == 'listening') _localError = null;
-      if (!next.sidecarAlive) _focusInputOnIdle = false;
     });
-    final phase = this.phase;
-    if (phase == BarPhase.idle && _focusInputOnIdle) {
-      _focusInputOnIdle = false;
-      _focusInput();
-    }
-    final ticking = phase == BarPhase.working || phase == BarPhase.reviewing;
-    if (ticking && _ticker == null) {
-      _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) => setState(() {}));
-    } else if (!ticking) {
-      _ticker?.cancel();
-      _ticker = null;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncClickThrough());
   }
 
-  /// While working, only the Details and Stop controls take clicks; the rest
-  /// of the bar lets them through to the app underneath.
-  void _syncClickThrough() {
-    if (!mounted) return;
-    final working = phase == BarPhase.working;
-    if (!working) {
-      if (_clickThrough) {
-        _clickThrough = false;
-        widget.channel.send('setClickThrough', {'enabled': false});
+  /// handleLiveEvent in BarApp.tsx.
+  @visibleForTesting
+  void handleLiveEvent(Map<String, dynamic> event) {
+    String? str(String key) => event[key] is String ? event[key] as String : null;
+    final type = str('type');
+    setState(() {
+      switch (type) {
+        case 'input_transcript':
+          final text = str('text');
+          final delta = str('delta');
+          final chunk = text ?? delta ?? '';
+          if (event['final'] == true) {
+            _liveTranscript = chunk.isNotEmpty ? chunk : _liveInput;
+            _liveInput = '';
+          } else if (chunk.isNotEmpty) {
+            _liveInput = delta != null && text == null ? _liveInput + chunk : chunk;
+            _liveTranscript = _liveInput;
+          }
+        case 'output_text':
+          final delta = str('delta');
+          final text = str('text');
+          if (delta != null && delta.isNotEmpty) _liveReply += delta;
+          if (event['final'] == true && text != null && text.isNotEmpty) _liveReply = text;
+        case 'approval_request':
+          final requestId = str('requestId');
+          if (requestId == null || requestId.isEmpty) return;
+          final name = (str('name') ?? '').isNotEmpty ? str('name')! : 'action';
+          _liveApproval = BarLiveApproval(
+            requestId: requestId,
+            callId: str('callId'),
+            name: name,
+            reason: str('reason'),
+          );
+          _confirmingApproval = false;
+          _liveToolStatus = 'Approval needed · $name';
+        case 'tool_call':
+          _liveToolStatus = 'Running ${(str('name') ?? '').isNotEmpty ? str('name') : 'tool'}…';
+        case 'tool_result':
+          final callId = str('callId');
+          final current = _liveApproval;
+          if (current == null || callId == null || current.callId == callId) _liveApproval = null;
+          final name = (str('name') ?? '').isNotEmpty ? str('name')! : 'Tool';
+          _liveToolStatus = '$name ${event['ok'] == true ? 'done' : 'failed'}';
+        case 'turn_end':
+          _liveToolStatus = null;
+        case 'closed':
+          _liveApproval = null;
+          _liveToolStatus = null;
+        case 'error':
+          final message = (str('message') ?? '').isNotEmpty ? str('message') : str('error');
+          _localError = (message ?? '').isNotEmpty ? message : 'Realtime session failed';
       }
-      return;
-    }
-    final regions = <Map<String, Object>>[];
-    for (final key in [_detailsKey, _stopKey]) {
-      final box = key.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
-      final origin = box.localToGlobal(Offset.zero);
-      regions.add(ScreenRect(origin.dx, origin.dy, box.size.width, box.size.height).toMap());
-    }
-    _clickThrough = true;
-    widget.channel.send('setClickThrough', {'enabled': true, 'regions': regions});
+    });
   }
 
   void _focusInput() {
@@ -190,112 +224,71 @@ class BarAppState extends State<BarApp> {
     });
   }
 
-  Future<bool> _submitTask(String raw) async {
-    final text = raw.trim();
-    if (text.isEmpty) return false;
+  /// The local part of ensureSession: a new session starts with a clean panel.
+  bool _prepareSession() {
     final state = _state;
     if (state == null || !state.sidecarAlive) {
       setState(() => _localError = 'Runtime is offline');
       return false;
     }
-    if (phase == BarPhase.working || phase == BarPhase.reviewing) {
-      setState(() => _localError = 'A task is already running');
-      return false;
+    if (!liveActive) {
+      setState(() {
+        _localError = null;
+        _liveTranscript = '';
+        _liveReply = '';
+        _liveToolStatus = null;
+        _liveApproval = null;
+        _liveInput = '';
+      });
     }
-    if (_submitting) return false;
+    return true;
+  }
+
+  Future<void> _request(String type, [Map<String, Object?> fields = const {}]) async {
+    try {
+      await widget.channel.request(type, fields);
+    } on Object catch (err) {
+      if (mounted) setState(() => _localError = '$err');
+    }
+  }
+
+  /// The mic: interrupts a running session, otherwise starts one.
+  Future<void> _startVoice() async {
+    if (!liveActive && !_prepareSession()) return;
+    await _request('liveMic');
+  }
+
+  Future<void> _stopLive() async {
+    setState(() {
+      _localError = null;
+      _liveToolStatus = null;
+      _liveApproval = null;
+    });
+    await _request('liveStop');
+  }
+
+  Future<void> _interruptLive() => _request('liveInterrupt');
+
+  Future<void> _submit() async {
+    final text = _input.text.trim();
+    if (text.isEmpty || _submitting) return;
     setState(() {
       _submitting = true;
       _localError = null;
     });
     try {
-      await widget.channel.request('submit', {'text': text});
+      if (!_prepareSession()) return;
+      await widget.channel.request('liveText', {'text': text});
       _input.clear();
-      return true;
     } on Object catch (err) {
       if (mounted) setState(() => _localError = '$err');
-      return false;
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
 
-  void _startVoice() {
-    if (_submitting) return;
-    final state = _state;
-    if (state == null || !state.sidecarAlive) {
-      setState(() => _localError = 'Runtime is offline');
-      return;
-    }
-    if (phase == BarPhase.working || phase == BarPhase.reviewing) {
-      setState(() => _localError = 'A task is already running');
-      return;
-    }
-    if (state.voiceState != 'idle') return;
-    setState(() => _localError = null);
-    widget.channel.send('voiceStart');
-  }
-
-  void _stopVoice() => widget.channel.send('voiceStop');
-
-  void _cancelVoice() => widget.channel.send('voiceCancel');
-
-  void _handleTranscript(String raw) {
-    final text = raw.trim();
-    if (text.isEmpty) return;
-    setState(() {
-      _localError = null;
-      _input.text = text;
-    });
-    final autoSubmit = _state?.autoSubmitVoice ?? true;
-    if (!autoSubmit) {
-      _focusInputOnIdle = true;
-      widget.channel.send('focus');
-      if (phase == BarPhase.idle) {
-        _focusInputOnIdle = false;
-        _focusInput();
-      }
-      return;
-    }
-    if (phase == BarPhase.working || phase == BarPhase.reviewing) {
-      setState(() => _localError = 'A task is already running; the transcript is in the command bar.');
-      _focusInputOnIdle = true;
-      return;
-    }
-    unawaited(_submitTask(text));
-  }
-
-  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) {
-      return KeyEventResult.ignored;
-    }
-    final phase = this.phase;
-    if (phase == BarPhase.listening || phase == BarPhase.transcribing) {
-      _cancelVoice();
-      return KeyEventResult.handled;
-    }
-    if (phase == BarPhase.working || phase == BarPhase.reviewing) {
-      return KeyEventResult.ignored;
-    }
-    if (_input.text.isNotEmpty) {
-      _input.clear();
-      setState(() => _localError = null);
-      return KeyEventResult.handled;
-    }
-    widget.channel.send('hide');
-    return KeyEventResult.handled;
-  }
-
-  Future<void> _stopTask() async {
-    setState(() => _localError = null);
-    try {
-      await widget.channel.request('stop');
-    } on Object catch (err) {
-      if (mounted) setState(() => _localError = '$err');
-    }
-  }
-
   Future<void> _approve(bool allow) async {
-    final approval = _state?.approval;
+    final approval = _liveApproval;
     if (approval == null || _confirmingApproval) return;
     setState(() {
       _confirmingApproval = true;
@@ -303,14 +296,28 @@ class BarAppState extends State<BarApp> {
     });
     try {
       await widget.channel.request('confirm', {'requestId': approval.requestId, 'allow': allow});
-    } on Object catch (err) {
       if (mounted) {
         setState(() {
-          _confirmingApproval = false;
-          _localError = '$err';
+          _liveApproval = null;
+          _liveToolStatus = allow ? 'Approved ${approval.name}' : 'Denied ${approval.name}';
         });
       }
+    } on Object catch (err) {
+      if (mounted) setState(() => _localError = '$err');
+    } finally {
+      if (mounted) setState(() => _confirmingApproval = false);
     }
+  }
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (liveActive) {
+      unawaited(_stopLive());
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   void _openConsole(ConsoleSection section) =>
@@ -321,16 +328,10 @@ class BarAppState extends State<BarApp> {
     final phase = this.phase;
     final borderColor = switch (phase) {
       BarPhase.listening => const Color(0x995EEAD4),
-      BarPhase.transcribing || BarPhase.working => const Color(0x8C7DD3FC),
+      BarPhase.working => const Color(0x8C7DD3FC),
       BarPhase.reviewing => const Color(0xB3FBBF24),
-      BarPhase.error => const Color(0xA6F87171),
-      BarPhase.done => const Color(0x8C34D399),
       _ => _border,
     };
-    final composerVisible =
-        phase == BarPhase.idle || phase == BarPhase.listening || phase == BarPhase.transcribing;
-    final resultVisible =
-        phase == BarPhase.done || phase == BarPhase.stopped || phase == BarPhase.error;
 
     return NaturalHeight(
       boundaryKey: _captureKey,
@@ -340,7 +341,6 @@ class BarAppState extends State<BarApp> {
         child: DefaultTextStyle(
           style: const TextStyle(color: _text, fontFamilyFallback: popupFontFallback),
           child: Padding(
-            key: _stageKey,
             padding: const EdgeInsets.fromLTRB(10, 6, 10, 16),
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -360,12 +360,9 @@ class BarAppState extends State<BarApp> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: _gap([
-                    if (composerVisible) _composer(phase),
-                    if (composerVisible) _identity(phase),
-                    if (phase == BarPhase.working) _working(),
-                    if (phase == BarPhase.reviewing) _reviewing(),
-                    if (phase == BarPhase.offline) _offline(),
-                    if (resultVisible) _result(phase),
+                    _composer(),
+                    _identity(phase),
+                    if (liveActive) _livePanel(),
                     if (_localError != null) _error(_localError!),
                   ]),
                 ),
@@ -384,22 +381,22 @@ class BarAppState extends State<BarApp> {
         ],
       ];
 
-  Widget _composer(BarPhase phase) {
+  Widget _composer() {
     final state = _state;
+    final alive = state?.sidecarAlive ?? false;
     final hasText = _input.text.trim().isNotEmpty;
-    final placeholder = switch (phase) {
-      BarPhase.listening => 'Listening… release to finish',
-      BarPhase.transcribing => 'Transcribing…',
-      _ => 'Ask iCode Dive to do something…',
-    };
-    final shortcut = state?.shortcut;
-    final goTooltip = switch (phase) {
-      BarPhase.listening => 'Listening',
-      BarPhase.transcribing => 'Transcribing',
-      _ => hasText ? 'Run command' : (shortcut != null ? 'Hold to talk ($shortcut)' : 'Hold to talk'),
-    };
-    final goEnabled =
-        phase != BarPhase.transcribing && (state?.sidecarAlive ?? false) && !_submitting;
+    final placeholder = !alive
+        ? ((state?.sidecarMessage ?? '').isNotEmpty ? state!.sidecarMessage! : 'Starting runtime…')
+        : liveActive
+            ? 'Type to iCode Dive…'
+            : 'Ask iCode Dive — type or press the mic';
+    final goTooltip = hasText
+        ? 'Send to iCode Dive'
+        : liveActive
+            ? 'Interrupt response'
+            : 'Start realtime session';
+    final controlsEnabled = alive && !_submitting;
+    final goEnabled = controlsEnabled && !(liveState == 'connecting' && !hasText);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 40),
       child: Row(
@@ -424,14 +421,13 @@ class BarAppState extends State<BarApp> {
           const SizedBox(width: 8),
           Expanded(
             child: TextField(
+              key: const ValueKey('bar-input'),
               controller: _input,
               focusNode: _inputFocus,
               autofocus: true,
-              enabled: phase == BarPhase.idle && (state?.sidecarAlive ?? false),
+              enabled: controlsEnabled,
               onChanged: (_) => setState(() => _localError = null),
-              onSubmitted: (value) {
-                if (value.trim().isNotEmpty && !_submitting) unawaited(_submitTask(value));
-              },
+              onSubmitted: (_) => unawaited(_submit()),
               cursorColor: _accent,
               style: const TextStyle(color: _text, fontSize: 14, height: 1.4),
               decoration: InputDecoration(
@@ -447,51 +443,31 @@ class BarAppState extends State<BarApp> {
           BarIconButton(
             tooltip: 'History',
             icon: Icons.history_rounded,
-            onPressed: phase == BarPhase.idle ? () => _openConsole(ConsoleSection.history) : null,
+            onPressed: controlsEnabled ? () => _openConsole(ConsoleSection.history) : null,
           ),
           const SizedBox(width: 8),
           BarIconButton(
             tooltip: 'Settings',
             icon: Icons.tune_rounded,
-            onPressed: phase == BarPhase.idle ? () => _openConsole(ConsoleSection.settings) : null,
+            onPressed: controlsEnabled ? () => _openConsole(ConsoleSection.settings) : null,
           ),
           const SizedBox(width: 8),
           Tooltip(
             message: goTooltip,
-            child: Listener(
-              onPointerDown: (event) {
-                if (event.buttons != kPrimaryMouseButton ||
-                    phase != BarPhase.idle ||
-                    hasText ||
-                    _submitting ||
-                    !goEnabled) {
-                  return;
-                }
-                _micHeld = true;
-                _startVoice();
-              },
-              onPointerUp: (_) {
-                if (!_micHeld) return;
-                _micHeld = false;
-                _stopVoice();
-              },
-              onPointerCancel: (_) {
-                if (!_micHeld) return;
-                _micHeld = false;
-                _cancelVoice();
-              },
-              child: GestureDetector(
-                onTap: goEnabled && phase == BarPhase.idle && hasText
-                    ? () => unawaited(_submitTask(_input.text))
-                    : null,
-                child: _GoButton(phase: phase, hasText: hasText, enabled: goEnabled),
+            child: GestureDetector(
+              key: const ValueKey('bar-go'),
+              onTap: !goEnabled
+                  ? null
+                  : hasText
+                      ? () => unawaited(_submit())
+                      : () => unawaited(_startVoice()),
+              child: _GoButton(
+                listening: liveState == 'listening',
+                hasText: hasText,
+                enabled: goEnabled,
               ),
             ),
           ),
-          if (phase == BarPhase.listening || phase == BarPhase.transcribing) ...[
-            const SizedBox(width: 8),
-            BarStopButton(tooltip: 'Cancel voice', onPressed: _cancelVoice),
-          ],
         ],
       ),
     );
@@ -500,12 +476,7 @@ class BarAppState extends State<BarApp> {
   Widget _identity(BarPhase phase) {
     final state = _state;
     final bits = [state?.model, state?.policy].whereType<String>().where((v) => v.isNotEmpty);
-    final identity = bits.isEmpty ? 'Runtime' : bits.join(' · ');
-    final right = switch (phase) {
-      BarPhase.listening => 'Listening…',
-      BarPhase.transcribing => 'Transcribing…',
-      _ => state?.shortcut != null ? 'Hold ${state!.shortcut}' : 'Push to talk',
-    };
+    final identity = bits.isEmpty ? 'Realtime harness' : bits.join(' · ');
     return Padding(
       padding: const EdgeInsets.fromLTRB(38, 0, 2, 0),
       child: DefaultTextStyle.merge(
@@ -516,87 +487,119 @@ class BarAppState extends State<BarApp> {
             const SizedBox(width: 6),
             Expanded(child: Text(identity, maxLines: 1, overflow: TextOverflow.ellipsis)),
             const SizedBox(width: 12),
-            Text(right),
+            Text(liveActive ? liveStateLabel(liveState) : 'Realtime'),
           ],
         ),
       ),
     );
   }
 
-  Widget _working() {
-    final state = _state;
-    final step = state?.currentStep;
-    final startedAt = state?.startedAt;
-    final elapsed =
-        startedAt == null ? 0 : math.max(0, DateTime.now().millisecondsSinceEpoch - startedAt);
-    return _statusRow([
-      const BarDot(phase: BarPhase.working),
-      const SizedBox(width: 9),
-      Expanded(
-        child: Text(
-          step != null && step.isNotEmpty ? 'Working · $step' : 'Working…',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 13),
-        ),
-      ),
-      const SizedBox(width: 9),
-      Text(formatElapsed(elapsed), style: _monoMuted),
-      const SizedBox(width: 9),
-      BarLink(key: _detailsKey, label: 'Details', onPressed: () => _openConsole(ConsoleSection.task)),
-      const SizedBox(width: 9),
-      BarStopButton(key: _stopKey, tooltip: 'Stop task', label: 'Stop', onPressed: _stopTask),
-    ]);
-  }
-
-  Widget _reviewing() {
-    final state = _state;
-    final approval = state?.approval;
-    final action = (approval?.action ?? '').isNotEmpty
-        ? approval!.action
-        : ((state?.approvalName ?? '').isNotEmpty ? state!.approvalName! : 'this action');
-    final reason = (approval?.reason ?? '').isNotEmpty
-        ? approval!.reason!
-        : 'Confirm this side-effect action before it runs.';
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
+  Widget _livePanel() {
+    final approval = _liveApproval;
+    final dotPhase =
+        liveState == 'listening' || liveState == 'ready' ? BarPhase.listening : BarPhase.working;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 2, 2, 4),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
+        children: _gap([
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 40),
+            child: Row(
+              children: [
+                BarDot(phase: dotPhase),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    liveStateLabel(liveState),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 9),
+                BarLink(
+                  key: const ValueKey('bar-interrupt'),
+                  label: 'Interrupt',
+                  onPressed: (_state?.sidecarAlive ?? false) ? () => unawaited(_interruptLive()) : null,
+                ),
+                const SizedBox(width: 9),
+                BarStopButton(
+                  key: const ValueKey('bar-stop'),
+                  tooltip: 'Stop session',
+                  label: 'Stop',
+                  onPressed: () => unawaited(_stopLive()),
+                ),
+              ],
+            ),
+          ),
+          if (_liveTranscript.isNotEmpty) _liveLine('You', _liveTranscript),
+          if (_liveReply.isNotEmpty) _liveLine('Dive', _liveReply),
+          if (_liveToolStatus != null) _liveLine('Tool', _liveToolStatus!),
+          if (approval != null) _approval(approval),
+        ]),
+      ),
+    );
+  }
+
+  static Widget _liveLine(String role, String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 2, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Text(
+                role.toUpperCase(),
+                style: const TextStyle(fontSize: 10, letterSpacing: 0.4, color: _muted),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(child: Text(text, style: const TextStyle(fontSize: 12, height: 1.35))),
+          ],
+        ),
+      );
+
+  Widget _approval(BarLiveApproval approval) {
+    final reason = approval.reason ?? '';
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _gap([
           Row(
             children: [
               const BarDot(phase: BarPhase.reviewing),
               const SizedBox(width: 9),
               Expanded(
                 child: Text(
-                  'Review required · $action',
+                  'Approve action · ${approval.name}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),
-              const SizedBox(width: 9),
-              BarLink(label: 'Details', onPressed: () => _openConsole(ConsoleSection.task)),
             ],
           ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.only(left: 16),
-            child: Text(reason, style: const TextStyle(fontSize: 11.5, height: 1.4, color: _muted)),
-          ),
-          const SizedBox(height: 8),
+          if (reason.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: Text(reason, style: const TextStyle(fontSize: 11.5, height: 1.4, color: _muted)),
+            ),
           Padding(
             padding: const EdgeInsets.only(left: 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 PillButton(
+                  key: const ValueKey('bar-deny'),
                   label: 'Deny',
                   kind: PillButtonKind.deny,
                   onPressed: _confirmingApproval ? null : () => _approve(false),
                 ),
                 const SizedBox(width: 8),
                 PillButton(
+                  key: const ValueKey('bar-allow'),
                   label: _confirmingApproval ? 'Confirming…' : 'Allow',
                   kind: PillButtonKind.allow,
                   onPressed: _confirmingApproval ? null : () => _approve(true),
@@ -604,68 +607,9 @@ class BarAppState extends State<BarApp> {
               ],
             ),
           ),
-        ],
+        ]),
       ),
     );
-  }
-
-  Widget _offline() => _statusRow([
-        const BarDot(phase: BarPhase.offline),
-        const SizedBox(width: 9),
-        Expanded(
-          child: Text(
-            sidecarLabel(_state?.sidecarMessage),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 13),
-          ),
-        ),
-        const SizedBox(width: 9),
-        BarIconButton(
-          tooltip: 'Settings',
-          icon: Icons.tune_rounded,
-          onPressed: () => _openConsole(ConsoleSection.settings),
-        ),
-      ]);
-
-  Widget _result(BarPhase phase) {
-    final state = _state;
-    final label = switch (phase) {
-      BarPhase.done => 'Done',
-      BarPhase.stopped => 'Stopped',
-      _ => 'Error',
-    };
-    final duration = formatBarDuration(state?.result?.durationMs);
-    final message = state?.result?.message;
-    return _statusRow([
-      BarDot(phase: phase),
-      const SizedBox(width: 9),
-      Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-      if (duration.isNotEmpty) ...[const SizedBox(width: 9), Text(duration, style: _monoMuted)],
-      if (phase == BarPhase.error && (message ?? '').isNotEmpty) ...[
-        const SizedBox(width: 9),
-        Expanded(
-          child: Tooltip(
-            message: message,
-            child: Text(
-              message!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12, color: Color(0xFFFECACA)),
-            ),
-          ),
-        ),
-      ] else
-        const Spacer(),
-      const SizedBox(width: 9),
-      BarLink(label: 'View details', onPressed: () => _openConsole(ConsoleSection.task)),
-      const SizedBox(width: 9),
-      BarIconButton(
-        tooltip: 'Dismiss',
-        text: '×',
-        onPressed: () => widget.channel.send('dismissResult'),
-      ),
-    ]);
   }
 
   Widget _error(String message) => Container(
@@ -681,19 +625,6 @@ class BarAppState extends State<BarApp> {
           style: const TextStyle(fontSize: 11.5, height: 1.4, color: Color(0xFFFECACA)),
         ),
       );
-
-  static Widget _statusRow(List<Widget> children) => ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 40),
-        child: Row(children: children),
-      );
-
-  static const _monoMuted = TextStyle(
-    fontFamily: 'Consolas',
-    fontSize: 11,
-    height: 1,
-    color: _muted,
-    fontFeatures: [FontFeature.tabularFigures()],
-  );
 }
 
 class BarDot extends StatelessWidget {
@@ -705,16 +636,15 @@ class BarDot extends StatelessWidget {
   Widget build(BuildContext context) {
     final color = switch (phase) {
       BarPhase.listening => _accent,
-      BarPhase.transcribing || BarPhase.working => _blue,
-      BarPhase.reviewing || BarPhase.stopped => _amber,
-      BarPhase.done => _green,
-      BarPhase.error || BarPhase.offline => _red,
+      BarPhase.working => _blue,
+      BarPhase.reviewing => _amber,
+      BarPhase.offline => _red,
       BarPhase.idle => _muted,
     };
     return PulsingDot(
       color: color,
-      pulse: phase == BarPhase.listening || phase == BarPhase.transcribing,
-      period: Duration(milliseconds: phase == BarPhase.transcribing ? 1100 : 1000),
+      pulse: phase == BarPhase.listening || phase == BarPhase.working,
+      period: Duration(milliseconds: phase == BarPhase.working ? 1100 : 1000),
       glow: phase == BarPhase.listening ? const Color(0xD95EEAD4) : null,
     );
   }
@@ -788,21 +718,24 @@ class BarLink extends StatelessWidget {
   const BarLink({super.key, required this.label, required this.onPressed});
 
   final String label;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
 
   @override
   Widget build(BuildContext context) {
     return _Hoverable(
       onPressed: onPressed,
-      builder: (hovered, _) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-        decoration: BoxDecoration(
-          color: hovered ? const Color(0x1A7DD3FC) : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: const TextStyle(color: _blue, fontSize: 11, fontWeight: FontWeight.w600, height: 1),
+      builder: (hovered, enabled) => Opacity(
+        opacity: enabled ? 1 : 0.45,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+          decoration: BoxDecoration(
+            color: hovered && enabled ? const Color(0x1A7DD3FC) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(color: _blue, fontSize: 11, fontWeight: FontWeight.w600, height: 1),
+          ),
         ),
       ),
     );
@@ -852,9 +785,9 @@ class BarStopButton extends StatelessWidget {
 }
 
 class _GoButton extends StatefulWidget {
-  const _GoButton({required this.phase, required this.hasText, required this.enabled});
+  const _GoButton({required this.listening, required this.hasText, required this.enabled});
 
-  final BarPhase phase;
+  final bool listening;
   final bool hasText;
   final bool enabled;
 
@@ -875,31 +808,14 @@ class _GoButtonState extends State<_GoButton> with SingleTickerProviderStateMixi
 
   @override
   Widget build(BuildContext context) {
-    final listening = widget.phase == BarPhase.listening;
-    final Widget content;
-    if (listening) {
-      content = AnimatedBuilder(animation: _anim, builder: (context, _) => _wave(_anim.value));
-    } else if (widget.phase == BarPhase.transcribing) {
-      content = RotationTransition(
-        turns: _anim,
-        child: const SizedBox(
-          width: 16,
-          height: 16,
-          child: CircularProgressIndicator(
-            value: 0.25,
-            strokeWidth: 2,
+    final listening = widget.listening && !widget.hasText;
+    final Widget content = listening
+        ? AnimatedBuilder(animation: _anim, builder: (context, _) => _wave(_anim.value))
+        : Icon(
+            widget.hasText ? Icons.arrow_upward_rounded : Icons.mic_none_rounded,
+            size: 18,
             color: Colors.white,
-            backgroundColor: Color(0x59FFFFFF),
-          ),
-        ),
-      );
-    } else {
-      content = Icon(
-        widget.hasText ? Icons.arrow_upward_rounded : Icons.mic_none_rounded,
-        size: 18,
-        color: Colors.white,
-      );
-    }
+          );
     return MouseRegion(
       cursor: widget.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
       onEnter: (_) => setState(() => _hovered = true),

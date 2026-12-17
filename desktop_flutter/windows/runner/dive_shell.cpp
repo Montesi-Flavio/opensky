@@ -427,6 +427,17 @@ void DiveShell::HandleCall(
       return;
     }
     result->Success(EncodableValue(std::move(*out)));
+  } else if (method == "audio.play") {
+    const EncodableValue* raw = Find(args, "data");
+    const auto* bytes = raw ? std::get_if<std::vector<uint8_t>>(raw) : nullptr;
+    if (!bytes) {
+      result->Error("invalid_args", "data must be bytes");
+      return;
+    }
+    result->Success(EncodableValue(audio_.Play(*bytes, GetInt(args, "sampleRate", 24000))));
+  } else if (method == "audio.stop") {
+    audio_.Stop();
+    result->Success(EncodableValue(true));
   } else if (method == "shell.openUrl") {
     // The Dart side only passes https URLs on its allowlist.
     const std::wstring url = Widen(GetString(args, "url"));

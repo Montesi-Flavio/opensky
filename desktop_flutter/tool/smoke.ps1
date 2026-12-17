@@ -4,13 +4,11 @@
 
 .DESCRIPTION
   Starts icode_dive_desktop.exe with ICODE_DIVE_SMOKE=1 and a throwaway profile
-  (--user-data-dir). The app checks that the sidecar answers, that the Dive Bar
-  exists and renders, and that whisper.cpp is bundled; it saves a PNG of the
-  Dive Bar and exits with 0 (ICODE_DIVE_SMOKE_OK) or 1 (ICODE_DIVE_SMOKE_FAILED).
+  (--user-data-dir). The app checks that the sidecar answers and that the Dive
+  Bar exists and renders; it saves a PNG of the Dive Bar and exits with 0
+  (ICODE_DIVE_SMOKE_OK) or 1 (ICODE_DIVE_SMOKE_FAILED).
 
   Build first:  flutter build windows --release
-  Bundle whisper with:  node sidecar/scripts/fetch-whisper.mjs --platform win32-x64 --model base
-  (before the build), or point ICODE_DIVE_WHISPER_BIN/_MODEL at an install.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tool/smoke.ps1
@@ -41,14 +39,13 @@ New-Item -ItemType Directory -Force $outDir | Out-Null
 Remove-Item -Recurse -Force $profileDir -ErrorAction SilentlyContinue
 Remove-Item -Force $screenshot, $stdoutLog, $stderrLog -ErrorAction SilentlyContinue
 
-# Same switches as the Electron smoke run. Model settings come from the fresh
-# profile (mock provider, review policy).
+# Same switches as the Electron smoke run. The fresh profile has no realtime
+# provider, so no network or API key is needed.
 $smokeEnv = @{
   ICODE_DIVE_SMOKE            = '1'
   ICODE_DIVE_SMOKE_SCREENSHOT = $screenshot
   ICODE_DIVE_BRIDGE           = 'mock'
-  ICODE_DIVE_PTT              = 'off'
-  ICODE_DIVE_STT_PROVIDER     = 'mock'
+  ICODE_DIVE_POLICY           = 'review'
 }
 $saved = @{}
 foreach ($name in $smokeEnv.Keys) {

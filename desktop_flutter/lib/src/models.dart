@@ -3,6 +3,8 @@
 // Mirrors desktop/src/shared/rpc.ts. Event objects keep the raw map so that
 // unknown event types and fields still reach the timeline unchanged.
 
+import 'dart:convert';
+
 enum SidecarState {
   idle,
   planning,
@@ -13,21 +15,6 @@ enum SidecarState {
   error;
 
   static SidecarState? parse(Object? value) {
-    for (final state in values) {
-      if (state.name == value) {
-        return state;
-      }
-    }
-    return null;
-  }
-}
-
-enum VoiceState {
-  idle,
-  listening,
-  processing;
-
-  static VoiceState? parse(Object? value) {
     for (final state in values) {
       if (state.name == value) {
         return state;
@@ -105,62 +92,17 @@ class RunEvent {
 }
 
 class ConfigView {
-  const ConfigView({
-    required this.version,
-    required this.mode,
-    required this.model,
-    this.baseUrl,
-    this.bridge,
-    this.policy,
-    this.sttProvider,
-    this.sttModel,
-    this.sttBaseUrl,
-  });
+  const ConfigView({required this.version, this.bridge, this.policy});
 
   factory ConfigView.fromJson(Map<String, dynamic> json) => ConfigView(
         version: _string(json, 'version') ?? '',
-        mode: _string(json, 'mode') ?? '',
-        model: _string(json, 'model') ?? '',
-        baseUrl: _string(json, 'baseUrl'),
         bridge: _string(json, 'bridge'),
         policy: _string(json, 'policy'),
-        sttProvider: _string(json, 'sttProvider'),
-        sttModel: _string(json, 'sttModel'),
-        sttBaseUrl: _string(json, 'sttBaseUrl'),
       );
 
   final String version;
-  final String mode;
-  final String model;
-  final String? baseUrl;
   final String? bridge;
   final String? policy;
-  final String? sttProvider;
-  final String? sttModel;
-  final String? sttBaseUrl;
-}
-
-class VoiceEvent {
-  const VoiceEvent(this.data);
-
-  final Map<String, dynamic> data;
-
-  String get type => _string(data, 'type') ?? '';
-  String? get sessionId => _string(data, 'sessionId');
-  VoiceState? get state => VoiceState.parse(data['state']);
-  String? get text => _string(data, 'text');
-  bool get isFinal => data['final'] == true;
-  String? get code => _string(data, 'code');
-  String? get message => _string(data, 'message');
-}
-
-class PttEvent {
-  const PttEvent(this.data);
-
-  final Map<String, dynamic> data;
-
-  /// `pressed`, `released` or `stop`.
-  String get action => _string(data, 'action') ?? '';
 }
 
 /// `window.active` result. The rect is in physical screen pixels.
@@ -213,137 +155,6 @@ class SidecarStatus {
   final String? message;
 }
 
-class PreviewStartResult {
-  const PreviewStartResult({required this.previewId, required this.accepted});
-
-  factory PreviewStartResult.fromJson(Map<String, dynamic> json) => PreviewStartResult(
-        previewId: _string(json, 'previewId') ?? '',
-        accepted: json['accepted'] == true,
-      );
-
-  final String previewId;
-  final bool accepted;
-}
-
-/// A `preview.event` notification: one event of a dry-run preview.
-class PreviewEvent {
-  const PreviewEvent({required this.previewId, required this.event});
-
-  factory PreviewEvent.fromJson(Map<String, dynamic> json) {
-    final event = json['event'];
-    return PreviewEvent(
-      previewId: _string(json, 'previewId') ?? '',
-      event: RunEvent(event is Map ? asJsonMap(event) : const {}),
-    );
-  }
-
-  final String previewId;
-  final RunEvent event;
-}
-
-/// A `preview.end` notification.
-class PreviewEnd {
-  const PreviewEnd({
-    required this.previewId,
-    this.dryRun = true,
-    this.plannedCount = 0,
-    this.summary,
-    this.error,
-    this.finishReason,
-    this.cancelled = false,
-  });
-
-  factory PreviewEnd.fromJson(Map<String, dynamic> json) => PreviewEnd(
-        previewId: _string(json, 'previewId') ?? '',
-        dryRun: json['dryRun'] != false,
-        plannedCount: _int(json, 'plannedCount') ?? 0,
-        summary: _string(json, 'summary'),
-        error: _string(json, 'error'),
-        finishReason: _string(json, 'finishReason'),
-        cancelled: json['cancelled'] == true,
-      );
-
-  final String previewId;
-  final bool dryRun;
-  final int plannedCount;
-  final String? summary;
-  final String? error;
-  final String? finishReason;
-  final bool cancelled;
-}
-
-class SubmitResult {
-  const SubmitResult({required this.taskId, required this.accepted});
-
-  factory SubmitResult.fromJson(Map<String, dynamic> json) => SubmitResult(
-        taskId: _string(json, 'taskId') ?? '',
-        accepted: json['accepted'] == true,
-      );
-
-  final String taskId;
-  final bool accepted;
-}
-
-class VoiceStartResult {
-  const VoiceStartResult({required this.sessionId, required this.state});
-
-  factory VoiceStartResult.fromJson(Map<String, dynamic> json) => VoiceStartResult(
-        sessionId: _string(json, 'sessionId') ?? '',
-        state: VoiceState.parse(json['state']) ?? VoiceState.listening,
-      );
-
-  final String sessionId;
-  final VoiceState state;
-}
-
-class ModelCheckResult {
-  const ModelCheckResult({
-    required this.ok,
-    required this.provider,
-    required this.model,
-    required this.available,
-    required this.latencyMs,
-    this.baseUrl,
-    this.vision,
-    this.detail,
-  });
-
-  factory ModelCheckResult.fromJson(Map<String, dynamic> json) => ModelCheckResult(
-        ok: json['ok'] == true,
-        provider: _string(json, 'provider') ?? '',
-        model: _string(json, 'model') ?? '',
-        available: json['available'] == true,
-        latencyMs: _int(json, 'latencyMs') ?? 0,
-        baseUrl: _string(json, 'baseUrl'),
-        vision: json['vision'] is bool ? json['vision'] as bool : null,
-        detail: _string(json, 'detail'),
-      );
-
-  final bool ok;
-  final String provider;
-  final String model;
-  final bool available;
-  final int latencyMs;
-  final String? baseUrl;
-  final bool? vision;
-  final String? detail;
-
-  bool get healthy => ok && available;
-
-  /// Same wording as the Electron shell.
-  String get label {
-    if (!ok) {
-      return detail != null && detail!.isNotEmpty ? 'check failed · $detail' : 'check failed';
-    }
-    final visionLabel = switch (vision) {
-      true => 'vision',
-      false => 'no vision',
-      null => 'vision unknown',
-    };
-    return '${available ? 'available' : 'unavailable'} · $visionLabel · ${latencyMs}ms';
-  }
-}
-
 class RunMeta {
   const RunMeta(this.data);
 
@@ -388,4 +199,247 @@ class RunDetail {
 
   final RunMeta meta;
   final List<RunEvent> events;
+}
+
+// ---------------------------------------------------------------------------
+// Realtime (live) sessions: the only model path since upstream v0.3.0.
+
+enum LiveState {
+  connecting,
+  ready,
+  listening,
+  speaking,
+  thinking,
+  acting,
+  idle,
+  closing,
+  closed;
+
+  static LiveState? parse(Object? value) {
+    for (final state in values) {
+      if (state.name == value) {
+        return state;
+      }
+    }
+    return null;
+  }
+
+  /// A session is open (or being opened or closed).
+  bool get isActive => this != idle && this != closed;
+}
+
+class LiveCapabilities {
+  const LiveCapabilities(this.data);
+
+  final Map<String, dynamic> data;
+
+  bool get audioOut => data['audioOut'] == true;
+
+  /// `frames`, `image_items` or `none`.
+  String? get videoMode => _string(data, 'videoMode');
+  bool get toolCalling => data['toolCalling'] == true;
+  int? get maxFps => _int(data, 'maxFps');
+}
+
+class LiveModelInfo {
+  const LiveModelInfo({required this.id, this.label, this.isDefault = false});
+
+  factory LiveModelInfo.fromJson(Map<String, dynamic> json) => LiveModelInfo(
+        id: _string(json, 'id') ?? '',
+        label: _string(json, 'label'),
+        isDefault: json['default'] == true,
+      );
+
+  final String id;
+  final String? label;
+  final bool isDefault;
+}
+
+class LiveProviderInfo {
+  const LiveProviderInfo({
+    required this.id,
+    required this.name,
+    this.region,
+    this.models = const [],
+    this.capabilities = const LiveCapabilities({}),
+    this.docsUrl,
+    this.consoleUrl,
+    this.experimental = false,
+  });
+
+  factory LiveProviderInfo.fromJson(Map<String, dynamic> json) {
+    final models = json['models'];
+    return LiveProviderInfo(
+      id: _string(json, 'id') ?? '',
+      name: _string(json, 'name') ?? _string(json, 'id') ?? '',
+      region: _string(json, 'region'),
+      models: [
+        if (models is List)
+          for (final model in models)
+            if (model is Map) LiveModelInfo.fromJson(asJsonMap(model)),
+      ],
+      capabilities: LiveCapabilities(asJsonMap(json['capabilities'])),
+      docsUrl: _string(json, 'docsUrl'),
+      consoleUrl: _string(json, 'consoleUrl'),
+      experimental: json['experimental'] == true,
+    );
+  }
+
+  final String id;
+  final String name;
+  final String? region;
+  final List<LiveModelInfo> models;
+  final LiveCapabilities capabilities;
+  final String? docsUrl;
+  final String? consoleUrl;
+  final bool experimental;
+
+  /// The model marked default, else the first one, else ''.
+  String get defaultModel {
+    for (final model in models) {
+      if (model.isDefault) return model.id;
+    }
+    return models.isEmpty ? '' : models.first.id;
+  }
+}
+
+class LiveVideoConfig {
+  const LiveVideoConfig({this.enabled, this.fps, this.maxWidth, this.quality});
+
+  final bool? enabled;
+  final int? fps;
+  final int? maxWidth;
+  final int? quality;
+
+  Map<String, Object> toJson() => {
+        'enabled': ?enabled,
+        'fps': ?fps,
+        'maxWidth': ?maxWidth,
+        'quality': ?quality,
+      };
+}
+
+class LiveStartParams {
+  const LiveStartParams({
+    required this.provider,
+    this.model,
+    this.region,
+    this.workspaceId,
+    this.instructions,
+    this.vadMode,
+    this.outputAudio = false,
+    this.video,
+  });
+
+  final String provider;
+  final String? model;
+  final String? region;
+  final String? workspaceId;
+  final String? instructions;
+
+  /// `manual` for typed sessions that share the screen.
+  final String? vadMode;
+  final bool outputAudio;
+  final LiveVideoConfig? video;
+
+  /// Like the Electron LIVE_START handler: strings trimmed, empty values left out.
+  Map<String, Object> toJson() {
+    String? trimmed(String? value) {
+      final text = value?.trim() ?? '';
+      return text.isEmpty ? null : text;
+    }
+
+    return {
+      'provider': provider.trim(),
+      'model': ?trimmed(model),
+      'region': ?trimmed(region),
+      'workspaceId': ?trimmed(workspaceId),
+      'instructions': ?instructions,
+      'vadMode': ?vadMode,
+      'outputAudio': outputAudio,
+      'video': ?video?.toJson(),
+    };
+  }
+}
+
+class LiveStartResult {
+  const LiveStartResult({
+    required this.sessionId,
+    required this.provider,
+    required this.state,
+    this.model,
+    this.capabilities = const LiveCapabilities({}),
+  });
+
+  factory LiveStartResult.fromJson(Map<String, dynamic> json) => LiveStartResult(
+        sessionId: _string(json, 'sessionId') ?? '',
+        provider: _string(json, 'provider') ?? '',
+        model: _string(json, 'model'),
+        state: LiveState.parse(json['state']) ?? LiveState.ready,
+        capabilities: LiveCapabilities(asJsonMap(json['capabilities'])),
+      );
+
+  final String sessionId;
+  final String provider;
+  final String? model;
+  final LiveState state;
+  final LiveCapabilities capabilities;
+}
+
+/// A `live.event` notification. Keeps the raw map like [RunEvent].
+class LiveEvent {
+  const LiveEvent(this.data);
+
+  final Map<String, dynamic> data;
+
+  String get type => _string(data, 'type') ?? '';
+  String? get sessionId => _string(data, 'sessionId');
+  String? get timestamp => _string(data, 'timestamp');
+  LiveState? get state => LiveState.parse(data['state']);
+  String? get itemId => _string(data, 'itemId');
+  String? get role => _string(data, 'role');
+  String? get text => _string(data, 'text');
+  String? get delta => _string(data, 'delta');
+  bool get isFinal => data['final'] == true;
+  String? get callId => _string(data, 'callId');
+  String? get name => _string(data, 'name');
+  Object? get arguments => data['arguments'];
+  bool get ok => data['ok'] == true;
+  String? get output => _string(data, 'output');
+  String? get error => _string(data, 'error');
+
+  /// Base64 PCM16 of an `output_audio` event.
+  String? get pcm => _string(data, 'pcm');
+  int? get sampleRate => _int(data, 'sampleRate');
+  String? get code => _string(data, 'code');
+  String? get message => _string(data, 'message');
+  bool get retryable => data['retryable'] == true;
+  String? get reason => _string(data, 'reason');
+  String? get requestId => _string(data, 'requestId');
+  Object? get input => data['input'];
+
+  /// The tool input: `input`, else `arguments`, decoded when it is JSON text.
+  Map<String, dynamic>? get toolInput {
+    final candidate = input ?? arguments;
+    if (candidate is Map) return asJsonMap(candidate);
+    if (candidate is String) {
+      try {
+        final parsed = jsonDecode(candidate);
+        return parsed is Map ? asJsonMap(parsed) : null;
+      } on FormatException {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// The message an `error` event carries.
+  String get errorText {
+    final text = (message ?? '').isNotEmpty ? message! : (error ?? '');
+    return text;
+  }
+
+  /// The event without its audio payload, for the Dive Bar and logs.
+  Map<String, dynamic> get withoutAudio =>
+      data.containsKey('pcm') ? (Map.of(data)..remove('pcm')) : data;
 }

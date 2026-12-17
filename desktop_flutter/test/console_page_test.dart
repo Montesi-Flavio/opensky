@@ -21,10 +21,44 @@ class _NoopKeepAwake extends KeepAwake {
   void set(bool active) {}
 }
 
+const _providers = [
+  LiveProviderInfo(
+    id: 'mock',
+    name: 'Mock Live',
+    models: [LiveModelInfo(id: 'mock-live', isDefault: true)],
+    capabilities: LiveCapabilities({'audioOut': true, 'videoMode': 'none'}),
+  ),
+  LiveProviderInfo(
+    id: 'gemini',
+    name: 'Gemini Live',
+    models: [LiveModelInfo(id: 'gemini-live-2.5-flash', isDefault: true)],
+    capabilities: LiveCapabilities({'audioOut': true, 'videoMode': 'frames'}),
+    consoleUrl: 'https://aistudio.google.com/apikey',
+  ),
+];
+
+/// An AppController whose runtime is "online" without spawning a sidecar.
+class _OnlineApp extends AppController {
+  _OnlineApp()
+      : super(
+          sidecarFactory: (args, _) => SidecarClient(binaryPath: 'missing', args: args),
+          dataDir: 'C:/dive-data',
+          environment: const {},
+          keepAwake: _NoopKeepAwake(),
+        ) {
+    sidecarAlive = true;
+  }
+
+  @override
+  Future<List<LiveProviderInfo>> listLiveProviders() async => _providers;
+
+  @override
+  Future<List<RunMeta>> listRuns({int limit = 100}) async => const [];
+}
+
 void main() {
   late AppController controller;
   late StreamController<ConsoleCommand> commands;
-  late List<(String, bool)> confirmed;
   late List<AppSettings> saved;
   late List<SecretUpdate?> secrets;
 
@@ -36,7 +70,6 @@ void main() {
       keepAwake: _NoopKeepAwake(),
     );
     commands = StreamController<ConsoleCommand>.broadcast(sync: true);
-    confirmed = [];
     saved = [];
     secrets = [];
   });
@@ -53,7 +86,6 @@ void main() {
         body: ConsolePage(
           app: controller,
           commands: commands.stream,
-          confirm: (id, allow) async => confirmed.add((id, allow)),
           saveSettings: (next, secret, onProgress) async {
             saved.add(next);
             secrets.add(secret);
@@ -69,58 +101,21 @@ void main() {
   testWidgets('shows the empty Console before the sidecar connects', (tester) async {
     await pumpConsole(tester);
 
-    expect(find.text('No task selected'), findsOneWidget);
+    expect(find.text('No sessions yet'), findsOneWidget);
     expect(find.text('Runtime offline'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
-    // Without a sidecar the run list cannot load.
+    // Without a sidecar the session list cannot load.
     expect(find.text('Retry'), findsOneWidget);
   });
 
-  testWidgets('a task started from the Dive Bar opens live, with plan and approvals', (tester) async {
+  testWidgets('an online runtime with no saved sessions shows the realtime hint', (tester) async {
+    controller = _OnlineApp();
     await pumpConsole(tester);
-    controller
-      ..activeTaskId = 't1'
-      ..taskPrompt = 'Open Notepad';
-    commands.add(const ConsoleTaskStarted('t1', 'Open Notepad'));
     await tester.pump();
 
-    controller
-      ..handleEvent(const RunEvent({'type': 'state', 'state': 'executing', 'taskId': 't1'}))
-      ..handleEvent(const RunEvent({
-        'type': 'plan_updated',
-        'taskId': 't1',
-        'items': ['Open Notepad', 'Type hello'],
-      }))
-      ..handleEvent(const RunEvent({
-        'type': 'approval_request',
-        'taskId': 't1',
-        'requestId': 'r1',
-        'name': 'click',
-        'reason': 'side effect',
-        'input': {'x': 10, 'y': 20},
-      }));
-    await tester.pump();
-
-    // Offline, the sidebar shows the run-list error instead of the Current group.
-    expect(find.text('Retry'), findsOneWidget);
-    expect(find.text('EXECUTING'), findsOneWidget);
-    expect(find.text('Type hello'), findsOneWidget);
-    expect(find.text('REVIEW REQUIRED'), findsOneWidget);
-    expect(find.text('Click'), findsWidgets);
-
-    await tester.tap(find.text('Allow'));
-    await tester.pump();
-    expect(confirmed, [('r1', true)]);
-
-    controller
-      ..handleEvent(const RunEvent({'type': 'approval_resolved', 'taskId': 't1', 'requestId': 'r1', 'allowed': true}))
-      ..handleEvent(const RunEvent({'type': 'run_end', 'taskId': 't1', 'finishReason': 'done'}));
-    await tester.pump();
-
-    expect(find.text('REVIEW REQUIRED'), findsNothing);
-    expect(find.text('DONE'), findsOneWidget);
-    expect(controller.isRunning, isFalse);
-    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Runtime online'), findsOneWidget);
+    expect(find.text('No saved sessions yet. Start one from the Dive Bar.'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
   });
 
   testWidgets('settings tracks unsaved groups and saves through the shell', (tester) async {
@@ -128,7 +123,7 @@ void main() {
     commands.add(const ConsoleNavigate(ConsoleSection.settings));
     await tester.pump();
 
-    expect(find.text('← Back to tasks'), findsOneWidget);
+    expect(find.text('← Back to sessions'), findsOneWidget);
     expect(find.text('Changes are saved. Saving restarts the sidecar.'), findsOneWidget);
 
     await tester.tap(find.text('Privacy & Logs'));
@@ -149,30 +144,38 @@ void main() {
     // Esc leaves Settings.
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
-    expect(find.text('← Back to tasks'), findsNothing);
+    expect(find.text('← Back to sessions'), findsNothing);
   });
 
-  testWidgets('the API key is entered, never shown back, and saved as a secret update', (tester) async {
+  testWidgets('the live API key is entered, never shown back, and saved as a secret update', (tester) async {
+    controller = _OnlineApp();
     await pumpConsole(tester);
     commands.add(const ConsoleNavigate(ConsoleSection.settings));
     await tester.pump();
-    await tester.tap(find.text('Model & Protocol'));
     await tester.pump();
 
-    expect(find.text('Not configured'), findsOneWidget);
-    expect(find.text('Anthropic version'), findsNothing, reason: 'only for anthropic-compatible');
-    expect(find.text('Select protocol'), findsOneWidget, reason: 'mock is not offered');
+    expect(find.byKey(const ValueKey('setting-liveProvider-mock')), findsOneWidget);
+    expect(find.byKey(const ValueKey('setting-liveApiKey')), findsNothing, reason: 'no provider yet');
+    await tester.tap(find.byKey(const ValueKey('setting-liveProvider-gemini')));
+    await tester.pump();
+    expect(find.text('Not configured yet'), findsOneWidget);
+    expect(find.text('Paste your API key below to continue.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('setting-liveWorkspaceId')), findsNothing,
+        reason: 'only Qwen needs a workspace');
 
-    await tester.enterText(find.byKey(const ValueKey('setting-apiKey')), '  sk-test  ');
+    await tester.enterText(find.byKey(const ValueKey('setting-liveApiKey')), '  sk-test  ');
     await tester.pump();
     await tester.pump();
     expect(find.text('Unsaved changes'), findsOneWidget);
-    final field = tester.widget<TextField>(find.byKey(const ValueKey('setting-apiKey')));
+    final field = tester.widget<TextField>(find.byKey(const ValueKey('setting-liveApiKey')));
     expect(field.obscureText, isTrue);
 
+    await tester.ensureVisible(find.text('Save changes'));
     await tester.tap(find.text('Save changes'));
     await tester.pump();
-    expect(secrets.single?.apiKey, 'sk-test');
+    expect(saved.single.liveProvider, 'gemini');
+    expect(saved.single.liveModel, 'gemini-live-2.5-flash');
+    expect(secrets.single?.liveApiKey, 'sk-test');
     expect(secrets.single?.clear, isFalse);
     expect(find.text('sk-test'), findsNothing, reason: 'the field is cleared after saving');
   });
@@ -246,14 +249,6 @@ void main() {
     expect(describePlannedTool('click', const {'x': 10, 'y': 20}), startsWith('Would click'));
   });
 
-  testWidgets('keeps only the latest 200 timeline entries', (tester) async {
-    for (var i = 0; i < 250; i++) {
-      controller.handleEvent(RunEvent({'type': 'guard', 'reason': 'r$i'}));
-    }
-    expect(controller.timeline, hasLength(AppController.maxTimelineEntries));
-    expect(controller.timeline.first.event.reason, 'r50');
-  });
-
   test('previewFrameForStep falls back to the closest earlier frame', () {
     final progress = buildRunProgress(const [
       RunEventRecord(RunEvent({'type': 'tool_call', 'toolCallId': 'c1', 'name': 'observe'})),
@@ -292,19 +287,5 @@ void main() {
     expect(describeApprovalAction('click', const {'count': 2}), 'Double-click');
     expect(describeApprovalAction('type', const {'text': 'hello'}), 'Type "hello"');
     expect(describeApprovalAction('observe', null), 'Look at the screen');
-  });
-
-  test('bar state survives a JSON round trip', () {
-    const state = BarState(
-      phase: BarPhase.reviewing,
-      sidecarAlive: true,
-      sidecarMessage: 'ready',
-      voiceState: 'idle',
-      approval: BarApproval(requestId: 'r1', name: 'click', action: 'Click', reason: 'side effect'),
-    );
-    final copy = BarState.fromJson(state.toJson());
-    expect(copy.phase, BarPhase.reviewing);
-    expect(copy.approval?.requestId, 'r1');
-    expect(copy.approval?.action, 'Click');
   });
 }

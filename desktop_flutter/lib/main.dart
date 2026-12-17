@@ -20,8 +20,8 @@ import 'src/shell/shell_controller.dart';
 import 'src/sidecar_client.dart';
 import 'src/theme.dart';
 
-/// The Console engine. It owns the sidecar, the voice pipeline and every
-/// popup window, like Electron's main process. Quitting goes through the tray
+/// The Console engine. It owns the sidecar, the realtime session (microphone
+/// and spoken replies) and every popup window, like Electron's main process. Quitting goes through the tray
 /// menu (ShellController.shutdownAndQuit); closing the Console hides it.
 Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -36,10 +36,6 @@ Future<void> main(List<String> args) async {
     dataDir: paths.dataDir,
     settingsPath: paths.settingsPath,
     secrets: SecretStore(paths.secretsPath, const MethodChannelCipher()),
-    whisperResolver: () => resolveWhisperPaths(
-      baseDir: paths.whisperDir,
-      env: Platform.environment,
-    ),
   );
   final shell = ShellController(app: controller, shell: MethodChannelShell());
   runApp(DiveConsoleApp(controller: controller, shell: shell));
@@ -90,7 +86,19 @@ class DiveConsoleApp extends StatelessWidget {
     await shell.shell.openUrl(target.toString());
   }
 
-  static const _externalHosts = {'icodehq.vercel.app', 'github.com'};
+  static String get _platform => switch (Platform.operatingSystem) {
+        'windows' => 'win32',
+        'macos' => 'darwin',
+        final other => other,
+      };
+
+  static const _externalHosts = {
+    'icodehq.vercel.app',
+    'github.com',
+    'bailian.console.aliyun.com',
+    'help.aliyun.com',
+    'aistudio.google.com',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -118,11 +126,10 @@ class DiveConsoleApp extends StatelessWidget {
                         child: ConsolePage(
                           app: controller,
                           commands: shell.consoleCommands,
-                          confirm: shell.confirm,
                           saveSettings: _save,
                           openOnboarding: () => unawaited(shell.openOnboarding()),
                           openExternal: _openExternal,
-                          pttSupported: Platform.isWindows,
+                          platform: _platform,
                         ),
                       ),
                     ],
@@ -134,11 +141,8 @@ class DiveConsoleApp extends StatelessWidget {
                   key: ValueKey('onboarding-${session.id}'),
                   host: shell,
                   windowControls: shell,
-                  platform: switch (Platform.operatingSystem) {
-                    'windows' => 'win32',
-                    'macos' => 'darwin',
-                    final other => other,
-                  },
+                  openExternal: _openExternal,
+                  platform: _platform,
                 ),
             ],
           ),

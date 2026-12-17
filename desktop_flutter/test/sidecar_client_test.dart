@@ -16,33 +16,30 @@ void main() {
 
     setUp(() => client = SidecarClient(binaryPath: 'missing', args: const []));
 
-    test('routes notifications to their streams', () async {
-      final event = client.events.first;
-      final voice = client.voiceEvents.first;
-      final ptt = client.pttEvents.first;
-
-      client
-        ..handleLine('{"jsonrpc":"2.0","method":"event","params":{"type":"state","state":"planning"}}')
-        ..handleLine('{"jsonrpc":"2.0","method":"voice.event","params":{"type":"voice_state","state":"listening","sessionId":"v1"}}')
-        ..handleLine('{"jsonrpc":"2.0","method":"ptt.event","params":{"action":"pressed"}}');
-
-      final run = await event;
-      expect(run.type, 'state');
-      expect(run.state, SidecarState.planning);
-      expect((await voice).state, VoiceState.listening);
-      expect((await ptt).action, 'pressed');
+    test('routes live.event notifications', () async {
+      final live = client.liveEvents.first;
+      client.handleLine(
+        '{"jsonrpc":"2.0","method":"live.event","params":{"type":"state","sessionId":"s1","state":"listening"}}',
+      );
+      final event = await live;
+      expect(event.type, 'state');
+      expect(event.sessionId, 's1');
+      expect(event.state, LiveState.listening);
     });
 
-    test('ignores blank, invalid and unmatched lines', () {
+    test('ignores blank, invalid, unknown and unmatched lines', () {
       expect(() => client.handleLine(''), returnsNormally);
       expect(() => client.handleLine('not json'), returnsNormally);
       expect(() => client.handleLine('[1,2]'), returnsNormally);
+      expect(() => client.handleLine('{"jsonrpc":"2.0","method":"event","params":{"type":"x"}}'), returnsNormally);
       expect(() => client.handleLine('{"jsonrpc":"2.0","id":99,"result":{}}'), returnsNormally);
     });
 
     test('request fails when the sidecar is not running', () {
       expect(client.request('ping'), throwsA(isA<SidecarException>()));
-      expect(() => client.voicePcm('s', 0, 'AAAA'), throwsA(isA<SidecarException>()));
+      expect(() => client.liveAudio('s', 0, 'AAAA'), throwsA(isA<SidecarException>()));
+      expect(() => client.liveAudio('', 0, 'AAAA'), throwsA(isA<SidecarException>()));
+      expect(client.liveText('s', '  '), throwsA(isA<SidecarException>()));
     });
 
     test('start reports a missing binary as not alive', () async {
@@ -55,6 +52,29 @@ void main() {
       final reported = await status;
       expect(reported.alive, isFalse);
       expect(reported.message, startsWith('failed to start sidecar'));
+    });
+  });
+
+  test('LiveEvent decodes tool input given as JSON text', () {
+    const event = LiveEvent({'type': 'tool_call', 'name': 'click', 'arguments': '{"x":10,"y":20}'});
+    expect(event.toolInput, {'x': 10, 'y': 20});
+    const audio = LiveEvent({'type': 'output_audio', 'pcm': 'AAAA', 'sampleRate': 24000});
+    expect(audio.withoutAudio.containsKey('pcm'), isFalse);
+  });
+
+  test('LiveStartParams trims and drops empty values', () {
+    const params = LiveStartParams(
+      provider: ' qwen ',
+      model: '',
+      workspaceId: ' ws-1 ',
+      outputAudio: true,
+      video: LiveVideoConfig(enabled: true, fps: 1),
+    );
+    expect(params.toJson(), {
+      'provider': 'qwen',
+      'workspaceId': 'ws-1',
+      'outputAudio': true,
+      'video': {'enabled': true, 'fps': 1},
     });
   });
 
@@ -72,7 +92,7 @@ void main() {
   group('real sidecar', () {
     final binary = resolveSidecarBinary(const {});
 
-    test('ping, config and unicode task text round-trip', () async {
+    test('ping, config, providers and a typed mock live session', () async {
       final dataDir = await Directory.systemTemp.createTemp('dive-test-');
       final client = SidecarClient(
         binaryPath: binary,
@@ -90,67 +110,40 @@ void main() {
       expect(config.version, isNotEmpty);
       expect(config.bridge, 'mock');
 
-      final events = <RunEvent>[];
-      final ended = Completer<void>();
-      client.events.listen((event) {
-        events.add(event);
-        if (event.type == 'run_end' && !ended.isCompleted) {
-          ended.complete();
-        }
-      });
-      final result = await client.submitTask('apri il menù e scrivi “città”');
-      expect(result.accepted, isTrue);
-      await client.stopTask();
-      await ended.future.timeout(const Duration(seconds: 15));
-      expect(events.map((e) => e.type), contains('run_end'));
+      final providers = await client.listLiveProviders();
+      final mock = providers.firstWhere((provider) => provider.id == 'mock');
+      expect(mock.defaultModel, isNotEmpty);
 
-      // History and model check.
-      final check = await client.checkModel();
-      expect(check.provider, isNotEmpty);
+      final events = <LiveEvent>[];
+      final turnEnd = Completer<void>();
+      client.liveEvents.listen((event) {
+        events.add(event);
+        if (event.type == 'turn_end' && !turnEnd.isCompleted) turnEnd.complete();
+      });
+      final started = await client.liveStart(const LiveStartParams(
+        provider: 'mock',
+        video: LiveVideoConfig(enabled: false),
+      ));
+      expect(started.sessionId, isNotEmpty);
+      await client.liveText(started.sessionId, 'apri il menù e scrivi “città”');
+      await turnEnd.future.timeout(const Duration(seconds: 15));
+      final reply = events
+          .where((e) => e.type == 'output_text')
+          .map((e) => e.delta ?? e.text ?? '')
+          .join();
+      expect(reply, contains('città'));
+      await client.liveStop(started.sessionId);
+
       final runs = await client.listRuns(limit: 10);
-      expect(runs.map((r) => r.taskId), contains(result.taskId));
-      final run = runs.firstWhere((r) => r.taskId == result.taskId);
-      expect(run.text, 'apri il menù e scrivi “città”');
-      final detail = await client.getRun(run.runId);
-      expect(detail.meta.runId, run.runId);
-      expect(detail.events.map((e) => e.type), contains('run_end'));
+      if (runs.isNotEmpty) {
+        final detail = await client.getRun(runs.first.runId);
+        expect(detail.meta.runId, runs.first.runId);
+      }
       await client.clearRuns();
       expect(await client.listRuns(), isEmpty);
 
       await client.shutdown();
       expect(client.isRunning, isFalse);
-    }, timeout: const Timeout(Duration(seconds: 30)));
-
-    test('a dry-run preview plans without executing or saving a run', () async {
-      final dataDir = await Directory.systemTemp.createTemp('dive-preview-');
-      final client = SidecarClient(
-        binaryPath: binary,
-        args: ['--policy', 'review', '--data-dir', dataDir.path, '--bridge', 'mock'],
-      );
-      addTearDown(() async {
-        await client.dispose();
-        await dataDir.delete(recursive: true);
-      });
-      await client.start();
-
-      final events = <PreviewEvent>[];
-      client.previewEvents.listen(events.add);
-      final ended = client.previewEnds.first;
-      final started = await client.startPreview('Look at the current window and show what you would do next.');
-      expect(started.accepted, isTrue);
-      expect(started.previewId, isNotEmpty);
-
-      final end = await ended.timeout(const Duration(seconds: 20));
-      expect(end.previewId, started.previewId);
-      expect(end.dryRun, isTrue);
-      expect(end.error ?? '', isEmpty);
-      expect(events, isNotEmpty);
-      expect(events.every((e) => e.previewId == started.previewId), isTrue);
-      final planned = events.where((e) => e.event.type == 'tool_call' && e.event.planned).toList();
-      expect(end.plannedCount, planned.length);
-      expect(end.summary, contains('Nothing was clicked or typed'));
-      // A preview never becomes a run in history.
-      expect(await client.listRuns(), isEmpty);
     }, timeout: const Timeout(Duration(seconds: 30)));
 
     test('saving settings restarts the sidecar with them', () async {
@@ -161,7 +154,6 @@ void main() {
         dataDir: p.join(dir.path, 'data'),
         settingsPath: settingsPath,
         environment: const {'ICODE_DIVE_BRIDGE': 'mock'},
-        isWindows: false,
         keepAwake: _NoopKeepAwake(),
       );
       addTearDown(() async {
@@ -173,17 +165,27 @@ void main() {
       final firstPid = controller.requireClient().lastStatus.pid;
       expect(controller.sidecarAlive, isTrue, reason: controller.sidecarMessage);
 
-      await controller.saveSettings(controller.settings.copyWith(policy: 'auto', model: 'm1'));
+      await controller.saveSettings(controller.settings.copyWith(policy: 'auto', liveProvider: 'mock'));
       expect(controller.sidecarAlive, isTrue);
       expect(controller.requireClient().lastStatus.pid, isNot(firstPid));
       expect(controller.config?.policy, 'auto');
       expect(loadSettingsFile(settingsPath).policy, 'auto');
 
       await expectLater(
-        controller.saveSettings(controller.settings.copyWith(provider: 'openai-compatible', baseUrl: '')),
+        controller.saveSettings(controller.settings.copyWith(liveProvider: 'qwen', liveWorkspaceId: '')),
         throwsA(isA<SettingsException>()),
       );
-      expect(loadSettingsFile(settingsPath).provider, 'mock');
+      expect(loadSettingsFile(settingsPath).liveProvider, 'mock');
+
+      // A typed turn opens a session with the saved provider.
+      await controller.sendLiveText('hello');
+      expect(controller.liveActive, isTrue);
+      await expectLater(
+        controller.saveSettings(controller.settings.copyWith(policy: 'review')),
+        throwsA(isA<SettingsException>()),
+      );
+      await controller.stopLive();
+      expect(controller.liveActive, isFalse);
     }, timeout: const Timeout(Duration(seconds: 30)));
   }, skip: File(resolveSidecarBinary(const {})).existsSync() ? false : 'sidecar binary not built');
 }

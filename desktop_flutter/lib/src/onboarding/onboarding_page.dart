@@ -6,17 +6,15 @@ import 'package:record/record.dart';
 import '../console/console_widgets.dart';
 import '../console/title_bar.dart';
 import '../models.dart';
-import '../run_model.dart';
 import '../settings.dart';
 import '../theme.dart';
 import 'onboarding_host.dart';
 
-// Port of desktop/src/renderer/OnboardingApp.tsx (UI-4.1): the first-run setup
-// guide. Model → Environment → Voice → Safety → Done.
+// Port of desktop/src/renderer/OnboardingApp.tsx: the first-run setup guide.
+// Model → Environment → Safety → Done. One realtime model drives everything,
+// so the guide connects it, checks the desktop and picks the approval policy.
 
-const onboardingSteps = ['Model', 'Environment', 'Voice', 'Safety', 'Done'];
-
-const dryRunPrompt = 'Look at the current window and show what you would do next. Do not change anything.';
+const onboardingSteps = ['Model', 'Environment', 'Safety', 'Done'];
 
 const _policies = [
   (
@@ -35,6 +33,11 @@ const _policies = [
     description: 'Observe and plan without clicking or typing. Useful for safe inspection.',
   ),
 ];
+
+const _regions = {
+  'cn-beijing': 'Beijing (cn-beijing)',
+  'cn-singapore': 'Singapore (cn-singapore)',
+};
 
 enum CheckState { checking, ok, warn, fail }
 
@@ -60,36 +63,22 @@ Future<String?> defaultMicrophoneCheck() async {
   }
 }
 
-String _lowerFirst(String value) => value.isEmpty ? value : '${value[0].toLowerCase()}${value.substring(1)}';
-
-String _formatCheck(ModelCheckResult result) {
-  if (!result.ok) {
-    final detail = result.detail ?? '';
-    return detail.isNotEmpty ? 'check failed · $detail' : 'check failed';
-  }
-  return [
-    result.available ? 'available' : 'unavailable',
-    switch (result.vision) {
-      true => 'vision',
-      false => 'no vision',
-      null => 'vision unknown',
-    },
-    '${result.latencyMs}ms',
-  ].join(' · ');
-}
-
 class OnboardingPage extends StatefulWidget {
   const OnboardingPage({
     super.key,
     required this.host,
     this.windowControls,
     this.microphoneCheck = defaultMicrophoneCheck,
+    this.openExternal,
     this.platform = 'win32',
   });
 
   final OnboardingHost host;
   final WindowControls? windowControls;
   final MicrophoneCheck microphoneCheck;
+
+  /// Opens the provider's console and setup docs in the browser.
+  final Future<void> Function(String url)? openExternal;
   final String platform;
 
   @override
@@ -100,20 +89,18 @@ class OnboardingPage extends StatefulWidget {
 class OnboardingPageState extends State<OnboardingPage> {
   late SettingsSnapshot _snapshot;
   late AppSettings _form;
-  final _baseUrl = TextEditingController();
-  final _model = TextEditingController();
   final _apiKey = TextEditingController();
-  final _anthropicVersion = TextEditingController();
+  final _workspaceId = TextEditingController();
   final _scroll = ScrollController();
-  final _dryRunKey = GlobalKey();
+
+  List<LiveProviderInfo> _providers = const [];
+  String? _providersError;
+  bool _lastAlive = false;
 
   int _step = 0;
   String? _error;
   bool _saving = false;
   String _saveStage = 'idle';
-  bool _checking = false;
-  ModelCheckResult? _checkResult;
-  String? _checkError;
   bool _finishing = false;
   bool _showApiKey = false;
 
@@ -124,22 +111,6 @@ class OnboardingPageState extends State<OnboardingPage> {
     'microphone': EnvCheck(CheckState.checking, 'Not checked yet'),
   };
 
-  String? _voiceError;
-  String _transcript = '';
-  int? _voiceLatencyMs;
-  int? _voiceDurationMs;
-  int? _voiceReleaseAt;
-  String _voiceMode = 'none';
-
-  String _previewState = 'idle';
-  PreviewEnd? _previewResult;
-  final List<RunEvent> _previewActions = [];
-  String? _previewId;
-  bool _previewRunning = false;
-  bool _previewFinished = false;
-
-  StreamSubscription<OnboardingSignal>? _signals;
-
   int get step => _step;
 
   @override
@@ -147,119 +118,104 @@ class OnboardingPageState extends State<OnboardingPage> {
     super.initState();
     final app = widget.host.app;
     _snapshot = app.settingsSnapshot;
-    var initial = _snapshot.settings;
-    if (initial.provider == 'mock') initial = initial.copyWith(provider: 'openai-compatible');
-    _setForm(initial);
-    for (final controller in [_baseUrl, _model, _anthropicVersion]) {
-      controller.addListener(_onText);
-    }
-    _apiKey.addListener(() => setState(() {}));
+    _setForm(_snapshot.settings);
+    _workspaceId.addListener(_onWorkspaceText);
+    _apiKey.addListener(_onApiKeyText);
+    _lastAlive = app.sidecarAlive;
     app.addListener(_onApp);
-    _signals = widget.host.onboardingSignals.listen(_onSignal);
+    if (app.config == null) unawaited(app.refreshConfig());
+    unawaited(_loadProviders());
   }
 
   @override
   void dispose() {
     widget.host.app.removeListener(_onApp);
-    unawaited(_signals?.cancel());
-    for (final controller in [_baseUrl, _model, _apiKey, _anthropicVersion]) {
-      controller.dispose();
-    }
+    _apiKey.dispose();
+    _workspaceId.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
   void _onApp() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    final alive = widget.host.app.sidecarAlive;
+    // Like the onStatus handler: a runtime that comes (back) up lists the
+    // providers again.
+    if (alive && !_lastAlive) unawaited(_loadProviders());
+    _lastAlive = alive;
+    setState(() {});
+  }
+
+  Future<void> _loadProviders() async {
+    try {
+      final providers = await widget.host.app.listLiveProviders();
+      if (!mounted) return;
+      setState(() {
+        _providers = providers;
+        _providersError = null;
+        _autoSelectProvider();
+      });
+    } on Object catch (err) {
+      if (mounted) setState(() => _providersError = '$err');
+    }
+  }
+
+  /// With no saved provider, picks the first real one (mock is for tests).
+  void _autoSelectProvider() {
+    if (_providers.isEmpty || _form.liveProvider.isNotEmpty) return;
+    final first = _providers.firstWhere((provider) => provider.id != 'mock', orElse: () => _providers.first);
+    _form = _form.copyWith(liveProvider: first.id, liveModel: first.defaultModel);
   }
 
   void _setForm(AppSettings settings) {
     _form = settings;
-    void set(TextEditingController controller, String text) {
-      controller.removeListener(_onText);
-      controller.text = text;
-      controller.addListener(_onText);
-    }
-
-    set(_baseUrl, settings.baseUrl);
-    set(_model, settings.model);
-    set(_anthropicVersion, settings.anthropicVersion);
+    _workspaceId.removeListener(_onWorkspaceText);
+    _workspaceId.text = settings.liveWorkspaceId;
+    _workspaceId.addListener(_onWorkspaceText);
   }
 
-  void _onText() => _update(
-    _form.copyWith(
-      baseUrl: _baseUrl.text.trim(),
-      model: _model.text.trim(),
-      anthropicVersion: _anthropicVersion.text.trim(),
-    ),
-  );
+  void _onWorkspaceText() {
+    final normalized = normalizeWorkspaceIdInput(_workspaceId.text);
+    if (normalized != _workspaceId.text) {
+      // A pasted workspace URL keeps only its ws-… id.
+      _workspaceId.value = TextEditingValue(
+        text: normalized,
+        selection: TextSelection.collapsed(offset: normalized.length),
+      );
+      return;
+    }
+    if (normalized != _form.liveWorkspaceId) _update(_form.copyWith(liveWorkspaceId: normalized));
+  }
+
+  void _onApiKeyText() => setState(() {});
 
   void _update(AppSettings next) => setState(() {
-    _form = next;
-    _error = null;
-    _checkError = null;
-    _checkResult = null;
-    _saveStage = 'idle';
-  });
+        _form = next;
+        _error = null;
+        _saveStage = 'idle';
+      });
 
-  bool get _dirty => _form != _snapshot.settings || _apiKey.text.trim().isNotEmpty;
-
-  VoiceState get _voiceState => widget.host.app.voiceState;
-
-  void _onSignal(OnboardingSignal signal) {
-    if (!mounted) return;
-    switch (signal) {
-      case OnboardingTranscript(:final text, :final durationMs, :final processingMs):
-        final release = _voiceReleaseAt;
-        setState(() {
-          _voiceMode = 'voice';
-          _transcript = text;
-          _voiceError = null;
-          _voiceLatencyMs =
-              processingMs ?? (release != null ? DateTime.now().millisecondsSinceEpoch - release : null);
-          _voiceDurationMs = durationMs;
-        });
-      case OnboardingVoiceError(:final message):
-        setState(() => _voiceError = message);
-      case OnboardingPtt(:final action):
-        if (_step != 2) return;
-        switch (action) {
-          case 'pressed':
-            unawaited(_startVoiceTest());
-          case 'released':
-            _stopVoiceTest();
-          case 'stop':
-            unawaited(widget.host.app.cancelVoice());
-        }
-      case OnboardingPreviewEvent(:final event):
-        final id = _previewId;
-        if (id != null && event.previewId != id) return;
-        if (event.event.type == 'tool_call' && event.event.planned) {
-          setState(() => _previewActions.add(event.event));
-        }
-      case OnboardingPreviewEnd(:final end):
-        final id = _previewId;
-        if (id != null && end.previewId != id) return;
-        _previewFinished = true;
-        _previewRunning = false;
-        _previewId = null;
-        setState(() {
-          _previewResult = end;
-          _previewState = (end.error ?? '').isNotEmpty && !end.cancelled ? 'error' : 'done';
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final context = _dryRunKey.currentContext;
-          if (context != null && context.mounted) {
-            unawaited(Scrollable.ensureVisible(context, duration: const Duration(milliseconds: 200)));
-          }
-        });
-    }
+  void _selectProvider(String providerId) {
+    final provider = _providerById(providerId);
+    setState(() {
+      _form = _form.copyWith(liveProvider: providerId, liveModel: provider?.defaultModel ?? '');
+      _error = null;
+    });
   }
 
-  void _goTo(int next) {
-    if (_step == 2 && next != 2 && _voiceState != VoiceState.idle) {
-      unawaited(widget.host.app.cancelVoice());
+  LiveProviderInfo? _providerById(String id) {
+    for (final provider in _providers) {
+      if (provider.id == id) return provider;
     }
+    return null;
+  }
+
+  LiveProviderInfo? get _selectedProvider => _providerById(_form.liveProvider);
+
+  bool get _isQwen => _form.liveProvider == 'qwen';
+  bool get _isMock => _form.liveProvider == 'mock';
+
+  void _goTo(int next) {
     setState(() {
       _error = null;
       _step = next;
@@ -272,12 +228,13 @@ class OnboardingPageState extends State<OnboardingPage> {
   // Model step
 
   String _saveStageLabel() => switch (_saveStage) {
-    'restarting' => 'Restarting runtime…',
-    'saving' => 'Saving…',
-    _ => 'Applying settings…',
-  };
+        'restarting' => 'Restarting runtime…',
+        'saving' => 'Saving…',
+        _ => 'Applying settings…',
+      };
 
   Future<void> _applySettings(AppSettings next, {String? apiKey}) async {
+    final hasKey = apiKey != null && apiKey.isNotEmpty;
     setState(() {
       _saving = true;
       _saveStage = 'saving';
@@ -286,9 +243,9 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       await widget.host.saveSettings(
         next,
-        secret: apiKey != null && apiKey.isNotEmpty ? SecretUpdate.replace(apiKey) : null,
+        secret: hasKey ? SecretUpdate.replace(apiKey) : null,
         onProgress: (stage, [message]) {
-          if (!mounted) return;
+          if (!mounted || !_saving) return;
           setState(() {
             _saveStage = stage;
             if (stage == 'error') _error = message ?? 'Failed to save settings';
@@ -299,7 +256,7 @@ class OnboardingPageState extends State<OnboardingPage> {
       setState(() {
         _snapshot = widget.host.app.settingsSnapshot;
         _setForm(_snapshot.settings);
-        if (apiKey != null && apiKey.isNotEmpty) {
+        if (hasKey) {
           _apiKey.clear();
           _showApiKey = false;
         }
@@ -318,59 +275,43 @@ class OnboardingPageState extends State<OnboardingPage> {
     }
   }
 
-  String? _modelFormError(AppSettings form, String key) {
-    if (form.model.trim().isEmpty) return 'Model is required.';
-    return modelConnectionError(
-      form.provider,
-      form.baseUrl,
-      hasApiKey: _snapshot.apiKeyConfigured || key.trim().isNotEmpty,
-    );
-  }
-
-  Future<void> _checkConnection() async {
-    if (_checking || _saving) return;
-    final key = _apiKey.text.trim();
-    final invalid = _modelFormError(_form, key);
-    if (invalid != null) {
-      setState(() {
-        _checkResult = null;
-        _checkError = invalid;
-      });
-      return;
+  String? _modelFormError() {
+    if (_form.liveProvider.isEmpty) return 'Choose a provider to continue.';
+    if (!_isMock && !_snapshot.liveApiKeyConfigured && _apiKey.text.trim().isEmpty) {
+      return 'Paste your API key to continue.';
     }
-    setState(() {
-      _checking = true;
-      _checkResult = null;
-      _checkError = null;
-      _error = null;
-    });
-    try {
-      if (_dirty || key.isNotEmpty) await _applySettings(_form, apiKey: key);
-      await widget.host.app.waitForRuntime();
-      final result = await widget.host.app.checkModel();
-      if (mounted) setState(() => _checkResult = result);
-    } on Object catch (err) {
-      if (mounted) setState(() => _checkError = '$err');
-    } finally {
-      if (mounted) setState(() => _checking = false);
+    if (_isQwen && _form.liveWorkspaceId.trim().isEmpty) {
+      return 'Add your Workspace ID from Bailian (starts with ws-).';
     }
+    return null;
   }
 
   Future<void> _modelContinue() async {
     if (_saving) return;
-    setState(() => _error = null);
-    final key = _apiKey.text.trim();
-    final invalid = _modelFormError(_form, key);
+    final invalid = _modelFormError();
     if (invalid != null) {
-      setState(() => _checkError = invalid);
+      _showError(invalid);
       return;
     }
     try {
-      if (_dirty || key.isNotEmpty) await _applySettings(_form, apiKey: key);
-      if (mounted) _goTo(1);
+      await _applySettings(_form, apiKey: _apiKey.text.trim());
     } on Object {
-      // The error banner is set by _applySettings.
+      if (mounted) _showError(_error ?? 'Failed to save settings');
+      return;
     }
+    try {
+      await widget.host.app.waitForRuntime();
+    } on Object catch (err) {
+      if (mounted) _showError('$err');
+      return;
+    }
+    if (mounted) _goTo(1);
+  }
+
+  /// Shows [message] in the banner at the top of the page and scrolls to it.
+  void _showError(String message) {
+    setState(() => _error = message);
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   // ---------------------------------------------------------------------------
@@ -401,24 +342,11 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       final config = await app.requireClient().getConfig();
       app.config = config;
-      final platform = widget.platform;
-      final native = switch (platform) {
-        'win32' => (label: 'Windows', bridge: 'windows'),
-        'linux' => (label: 'Linux', bridge: 'linux'),
-        'darwin' => (label: 'macOS', bridge: 'macos'),
-        _ => null,
-      };
-      if (native == null) {
-        screen = EnvCheck(CheckState.warn, 'No native desktop bridge for $platform');
-      } else {
-        final bridge = config.bridge ?? native.bridge;
-        screen = EnvCheck(
-          CheckState.ok,
-          bridge == 'mock'
-              ? '${native.label} bridge ready (mock test bridge)'
-              : 'Active-window capture via $bridge bridge',
-        );
-      }
+      final bridge = config.bridge ?? 'auto';
+      screen = EnvCheck(
+        CheckState.ok,
+        bridge == 'mock' ? 'Desktop bridge ready (mock)' : 'Active-window capture via $bridge bridge',
+      );
     } on Object catch (err) {
       screen = EnvCheck(CheckState.warn, '$err');
     }
@@ -447,71 +375,6 @@ class OnboardingPageState extends State<OnboardingPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // Voice step
-
-  Future<void> _startVoiceTest() async {
-    final app = widget.host.app;
-    if (!app.sidecarAlive) {
-      setState(() => _voiceError = 'Runtime is offline');
-      return;
-    }
-    if (_voiceState != VoiceState.idle) return;
-    setState(() {
-      _voiceError = null;
-      _transcript = '';
-      _voiceLatencyMs = null;
-      _voiceDurationMs = null;
-    });
-    _voiceReleaseAt = null;
-    try {
-      await app.startVoice();
-    } on Object catch (err) {
-      if (mounted) setState(() => _voiceError = '$err');
-    }
-  }
-
-  void _stopVoiceTest() {
-    if (_voiceState == VoiceState.listening) {
-      _voiceReleaseAt = DateTime.now().millisecondsSinceEpoch;
-      unawaited(widget.host.app.stopVoice());
-    }
-  }
-
-  void _useTextOnly() {
-    unawaited(widget.host.app.cancelVoice());
-    setState(() => _voiceMode = 'text');
-    _goTo(3);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Safety step
-
-  Future<void> _runDryRun() async {
-    if (_previewRunning) return;
-    _previewRunning = true;
-    _previewFinished = false;
-    _previewId = null;
-    setState(() {
-      _previewState = 'running';
-      _previewResult = null;
-      _previewActions.clear();
-      _error = null;
-    });
-    try {
-      final result = await widget.host.startDryRunPreview(dryRunPrompt);
-      if (!_previewFinished) _previewId = result.previewId;
-    } on Object catch (err) {
-      if (!_previewFinished && mounted) {
-        _previewRunning = false;
-        setState(() {
-          _previewState = 'error';
-          _previewResult = PreviewEnd(previewId: '', error: '$err', finishReason: 'error');
-        });
-      }
-    }
-  }
-
-  // ---------------------------------------------------------------------------
   // Done step
 
   Future<void> _finish() async {
@@ -520,7 +383,6 @@ class OnboardingPageState extends State<OnboardingPage> {
       _finishing = true;
       _error = null;
     });
-    unawaited(widget.host.app.cancelVoice());
     try {
       await _applySettings(_form.copyWith(onboardingComplete: true));
       widget.host.finishOnboarding();
@@ -546,12 +408,14 @@ class OnboardingPageState extends State<OnboardingPage> {
               controller: _scroll,
               padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
               children: [
-                if (_error != null) ...[_ErrorBox(_error!), const SizedBox(height: 12)],
+                if (_error != null) ...[
+                  _ErrorBox(_error!, key: const ValueKey('onboarding-error')),
+                  const SizedBox(height: 12),
+                ],
                 ...switch (_step) {
                   0 => _modelStep(),
                   1 => _environmentStep(),
-                  2 => _voiceStep(),
-                  3 => _safetyStep(),
+                  2 => _safetyStep(),
                   _ => _doneStep(),
                 },
               ],
@@ -579,7 +443,7 @@ class OnboardingPageState extends State<OnboardingPage> {
               controls: controls,
               maximizable: false,
               child: Padding(
-                padding: const EdgeInsets.only(left: 18),
+                padding: EdgeInsets.only(left: widget.platform == 'darwin' ? 78 : 18),
                 child: Row(
                   children: [
                     const DiveMark(size: 30),
@@ -630,114 +494,130 @@ class OnboardingPageState extends State<OnboardingPage> {
   }
 
   Widget _progress() => SizedBox(
-    height: 3,
-    child: LayoutBuilder(
-      builder: (context, constraints) => Align(
-        alignment: Alignment.centerLeft,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          width: constraints.maxWidth * (_step + 1) / onboardingSteps.length,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(colors: [DiveColors.accentStrong, Color(0xFFA7F3D0)]),
+        height: 3,
+        child: LayoutBuilder(
+          builder: (context, constraints) => Align(
+            alignment: Alignment.centerLeft,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              width: constraints.maxWidth * (_step + 1) / onboardingSteps.length,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(colors: [DiveColors.accentStrong, Color(0xFFA7F3D0)]),
+              ),
+            ),
           ),
         ),
-      ),
-    ),
-  );
+      );
 
   Widget _lead(String text) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Text(text, style: const TextStyle(fontSize: 13, height: 1.45, color: DiveColors.body)),
-  );
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Text(text, style: const TextStyle(fontSize: 13, height: 1.45, color: DiveColors.body)),
+      );
 
   List<Widget> _modelStep() {
-    final configured = _snapshot.apiKeyConfigured;
+    final configured = _snapshot.liveApiKeyConfigured;
+    final selected = _selectedProvider;
+    final ordered = [..._providers]
+      ..sort((left, right) => (left.id == 'mock' ? 1 : 0) - (right.id == 'mock' ? 1 : 0));
+    final open = widget.openExternal;
     return [
-      _lead('Choose the planning model that will see the screen and decide what to do.'),
+      _lead(
+        'Connect one realtime model. It listens to your voice, sees shared screen frames and calls harness '
+        'tools.',
+      ),
       _OnboardingCard(
-        title: 'Model connection',
+        title: 'Realtime model',
         children: [
-          _Field(
-            label: 'Protocol',
-            child: _dropdown(
-              key: const ValueKey('onboarding-provider'),
-              value: _form.provider,
-              options: const {
-                'openai-compatible': 'OpenAI-compatible',
-                'anthropic-compatible': 'Anthropic-compatible',
-              },
-              onChanged: (value) => _update(_form.copyWith(provider: value)),
+          if (_providersError != null) _ErrorBox(_providersError!),
+          for (final provider in ordered)
+            _PolicyOption(
+              key: ValueKey('provider-${provider.id}'),
+              title: provider.name,
+              description: liveProviderSummary(provider.id, fallback: 'Realtime model'),
+              active: _form.liveProvider == provider.id,
+              onTap: () => _selectProvider(provider.id),
             ),
-          ),
-          _Field(
-            label: 'Base URL',
-            child: _input(_baseUrl, 'https://api.example.com/v1', key: const ValueKey('onboarding-baseUrl')),
-          ),
-          _Field(
-            label: 'Model',
-            child: _input(_model, 'model-name', key: const ValueKey('onboarding-model')),
-          ),
-          _Field(
-            label: 'API key',
-            hint: configured ? 'A key is saved securely on this device. Enter a new key to replace it.' : 'Stored securely on this device with OS encryption. Never written to settings.json or logs.',
-            child: Row(
+          if (selected != null)
+            Wrap(
+              key: const ValueKey('provider-hint'),
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Expanded(
-                  child: _input(
-                    _apiKey,
-                    configured ? '•••••••• saved securely' : 'Paste your API key',
-                    key: const ValueKey('onboarding-apiKey'),
-                    obscure: !_showApiKey,
+                _Hint(
+                  _isMock
+                      ? 'Mock Live is built in for offline testing — no credentials or network needed.'
+                      : _isQwen
+                          ? 'In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).'
+                          : 'Create an API key in Google AI Studio. No workspace or region is needed.',
+                ),
+                if (selected.consoleUrl != null)
+                  _LinkButton(
+                    key: const ValueKey('open-console'),
+                    label: 'Open console ↗',
+                    onTap: open == null ? null : () => unawaited(open(selected.consoleUrl!)),
                   ),
-                ),
-                const SizedBox(width: 8),
-                _OnboardingButton(
-                  label: _showApiKey ? 'Hide' : 'Show',
-                  kind: _ButtonKind.secondary,
-                  onPressed: () => setState(() => _showApiKey = !_showApiKey),
-                ),
+                if (selected.docsUrl != null)
+                  _LinkButton(
+                    key: const ValueKey('open-docs'),
+                    label: 'Setup docs ↗',
+                    onTap: open == null ? null : () => unawaited(open(selected.docsUrl!)),
+                  ),
               ],
             ),
-          ),
-          if (_form.provider == 'anthropic-compatible') ...[
+          if (selected != null && !_isMock) ...[
             _Field(
-              label: 'Auth scheme',
-              child: _dropdown(
-                value: _form.authScheme,
-                options: const {'x-api-key': 'x-api-key', 'bearer': 'bearer'},
-                onChanged: (value) => _update(_form.copyWith(authScheme: value)),
+              label: 'API key',
+              hint: configured
+                  ? 'A key is saved securely on this device. Enter a new key to replace it.'
+                  : 'Stored securely on this device with OS encryption.',
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _input(
+                      _apiKey,
+                      configured ? '•••••••• saved securely' : 'Paste your API key',
+                      key: const ValueKey('onboarding-apiKey'),
+                      obscure: !_showApiKey,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _OnboardingButton(
+                    key: const ValueKey('toggle-api-key'),
+                    label: _showApiKey ? 'Hide' : 'Show',
+                    kind: _ButtonKind.secondary,
+                    onPressed: () => setState(() => _showApiKey = !_showApiKey),
+                  ),
+                ],
               ),
             ),
-            _Field(label: 'Anthropic version', child: _input(_anthropicVersion, '2023-06-01')),
-          ],
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _OnboardingButton(
-                key: const ValueKey('check-connection'),
-                label: _checking
-                    ? 'Checking…'
-                    : _saving
-                    ? _saveStageLabel()
-                    : 'Check connection',
-                onPressed: _checking || _saving ? null : () => unawaited(_checkConnection()),
+            if (_isQwen) ...[
+              _Field(
+                label: 'Workspace ID',
+                hint: 'Starts with ws-. You can also paste the workspace URL.',
+                child: _input(_workspaceId, 'ws-xxxxxxxx', key: const ValueKey('onboarding-liveWorkspaceId')),
               ),
-              if (_checkResult != null)
-                Tooltip(
-                  message: _checkResult!.detail ?? '',
-                  child: _ResultText(_formatCheck(_checkResult!), ok: _checkResult!.healthy),
+              _Field(
+                label: 'Region',
+                child: _dropdown(
+                  key: const ValueKey('onboarding-liveRegion'),
+                  value: _form.liveRegion,
+                  options: _regions,
+                  onChanged: (value) => _update(_form.copyWith(liveRegion: value)),
                 ),
-              if (_checkError != null) _ResultText(_checkError!, ok: false),
-              if (_saveStage == 'ready' && _checkResult == null && _checkError == null)
-                const _ResultText('Settings saved', ok: true),
+              ),
             ],
-          ),
-          const _Hint(
-            'Check connection saves these fields and restarts the runtime before testing the currently '
-            'selected model.',
-          ),
+          ],
+          if (selected != null && selected.capabilities.videoMode != 'none')
+            _ToggleOption(
+              key: const ValueKey('onboarding-liveVideoEnabled'),
+              title: 'Let the model see my screen',
+              description: 'Sends the active window to the realtime model at about ${_form.liveFps} FPS while a '
+                  'session is running. Frames are not saved to disk. You can change this later in Settings → '
+                  'Model.',
+              active: _form.liveVideoEnabled,
+              onTap: () => _update(_form.copyWith(liveVideoEnabled: !_form.liveVideoEnabled)),
+            ),
         ],
       ),
     ];
@@ -746,7 +626,7 @@ class OnboardingPageState extends State<OnboardingPage> {
   List<Widget> _environmentStep() {
     final config = widget.host.app.config;
     return [
-      _lead('Check that the runtime can run and see the desktop. Nothing is clicked or typed here.'),
+      _lead('Check that the runtime can run, see the desktop and hear your microphone.'),
       _OnboardingCard(
         title: 'Runtime & permissions',
         children: [
@@ -762,122 +642,19 @@ class OnboardingPageState extends State<OnboardingPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               _OnboardingButton(
+                key: const ValueKey('check-all'),
                 label: _envCheckRunning ? 'Checking…' : 'Check all',
                 onPressed: _envCheckRunning ? null : () => unawaited(_runEnvironmentChecks()),
               ),
               if (config != null) _Hint('Platform: ${widget.platform} · bridge: ${config.bridge ?? 'auto'}'),
             ],
           ),
-          const _Hint(
-            'Local tests use a controlled fixture window. Microphone is optional; you can use text input '
-            'instead.',
-          ),
-        ],
-      ),
-    ];
-  }
-
-  List<Widget> _voiceStep() {
-    final state = _voiceState;
-    final listening = state == VoiceState.listening;
-    final processing = state == VoiceState.processing;
-    return [
-      _lead('Hold push-to-talk and say “Ready”. You can also hold the button below.'),
-      _OnboardingCard(
-        title: 'Voice test',
-        children: [
-          const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Kbd('Ctrl'),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5),
-                child: Text('+', style: TextStyle(color: DiveColors.muted)),
-              ),
-              Kbd('Shift'),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5),
-                child: Text('+', style: TextStyle(color: DiveColors.muted)),
-              ),
-              Kbd('Space'),
-            ],
-          ),
-          Listener(
-            key: const ValueKey('hold-to-talk'),
-            onPointerDown: (_) => unawaited(_startVoiceTest()),
-            onPointerUp: (_) => _stopVoiceTest(),
-            onPointerCancel: (_) => unawaited(widget.host.app.cancelVoice()),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 160),
-              height: 56,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: listening
-                    ? const Color(0x402DD4BF)
-                    : processing
-                    ? const Color(0x33A78BFA)
-                    : const Color(0xFF0E1A2E),
-                border: Border.all(
-                  color: listening
-                      ? DiveColors.accentStrong
-                      : (processing ? const Color(0x99A78BFA) : DiveColors.inputBorder),
-                ),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    listening ? Icons.graphic_eq_rounded : Icons.mic_none_rounded,
-                    size: 18,
-                    color: listening ? DiveColors.accent : DiveColors.header,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    listening
-                        ? 'Listening… release to finish'
-                        : processing
-                        ? 'Transcribing…'
-                        : 'Hold to talk',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: DiveColors.text),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_voiceError != null) _ErrorBox(_voiceError!),
-          if (_transcript.isNotEmpty)
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const MetaLabel('Transcript'),
-                const SizedBox(height: 4),
-                Text(
-                  '“$_transcript”',
-                  key: const ValueKey('onboarding-transcript'),
-                  style: const TextStyle(fontSize: 14, color: DiveColors.text),
-                ),
-                const SizedBox(height: 4),
-                _Hint(
-                  [
-                    if (_voiceDurationMs != null) '${(_voiceDurationMs! / 1000).toStringAsFixed(1)}s audio',
-                    if (_voiceLatencyMs != null) '${_voiceLatencyMs}ms processing',
-                  ].join(' · '),
-                ),
-              ],
-            ),
-          if (_transcript.isEmpty && _voiceError == null)
-            _Hint(
-              'Local STT: ${_snapshot.whisper != null ? 'whisper.cpp available' : 'mock / external STT'}. '
-              'You can skip this step and use text input only.',
-            ),
         ],
       ),
     ];
   }
 
   List<Widget> _safetyStep() {
-    final result = _previewResult;
     return [
       _lead('Decide how iCode Dive should handle actions that change your desktop.'),
       _OnboardingCard(
@@ -892,99 +669,27 @@ class OnboardingPageState extends State<OnboardingPage> {
               onTap: () => _update(_form.copyWith(policy: option.id)),
             ),
           const _Hint(
-            'Review is recommended for a new install. Side-effect actions will wait for Allow in the '
-            'Confirm Pill or Dive Bar, and timeout automatically. You can change this later in Settings.',
+            'Review is recommended for a new install. Side-effect actions wait for Allow in the Dive Bar '
+            'approval card or Confirm Pill.',
           ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      _OnboardingCard(
-        key: _dryRunKey,
-        title: 'Try a dry run',
-        children: [
-          _Hint(
-            'This setup window hides briefly, the foreground window is observed once, and '
-            '${_form.provider} plans what it would do. Planned clicks are marked on the target; nothing '
-            'is clicked or typed, and nothing is saved to history.',
-          ),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              _OnboardingButton(
-                key: const ValueKey('run-dry-run'),
-                label: switch (_previewState) {
-                  'running' => 'Planning dry run…',
-                  'done' => 'Run dry run again',
-                  _ => 'Run a dry run',
-                },
-                onPressed: _previewState == 'running' || _saving || _finishing
-                    ? null
-                    : () => unawaited(_runDryRun()),
-              ),
-              if (_previewState == 'running')
-                const _Hint('Waiting for the model · this window returns when the plan is ready'),
-            ],
-          ),
-          if (_previewState == 'done' && result != null)
-            Container(
-              key: const ValueKey('dry-run-result'),
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: const Color(0x33064E3B),
-                border: Border.all(color: const Color(0x4034D399)),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '✓ ${(result.summary ?? '').isNotEmpty ? result.summary : 'Planned ${result.plannedCount} '
-                              '${result.plannedCount == 1 ? 'step' : 'steps'}. Nothing was clicked or typed.'}',
-                    style: const TextStyle(fontSize: 12, height: 1.45, color: Color(0xFFD1FAE5)),
-                  ),
-                  for (var i = 0; i < _previewActions.length; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, left: 6),
-                      child: Text(
-                        '${i + 1}. Would ${_lowerFirst(describeApprovalAction(_previewActions[i].name ?? 'tool', _previewActions[i].input))}',
-                        style: const TextStyle(fontSize: 11.5, color: DiveColors.body),
-                      ),
-                    ),
-                  if (result.plannedCount == 0) ...[
-                    const SizedBox(height: 4),
-                    const _Hint('The model did not plan any side-effect actions.'),
-                  ],
-                ],
-              ),
-            ),
-          if (_previewState == 'error')
-            _ErrorBox(
-              'Dry run failed: ${(result?.error ?? '').isNotEmpty ? result!.error : 'unknown error'}',
-            ),
-          const _Hint('The foreground window is sent to your selected model for this check only.'),
         ],
       ),
     ];
   }
 
   List<Widget> _doneStep() {
-    final voice = _voiceMode == 'voice' && _transcript.isNotEmpty
-        ? _transcript
-        : _voiceMode == 'text'
-        ? 'Text input only'
-        : 'Not tested yet';
+    final provider = _selectedProvider;
     Widget row(String label, Widget value) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(width: 96, child: MetaLabel(label)),
-          Expanded(child: value),
-        ],
-      ),
-    );
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SizedBox(width: 96, child: MetaLabel(label)),
+              Expanded(child: value),
+            ],
+          ),
+        );
+    const valueStyle = TextStyle(fontSize: 12, color: DiveColors.body);
     return [
       _OnboardingCard(
         title: '',
@@ -1010,7 +715,7 @@ class OnboardingPageState extends State<OnboardingPage> {
           ),
           const Center(
             child: Text(
-              'Setup is complete. iCode Dive will start as the floating Dive Bar with a tray icon.',
+              'Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
             ),
@@ -1020,35 +725,26 @@ class OnboardingPageState extends State<OnboardingPage> {
               row(
                 'Model',
                 Text(
-                  '${_form.provider} · ${_form.model.isEmpty ? 'default' : _form.model}',
+                  '${provider?.name ?? _form.liveProvider} · ${_form.liveModel.isEmpty ? 'default' : _form.liveModel}',
+                  key: const ValueKey('summary-model'),
                   style: mono(size: 11.5, color: DiveColors.body),
                 ),
               ),
-              row('Voice', Text(voice, style: const TextStyle(fontSize: 12, color: DiveColors.body))),
-              row('Approval', Text(_form.policy, style: mono(size: 11.5, color: DiveColors.body))),
               row(
-                'Shortcuts',
-                const Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Kbd('Ctrl'),
-                    Kbd('Alt'),
-                    Kbd('Space'),
-                    Text(' Dive Bar · ', style: TextStyle(fontSize: 11.5, color: DiveColors.muted)),
-                    Kbd('Ctrl'),
-                    Kbd('Shift'),
-                    Kbd('Space'),
-                    Text(' Push to talk', style: TextStyle(fontSize: 11.5, color: DiveColors.muted)),
-                  ],
+                'Voice',
+                Text(_form.liveSpeakReplies ? 'Spoken replies on' : 'Text replies only', style: valueStyle),
+              ),
+              row(
+                'Screen',
+                Text(
+                  _form.liveVideoEnabled ? 'Active window shared' : 'Screen sharing off',
+                  style: valueStyle,
                 ),
               ),
+              row('Approval', Text(_form.policy, style: mono(size: 11.5, color: DiveColors.body))),
             ],
           ),
-          const _Hint(
-            'Open Console from the Dive Bar or tray for task history, provider settings and privacy controls.',
-          ),
+          const _Hint('Press the mic in the Dive Bar to start a realtime session, or type in the bar.'),
         ],
       ),
     ];
@@ -1056,63 +752,42 @@ class OnboardingPageState extends State<OnboardingPage> {
 
   Widget _footer() {
     final busy = _saving || _finishing;
-    final List<Widget> actions = switch (_step) {
-      0 => [
-        if (_saving) ...[
-          Text(_saveStageLabel(), style: const TextStyle(fontSize: 11.5, color: DiveColors.muted)),
-          const SizedBox(width: 10),
-        ],
-        _OnboardingButton(
-          key: const ValueKey('model-continue'),
-          label: 'Continue',
-          kind: _ButtonKind.primary,
-          onPressed: _saving || _checking ? null : () => unawaited(_modelContinue()),
+    final List<Widget> actions = [
+      if (_saving) ...[
+        Text(
+          _saveStageLabel(),
+          key: const ValueKey('onboarding-save-status'),
+          style: const TextStyle(fontSize: 11.5, color: DiveColors.muted),
         ),
+        const SizedBox(width: 10),
       ],
-      1 => [
-        _OnboardingButton(
-          key: const ValueKey('environment-continue'),
-          label: 'Continue',
-          kind: _ButtonKind.primary,
-          onPressed: () => _goTo(2),
-        ),
-      ],
-      2 => [
-        _OnboardingButton(
-          key: const ValueKey('use-text-only'),
-          label: 'Use text only',
-          kind: _ButtonKind.secondary,
-          onPressed: _finishing ? null : _useTextOnly,
-        ),
-        const SizedBox(width: 8),
-        _OnboardingButton(
-          key: const ValueKey('voice-continue'),
-          label: switch (_voiceState) {
-            VoiceState.listening => 'Listening…',
-            VoiceState.processing => 'Transcribing…',
-            _ => 'Continue',
-          },
-          kind: _ButtonKind.primary,
-          onPressed: _transcript.isEmpty || _voiceState != VoiceState.idle ? null : () => _goTo(3),
-        ),
-      ],
-      3 => [
-        _OnboardingButton(
-          key: const ValueKey('safety-continue'),
-          label: 'Continue',
-          kind: _ButtonKind.primary,
-          onPressed: _previewState == 'running' || busy ? null : () => _goTo(4),
-        ),
-      ],
-      _ => [
-        _OnboardingButton(
-          key: const ValueKey('finish-onboarding'),
-          label: busy ? _saveStageLabel() : 'Start using iCode Dive',
-          kind: _ButtonKind.primary,
-          onPressed: busy ? null : () => unawaited(_finish()),
-        ),
-      ],
-    };
+      switch (_step) {
+        0 => _OnboardingButton(
+            key: const ValueKey('model-continue'),
+            label: _saving ? _saveStageLabel() : 'Continue',
+            kind: _ButtonKind.primary,
+            onPressed: _saving || _form.liveProvider.isEmpty ? null : () => unawaited(_modelContinue()),
+          ),
+        1 => _OnboardingButton(
+            key: const ValueKey('environment-continue'),
+            label: 'Continue',
+            kind: _ButtonKind.primary,
+            onPressed: () => _goTo(2),
+          ),
+        2 => _OnboardingButton(
+            key: const ValueKey('safety-continue'),
+            label: 'Continue',
+            kind: _ButtonKind.primary,
+            onPressed: () => _goTo(3),
+          ),
+        _ => _OnboardingButton(
+            key: const ValueKey('finish-onboarding'),
+            label: _finishing ? 'Finishing…' : 'Finish',
+            kind: _ButtonKind.primary,
+            onPressed: busy ? null : () => unawaited(_finish()),
+          ),
+      },
+    ];
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       decoration: const BoxDecoration(
@@ -1123,9 +798,10 @@ class OnboardingPageState extends State<OnboardingPage> {
         children: [
           if (_step > 0)
             _OnboardingButton(
+              key: const ValueKey('onboarding-back'),
               label: 'Back',
               kind: _ButtonKind.secondary,
-              onPressed: busy || _previewState == 'running' ? null : () => _goTo(_step - 1),
+              onPressed: busy ? null : () => _goTo(_step - 1),
             )
           else
             const Expanded(
@@ -1158,28 +834,29 @@ class OnboardingPageState extends State<OnboardingPage> {
     required String value,
     required Map<String, String> options,
     required ValueChanged<String> onChanged,
-  }) => DropdownButtonFormField<String>(
-    key: key ?? ValueKey('dropdown-$value'),
-    initialValue: options.containsKey(value) ? value : null,
-    isExpanded: true,
-    isDense: true,
-    dropdownColor: const Color(0xFF0F1A2E),
-    style: const TextStyle(color: DiveColors.text, fontSize: 12.5),
-    iconEnabledColor: DiveColors.muted,
-    decoration: _decoration(null),
-    items: [
-      for (final entry in options.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-    ],
-    onChanged: (selected) {
-      if (selected != null) onChanged(selected);
-    },
-  );
+  }) =>
+      DropdownButtonFormField<String>(
+        key: key ?? ValueKey('dropdown-$value'),
+        initialValue: options.containsKey(value) ? value : null,
+        isExpanded: true,
+        isDense: true,
+        dropdownColor: const Color(0xFF0F1A2E),
+        style: const TextStyle(color: DiveColors.text, fontSize: 12.5),
+        iconEnabledColor: DiveColors.muted,
+        decoration: _decoration(null),
+        items: [
+          for (final entry in options.entries) DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+        ],
+        onChanged: (selected) {
+          if (selected != null) onChanged(selected);
+        },
+      );
 
   static InputDecoration _decoration(String? hint) {
     OutlineInputBorder border(Color color) => OutlineInputBorder(
-      borderRadius: BorderRadius.circular(9),
-      borderSide: BorderSide(color: color),
-    );
+          borderRadius: BorderRadius.circular(9),
+          borderSide: BorderSide(color: color),
+        );
     return InputDecoration(
       isDense: true,
       hintText: hint,
@@ -1195,7 +872,7 @@ class OnboardingPageState extends State<OnboardingPage> {
 }
 
 class _OnboardingCard extends StatelessWidget {
-  const _OnboardingCard({super.key, required this.title, required this.children});
+  const _OnboardingCard({required this.title, required this.children});
 
   final String title;
   final List<Widget> children;
@@ -1258,19 +935,31 @@ class _Hint extends StatelessWidget {
       Text(text, style: const TextStyle(fontSize: 11, height: 1.45, color: DiveColors.muted));
 }
 
-class _ResultText extends StatelessWidget {
-  const _ResultText(this.text, {required this.ok});
+/// A `settings-link-button`: opens a provider page in the browser.
+class _LinkButton extends StatelessWidget {
+  const _LinkButton({super.key, required this.label, this.onTap});
 
-  final String text;
-  final bool ok;
+  final String label;
+  final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) =>
-      Text(text, style: mono(size: 11, color: ok ? DiveColors.green : DiveColors.red));
+  Widget build(BuildContext context) => HoverBox(
+    onTap: onTap,
+    builder: (hovered) => Text(
+      label,
+      style: TextStyle(
+        fontSize: 11,
+        height: 1.45,
+        color: DiveColors.accent,
+        decoration: hovered ? TextDecoration.underline : TextDecoration.none,
+        decorationColor: DiveColors.accent,
+      ),
+    ),
+  );
 }
 
 class _ErrorBox extends StatelessWidget {
-  const _ErrorBox(this.message);
+  const _ErrorBox(this.message, {super.key});
 
   final String message;
 
@@ -1395,6 +1084,82 @@ class _PolicyOption extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    ),
+  );
+}
+
+/// `.onboarding-toggle`: a switch card for an on/off setting.
+class _ToggleOption extends StatelessWidget {
+  const _ToggleOption({
+    super.key,
+    required this.title,
+    required this.description,
+    required this.active,
+    required this.onTap,
+  });
+
+  final String title;
+  final String description;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    toggled: active,
+    child: HoverBox(
+      onTap: onTap,
+      builder: (hovered) => Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: active ? const Color(0x590E2C36) : const Color(0x6B0B1425),
+          border: Border.all(
+            color: active
+                ? DiveColors.accentStrong
+                : (hovered ? const Color(0xFF2F4A73) : const Color(0xA6223352)),
+          ),
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: 28,
+              height: 16,
+              margin: const EdgeInsets.only(top: 1),
+              padding: const EdgeInsets.all(1),
+              alignment: active ? Alignment.centerRight : Alignment.centerLeft,
+              decoration: BoxDecoration(
+                color: active ? const Color(0x592DD4BF) : const Color(0xFF2C4166),
+                border: Border.all(color: active ? DiveColors.accent : const Color(0xFF3A5680)),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Container(
+                width: 12,
+                height: 12,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: active ? DiveColors.accent : const Color(0xFFA9BBD6),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: DiveColors.text),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(description, style: const TextStyle(fontSize: 11, height: 1.4, color: DiveColors.muted)),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     ),
   );

@@ -4,138 +4,50 @@ import 'dart:convert';
 // Pill, overlays). Port of desktop/src/shared/bar.ts, pill.ts and overlay.ts.
 // Messages are JSON objects with a `type`; requests also carry a `reqId` and
 // get a `{type: 'reply', reqId, ok, error?}` back.
-
-enum BarPhase { offline, idle, listening, transcribing, working, reviewing, done, stopped, error }
+//
+// Main → Bar: `state` {state}, `live` {event} (live events without audio),
+// `error` {message}, `focusInput`, `capture` {path}.
+// Bar → Main: `ready`, `resize` {height}, `hide`, `focus`, `openConsole`
+// {section}, `setClickThrough` {enabled, regions}, `captured`, and the requests
+// `liveMic`, `liveText` {text}, `liveStop`, `liveInterrupt`, `confirm`
+// {requestId, allow}.
 
 enum ConsoleSection { task, history, settings }
 
-BarPhase _phase(Object? value) =>
-    BarPhase.values.where((phase) => phase.name == value).firstOrNull ?? BarPhase.offline;
-
-class BarResult {
-  const BarResult({required this.kind, this.message, this.durationMs});
-
-  factory BarResult.fromJson(Map<String, dynamic> json) => BarResult(
-        kind: _phase(json['kind']),
-        message: json['message'] as String?,
-        durationMs: (json['durationMs'] as num?)?.toInt(),
-      );
-
-  /// [BarPhase.done], [BarPhase.stopped] or [BarPhase.error].
-  final BarPhase kind;
-  final String? message;
-  final int? durationMs;
-
-  Map<String, Object?> toJson() =>
-      {'kind': kind.name, 'message': ?message, 'durationMs': ?durationMs};
-}
-
-class BarApproval {
-  const BarApproval({
-    required this.requestId,
-    required this.name,
-    required this.action,
-    this.toolCallId,
-    this.reason,
-  });
-
-  factory BarApproval.fromJson(Map<String, dynamic> json) => BarApproval(
-        requestId: json['requestId'] as String? ?? '',
-        name: json['name'] as String? ?? 'action',
-        action: json['action'] as String? ?? '',
-        toolCallId: json['toolCallId'] as String?,
-        reason: json['reason'] as String?,
-      );
-
-  final String requestId;
-  final String? toolCallId;
-  final String name;
-  final String action;
-  final String? reason;
-
-  Map<String, Object?> toJson() => {
-        'requestId': requestId,
-        'toolCallId': ?toolCallId,
-        'name': name,
-        'action': action,
-        'reason': ?reason,
-      };
-}
-
-/// What the Dive Bar shows.
+/// What the Dive Bar needs from the main engine besides the realtime session's
+/// events (BarState in desktop/src/shared/bar.ts).
 class BarState {
   const BarState({
-    required this.phase,
     required this.sidecarAlive,
     this.sidecarMessage,
-    this.voiceState = 'idle',
-    this.transcript,
-    this.currentStep,
-    this.startedAt,
-    this.approvalName,
-    this.approval,
     this.model,
     this.policy,
-    this.shortcut,
-    this.autoSubmitVoice = true,
-    this.result,
+    this.liveState = 'idle',
   });
 
   factory BarState.fromJson(Map<String, dynamic> json) => BarState(
-        phase: _phase(json['phase']),
         sidecarAlive: json['sidecarAlive'] == true,
         sidecarMessage: json['sidecarMessage'] as String?,
-        voiceState: json['voiceState'] as String? ?? 'idle',
-        transcript: json['transcript'] as String?,
-        currentStep: json['currentStep'] as String?,
-        startedAt: (json['startedAt'] as num?)?.toInt(),
-        approvalName: json['approvalName'] as String?,
-        approval: json['approval'] is Map
-            ? BarApproval.fromJson((json['approval'] as Map).cast<String, dynamic>())
-            : null,
         model: json['model'] as String?,
         policy: json['policy'] as String?,
-        shortcut: json['shortcut'] as String?,
-        autoSubmitVoice: json['autoSubmitVoice'] != false,
-        result: json['result'] is Map
-            ? BarResult.fromJson((json['result'] as Map).cast<String, dynamic>())
-            : null,
+        liveState: json['liveState'] as String? ?? 'idle',
       );
 
-  final BarPhase phase;
   final bool sidecarAlive;
   final String? sidecarMessage;
-
-  /// `idle`, `listening` or `processing`.
-  final String voiceState;
-  final String? transcript;
-  final String? currentStep;
-
-  /// Milliseconds since epoch.
-  final int? startedAt;
-  final String? approvalName;
-  final BarApproval? approval;
   final String? model;
   final String? policy;
-  final String? shortcut;
-  final bool autoSubmitVoice;
-  final BarResult? result;
+
+  /// The session's state (a LiveState name). Electron's Bar owns the
+  /// LiveController; here the main engine does and reports its state.
+  final String liveState;
 
   Map<String, Object?> toJson() => {
-        'phase': phase.name,
         'sidecarAlive': sidecarAlive,
         'sidecarMessage': ?sidecarMessage,
-        'voiceState': voiceState,
-        'transcript': ?transcript,
-        'currentStep': ?currentStep,
-        'startedAt': ?startedAt,
-        'approvalName': ?approvalName,
-        'approval': ?approval?.toJson(),
         'model': ?model,
         'policy': ?policy,
-        'shortcut': ?shortcut,
-        'autoSubmitVoice': autoSubmitVoice,
-        'result': ?result?.toJson(),
+        'liveState': liveState,
       };
 }
 

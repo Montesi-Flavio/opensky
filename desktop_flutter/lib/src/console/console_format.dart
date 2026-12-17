@@ -49,17 +49,6 @@ String historyDuration(RunMeta meta) {
   return duration == null ? '—' : formatDurationMs(duration.inMilliseconds);
 }
 
-({String header, String sidebar, String cls}) liveStatusInfo(SidecarState state) =>
-    switch (state) {
-      SidecarState.planning => (header: 'planning', sidebar: 'working', cls: 'working'),
-      SidecarState.executing => (header: 'executing', sidebar: 'working', cls: 'working'),
-      SidecarState.reviewing => (header: 'reviewing', sidebar: 'reviewing', cls: 'reviewing'),
-      SidecarState.done => (header: 'done', sidebar: 'done', cls: 'done'),
-      SidecarState.stopped => (header: 'stopped', sidebar: 'stopped', cls: 'stopped'),
-      SidecarState.error => (header: 'error', sidebar: 'error', cls: 'error'),
-      _ => (header: 'idle', sidebar: 'idle', cls: 'idle'),
-    };
-
 enum DayBucket { today, yesterday, earlier }
 
 DayBucket dayBucket(DateTime date, DateTime now) {

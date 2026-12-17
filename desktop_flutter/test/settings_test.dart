@@ -19,32 +19,38 @@ void main() {
   group('AppSettings.fromJson', () {
     test('fills defaults and drops invalid values', () {
       final settings = AppSettings.fromJson({
-        'provider': 'nope',
-        'baseUrl': '  https://x/v1  ',
-        'maxTokens': -5,
+        'liveProvider': '  QWEN ',
+        'liveRegion': '  ',
+        'liveFps': -5,
         'policy': 'auto',
-        'pttEnabled': 'yes',
+        'liveVideoEnabled': 'yes',
+        // Fields of the removed planning-model path are ignored.
+        'provider': 'openai-compatible',
+        'baseUrl': 'https://x/v1',
       });
-      expect(settings.provider, 'mock');
-      expect(settings.baseUrl, 'https://x/v1');
-      expect(settings.onboardingComplete, isFalse);
-      expect(settings.maxTokens, 8192);
+      expect(settings.liveProvider, 'qwen');
+      expect(settings.liveRegion, 'cn-beijing');
+      expect(settings.liveFps, 1);
       expect(settings.policy, 'auto');
-      expect(settings.pttEnabled, isTrue);
+      expect(settings.liveVideoEnabled, isTrue);
+      expect(settings.liveSpeakReplies, isTrue);
+      expect(settings.onboardingComplete, isFalse);
+      expect(settings.toJson().containsKey('provider'), isFalse);
       expect(AppSettings.fromJson('garbage').toJson(), const AppSettings().toJson());
     });
 
     test('round-trips through toJson', () {
       const settings = AppSettings(
-        provider: 'anthropic-compatible',
-        baseUrl: 'https://api.example.com',
-        model: 'm',
-        authScheme: 'bearer',
-        maxTokens: 1024,
-        sttProvider: 'openai-compatible',
-        sttBaseUrl: 'http://127.0.0.1:8080/v1',
-        sttModel: 'whisper',
-        autoSubmitVoice: false,
+        liveProvider: 'qwen',
+        liveModel: 'qwen-omni',
+        liveRegion: 'cn-singapore',
+        liveWorkspaceId: 'ws-123',
+        liveVideoEnabled: false,
+        liveSpeakReplies: false,
+        liveFps: 2,
+        policy: 'dry-run',
+        contentProtection: false,
+        onboardingComplete: true,
       );
       expect(AppSettings.fromJson(settings.toJson()).toJson(), settings.toJson());
       expect(settings.toJson()['version'], 1);
@@ -53,103 +59,40 @@ void main() {
 
   test('validate matches the Electron rules', () {
     expect(const AppSettings().validate(), isNull);
-    expect(const AppSettings(provider: 'openai-compatible').validate(),
-        'provider requires base URL and model');
-    expect(const AppSettings(sttProvider: 'openai-compatible').validate(),
-        'openai-compatible STT requires base URL and model');
-    expect(const AppSettings(maxTokens: 0).validate(), 'maxTokens must be a positive integer');
+    expect(const AppSettings(policy: 'nope').validate(), 'unsupported policy: nope');
+    expect(const AppSettings(liveFps: 61).validate(), 'liveFps must be between 0 and 60');
+    expect(const AppSettings(liveProvider: 'qwen').validate(), startsWith('Qwen-Omni-Realtime requires'));
+    expect(const AppSettings(liveProvider: 'qwen', liveWorkspaceId: 'ws-1').validate(), isNull);
+    expect(AppSettings(liveProvider: 'x' * 65).validate(), 'realtime provider settings are too long');
+    expect(() => validateRawSettings({'liveProvider': 'qwen'}), throwsA(isA<SettingsException>()));
+    expect(validateRawSettings({'liveProvider': 'gemini'}).liveProvider, 'gemini');
   });
 
-  test('validateRawSettings rejects a typed max-tokens value it cannot use', () {
-    final base = const AppSettings().toJson();
-    expect(() => validateRawSettings({...base, 'maxTokens': 0}), throwsA(isA<SettingsException>()));
-    expect(() => validateRawSettings({...base, 'maxTokens': 1.5}), throwsA(isA<SettingsException>()));
-    expect(validateRawSettings({...base, 'maxTokens': 2048}).maxTokens, 2048);
-  });
-
-  test('model settings no longer come from the environment', () {
-    final args = buildSidecarArgs(
-      settings: const AppSettings(model: 'saved', policy: 'review'),
-      env: const {
-        'ICODE_DIVE_MODEL': 'from-env',
-        'ICODE_DIVE_POLICY': 'auto',
-        'ICODE_DIVE_PTT': 'off',
-        'ICODE_DIVE_STT_PROVIDER': 'mock',
-      },
-      dataDir: 'D',
-      whisper: const WhisperPaths(binary: 'w', model: 'm'),
-      isWindows: true,
+  test('buildSidecarArgs only passes policy, data folder and bridge', () {
+    expect(
+      buildSidecarArgs(settings: const AppSettings(policy: 'auto'), env: const {}, dataDir: 'D'),
+      ['--policy', 'auto', '--data-dir', 'D', '--bridge', 'auto'],
     );
-    expect(args, containsAllInOrder(['--model', 'saved']));
-    expect(args, containsAllInOrder(['--policy', 'review']));
-    expect(args, isNot(contains('--ptt')), reason: 'ICODE_DIVE_PTT=off still disables it');
-    expect(args, containsAllInOrder(['--stt-provider', 'mock']));
+    expect(
+      buildSidecarArgs(
+        settings: const AppSettings(),
+        env: const {'ICODE_DIVE_BRIDGE': 'mock', 'ICODE_DIVE_POLICY': 'auto'},
+        dataDir: 'D',
+      ).join(' '),
+      '--policy review --data-dir D --bridge mock',
+    );
   });
 
-  test('the sidecar gets the stored key and never an inherited one', () {
-    final env = {'PATH': 'x', sidecarApiKeyEnv: 'inherited'};
+  test('the sidecar gets the stored realtime key and never an inherited one', () {
+    final env = {'PATH': 'x', sidecarLiveApiKeyEnv: 'inherited'};
     expect(buildSidecarEnvironment(env, null), {'PATH': 'x'});
-    expect(buildSidecarEnvironment(env, 'stored')[sidecarApiKeyEnv], 'stored');
+    expect(buildSidecarEnvironment(env, 'stored')[sidecarLiveApiKeyEnv], 'stored');
+    expect(sidecarLiveApiKeyEnv, 'ICODE_DIVE_LIVE_API_KEY');
   });
 
-  test('modelConnectionError and isLocalEndpoint', () {
-    expect(modelConnectionError('mock', '', hasApiKey: false), isNull);
-    expect(modelConnectionError('openai-compatible', ' ', hasApiKey: true), 'Base URL is required.');
-    expect(modelConnectionError('openai-compatible', 'ftp://x', hasApiKey: true),
-        'Base URL must start with http:// or https://.');
-    expect(modelConnectionError('openai-compatible', 'https://api.x.com/anthropic/', hasApiKey: true),
-        startsWith('This Base URL ends with /anthropic'));
-    expect(modelConnectionError('anthropic-compatible', 'https://api.x.com/anthropic', hasApiKey: true),
-        isNull);
-    expect(modelConnectionError('openai-compatible', 'https://api.x.com/v1', hasApiKey: false),
-        'Enter an API key to continue.');
-    for (final local in [
-      'http://localhost:11434/v1',
-      'http://127.0.0.1:8080',
-      'http://192.168.1.20/v1',
-      'http://10.0.0.5',
-      'http://[::1]:8080',
-      'http://[fd00::1]/v1',
-      'http://box.local/v1',
-    ]) {
-      expect(isLocalEndpoint(local), isTrue, reason: local);
-      expect(modelConnectionError('openai-compatible', local, hasApiKey: false), isNull, reason: local);
-    }
-    expect(isLocalEndpoint('http://8.8.8.8'), isFalse);
-    expect(isLocalEndpoint('http://172.32.0.1'), isFalse);
-  });
-
-  test('buildSidecarArgs', () {
-    const whisper = WhisperPaths(binary: 'w.exe', model: 'm.bin');
-    final args = buildSidecarArgs(
-      settings: const AppSettings(sttLanguage: 'it'),
-      env: const {'ICODE_DIVE_BRIDGE': 'mock'},
-      dataDir: 'D',
-      whisper: whisper,
-      isWindows: true,
-    );
-    expect(args.join(' '),
-        '--provider mock --policy review --data-dir D --bridge mock --api-key-env ICODE_DIVE_API_KEY '
-        '--auth-scheme x-api-key --anthropic-version 2023-06-01 --max-tokens 8192 --ptt '
-        '--stt-provider local-whisper --whisper-bin w.exe --whisper-model m.bin --stt-language it');
-
-    final linux = buildSidecarArgs(
-      settings: const AppSettings(
-        provider: 'openai-compatible',
-        baseUrl: 'B',
-        model: 'M',
-        sttProvider: 'openai-compatible',
-        sttBaseUrl: 'SB',
-        sttModel: 'SM',
-      ),
-      env: const {},
-      dataDir: 'D',
-      whisper: null,
-      isWindows: false,
-    );
-    expect(linux, containsAllInOrder(['--base-url', 'B', '--model', 'M']));
-    expect(linux, containsAllInOrder(['--stt-provider', 'openai-compatible', '--stt-base-url', 'SB']));
-    expect(linux, isNot(contains('--ptt')));
+  test('normalizeWorkspaceIdInput keeps the ws- id of a pasted URL', () {
+    expect(normalizeWorkspaceIdInput('https://bailian.console.aliyun.com/?ws=ws-ab12-cd#/x'), 'ws-ab12-cd');
+    expect(normalizeWorkspaceIdInput('my workspace'), 'my workspace');
   });
 
   test('settings file save and load, including overwrite', () async {
@@ -158,11 +101,11 @@ void main() {
     final path = p.join(dir.path, 'nested', 'settings.json');
 
     expect(loadSettingsFile(path).toJson(), const AppSettings().toJson());
-    await saveSettingsFile(path, const AppSettings(model: 'one'));
-    await saveSettingsFile(path, const AppSettings(model: 'two', autoSubmitVoice: false));
+    await saveSettingsFile(path, const AppSettings(liveModel: 'one'));
+    await saveSettingsFile(path, const AppSettings(liveModel: 'two', liveSpeakReplies: false));
     final loaded = loadSettingsFile(path);
-    expect(loaded.model, 'two');
-    expect(loaded.autoSubmitVoice, isFalse);
+    expect(loaded.liveModel, 'two');
+    expect(loaded.liveSpeakReplies, isFalse);
     expect(jsonDecode(File(path).readAsStringSync())['version'], 1);
     expect(File('$path.tmp').existsSync(), isFalse);
   });
@@ -171,8 +114,8 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('dive-settings-');
     addTearDown(() => dir.delete(recursive: true));
     final path = p.join(dir.path, 'settings.json');
-    File(path).writeAsStringSync(jsonEncode({'model': 'm', 'apiKeyEnv': 'sk-pasted-by-mistake'}));
-    expect(loadSettingsFile(path).model, 'm');
+    File(path).writeAsStringSync(jsonEncode({'liveModel': 'm', 'apiKeyEnv': 'sk-pasted-by-mistake'}));
+    expect(loadSettingsFile(path).liveModel, 'm');
     expect(File(path).readAsStringSync(), isNot(contains('apiKeyEnv')));
   });
 
@@ -180,58 +123,17 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('dive-secrets-');
     addTearDown(() => dir.delete(recursive: true));
     final store = SecretStore(p.join(dir.path, 'secrets.json'), _XorCipher());
-    expect(store.hasApiKey(), isFalse);
-    expect(await store.getApiKey(), isNull);
-    await store.setApiKey('  sk-secret  ');
-    expect(store.hasApiKey(), isTrue);
-    expect(File(store.filePath).readAsStringSync(), isNot(contains('sk-secret')));
-    expect(await store.getApiKey(), 'sk-secret');
-    expect(() => store.setApiKey(' '), throwsA(isA<SecretStoreException>()));
-    await store.clearApiKey();
-    expect(store.hasApiKey(), isFalse);
-  });
-
-  test('resolveWhisperPaths reads the manifest', () async {
-    final dir = await Directory.systemTemp.createTemp('dive-whisper-');
-    addTearDown(() => dir.delete(recursive: true));
-    File(p.join(dir.path, 'manifest.json')).writeAsStringSync(jsonEncode({
-      'defaultModel': 'base',
-      'binaries': {
-        'win32-x64': {'path': 'bin/whisper-server.exe'},
-      },
-      'models': {
-        'base': {'path': 'models/ggml-base.bin'},
-      },
-    }));
-
-    expect(resolveWhisperPaths(baseDir: dir.path, env: const {}, platformKey: 'win32-x64'), isNull,
-        reason: 'files do not exist yet');
-
-    File(p.join(dir.path, 'bin', 'whisper-server.exe')).createSync(recursive: true);
-    File(p.join(dir.path, 'models', 'ggml-base.bin')).createSync(recursive: true);
-    final found = resolveWhisperPaths(baseDir: dir.path, env: const {}, platformKey: 'win32-x64');
-    expect(found?.binary, p.join(dir.path, 'bin', 'whisper-server.exe'));
-    expect(found?.model, p.join(dir.path, 'models', 'ggml-base.bin'));
-
-    // Manifest entries pointing outside the whisper folder are ignored.
-    File(p.join(dir.path, 'manifest.json')).writeAsStringSync(jsonEncode({
-      'binaries': {
-        'win32-x64': {'path': r'C:\Windows\System32\cmd.exe'},
-      },
-      'models': {
-        'base': {'path': '../outside.bin'},
-      },
-    }));
-    File(p.join(dir.path, '..', 'outside.bin')).createSync();
-    addTearDown(() => File(p.join(dir.path, '..', 'outside.bin')).deleteSync());
-    expect(resolveWhisperPaths(baseDir: dir.path, env: const {}, platformKey: 'win32-x64'), isNull);
-
-    final fromEnv = resolveWhisperPaths(
-      baseDir: null,
-      env: const {'ICODE_DIVE_WHISPER_BIN': 'x', 'ICODE_DIVE_WHISPER_MODEL': 'y'},
-    );
-    expect(fromEnv?.binary, 'x');
-    expect(currentPlatformKey(), matches(RegExp(r'^[a-z0-9]+-[a-z0-9]+$')));
+    expect(store.hasLiveApiKey(), isFalse);
+    expect(await store.getLiveApiKey(), isNull);
+    await store.setLiveApiKey('  sk-secret  ');
+    expect(store.hasLiveApiKey(), isTrue);
+    final raw = File(store.filePath).readAsStringSync();
+    expect(raw, isNot(contains('sk-secret')));
+    expect(jsonDecode(raw), contains('liveApiKey'));
+    expect(await store.getLiveApiKey(), 'sk-secret');
+    expect(() => store.setLiveApiKey(' '), throwsA(isA<SecretStoreException>()));
+    await store.clearLiveApiKey();
+    expect(store.hasLiveApiKey(), isFalse);
   });
 }
 
