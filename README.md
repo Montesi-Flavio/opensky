@@ -1,4 +1,8 @@
 <p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <img src="assets/branding/banner.png" alt="iCode Dive — the open-source alternative to OpenAI Skydive. Say it. Dive does it. One voice for desktop actions and coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode, Pi and more to come." width="100%" />
 </p>
 

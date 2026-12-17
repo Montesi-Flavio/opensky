@@ -1,0 +1,30 @@
+{
+  "site": "https://icodehq.github.io/icode-dive",
+  "pages": [
+    {
+      "key": "home",
+      "en": "docs/index.html",
+      "zh": "docs/zh/index.html"
+    },
+    {
+      "key": "agent-voice",
+      "en": "docs/agent-voice/index.html",
+      "zh": "docs/zh/agent-voice/index.html"
+    },
+    {
+      "key": "realtime-models",
+      "en": "docs/realtime-models/index.html",
+      "zh": "docs/zh/realtime-models/index.html"
+    },
+    {
+      "key": "evaluating-realtime-models",
+      "en": "docs/evaluating-realtime-models/index.html",
+      "zh": "docs/zh/evaluating-realtime-models/index.html"
+    },
+    {
+      "key": "architecture",
+      "en": "docs/architecture/index.html",
+      "zh": "docs/zh/architecture/index.html"
+    }
+  ]
+}
