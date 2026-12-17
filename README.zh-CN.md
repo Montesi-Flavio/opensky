@@ -33,7 +33,7 @@
 
 <p align="center">
   🛠️ <strong>拒绝炒作，只做硬核工程（Hard Engineering）。</strong> 我们公开结果，包括失败。<br/>
-  最新检查（2026-12-17）：离线协议一致性 <strong>10/10 PASS</strong> · 真实 Qwen-Omni-Realtime 协议 smoke <strong>2/4 PASS</strong>（工具调用 + 语音回复通过；2 个歧义任务未命中脚本预期） · 完整视觉定位 fixture 套件 <strong>已失效，待重跑</strong>。<br/>
+  最新检查（2026-12-17）：离线协议一致性 <strong>10/10 PASS</strong> · 真实 Qwen-Omni-Realtime 完整 16 任务套件 <strong>12/16 PASS（75%）</strong>，3 次重复运行一致 · 打断/恢复 <strong>3/3 PASS</strong>（72–86 ms 取消） · 反复失败：滚动到底部后定位 Launch，以及全部 3 个歧义指令任务（模型直接执行而非追问）。<br/>
   <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>阅读评估报告 →</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">评估框架</a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">Realtime 模型科普</a> · <a href="README.md">English README</a>

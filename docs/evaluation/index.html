@@ -15,7 +15,7 @@
 <meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="article:modified_time" content="2026-12-16">
+<meta property="article:modified_time" content="2026-12-17">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
@@ -30,7 +30,7 @@
       "description": "Fixed tasks, metrics, raw artifacts and reproducible commands for evaluating the iCode Dive computer-use harness.",
       "url": "https://icodehq.github.io/icode-dive/evaluation/",
       "datePublished": "2026-12-16",
-      "dateModified": "2026-12-16",
+      "dateModified": "2026-12-17",
       "image": "https://icodehq.github.io/icode-dive/og.png",
       "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
     },
@@ -40,7 +40,7 @@
         { "@type": "Question", "name": "How does iCode Dive measure computer-use performance?",
           "acceptedAnswer": { "@type": "Answer", "text": "dive-eval runs 10 fixed tasks against a Win32 fixture app, checks fixture state against each task's expectations, and writes a report plus per-task run artifacts (run.json, journal.jsonl and JPEG frames). Published metrics cover task success, steps/iterations, latency (first tool call, task end, approval wait separately), approvals and failure cases, with environment details." } },
         { "@type": "Question", "name": "Are real-model benchmark results published yet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not yet. The evaluation harness, 10 fixed tasks and fixture app are in the repository; the Go sidecar test suite (167 Test* functions) passes on Linux, Windows and macOS in CI. The first real-model runs will be published with exact commands and raw artifacts — no success-rate claim without them." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes for Qwen-Omni-Realtime as of 17 Dec 2026: the full 16-task Realtime suite passed 12/16 (75%) in each of three repeated runs, plus 3/3 interruption/recovery checks. The report is published at docs/evaluation/results/2026-12-17-qwen.md. Gemini Live has not been benchmarked yet; the older Win32 dive-eval protocol below is kept for history." } }
       ]
     }
   ]
@@ -65,7 +65,7 @@
   <h1>Evaluation protocol</h1>
   <p class="dateline">Updated 17 Dec 2026. Latest Realtime-model checks are published below; the older fixed-task protocol is kept for history.</p>
 
-  <div class="note"><b>Latest Realtime evaluation (17 Dec 2026):</b> offline protocol conformance <b>10/10 PASS</b> · real Qwen-Omni-Realtime protocol smoke <b>2/4 PASS</b> (tool call + spoken audio pass; two ambiguity tasks missed scripted expectations) · full visual-grounding fixture suite <b>invalidated, rerun pending</b>. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Read the full report →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
+  <div class="note"><b>Latest Realtime evaluation (17 Dec 2026):</b> offline protocol conformance <b>10/10 PASS</b> · real Qwen-Omni-Realtime full 16-task suite <b>12/16 PASS (75%)</b> in 3 repeated runs · interruption/recovery <b>3/3 PASS</b> (72–86 ms cancel). Recurring failures: bottom-of-page Launch grounding and all three ambiguous-instruction tasks (the model acted instead of asking). <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Read the full report →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
 
   <div class="verdict">
     <strong>Measure the harness, not the demo</strong>

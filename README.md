@@ -33,7 +33,7 @@
 
 <p align="center">
   🛠️ <strong>No hype. Hard engineering.</strong> We publish the results, including failures.<br/>
-  Latest check (17 Dec 2026): offline protocol conformance <strong>10/10 PASS</strong> · real Qwen-Omni-Realtime protocol smoke <strong>2/4 PASS</strong> (tool call + spoken audio pass; 2 ambiguity tasks missed scripted expectations) · full visual-grounding fixture suite <strong>invalidated, rerun pending</strong>.<br/>
+  Latest check (17 Dec 2026): offline protocol conformance <strong>10/10 PASS</strong> · real Qwen-Omni-Realtime full 16-task suite <strong>12/16 PASS (75%)</strong> in 3 repeated runs · interruption/recovery <strong>3/3 PASS</strong> (72–86 ms cancel) · recurring failures: scroll-to-Launch grounding and all 3 ambiguous-instruction tasks (model acted instead of asking).<br/>
   <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>Read the evaluation report →</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">Evaluation framework</a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/realtime-models/">Realtime models primer</a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
