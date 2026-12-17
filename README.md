@@ -45,7 +45,6 @@
     </tr>
   </thead>
   <tbody>
-    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>not run</td><td>mock provider, sidecar 0.3.1</td></tr>
     <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3 for both</td></tr>
     <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td>type/save + 3-step; Doubao 2/3 + 0/3 (tool-argument failures)</td></tr>
     <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>Build ID <code>4821</code> + exact heading</td></tr>

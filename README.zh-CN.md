@@ -45,7 +45,6 @@
     </tr>
   </thead>
   <tbody>
-    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>未运行</td><td>mock provider，sidecar 0.3.1</td></tr>
     <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>顶部按钮 6/6；滚动到底部定位 Launch 两边都是 0/3</td></tr>
     <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td>输入/保存 + 三步操作；Doubao 2/3 + 0/3（工具参数失败）</td></tr>
     <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>读 Build ID <code>4821</code> + 精确标题</td></tr>
