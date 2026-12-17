@@ -28,11 +28,11 @@
 </p>
 
 <p align="center">
-  📖 <strong>New to Realtime models?</strong> Read <a href="https://icodehq.github.io/icode-dive/realtime-models/"><strong>What is a Realtime model? A primer for developers and product people</strong></a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
-</p>
-
-<p align="center">
-  🧪 <strong>Evaluating Realtime models?</strong> Read <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/"><strong>How do you evaluate a Realtime model? A practical framework</strong></a>
+  🛠️ <strong>No hype. Hard engineering.</strong> We publish the results, including failures.<br/>
+  Latest check (17 Dec 2026): offline protocol conformance <strong>10/10 PASS</strong> · real Qwen-Omni-Realtime protocol smoke <strong>2/4 PASS</strong> (tool call + spoken audio pass; 2 ambiguity tasks missed scripted expectations) · full visual-grounding fixture suite <strong>invalidated, rerun pending</strong>.<br/>
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>Read the evaluation report →</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">Evaluation framework</a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/realtime-models/">Realtime models primer</a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
 </p>
 
 <p align="center">
