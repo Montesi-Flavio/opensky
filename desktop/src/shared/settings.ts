@@ -1,3 +1,12 @@
+import {
+  isLanguageSetting,
+  translate,
+  type LanguageSetting,
+  type Locale,
+} from './i18n';
+
+export type { LanguageSetting } from './i18n';
+
 export type PolicyMode = 'dry-run' | 'review' | 'auto';
 
 export interface AppSettings {
@@ -12,6 +21,7 @@ export interface AppSettings {
   policy: PolicyMode;
   contentProtection: boolean;
   onboardingComplete: boolean;
+  language: LanguageSetting;
 }
 
 export type SettingsSaveStage = 'saving' | 'restarting' | 'ready' | 'error';
@@ -44,6 +54,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   policy: 'review',
   contentProtection: true,
   onboardingComplete: false,
+  language: 'system',
 };
 
 const POLICY_MODES = new Set<PolicyMode>(['dry-run', 'review', 'auto']);
@@ -69,6 +80,9 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const policy = POLICY_MODES.has(input.policy as PolicyMode)
     ? (input.policy as PolicyMode)
     : DEFAULT_SETTINGS.policy;
+  const language = isLanguageSetting(input.language)
+    ? input.language
+    : DEFAULT_SETTINGS.language;
 
   return {
     version: 1,
@@ -83,21 +97,22 @@ export function normalizeSettings(raw: unknown): AppSettings {
     policy,
     contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
     onboardingComplete: asBoolean(input.onboardingComplete, DEFAULT_SETTINGS.onboardingComplete),
+    language,
   };
 }
 
-export function validateSettings(settings: AppSettings): string | null {
+export function validateSettings(settings: AppSettings, locale: Locale = 'en'): string | null {
   if (!POLICY_MODES.has(settings.policy)) {
-    return `unsupported policy: ${settings.policy}`;
+    return translate(locale, 'settings.error.unsupportedPolicy', { policy: settings.policy });
   }
   if (settings.liveProvider.length > 64 || settings.liveWorkspaceId.length > 128) {
-    return 'realtime provider settings are too long';
+    return translate(locale, 'settings.error.providerSettingsTooLong');
   }
   if (!Number.isFinite(settings.liveFps) || settings.liveFps <= 0 || settings.liveFps > 60) {
-    return 'liveFps must be between 0 and 60';
+    return translate(locale, 'settings.error.liveFpsRange');
   }
   if (settings.liveProvider === 'qwen' && !settings.liveWorkspaceId.trim()) {
-    return 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).';
+    return translate(locale, 'settings.error.qwenWorkspaceRequired');
   }
   return null;
 }

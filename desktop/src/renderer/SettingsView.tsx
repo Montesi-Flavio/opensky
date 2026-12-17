@@ -7,6 +7,9 @@ import type {
   SettingsSaveStage,
   SettingsSnapshot,
 } from '../shared/settings';
+import type { Translate } from '../shared/i18n';
+import { localizeErrorMessage } from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 import {
   computeDirtyGroups,
   SETTINGS_GROUPS,
@@ -35,6 +38,19 @@ function platformLabel(platform: string): string {
   return platform;
 }
 
+function policyLabel(policy: string | undefined, t: Translate): string {
+  switch (policy) {
+    case 'review':
+      return t('settings.policy.review');
+    case 'auto':
+      return t('settings.policy.auto');
+    case 'dry-run':
+      return t('settings.policy.dryRun');
+    default:
+      return policy ?? '—';
+  }
+}
+
 const LIVE_SETTING_FIELDS: (keyof AppSettings)[] = [
   'liveProvider',
   'liveModel',
@@ -50,11 +66,11 @@ function normalizeWorkspaceIdInput(value: string): string {
   return match ? match[0] : value;
 }
 
-function liveProviderSummary(providerId: string): string {
-  if (providerId === 'qwen') return 'Alibaba Cloud · API key + Workspace ID';
-  if (providerId === 'gemini') return 'Google AI Studio · API key only';
-  if (providerId === 'mock') return 'Built-in offline test provider · no key needed';
-  return 'Realtime voice + vision model';
+function liveProviderSummary(providerId: string, t: Translate): string {
+  if (providerId === 'qwen') return t('provider.summary.qwen');
+  if (providerId === 'gemini') return t('provider.summary.gemini');
+  if (providerId === 'mock') return t('provider.summary.mock');
+  return t('provider.summary.realtimeVoiceVision');
 }
 
 interface SettingsFieldProps {
@@ -123,6 +139,7 @@ export default function SettingsView({
   onDirtyGroupsChange,
   onSaved,
 }: SettingsViewProps) {
+  const { locale, t } = useI18n();
   const [form, setForm] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [saveStage, setSaveStage] = useState<SettingsSaveStage | 'idle'>('idle');
@@ -135,6 +152,8 @@ export default function SettingsView({
   const [liveProviders, setLiveProviders] = useState<LiveProviderInfo[]>([]);
   const [liveProvidersError, setLiveProvidersError] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     if (!snapshot) {
@@ -177,7 +196,7 @@ export default function SettingsView({
       if (progress.stage === 'error') {
         setSaveStage('error');
         setSaveMessage(progress.message);
-        setError(progress.message ?? 'Failed to save settings');
+        setError(progress.message ?? tRef.current('settings.save.failed'));
         return;
       }
       setSaveStage(progress.stage);
@@ -207,11 +226,11 @@ export default function SettingsView({
       <div className="settings-view" data-settings-group={activeGroup}>
         <div className="settings-scroll">
           <header className="settings-content-header">
-            <h1>{group.label}</h1>
-            <p>{group.description}</p>
+            <h1>{t(group.labelKey)}</h1>
+            <p>{t(group.descriptionKey)}</p>
           </header>
           <div className="panel loading-panel">
-            <div className="empty-state">Loading settings…</div>
+            <div className="empty-state">{t('settings.loading')}</div>
           </div>
         </div>
       </div>
@@ -246,18 +265,18 @@ export default function SettingsView({
         ? 'warn'
         : 'ready';
   const liveStatusText = !currentForm.liveProvider
-    ? 'Choose a provider to get started.'
+    ? t('settings.readiness.chooseProvider')
     : isMockLive
       ? liveFormDirty
-        ? 'Almost done — click Save changes at the bottom to apply this setup.'
-        : 'Ready. Open the Dive Bar and press the mic.'
+        ? t('settings.readiness.almostDone')
+        : t('settings.readiness.ready')
       : !liveKeyReady
-      ? 'Paste your API key below to continue.'
-      : !liveWorkspaceReady
-        ? 'Add your Workspace ID from Bailian — it starts with ws-.'
-        : liveFormDirty
-          ? 'Almost done — click Save changes at the bottom to apply this setup.'
-          : 'Ready. Open the Dive Bar and press the mic.';
+        ? t('settings.readiness.pasteApiKey')
+        : !liveWorkspaceReady
+          ? t('settings.readiness.addWorkspace')
+          : liveFormDirty
+            ? t('settings.readiness.almostDone')
+            : t('settings.readiness.ready');
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => ({ ...previous, ...currentForm, [key]: value }));
@@ -341,50 +360,61 @@ export default function SettingsView({
   }
 
   const group = SETTINGS_GROUPS.find((item) => item.id === activeGroup) ?? SETTINGS_GROUPS[0];
-  let saveStatusText = 'Changes are saved. Saving restarts the sidecar.';
+  let saveStatusText = t('settings.save.statusDefault');
   if (running) {
-    saveStatusText = 'Wait for the active realtime session to finish before saving.';
+    saveStatusText = t('settings.save.statusRunning');
   } else if (saving) {
     saveStatusText =
       saveStage === 'restarting'
-        ? 'Restarting runtime…'
+        ? t('settings.save.restarting')
         : saveStage === 'saving'
-          ? 'Saving…'
-          : 'Saving changes…';
+          ? t('settings.save.saving')
+          : t('settings.save.savingChanges');
   } else if (saveStage === 'ready') {
-    saveStatusText = 'Saved · runtime restarted';
+    saveStatusText = t('settings.save.ready');
   } else if (saveStage === 'error') {
-    saveStatusText = 'Save failed';
+    saveStatusText = t('settings.save.error');
   } else if (dirty) {
-    saveStatusText = 'Unsaved changes';
+    saveStatusText = t('settings.save.unsaved');
   }
   const saveDisabled = !form || saving || running || !dirty;
+  const localizedError = error
+    ? localizeErrorMessage(error, locale) || t('settings.save.failed')
+    : null;
+  const localizedFolderError = folderError ? localizeErrorMessage(folderError, locale) : null;
+  const localizedProvidersError = liveProvidersError
+    ? localizeErrorMessage(liveProvidersError, locale)
+    : null;
+  const localizedSaveMessage = saveMessage ? localizeErrorMessage(saveMessage, locale) : undefined;
 
   return (
     <div className="settings-view" data-settings-group={activeGroup}>
       <div className="settings-scroll">
         <header className="settings-content-header">
           <div>
-            <h1>{group.label}</h1>
-            <p>{group.description}</p>
+            <h1>{t(group.labelKey)}</h1>
+            <p>{t(group.descriptionKey)}</p>
           </div>
         </header>
 
-        {error && <div className="error-banner">{error}</div>}
+        {localizedError && <div className="error-banner">{localizedError}</div>}
 
         {activeGroup === 'model' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Realtime model</div>
-              <div className="settings-field-hint">
-                One realtime model drives everything: audio, optional active-window frames and
-                policy-gated tool calls. There is no separate whisper or text-planning model.
-              </div>
-              {liveProvidersError && <div className="error-banner">{liveProvidersError}</div>}
+              <div className="settings-card-title">{t('settings.model.cardTitle')}</div>
+              <div className="settings-field-hint">{t('settings.model.cardHint')}</div>
+              {localizedProvidersError && (
+                <div className="error-banner">{localizedProvidersError}</div>
+              )}
 
               <div className="live-provider-section">
-                <div className="live-step-label">1. Choose a provider</div>
-                <div className="live-provider-grid" role="radiogroup" aria-label="Realtime provider">
+                <div className="live-step-label">{t('settings.model.stepChooseProvider')}</div>
+                <div
+                  className="live-provider-grid"
+                  role="radiogroup"
+                  aria-label={t('settings.provider.groupAria')}
+                >
                   {orderedLiveProviders.map((provider) => {
                     const selected = currentForm.liveProvider === provider.id;
                     return (
@@ -403,7 +433,7 @@ export default function SettingsView({
                         <span className="live-provider-card-copy">
                           <span className="live-provider-card-name">{provider.name}</span>
                           <span className="live-provider-card-meta">
-                            {liveProviderSummary(provider.id)}
+                            {liveProviderSummary(provider.id, t)}
                           </span>
                         </span>
                         <span className="live-provider-card-radio" aria-hidden="true" />
@@ -413,21 +443,25 @@ export default function SettingsView({
                   {currentForm.liveProvider && !selectedLiveProvider && (
                     <div className="live-provider-card is-selected is-unknown">
                       <span className="live-provider-card-copy">
-                        <span className="live-provider-card-name">{String(currentForm.liveProvider)}</span>
-                        <span className="live-provider-card-meta">Saved provider (unavailable)</span>
+                        <span className="live-provider-card-name">
+                          {String(currentForm.liveProvider)}
+                        </span>
+                        <span className="live-provider-card-meta">
+                          {t('settings.unknownProvider')}
+                        </span>
                       </span>
                       <button
                         type="button"
                         className="small-button"
                         onClick={() => selectLiveProvider('')}
                       >
-                        Clear
+                        {t('common.clear')}
                       </button>
                     </div>
                   )}
                 </div>
                 {liveProviders.length === 0 && sidecarAlive && !liveProvidersError && (
-                  <div className="settings-field-hint">Loading providers…</div>
+                  <div className="settings-field-hint">{t('settings.providersLoading')}</div>
                 )}
               </div>
 
@@ -436,7 +470,7 @@ export default function SettingsView({
                   <div className="live-setup-guide">
                     <div className="live-setup-guide-head">
                       <span className="live-setup-guide-title">
-                        How to connect {selectedLiveProvider.name}
+                        {t('settings.model.howToConnect', { name: selectedLiveProvider.name })}
                       </span>
                       <div className="live-setup-guide-links">
                         {selectedLiveProvider.consoleUrl && (
@@ -445,10 +479,12 @@ export default function SettingsView({
                             className="settings-link-button"
                             data-action="open-live-console"
                             onClick={() =>
-                              void window.dive.openExternal(selectedLiveProvider.consoleUrl as string)
+                              void window.dive.openExternal(
+                                selectedLiveProvider.consoleUrl as string,
+                              )
                             }
                           >
-                            Open console ↗
+                            {t('common.openConsole')}
                           </button>
                         )}
                         {selectedLiveProvider.docsUrl && (
@@ -457,112 +493,123 @@ export default function SettingsView({
                             className="settings-link-button"
                             data-action="open-live-docs"
                             onClick={() =>
-                              void window.dive.openExternal(selectedLiveProvider.docsUrl as string)
+                              void window.dive.openExternal(
+                                selectedLiveProvider.docsUrl as string,
+                              )
                             }
                           >
-                            Setup docs ↗
+                            {t('common.setupDocs')}
                           </button>
                         )}
                       </div>
                     </div>
                     {isMockLive ? (
                       <ol className="live-setup-steps">
-                        <li>Built-in offline provider for development and smoke tests.</li>
-                        <li>No API key, workspace or network needed — just press the mic or type in the Dive Bar.</li>
+                        <li>{t('settings.model.stepMock1')}</li>
+                        <li>{t('settings.model.stepMock2')}</li>
                       </ol>
                     ) : isQwenLive ? (
                       <ol className="live-setup-steps">
-                        <li>Open the Bailian console, go to <strong>API Key</strong>, and copy a key.</li>
                         <li>
-                          Copy your <strong>Workspace ID</strong> — it starts with{' '}
-                          <span className="ev-mono">ws-</span> and appears in the console URL or
-                          workspace selector.
+                          {t('settings.model.qwenStep1Prefix')}
+                          <strong>{t('settings.model.qwenStep1Strong')}</strong>
+                          {t('settings.model.qwenStep1Suffix')}
                         </li>
                         <li>
-                          Paste both below. Region stays <strong>Beijing</strong> unless your
-                          workspace is in Singapore (change it under Advanced).
+                          {t('settings.model.qwenStep2Prefix')}
+                          <strong>{t('settings.model.qwenStep2Strong')}</strong>
+                          {t('settings.model.qwenStep2Mid')}
+                          <span className="ev-mono">ws-</span>
+                          {t('settings.model.qwenStep2Suffix')}
+                        </li>
+                        <li>
+                          {t('settings.model.qwenStep3Prefix')}
+                          <strong>{t('settings.model.qwenStep3Strong')}</strong>
+                          {t('settings.model.qwenStep3Suffix')}
                         </li>
                       </ol>
                     ) : (
                       <ol className="live-setup-steps">
-                        <li>Open Google AI Studio, create an API key, and copy it.</li>
-                        <li>Paste it below. No workspace ID or region is needed.</li>
+                        <li>{t('settings.model.geminiStep1')}</li>
+                        <li>{t('settings.model.geminiStep2')}</li>
                       </ol>
                     )}
                   </div>
 
                   <div className="live-credentials">
                     {isMockLive && (
-                      <div className="settings-field-hint">
-                        No credentials are needed for Mock Live. Select Qwen or Gemini when you are ready to connect a real model.
-                      </div>
+                      <div className="settings-field-hint">{t('settings.mockNoCreds')}</div>
                     )}
                     {!isMockLive && (
-                    <SettingsField
-                      label="API key"
-                      hint="Encrypted and stored on this device. Only sent to the selected provider during a session."
-                    >
-                      <div
-                        className="settings-secret-status"
-                        data-live-api-key-status={
-                          clearLiveKey ? 'clearing' : snapshot.liveApiKeyConfigured ? 'configured' : 'missing'
-                        }
+                      <SettingsField
+                        label={t('settings.field.apiKey')}
+                        hint={t('settings.field.apiKeyHint')}
                       >
-                        {clearLiveKey
-                          ? 'Saved key will be removed when you save.'
-                          : liveKeyInput.trim()
-                            ? 'New key — click Save changes to store it.'
-                            : snapshot.liveApiKeyConfigured
-                              ? 'Saved securely'
-                              : 'Not configured yet'}
-                      </div>
-                      <div className="settings-secret-row">
-                        <input
-                          type={showLiveKey ? 'text' : 'password'}
-                          data-setting="liveApiKey"
-                          value={liveKeyInput}
-                          autoComplete="off"
-                          spellCheck={false}
-                          placeholder={
-                            snapshot.liveApiKeyConfigured
-                              ? '•••••••• saved securely — enter a new key to replace'
-                              : 'Paste your API key'
+                        <div
+                          className="settings-secret-status"
+                          data-live-api-key-status={
+                            clearLiveKey
+                              ? 'clearing'
+                              : snapshot.liveApiKeyConfigured
+                                ? 'configured'
+                                : 'missing'
                           }
-                          onChange={(event) => {
-                            setLiveKeyInput(event.target.value);
-                            if (event.target.value) setClearLiveKey(false);
-                          }}
-                        />
-                        <button
-                          type="button"
-                          className="small-button"
-                          data-action="toggle-live-api-key"
-                          onClick={() => setShowLiveKey((value) => !value)}
                         >
-                          {showLiveKey ? 'Hide' : 'Show'}
-                        </button>
-                        {snapshot.liveApiKeyConfigured && !clearLiveKey && (
+                          {clearLiveKey
+                            ? t('settings.secret.willRemove')
+                            : liveKeyInput.trim()
+                              ? t('settings.secret.newKey')
+                              : snapshot.liveApiKeyConfigured
+                                ? t('settings.secret.saved')
+                                : t('settings.secret.notConfigured')}
+                        </div>
+                        <div className="settings-secret-row">
+                          <input
+                            type={showLiveKey ? 'text' : 'password'}
+                            data-setting="liveApiKey"
+                            value={liveKeyInput}
+                            autoComplete="off"
+                            spellCheck={false}
+                            placeholder={
+                              snapshot.liveApiKeyConfigured
+                                ? t('settings.secret.placeholderSaved')
+                                : t('onboarding.field.apiKeyPlaceholder')
+                            }
+                            onChange={(event) => {
+                              setLiveKeyInput(event.target.value);
+                              if (event.target.value) setClearLiveKey(false);
+                            }}
+                          />
                           <button
                             type="button"
                             className="small-button"
-                            data-action="clear-live-api-key"
-                            onClick={() => {
-                              setClearLiveKey(true);
-                              setLiveKeyInput('');
-                            }}
+                            data-action="toggle-live-api-key"
+                            onClick={() => setShowLiveKey((value) => !value)}
                           >
-                            Remove
+                            {showLiveKey ? t('common.hide') : t('common.show')}
                           </button>
-                        )}
-                      </div>
-                    </SettingsField>
+                          {snapshot.liveApiKeyConfigured && !clearLiveKey && (
+                            <button
+                              type="button"
+                              className="small-button"
+                              data-action="clear-live-api-key"
+                              onClick={() => {
+                                setClearLiveKey(true);
+                                setLiveKeyInput('');
+                              }}
+                            >
+                              {t('settings.secret.remove')}
+                            </button>
+                          )}
+                        </div>
+                      </SettingsField>
                     )}
 
                     {isQwenLive && (
                       <SettingsField
-                        label="Workspace ID"
+                        label={t('settings.field.workspaceId')}
                         field="liveWorkspaceId"
-                        hint="Starts with ws-. Copy it from Bailian; you can also paste the workspace URL."
+                        hint={t('settings.field.workspaceIdHint')}
                       >
                         <input
                           type="text"
@@ -579,15 +626,22 @@ export default function SettingsView({
                     )}
                   </div>
 
-                  <div className={`live-readiness is-${liveStatusTone}`} data-live-readiness={liveStatusTone}>
+                  <div
+                    className={`live-readiness is-${liveStatusTone}`}
+                    data-live-readiness={liveStatusTone}
+                  >
                     <span className="live-readiness-dot" aria-hidden="true" />
                     <span>{liveStatusText}</span>
                   </div>
 
                   <details className="live-advanced">
-                    <summary>Advanced options — model{isQwenLive ? ' & region' : ''}</summary>
+                    <summary>
+                      {isQwenLive
+                        ? t('settings.advanced.summaryModelRegion')
+                        : t('settings.advanced.summaryModel')}
+                    </summary>
                     <div className="settings-form-grid">
-                      <SettingsField label="Model" field="liveModel">
+                      <SettingsField label={t('settings.field.model')} field="liveModel">
                         <select
                           data-setting="liveModel"
                           value={String(currentForm.liveModel)}
@@ -596,7 +650,7 @@ export default function SettingsView({
                         >
                           {liveModels.length === 0 && (
                             <option value={String(currentForm.liveModel)}>
-                              {currentForm.liveModel || 'Select a provider first'}
+                              {currentForm.liveModel || t('settings.field.selectProviderFirst')}
                             </option>
                           )}
                           {currentForm.liveModel &&
@@ -614,14 +668,14 @@ export default function SettingsView({
                         </select>
                       </SettingsField>
                       {isQwenLive && (
-                        <SettingsField label="Region" field="liveRegion">
+                        <SettingsField label={t('settings.field.region')} field="liveRegion">
                           <select
                             data-setting="liveRegion"
                             value={String(currentForm.liveRegion)}
                             onChange={(event) => update('liveRegion', event.target.value)}
                           >
-                            <option value="cn-beijing">Beijing (cn-beijing)</option>
-                            <option value="cn-singapore">Singapore (cn-singapore)</option>
+                            <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                            <option value="cn-singapore">{t('region.cnSingapore')}</option>
                           </select>
                         </SettingsField>
                       )}
@@ -631,16 +685,16 @@ export default function SettingsView({
                   <div className="settings-live-options">
                     <ToggleField
                       field="liveSpeakReplies"
-                      label="Speak replies aloud"
-                      hint="Streams the model's voice answer through your speakers. Use headphones if you hear echo."
+                      label={t('settings.toggle.speakReplies')}
+                      hint={t('settings.toggle.speakRepliesHint')}
                       checked={Boolean(currentForm.liveSpeakReplies)}
                       disabled={!selectedLiveProvider.capabilities.audioOut}
                       onChange={(checked) => update('liveSpeakReplies', checked)}
                     />
                     <ToggleField
                       field="liveVideoEnabled"
-                      label="Let the model see my screen"
-                      hint="Sends the active window at about 1 FPS while a session is running. Frames are not written to disk."
+                      label={t('settings.toggle.seeScreen')}
+                      hint={t('settings.toggle.seeScreenHint')}
                       checked={Boolean(currentForm.liveVideoEnabled)}
                       disabled={selectedLiveProvider.capabilities.videoMode === 'none'}
                       onChange={(checked) => update('liveVideoEnabled', checked)}
@@ -655,22 +709,19 @@ export default function SettingsView({
         {activeGroup === 'approval' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Side-effect policy</div>
-              <SettingsField label="Policy mode" field="policy">
+              <div className="settings-card-title">{t('settings.approval.cardTitle')}</div>
+              <SettingsField label={t('settings.approval.policyLabel')} field="policy">
                 <select
                   data-setting="policy"
                   value={String(currentForm.policy)}
                   onChange={(event) => update('policy', event.target.value as AppSettings['policy'])}
                 >
-                  <option value="review">Review — ask before side effects</option>
-                  <option value="auto">Auto — run routine actions</option>
-                  <option value="dry-run">Dry-run — plan without acting</option>
+                  <option value="review">{t('settings.approval.policyReview')}</option>
+                  <option value="auto">{t('settings.approval.policyAuto')}</option>
+                  <option value="dry-run">{t('settings.approval.policyDryRun')}</option>
                 </select>
               </SettingsField>
-              <div className="settings-field-hint">
-                Every tool call from the realtime model goes through this policy, the approval
-                card/Confirm Pill, action limits and the local journal.
-              </div>
+              <div className="settings-field-hint">{t('settings.approval.hint')}</div>
             </section>
           </div>
         )}
@@ -678,23 +729,23 @@ export default function SettingsView({
         {activeGroup === 'desktop' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Runtime</div>
+              <div className="settings-card-title">{t('settings.desktop.cardTitle')}</div>
               <div className="settings-summary-grid">
                 <div>
-                  <span className="task-meta-label">Platform</span>
+                  <span className="task-meta-label">{t('settings.desktop.platform')}</span>
                   <span>{platformLabel(platform)}</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Desktop bridge</span>
+                  <span className="task-meta-label">{t('settings.desktop.bridge')}</span>
                   <span>{config?.bridge ?? 'auto'}</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Capture source</span>
-                  <span>Active window (foreground)</span>
+                  <span className="task-meta-label">{t('settings.desktop.captureSource')}</span>
+                  <span>{t('settings.desktop.captureSourceValue')}</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Policy</span>
-                  <span>{config?.policy ?? currentForm.policy}</span>
+                  <span className="task-meta-label">{t('settings.desktop.policy')}</span>
+                  <span>{policyLabel(config?.policy ?? currentForm.policy, t)}</span>
                 </div>
               </div>
             </section>
@@ -704,20 +755,20 @@ export default function SettingsView({
         {activeGroup === 'privacy' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">Screen capture protection</div>
+              <div className="settings-card-title">{t('settings.privacy.protectionTitle')}</div>
               <ToggleField
                 field="contentProtection"
-                label="Exclude iCode Dive windows from screen capture"
-                hint="Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and screen-sharing tools."
+                label={t('settings.privacy.protectionLabel')}
+                hint={t('settings.privacy.protectionHint')}
                 checked={Boolean(currentForm.contentProtection)}
                 onChange={(checked) => update('contentProtection', checked)}
               />
             </section>
             <section className="settings-card">
-              <div className="settings-card-title">Local data</div>
+              <div className="settings-card-title">{t('settings.privacy.dataTitle')}</div>
               <div className="settings-field">
                 <div className="settings-field-head">
-                  <span className="settings-field-label">Data directory</span>
+                  <span className="settings-field-label">{t('settings.privacy.dataDir')}</span>
                 </div>
                 <div className="settings-path ev-mono">{snapshot.dataDir ?? '—'}</div>
                 <div className="settings-check-row">
@@ -727,14 +778,13 @@ export default function SettingsView({
                     data-action="open-data-folder"
                     onClick={() => void handleOpenDataFolder()}
                   >
-                    Open data folder
+                    {t('settings.privacy.openDataFolder')}
                   </button>
                 </div>
-                {folderError && <div className="error-banner">{folderError}</div>}
-                <div className="settings-field-hint">
-                  Session metadata, journals and frames stay on this machine. Clear history from the
-                  Tasks sidebar when you want to remove saved sessions.
-                </div>
+                {localizedFolderError && (
+                  <div className="error-banner">{localizedFolderError}</div>
+                )}
+                <div className="settings-field-hint">{t('settings.privacy.dataHint')}</div>
               </div>
             </section>
           </div>
@@ -743,36 +793,55 @@ export default function SettingsView({
         {activeGroup === 'about' && (
           <div className="settings-stack">
             <section className="settings-card">
-              <div className="settings-card-title">iCode Dive</div>
+              <div className="settings-card-title">{t('settings.about.languageTitle')}</div>
+              <SettingsField
+                label={t('settings.about.languageLabel')}
+                field="language"
+                hint={t('settings.about.languageHint')}
+              >
+                <select
+                  data-setting="language"
+                  value={String(currentForm.language)}
+                  onChange={(event) =>
+                    update('language', event.target.value as AppSettings['language'])
+                  }
+                >
+                  <option value="system">{t('settings.about.languageSystem')}</option>
+                  <option value="en">{t('settings.about.languageEn')}</option>
+                  <option value="zh-CN">{t('settings.about.languageZh')}</option>
+                </select>
+              </SettingsField>
+            </section>
+            <section className="settings-card">
+              <div className="settings-card-title">{t('settings.about.cardTitle')}</div>
               <div className="settings-summary-grid">
                 <div>
-                  <span className="task-meta-label">Runtime version</span>
+                  <span className="task-meta-label">{t('settings.about.runtimeVersion')}</span>
                   <span className="ev-mono">{config?.version ?? '—'}</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Desktop shell</span>
+                  <span className="task-meta-label">{t('settings.about.desktopShell')}</span>
                   <span>Electron + React</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Release</span>
+                  <span className="task-meta-label">{t('settings.about.release')}</span>
                   <span>v0.3.1</span>
                 </div>
                 <div>
-                  <span className="task-meta-label">Repository</span>
+                  <span className="task-meta-label">{t('settings.about.repository')}</span>
                   <button
                     type="button"
                     className="settings-link-button ev-mono"
                     data-action="open-repository"
-                    onClick={() => void window.dive.openExternal('https://github.com/icodehq/icode-dive')}
+                    onClick={() =>
+                      void window.dive.openExternal('https://github.com/icodehq/icode-dive')
+                    }
                   >
                     icodehq/icode-dive
                   </button>
                 </div>
               </div>
-              <div className="settings-field-hint">
-                Realtime-only computer-use harness: one realtime model handles audio, screen frames
-                and tools; the sidecar keeps policy, approvals and local history.
-              </div>
+              <div className="settings-field-hint">{t('settings.about.hint')}</div>
               <div className="settings-check-row">
                 <button
                   type="button"
@@ -781,7 +850,7 @@ export default function SettingsView({
                   disabled={running}
                   onClick={() => window.dive.openOnboarding()}
                 >
-                  Open setup guide
+                  {t('settings.about.openOnboarding')}
                 </button>
               </div>
             </section>
@@ -797,7 +866,7 @@ export default function SettingsView({
           role="status"
         >
           {saveStatusText}
-          {saveStage === 'error' && saveMessage ? ` · ${saveMessage}` : ''}
+          {saveStage === 'error' && localizedSaveMessage ? ` · ${localizedSaveMessage}` : ''}
         </div>
         <div className="settings-save-actions">
           <button
@@ -807,7 +876,7 @@ export default function SettingsView({
             onClick={handleDiscard}
             disabled={!dirty || saving}
           >
-            Discard
+            {t('settings.discard')}
           </button>
           <button
             type="button"
@@ -816,7 +885,7 @@ export default function SettingsView({
             onClick={() => void handleSave()}
             disabled={saveDisabled}
           >
-            {saving ? 'Saving…' : 'Save changes'}
+            {saving ? t('settings.save.saving') : t('settings.saveChanges')}
           </button>
         </div>
       </footer>

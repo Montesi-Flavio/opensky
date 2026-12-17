@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CONFIRM_PILL_DEFAULT_MS, type PillApproval } from '../shared/pill';
+import { localizeErrorMessage } from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 
 const RING_RADIUS = 15;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 const TICK_MS = 100;
 const URGENT_MS = 5000;
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export default function PillApp() {
+  const { locale, t } = useI18n();
   const [approval, setApproval] = useState<PillApproval | null>(null);
   const [remainingMs, setRemainingMs] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -24,6 +23,10 @@ export default function PillApp() {
   const timeoutFiredRef = useRef(false);
   const lastTickRef = useRef(0);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const tRef = useRef(t);
+  const localeRef = useRef(locale);
+  tRef.current = t;
+  localeRef.current = locale;
 
   async function settle(allow: boolean): Promise<void> {
     const current = approvalRef.current;
@@ -43,7 +46,7 @@ export default function PillApp() {
       if (!result.ok) {
         pendingRef.current = false;
         setPending(null);
-        setError('Could not confirm this request. Use Deny or Allow to try again.');
+        setError(tRef.current('pill.error.confirmFailed'));
       }
     } catch (err) {
       if (approvalRef.current?.requestId !== current.requestId) {
@@ -51,7 +54,10 @@ export default function PillApp() {
       }
       pendingRef.current = false;
       setPending(null);
-      setError(errorMessage(err) || 'Could not reach the runtime.');
+      setError(
+        localizeErrorMessage(err, localeRef.current) ||
+          tRef.current('pill.error.runtimeUnreachable'),
+      );
     }
   }
 
@@ -168,7 +174,7 @@ export default function PillApp() {
   const secondsLeft = Math.max(0, Math.ceil(remainingMs / 1000));
   const urgent = remainingMs > 0 && remainingMs <= URGENT_MS;
   const dashOffset = RING_CIRCUMFERENCE * (1 - fraction);
-  const reason = approval.reason || 'Confirm this side-effect action before it runs.';
+  const reason = approval.reason || t('pill.defaultReason');
 
   function handleMouseEnter(): void {
     if (!approvalRef.current || pendingRef.current) {
@@ -204,7 +210,7 @@ export default function PillApp() {
           .filter(Boolean)
           .join(' ')}
         role="alertdialog"
-        aria-label="Approval required"
+        aria-label={t('pill.aria.required')}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
       >
@@ -212,7 +218,11 @@ export default function PillApp() {
           <div
             className="pill-countdown"
             role="timer"
-            aria-label={`${secondsLeft} seconds remaining`}
+            aria-label={
+              secondsLeft === 1
+                ? t('pill.aria.secondsOne')
+                : t('pill.aria.secondsMany', { seconds: secondsLeft })
+            }
             data-remaining-ms={Math.round(remainingMs)}
             data-total-ms={Math.round(total)}
           >
@@ -233,10 +243,10 @@ export default function PillApp() {
           </div>
           <div className="pill-copy">
             <div className="pill-kicker">
-              <span>Review required</span>
+              <span>{t('pill.kicker')}</span>
               {paused && (
                 <span className="pill-paused" role="status">
-                  Paused
+                  {t('pill.paused')}
                 </span>
               )}
             </div>
@@ -249,14 +259,14 @@ export default function PillApp() {
           </div>
         </div>
         <div className="pill-actions">
-          <span className="pill-hint">Hover pauses · Enter allows · Esc denies</span>
+          <span className="pill-hint">{t('pill.hint')}</span>
           <button
             type="button"
             className="pill-deny"
             disabled={pending !== null}
             onClick={() => void settle(false)}
           >
-            {pending === 'deny' ? 'Denying…' : 'Deny'}
+            {pending === 'deny' ? t('pill.denying') : t('pill.deny')}
           </button>
           <button
             type="button"
@@ -264,7 +274,7 @@ export default function PillApp() {
             disabled={pending !== null}
             onClick={() => void settle(true)}
           >
-            {pending === 'allow' ? 'Allowing…' : 'Allow'}
+            {pending === 'allow' ? t('pill.allowing') : t('pill.allow')}
           </button>
         </div>
         {error && (

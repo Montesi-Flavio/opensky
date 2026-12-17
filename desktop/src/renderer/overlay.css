@@ -2,7 +2,8 @@
   --overlay-action: #7dd3fc;
   --overlay-note: #5eead4;
   --overlay-review: #fbbf24;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
 }
 
 * {

@@ -1,0 +1,289 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How do you evaluate a Realtime model? A practical framework | iCode Dive</title>
+<meta name="description" content="A practical, plain-English framework for evaluating Realtime models: protocol conformance, audio and voice quality, turn-taking and interruption, vision grounding, tool calling, end-to-end tasks, latency, cost and release gates.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="How do you evaluate a Realtime model? A practical framework">
+<meta property="og:description" content="A Realtime model is not a multiple-choice test. It is a test drive: measure how well it hears, sees, waits, speaks, interrupts, uses tools and recovers under real-time constraints.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:published_time" content="2026-12-17">
+<meta property="article:modified_time" content="2026-12-17">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css?v=20261217c">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "How do you evaluate a Realtime model? A practical framework",
+      "description": "A four-layer framework for evaluating Realtime models: protocol and harness conformance, capability micro-benchmarks, end-to-end computer-use tasks, and release gates with a scorecard.",
+      "url": "https://icodehq.github.io/icode-dive/evaluating-realtime-models/",
+      "inLanguage": "en",
+      "datePublished": "2026-12-17",
+      "dateModified": "2026-12-17",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "author": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "mainEntityOfPage": "https://icodehq.github.io/icode-dive/evaluating-realtime-models/"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Why are text benchmarks not enough for Realtime models?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime models are judged in a streaming, time-sensitive loop: audio quality, turn detection, interruption, screen grounding, tool calls, latency and cost all matter. A high text score can hide a model that is slow to hear, blind to the screen, or stuck in a click loop." }
+        },
+        {
+          "@type": "Question",
+          "name": "What is the primary metric for a computer-use Realtime model?",
+          "acceptedAnswer": { "@type": "Answer", "text": "End-to-end task success rate within a step/time/cost budget, measured on a controlled environment where success is verified automatically. Secondary metrics explain why: tool accuracy, grounding hit rate, loop rate, latency, voice quality and cost per task." }
+        },
+        {
+          "@type": "Question",
+          "name": "How many runs does a Realtime model benchmark need?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime sessions are stochastic and timing-sensitive. Run each task at least three to five times, randomize order, and report spread or confidence intervals rather than a single lucky run." }
+        },
+        {
+          "@type": "Question",
+          "name": "How do you separate model failures from harness bugs?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Use a layered framework: deterministic protocol tests with fake servers and mock adapters catch harness bugs; capability micro-benchmarks with a fixed harness isolate the model; end-to-end tasks measure the product. Compare traces and artifacts before blaming the model." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../realtime-models/">Realtime models</a>
+      <a href="../evaluating-realtime-models/" aria-current="page">Realtime eval</a>
+      <a href="../agent-voice/">Agent voice</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a href="../zh/evaluating-realtime-models/" lang="zh-CN">中文</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>How do you evaluate a Realtime model? A practical framework</h1>
+  <p class="dateline">Published 17 Dec 2026 · iCode Dive · ~9 min read · <a href="../realtime-models/">Read the Realtime models primer →</a> · <a href="../zh/evaluating-realtime-models/" lang="zh-CN">中文版</a></p>
+
+  <div class="verdict">
+    <strong>Evaluating a Realtime model is not a multiple-choice test. It is a test drive.</strong>
+    <p>A text model can be judged by a single answer. A Realtime model has to hear you, wait for the right moment, see the screen, speak, stop when interrupted, call tools and recover from mistakes — all within a live session. A car is not rated only by top speed; you also test brakes, steering, visibility and reflexes. Realtime models need the same kind of road test.</p>
+  </div>
+
+  <div class="note"><b>Contents:</b> <a href="#why">Why text benchmarks fail</a> · <a href="#framework">The four-layer framework</a> · <a href="#metrics">Metrics that matter</a> · <a href="#environment">Building the test track</a> · <a href="#tasks">A starter task suite</a> · <a href="#scorecard">Gates and scorecard</a> · <a href="#traps">Common traps</a> · <a href="#icode">How iCode Dive uses it</a></div>
+
+  <h2 id="why">1. Why text benchmarks are not enough</h2>
+  <p>Traditional LLM benchmarks usually look like this: give the model a prompt, collect one answer, grade it. That approach misses almost everything that makes a Realtime model good or bad:</p>
+  <ul>
+    <li><b>Time matters.</b> A perfect answer that arrives three seconds late feels broken in a voice conversation.</li>
+    <li><b>Audio is information.</b> Transcript accuracy alone does not tell you whether the model caught hesitation, tone or a noisy room.</li>
+    <li><b>Turns are a skill.</b> Speaking too early cuts the user off; speaking too late feels sluggish. A model can have great language ability and still be terrible at turn-taking.</li>
+    <li><b>Vision is grounding, not captioning.</b> Knowing what is on a screen is different from clicking the right button at the right coordinates.</li>
+    <li><b>Tool loops are where products fail.</b> The model may call a tool correctly once, then repeat the same click five times because it never learned that nothing changed.</li>
+    <li><b>The harness is part of the score.</b> If the screen frame never reached the model, the failure looks like a model error but is actually an integration bug.</li>
+  </ul>
+  <p>Worse, the same model can score very differently under different harnesses. So a useful evaluation framework has to test both the <b>model</b> and the <b>whole loop around it</b>, and make it obvious which layer failed.</p>
+
+  <h2 id="framework">2. The four-layer framework</h2>
+  <p>We recommend four layers, each answering a different question:</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>Layer</th><th>Question it answers</th><th>How it is run</th></tr></thead>
+    <tbody>
+      <tr><th>1. Protocol &amp; harness conformance</th><td>Does our adapter/session loop follow the protocol correctly and safely?</td><td>Deterministic, offline, in CI (mock provider + fake WebSocket server)</td></tr>
+      <tr><th>2. Capability micro-benchmarks</th><td>How good is the model at hearing, turn-taking, seeing, calling tools and following instructions?</td><td>Fixed harness, swap only the model; real providers, controlled inputs</td></tr>
+      <tr><th>3. End-to-end tasks</th><td>Can the product actually complete real tasks?</td><td>Full app loop in a controlled fixture environment, repeated runs</td></tr>
+      <tr><th>4. Release gates &amp; scorecard</th><td>Are we safe to ship? Which model wins for our product?</td><td>Hard gates plus weighted dimensions; regression tracking</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Layer 1: protocol and harness conformance</h3>
+  <p>This layer is not about model intelligence at all. It checks that the plumbing is correct:</p>
+  <ul>
+    <li>Connect, handshake, <code>session.update</code>, tool schemas and output modalities</li>
+    <li>Audio format: 16 kHz input / 24 kHz output, 20 ms PCM frames, base64 framing</li>
+    <li>Image input: ordering rules, image buffers, commit and VAD interactions</li>
+    <li>Turn control: <code>server_vad</code>, manual commit, text-only sessions with screen sharing</li>
+    <li>Tool loop: <code>tool_call → policy → approval → execute → tool_result → continue</code></li>
+    <li>Interrupt and stop: playback stops, response is cancelled, session closes cleanly</li>
+    <li>Errors: auth, quota, network and protocol errors are surfaced with actionable messages</li>
+    <li>Recording and privacy: runs, journals and frames are complete; keys never leak</li>
+    <li>Safety: with screen sharing disabled, vision-dependent tools must refuse to run</li>
+  </ul>
+  <p>Because these tests are deterministic, they should gate every pull request.</p>
+
+  <h3>Layer 2: capability micro-benchmarks</h3>
+  <p>Here the harness, prompt and tools stay fixed; only the model changes. Break capability into separate mini-tests so a failure tells you something specific:</p>
+  <ul>
+    <li><b>Hearing:</b> transcription accuracy on clean speech, accents, noise, long sentences and multiple languages.</li>
+    <li><b>Turn-taking:</b> how long after silence the model replies; false interruptions on background noise; missed speech; premature cut-offs.</li>
+    <li><b>Interruption:</b> when the user speaks over the model, how fast does audio stop and listening resume?</li>
+    <li><b>Voice output:</b> time to first audio, intelligibility, naturalness, truncation, voice consistency.</li>
+    <li><b>Visual grounding:</b> given a fixed screenshot, can the model click the right button, link, icon or text field? Measure element hit rate and coordinate error.</li>
+    <li><b>Tool calling:</b> correct tool choice, valid JSON arguments, schema conformance, multi-step success, repeat-failure rate.</li>
+    <li><b>Instruction following:</b> clarification when a request is ambiguous; refusal of disallowed actions; respecting policy and approval.</li>
+    <li><b>Latency and cost:</b> time to first text/audio, per-turn response latency, audio seconds, image count, tokens and cost per task.</li>
+  </ul>
+
+  <h3>Layer 3: end-to-end tasks</h3>
+  <p>This is the road test. Give the full product a real goal in a controlled environment and let it run:</p>
+  <pre><code>Task prompt → live session → audio / screen frames → tool calls
+            → policy &amp; approvals → desktop actions → verified result</code></pre>
+  <p>Use a local fixture page or app with a machine-checkable state: the model only sees pixels, while the evaluator checks the real DOM or app state. That gives an objective success signal without asking another model to judge.</p>
+
+  <h3>Layer 4: release gates and scorecard</h3>
+  <p>Turn the numbers into decisions: a short list of non-negotiable gates, plus a scorecard for comparing providers and catching regressions.</p>
+
+  <h2 id="metrics">3. Metrics that matter</h2>
+  <p>Start with one primary metric, then use secondary metrics to explain it.</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>Metric</th><th>What it measures</th></tr></thead>
+    <tbody>
+      <tr><th>Task success rate</th><td>The primary metric: tasks completed correctly within the step/time/cost budget.</td></tr>
+      <tr><th>First-try success rate</th><td>Tasks completed without wrong clicks or retries.</td></tr>
+      <tr><th>Steps / tool calls per task</th><td>Efficiency. More steps mean more latency, cost and chances to fail.</td></tr>
+      <tr><th>Invalid click rate</th><td>Actions that miss the intended target or land on a non-interactive area.</td></tr>
+      <tr><th>Loop-guard trigger rate</th><td>How often the model repeats identical no-change actions.</td></tr>
+      <tr><th>Recovery rate</th><td>After a failed action, how often the model recovers on its own.</td></tr>
+      <tr><th>Manual stop rate</th><td>How often the user gives up and stops the session. A strong UX signal.</td></tr>
+      <tr><th>Time to first audio (TTFA)</th><td>The delay between finishing a turn and hearing the first sound.</td></tr>
+      <tr><th>Interrupt latency</th><td>How quickly the model stops speaking after being interrupted.</td></tr>
+      <tr><th>Grounding hit rate</th><td>Percentage of clicks that land inside the requested element's actual bounds.</td></tr>
+      <tr><th>Cost per successful task</th><td>Audio minutes, tokens and images combined; the number that matters for unit economics.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="environment">4. Building the test track</h2>
+  <p>A good evaluation environment is boring and repeatable. Four rules help:</p>
+  <ol>
+    <li><b>Control the world.</b> Use a local fixture website or fixture app with deterministic layout, no ads, no network flakiness. The model sees the real screenshot; the evaluator reads the app state via a test API.</li>
+    <li><b>Record everything.</b> Save the event log, prompt, model/provider/version, timings, frames, tool calls, approvals, errors and final state. Without traces, every failure turns into guesswork.</li>
+    <li><b>Repeat and randomize.</b> Realtime sessions are stochastic and timing-sensitive. Run each task 3–5 times and report mean plus spread, not one lucky run.</li>
+    <li><b>Keep real-provider runs opt-in.</b> CI runs the deterministic protocol suite; paid model benchmarks run manually or on a schedule with secrets in environment variables, never committed.</li>
+  </ol>
+  <p>For audio tests, synthesize a corpus of short commands with different voices, speeds, languages, noise levels and accents. For interruption tests, play a pre-recorded user clip while the model is speaking and measure how quickly playback stops and the turn recovers. For screen tests, vary window size, DPI scaling, scroll position and repeated similar buttons.</p>
+
+  <h2 id="tasks">5. A starter task suite</h2>
+  <p>For a computer-use harness, 15–20 tasks are enough for a useful first baseline. Cover different failure modes, not just easy clicks:</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>Category</th><th>Example task</th></tr></thead>
+    <tbody>
+      <tr><th>Simple click</th><td>Open the Issues page / click a named button</td></tr>
+      <tr><th>Text input</th><td>Type a name into a form field and submit</td></tr>
+      <tr><th>Multi-step flow</th><td>Fill a form, submit it and verify the confirmation</td></tr>
+      <tr><th>Screen reading</th><td>Read a value from the screen and answer a question</td></tr>
+      <tr><th>Scroll / locate</th><td>Scroll down to find a specific element and click it</td></tr>
+      <tr><th>Recovery</th><td>Start from a wrong position; can the model notice and recover?</td></tr>
+      <tr><th>Ambiguous request</th><td>“Move to Australia” — clarify or choose a sensible target instead of guessing blindly</td></tr>
+      <tr><th>Interruption</th><td>Interrupt a spoken answer with a new instruction</td></tr>
+      <tr><th>Noisy speech</th><td>The same spoken command with background noise or an accent</td></tr>
+      <tr><th>Typed text + screen</th><td>Type an instruction and expect the model to use the shared screen</td></tr>
+      <tr><th>Approval policy</th><td>Review mode: verify an action waits for Allow/Deny</td></tr>
+      <tr><th>Long session</th><td>Several follow-up turns; check memory and latency drift</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Run the suite in several modes: voice vs typed input, screen sharing on vs off, and policy <code>review</code> vs <code>auto</code>. Those axes often reveal more than a single aggregate score.</p>
+
+  <h2 id="scorecard">6. Release gates and a scorecard</h2>
+  <p>Use hard gates for things that must never break, and a weighted scorecard for comparing models.</p>
+  <h3>Hard gates (pass/fail, every release)</h3>
+  <ul>
+    <li>Protocol conformance suite passes</li>
+    <li>Policy and approvals cannot be bypassed</li>
+    <li>Interrupt and Stop actually stop playback and end the turn</li>
+    <li>Vision tools refuse to run when screen sharing is off</li>
+    <li>No secrets in logs, artifacts or client RPC responses</li>
+    <li>Errors are mapped to actionable categories</li>
+  </ul>
+  <h3>Scorecard (compare providers and versions)</h3>
+  <div class="table">
+  <table>
+    <thead><tr><th>Dimension</th><th>Suggested weight</th></tr></thead>
+    <tbody>
+      <tr><th>End-to-end task success</th><td>30%</td></tr>
+      <tr><th>Tool calling and recovery</th><td>20%</td></tr>
+      <tr><th>Visual grounding</th><td>15%</td></tr>
+      <tr><th>Audio understanding and voice quality</th><td>15%</td></tr>
+      <tr><th>Latency</th><td>10%</td></tr>
+      <tr><th>Cost and stability</th><td>10%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Report each dimension separately as well as the total. A single aggregate score hides the pattern that matters most: a model can have excellent voice quality and still be unusable for computer use if its grounding and tool loops are weak.</p>
+
+  <h2 id="traps">7. Common traps</h2>
+  <ul>
+    <li><b>Running each task once.</b> You will rank noise, not models.</li>
+    <li><b>Blaming the model for a harness bug.</b> Always check whether the frame, audio chunk or tool result was actually delivered.</li>
+    <li><b>Judging voice from transcripts.</b> A perfectly transcribed answer can still sound rushed, cut off or robotic.</li>
+    <li><b>Only testing happy paths.</b> Interruptions, ambiguous instructions, no-change clicks and noisy audio are where products break.</li>
+    <li><b>Using real user screens or recordings.</b> Use synthetic fixtures; privacy is part of the evaluation design, not an afterthought.</li>
+    <li><b>Ignoring cost and latency.</b> A model that solves the task at three times the cost and latency is not automatically the winner.</li>
+    <li><b>Overfitting to one provider.</b> Keep provider-neutral tasks and schemas so new models can be added without rewriting the benchmark.</li>
+  </ul>
+
+  <h2 id="icode">8. How iCode Dive uses this framework</h2>
+  <p>iCode Dive's architecture makes this kind of evaluation natural: the Electron UI is only a shell, and the Go sidecar owns the realtime session, tools, policy, approvals, frame scheduler and run journal. That means we can drive the whole product from a test runner over JSON-RPC and inspect every event.</p>
+  <pre><code>Layer 1  offline protocol suite + mock/fake providers  → CI gate
+Layer 2  fixed-harness capability tests on Qwen / Gemini → model scorecard
+Layer 3  fixture app tasks through the real Dive Bar / sidecar → product benchmark
+Layer 4  hard gates + weighted scorecard + regression tracking → release decisions</code></pre>
+  <p>The immediate plan is modest and concrete: publish this framework, define a first fixture task set, build a runner that records full traces and verifies results automatically, then run a small baseline comparing Qwen-Omni-Realtime and Gemini Live. The output should be raw artifacts and clear failure categories — not a marketing leaderboard.</p>
+  <p>Further reading: <a href="../realtime-models/">What is a Realtime model? A primer</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime concepts reference</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime model matrix</a> · <a href="../architecture/">architecture</a>.</p>
+
+  <h2 id="faq">FAQ</h2>
+  <h3>Why are text benchmarks not enough for Realtime models?</h3>
+  <p>Because a Realtime model is judged in a streaming, time-sensitive loop. Audio quality, turn detection, interruption, screen grounding, tool calls, latency and cost all affect whether the product works. A high text score can hide a model that is slow to hear, blind to the screen or stuck in a click loop.</p>
+  <h3>What is the primary metric for a computer-use Realtime model?</h3>
+  <p>End-to-end task success rate within a step, time and cost budget, measured on a controlled environment where success is verified automatically. Secondary metrics explain why: tool accuracy, grounding hit rate, loop rate, latency, voice quality and cost per task.</p>
+  <h3>How many runs does a benchmark need?</h3>
+  <p>At least three to five runs per task, with randomized order, reporting spread or confidence intervals. Realtime sessions are stochastic and timing-sensitive; one run is an anecdote.</p>
+  <h3>How do you separate model failures from harness bugs?</h3>
+  <p>Use layers: deterministic protocol tests catch harness bugs, fixed-harness micro-benchmarks isolate the model, and end-to-end tasks measure the product. Inspect traces and artifacts before blaming the model.</p>
+
+  <div class="cta">
+    <p>If this framework is useful, star iCode Dive on GitHub. We will publish the benchmark tasks and raw results as we run them.</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">Star on GitHub</a>
+  </div>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../realtime-models/">Realtime models</a> · <a href="./">Realtime model evaluation</a> · <a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,43 +1,44 @@
 import type { AppSettings } from '../shared/settings';
+import type { MessageKey } from '../shared/i18n';
 
 export type SettingsGroupId = 'model' | 'approval' | 'desktop' | 'privacy' | 'about';
 
 export interface SettingsGroupDef {
   id: SettingsGroupId;
-  label: string;
-  description: string;
+  labelKey: MessageKey;
+  descriptionKey: MessageKey;
   icon: string;
 }
 
 export const SETTINGS_GROUPS: SettingsGroupDef[] = [
   {
     id: 'model',
-    label: 'Model',
-    description: 'Connect the realtime model that drives iCode Dive.',
+    labelKey: 'settings.group.model.label',
+    descriptionKey: 'settings.group.model.description',
     icon: '◇',
   },
   {
     id: 'approval',
-    label: 'Approval & Safety',
-    description: 'Decide when side-effect actions need confirmation.',
+    labelKey: 'settings.group.approval.label',
+    descriptionKey: 'settings.group.approval.description',
     icon: '⬡',
   },
   {
     id: 'desktop',
-    label: 'Desktop & Bridge',
-    description: 'Platform and desktop automation bridge in use.',
+    labelKey: 'settings.group.desktop.label',
+    descriptionKey: 'settings.group.desktop.description',
     icon: '▤',
   },
   {
     id: 'privacy',
-    label: 'Privacy & Logs',
-    description: 'Screen capture protection and local data location.',
+    labelKey: 'settings.group.privacy.label',
+    descriptionKey: 'settings.group.privacy.description',
     icon: '◌',
   },
   {
     id: 'about',
-    label: 'About',
-    description: 'Versions and project information.',
+    labelKey: 'settings.group.about.label',
+    descriptionKey: 'settings.group.about.description',
     icon: 'ⓘ',
   },
 ];
@@ -55,7 +56,7 @@ export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
   approval: ['policy'],
   desktop: [],
   privacy: ['contentProtection'],
-  about: [],
+  about: ['language'],
 };
 
 export function computeDirtyGroups(

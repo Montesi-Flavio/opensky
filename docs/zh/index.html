@@ -66,6 +66,7 @@
       <a href="../what-leaves-your-computer/">隐私</a>
       <a href="agent-voice/">Agent voice</a>
       <a href="realtime-models/">Realtime 模型</a>
+      <a href="evaluating-realtime-models/">Realtime 评估</a>
       <a href="../" lang="en">English</a>
       <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
     </nav>
@@ -200,9 +201,10 @@ npm start</code></pre>
     <h2>接下来读</h2>
     <ul class="links">
       <li><a href="realtime-models/">Realtime 模型科普：什么是 Realtime 模型？</a><br><span class="muted small">概念、内部原理、WebSocket 与 WebRTC、VAD 与 commit、工具调用、常见工程坑和选型评估。</span></li>
+      <li><a href="evaluating-realtime-models/">如何评估一个 Realtime 模型？一套实用框架</a><br><span class="muted small">Realtime 模型评估框架：协议一致性、能力微基准、端到端任务、延迟成本与发布门禁。</span></li>
       <li><a href="agent-voice/">Agent voice：让语音指挥智能体</a><br><span class="muted small">一个声音、一个 harness 循环，Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 作为同一个任务里的另一种能力。</span></li>
       <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">长文：助手、包装器与 harness 的区别（英文）。</span></li>
-      <li><a href="../architecture/">Architecture</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
+      <li><a href="architecture/">架构：可丢弃 Electron 壳背后的 Go sidecar harness</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
       <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime models</a><br><span class="muted small">Qwen-Omni-Realtime 与 Gemini Live 的配置、凭据与模型选项（英文）。</span></li>
       <li><a href="../local-first/">Local-first computer use</a><br><span class="muted small">数据留在本机、密钥加密、无遥测、离线 mock provider。</span></li>
       <li><a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../openai-skydive-alternative-macos/">macOS</a> · <a href="../openai-skydive-alternative-linux/">Linux</a> · <a href="../openai-skydive-alternative-windows/">Windows</a><br><span class="muted small">平台页面（英文）。</span></li>
@@ -218,7 +220,7 @@ npm start</code></pre>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="realtime-models/">Realtime 模型科普</a> · <a href="agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">Privacy</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="realtime-models/">Realtime 模型科普</a> · <a href="evaluating-realtime-models/">Realtime 模型评估</a> · <a href="agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="architecture/">架构</a> · <a href="../evaluation/">Evaluation</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">Privacy</a></nav>
   <div class="wrap">
     <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

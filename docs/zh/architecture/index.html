@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>架构：可丢弃 Electron 壳背后的 Go sidecar harness | iCode Dive</title>
+<meta name="description" content="iCode Dive 架构：Electron UI 壳、基于 JSON-RPC 2.0 / NDJSON stdio 的 Go sidecar、harness 循环、工具、策略、审批、上下文预算、会话 journal、桌面 bridge、语音、评估与信任边界。支持用语音指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/architecture/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/architecture/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/architecture/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/architecture/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="架构：可丢弃 Electron 壳背后的 Go sidecar harness">
+<meta property="og:description" content="Electron 是壳。Go sidecar 拥有 harness 循环、工具、策略、审批、上下文、存储、回放、评估和基于 stdio 的 JSON-RPC。">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/architecture/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:modified_time" content="2026-12-16">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "iCode Dive 架构",
+      "description": "Electron UI 壳、Go sidecar harness、基于 NDJSON stdio 的 JSON-RPC 2.0、工具、策略、审批、存储、语音、评估与信任边界。",
+      "url": "https://icodehq.github.io/icode-dive/zh/architecture/",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-16",
+      "dateModified": "2026-12-16",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" }
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive 中文首页"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a>
+      <a href="../../best-openai-skydive-alternatives/">开源替代方案</a>
+      <a href="./" aria-current="page">架构</a>
+      <a href="../../architecture/" lang="en">English</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>架构</h1>
+  <p class="dateline">更新于 2026-12-16 · <a href="../../architecture/" lang="en">English version</a>。这就是 computer-use harness：一个可丢弃的 Electron 壳，前面是 Go sidecar 运行时。</p>
+
+  <div class="verdict">
+    <strong>Electron 是壳，Go sidecar 才是 harness。</strong>
+    <p>sidecar 拥有 harness 循环、工具、策略引擎、审批、上下文预算、会话 journal、存储、语音流水线、面向 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 的 agent voice、评估 harness 以及 JSON-RPC 2.0 边界。渲染进程不能直接执行工具或调用模型。任何能通过 NDJSON stdio 说 JSON-RPC 2.0 的客户端都可以驱动同一个 harness。</p>
+  </div>
+
+  <div class="note"><b>Agent voice：</b> 一个声音，一个任务，一个结果——Dive 在同一条 harness 循环里点击、输入，或调用 <b>Claude Code</b>、<b>Codex</b>、<b>Gemini CLI</b>、<b>Cursor</b>、<b>GitHub Copilot</b>、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi，沿用同一套 policy、审批、journal 和 replay。<a href="../agent-voice/">了解 agent voice 如何工作 →</a></div>
+
+  <h2>运行时结构图</h2>
+<pre><code>Text or push-to-talk voice
+        │
+        ▼
+┌──────────────────────────────────────────────┐
+│ Electron UI shell (React renderer + preload) │
+│  Dive Bar · Console · Dive Overlay ·         │
+│  Confirm Pill · Onboarding · Tray            │
+└──────────────────┬───────────────────────────┘
+                   │ JSON-RPC 2.0 over NDJSON stdio
+                   ▼
+┌──────────────────────────────────────────────┐
+│ Go sidecar                                   │
+│  harness loop     plan → tool call → policy  │
+│                   → execute → observe        │
+│  context budget   thumbnails, latest frame,  │
+│                   compaction summaries        │
+│  model clients    OpenAI-compatible,         │
+│                   Anthropic-compatible, mock │
+│  tools            observe, observe_region,   │
+│                   wait_for_change, plan,     │
+│                   mark, click, type, press,  │
+│                   scroll, drag, open_url,    │
+│                   open_app, done, fail       │
+│  policy           dry-run / review / auto,   │
+│                   limits, guards, approvals  │
+│  desktop bridge   native capture and input   │
+│                   or mock                    │
+│  storage          run.json, journal.jsonl,   │
+│                   JPEG frames; preview temp  │
+│  voice            VAD/WAV, whisper.cpp, STT  │
+│  agent voice   Claude Code, Codex, Cursor    │
+│                Gemini CLI, Copilot, Windsurf │
+│                Cline, Amp, Qwen, Goose       │
+│                OpenCode, Pi, + more          │
+└──────────────────────────────────────────────┘</code></pre>
+
+  <h2>一个任务如何运行</h2>
+  <ol class="steps">
+    <li><b>提交</b> — 在 Dive Bar 中输入或松开 push-to-talk；Electron 在 <code>task.submit</code> 之前把焦点还给目标窗口。</li>
+    <li><b>规划</b> — 模型收到任务、最近历史和最新的活动窗口画面，通过配置的流式协议返回文字或工具调用。</li>
+    <li><b>过闸</b> — 策略引擎放行只读工具、对副作用要求审批，或拒绝/限制操作。审批以一次性 <code>confirm.response</code> 事件下发。</li>
+    <li><b>执行</b> — sidecar 校验活动窗口是否仍与观察一致，执行操作前等待，通过桌面 bridge 运行工具或调用所选 coding agent，并发出结构化事件。</li>
+    <li><b>记忆</b> — 模型上下文里只保留缩略图和最新画面帧；更早的轮次压缩成摘要，保留失败证据供后续使用。</li>
+    <li><b>记录</b> — 每个事件写入本地运行 journal；历史、回放、Copy log 和 JSONL 导出都读取本地数据。</li>
+  </ol>
+
+  <h2>组件</h2>
+  <ul>
+    <li><b>Electron UI 壳</b> — React + TypeScript 渲染进程、主进程和命名 preload bridge。<code>contextIsolation: true</code>、<code>nodeIntegration: false</code>；不能直接执行工具。</li>
+    <li><b>Harness 循环</b>（<code>sidecar/internal/agent</code>）— 循环、结构化事件、上下文预算、压缩和循环保护。</li>
+    <li><b>工具与策略</b>（<code>sidecar/internal/tools</code>、<code>policy</code>）— 观察、坐标操作、URL/应用启动、模式评估、限制和审批。</li>
+    <li><b>Agent voice</b> — Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在同一条 harness 循环里被调用，共享策略、审批、上下文预算、journal 和 replay。</li>
+    <li><b>模型客户端</b>（<code>sidecar/internal/model</code>）— 流式 OpenAI 兼容 Chat Completions、Anthropic 兼容 Messages、mock 模型和连通性检查。</li>
+    <li><b>桌面 bridge</b>（<code>sidecar/internal/desktop</code>）— bridge 接口、缩略图 diff、几何、Per-Monitor DPI 映射以及原生/mock 实现。</li>
+    <li><b>服务与存储</b>（<code>internal/service</code>、<code>internal/store</code>）— 任务生命周期、预览会话、审批、运行历史、JSONL journal 和画面帧。</li>
+    <li><b>语音</b>（<code>internal/voice</code>）— AudioWorklet 辅助、VAD/WAV 编码、受管理的本地 whisper.cpp 和 OpenAI 兼容 STT。</li>
+    <li><b>评估</b>（<code>internal/eval</code>、<code>cmd/dive-eval</code>）— 针对 Win32 fixture 应用的固定任务与原始产物。</li>
+  </ul>
+
+  <h2>平台层</h2>
+  <p>Go harness、工具、策略、模型客户端、语音会话、存储和 RPC 层与平台无关，并在 Windows、Linux 和 macOS 上进行 CI 测试。桌面 bridge 按操作系统实现于 bridge 接口之后；Windows、Linux 和 macOS 是平等目标。原生 bridge 已覆盖 Windows（Win32）、Linux（通过 XTEST 的 X11/XWayland）和 macOS（CoreGraphics/ApplicationServices）。打包在 CI 中构建 Windows NSIS、Linux AppImage 和 macOS DMG 产物；Linux bridge 剩余的工作是原生 Wayland 捕获和输入。</p>
+
+  <h2>信任边界</h2>
+  <ul>
+    <li>审批请求 ID 一次性且有时限；循环保护会阻止重复无变化或重复点击模式。</li>
+    <li>运行文件夹和画面帧读取限制在本地数据目录内；读取或显示前会校验帧路径。</li>
+    <li>内容保护会把应用窗口排除在模型截图和屏幕捕获之外。</li>
+    <li>sidecar 是通过 stdio 说 NDJSON 的子进程——不是网络服务。</li>
+    <li>API key 使用操作系统安全存储；永远不会写入 <code>settings.json</code>、RPC 或日志。</li>
+  </ul>
+
+  <h2>继续阅读</h2>
+  <ul class="links">
+    <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/architecture.md">docs/architecture.md</a><br><span class="muted small">仓库中的架构参考（英文）。</span></li>
+    <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/protocol.md">docs/protocol.md</a><br><span class="muted small">JSON-RPC 方法、错误、通知和审批流程（英文）。</span></li>
+    <li><a href="../evaluating-realtime-models/">Realtime 模型评估</a><br><span class="muted small">如何评估 Realtime 模型：协议一致性、能力微基准、端到端任务与发布门槛。</span></li>
+    <li><a href="../../evaluation/">评估协议</a><br><span class="muted small">固定任务、指标、原始产物与当前状态（英文）。</span></li>
+    <li><a href="../../blog/why-a-harness/">为什么 iCode Dive 是一个 harness</a><br><span class="muted small">长文：产品论点（英文）。</span></li>
+    <li><a href="../agent-voice/">Agent voice</a><br><span class="muted small">在同一条 harness 循环里，用一个声音指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。</span></li>
+  </ul>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../realtime-models/">Realtime 模型</a> · <a href="../evaluating-realtime-models/">Realtime 模型评估</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../../icode-dive-vs-freefall/">对比 Freefall</a> · <a href="../../icode-dive-vs-opensky/">对比 Opensky</a> · <a href="../../evaluation/">评估</a> · <a href="../../blog/why-a-harness/">为什么是 harness</a> · <a href="../../what-leaves-your-computer/">隐私</a></nav>
+  <div class="wrap">
+    <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

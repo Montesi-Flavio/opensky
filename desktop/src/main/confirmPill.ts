@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
 import { IPC } from '../shared/ipc';
+import { localeArgValue, translate, type Locale } from '../shared/i18n';
 import type { PillApproval } from '../shared/pill';
 
 export interface ConfirmPillAnchor {
@@ -16,6 +17,7 @@ export interface ConfirmPillManagerOptions {
   preloadPath: string;
   htmlPath: string;
   contentProtection?: boolean;
+  getLocale?: () => Locale;
 }
 
 const PILL_WIDTH = 520;
@@ -115,6 +117,12 @@ export class ConfirmPillManager {
     this.positionWindow();
   }
 
+  setTitle(title: string): void {
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.setTitle(title);
+    }
+  }
+
   isFocused(): boolean {
     return Boolean(
       this.window &&
@@ -146,10 +154,11 @@ export class ConfirmPillManager {
     if (this.window && !this.window.isDestroyed()) {
       return this.window;
     }
+    const locale = this.options.getLocale?.() ?? 'en';
     const window = new BrowserWindow({
       width: PILL_WIDTH,
       height: this.height,
-      title: 'iCode Dive Approval',
+      title: translate(locale, 'main.window.pillTitle'),
       frame: false,
       transparent: true,
       resizable: false,
@@ -165,6 +174,7 @@ export class ConfirmPillManager {
       backgroundColor: '#00000000',
       webPreferences: {
         preload: this.options.preloadPath,
+        additionalArguments: [localeArgValue(locale)],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,

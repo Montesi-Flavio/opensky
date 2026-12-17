@@ -1,0 +1,127 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  DEFAULT_SETTINGS,
+  normalizeSettings,
+  validateSettings,
+} from '../src/shared/settings';
+import {
+  loadSettingsFile,
+  saveSettingsFile,
+  validateRawSettings,
+} from '../src/main/settings';
+
+function tempDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'icode-dive-settings-'));
+}
+
+test('default settings include language system and normalize missing fields', () => {
+  assert.equal(DEFAULT_SETTINGS.language, 'system');
+  assert.deepEqual(normalizeSettings({}), DEFAULT_SETTINGS);
+  assert.deepEqual(normalizeSettings(null), DEFAULT_SETTINGS);
+});
+
+test('legacy settings without language load with the default language', () => {
+  const legacy = {
+    version: 1,
+    liveProvider: 'mock',
+    liveModel: 'mock-live',
+    liveRegion: 'cn-beijing',
+    liveWorkspaceId: '',
+    liveVideoEnabled: false,
+    liveSpeakReplies: true,
+    liveFps: 2,
+    policy: 'auto',
+    contentProtection: false,
+    onboardingComplete: true,
+  };
+  const normalized = normalizeSettings(legacy);
+  assert.equal(normalized.language, 'system');
+  assert.equal(normalized.liveProvider, 'mock');
+  assert.equal(normalized.liveFps, 2);
+  assert.equal(normalized.policy, 'auto');
+  assert.equal(normalized.onboardingComplete, true);
+});
+
+test('language normalization accepts supported values and falls back on invalid ones', () => {
+  assert.equal(normalizeSettings({ language: 'en' }).language, 'en');
+  assert.equal(normalizeSettings({ language: 'zh-CN' }).language, 'zh-CN');
+  assert.equal(normalizeSettings({ language: 'system' }).language, 'system');
+  assert.equal(normalizeSettings({ language: 'zh' }).language, 'system');
+  assert.equal(normalizeSettings({ language: 'fr-FR' }).language, 'system');
+  assert.equal(normalizeSettings({ language: 123 }).language, 'system');
+});
+
+test('settings file round-trips language and old files are upgraded in memory', () => {
+  const dir = tempDir();
+  try {
+    const file = path.join(dir, 'settings.json');
+    const saved = {
+      ...DEFAULT_SETTINGS,
+      liveProvider: 'qwen',
+      liveWorkspaceId: 'ws-demo',
+      language: 'zh-CN' as const,
+      onboardingComplete: true,
+    };
+    saveSettingsFile(file, saved);
+    assert.deepEqual(loadSettingsFile(file), saved);
+    const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')) as { language?: string };
+    assert.equal(onDisk.language, 'zh-CN');
+
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: 1, liveProvider: 'mock', policy: 'review' }),
+      'utf8',
+    );
+    const loaded = loadSettingsFile(file);
+    assert.equal(loaded.language, 'system');
+    assert.equal(loaded.liveProvider, 'mock');
+    assert.equal(loaded.liveModel, '');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missing settings file returns defaults including language', () => {
+  const dir = tempDir();
+  try {
+    const loaded = loadSettingsFile(path.join(dir, 'does-not-exist.json'));
+    assert.deepEqual(loaded, DEFAULT_SETTINGS);
+    assert.equal(loaded.language, 'system');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('validateRawSettings normalizes old payloads and preserves language', () => {
+  const next = validateRawSettings({
+    version: 1,
+    liveProvider: 'mock',
+    policy: 'review',
+    language: 'en',
+  });
+  assert.equal(next.language, 'en');
+  const legacy = validateRawSettings({ version: 1, liveProvider: 'mock' });
+  assert.equal(legacy.language, 'system');
+});
+
+test('validateSettings reports localized validation errors', () => {
+  const qwenWithoutWorkspace = {
+    ...DEFAULT_SETTINGS,
+    liveProvider: 'qwen',
+    liveWorkspaceId: '',
+  };
+  assert.equal(
+    validateSettings(qwenWithoutWorkspace),
+    'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).',
+  );
+  assert.equal(
+    validateSettings(qwenWithoutWorkspace, 'zh-CN'),
+    'Qwen-Omni-Realtime 需要 Workspace ID（以 ws- 开头）。',
+  );
+  const invalidFps = { ...DEFAULT_SETTINGS, liveFps: 0 };
+  assert.equal(validateSettings(invalidFps, 'zh-CN'), 'liveFps 必须在 0 到 60 之间');
+});

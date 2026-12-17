@@ -1,5 +1,8 @@
 import type { RefObject } from 'react';
 import type { ConfigView, RunMeta } from '../shared/rpc';
+import { formatClock, formatMonthDay, type Locale, type Translate } from '../shared/i18n';
+import { localizeStatusMessage } from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 import { SETTINGS_GROUPS, type SettingsGroupId } from './settingsMeta';
 
 export type TaskSelection = { kind: 'history'; runId: string };
@@ -62,28 +65,32 @@ function runDuration(run: RunMeta): string {
   return formatDurationMs(end.getTime() - start.getTime());
 }
 
-function runStatus(run: RunMeta): { label: string; cls: string } {
+function runStatus(run: RunMeta, t: Translate): { label: string; cls: string } {
   switch (run.finishReason) {
     case 'done':
-      return { label: 'done', cls: 'done' };
+      return { label: t('status.run.done'), cls: 'done' };
     case 'failed':
-      return { label: 'failed', cls: 'error' };
+      return { label: t('status.run.failed'), cls: 'error' };
     case 'stopped':
-      return { label: 'stopped', cls: 'stopped' };
+      return { label: t('status.run.stopped'), cls: 'stopped' };
     case undefined:
     case '':
-      return { label: 'incomplete', cls: 'error' };
+      return { label: t('status.run.incomplete'), cls: 'error' };
     default:
       return { label: run.finishReason, cls: 'error' };
   }
 }
 
-function runTimeLabel(run: RunMeta, bucket: 'today' | 'yesterday' | 'earlier'): string {
+function runTimeLabel(
+  run: RunMeta,
+  bucket: 'today' | 'yesterday' | 'earlier',
+  locale: Locale,
+): string {
   const date = parseDate(run.startedAt);
   if (!date) return '—';
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const time = formatClock(date, locale);
   if (bucket === 'earlier') {
-    return `${date.getMonth() + 1}/${date.getDate()} ${time}`;
+    return `${formatMonthDay(date, locale)} ${time}`;
   }
   return time;
 }
@@ -114,6 +121,7 @@ export default function ConsoleSidebar({
   onCancelClear,
   onConfirmClear,
 }: ConsoleSidebarProps) {
+  const { locale, t } = useI18n();
   const now = new Date();
   const todayStartDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const yesterdayStartDate = new Date(todayStartDate);
@@ -122,14 +130,15 @@ export default function ConsoleSidebar({
   const yesterdayStart = yesterdayStartDate.getTime();
 
   const query = searchQuery.trim().toLowerCase();
+  const emptySessionLabel = t('sidebar.emptySession');
   const filteredRuns = query
-    ? runs.filter((run) => (run.text || '(empty session)').toLowerCase().includes(query))
+    ? runs.filter((run) => (run.text || emptySessionLabel).toLowerCase().includes(query))
     : runs;
 
   const buckets: { key: 'today' | 'yesterday' | 'earlier'; label: string; items: RunMeta[] }[] = [
-    { key: 'today', label: 'Today', items: [] },
-    { key: 'yesterday', label: 'Yesterday', items: [] },
-    { key: 'earlier', label: 'Earlier', items: [] },
+    { key: 'today', label: t('sidebar.bucket.today'), items: [] },
+    { key: 'yesterday', label: t('sidebar.bucket.yesterday'), items: [] },
+    { key: 'earlier', label: t('sidebar.bucket.earlier'), items: [] },
   ];
   for (const run of filteredRuns) {
     const date = parseDate(run.startedAt);
@@ -137,8 +146,12 @@ export default function ConsoleSidebar({
     buckets.find((item) => item.key === bucket)?.items.push(run);
   }
 
+  const localizedSidecarMessage = sidecarMessage
+    ? localizeStatusMessage(sidecarMessage, locale)
+    : t('sidebar.sidecarUnavailable');
+
   const renderTaskRow = (run: RunMeta) => {
-    const status = runStatus(run);
+    const status = runStatus(run, t);
     const date = parseDate(run.startedAt);
     const bucket = date ? dayBucket(date, todayStart, yesterdayStart) : 'earlier';
     const selected = selection?.kind === 'history' && selection.runId === run.runId;
@@ -153,8 +166,8 @@ export default function ConsoleSidebar({
       >
         <div className="task-row-top">
           <span className={`task-row-status-dot status-${status.cls}`} aria-hidden="true" />
-          <span className="task-row-title">{run.text || '(empty session)'}</span>
-          <span className="task-row-time">{runTimeLabel(run, bucket)}</span>
+          <span className="task-row-title">{run.text || emptySessionLabel}</span>
+          <span className="task-row-time">{runTimeLabel(run, bucket, locale)}</span>
         </div>
         <div className="task-row-meta">
           <span className={`task-row-state status-${status.cls}`}>{status.label}</span>
@@ -177,15 +190,15 @@ export default function ConsoleSidebar({
               ref={searchInputRef}
               type="search"
               value={searchQuery}
-              placeholder="Search sessions…"
-              aria-label="Search sessions"
+              placeholder={t('sidebar.searchPlaceholder')}
+              aria-label={t('sidebar.searchAria')}
               onChange={(event) => onSearchChange(event.target.value)}
             />
             {searchQuery ? (
               <button
                 type="button"
                 className="sidebar-search-clear"
-                aria-label="Clear search"
+                aria-label={t('sidebar.clearSearch')}
                 onClick={() => onSearchChange('')}
               >
                 ×
@@ -196,12 +209,12 @@ export default function ConsoleSidebar({
           </div>
 
           <div className="sidebar-list-scroll">
-            {runsLoading && <div className="sidebar-empty">Loading sessions…</div>}
+            {runsLoading && <div className="sidebar-empty">{t('sidebar.loading')}</div>}
             {!runsLoading && runsError && (
               <div className="sidebar-error">
                 <span>{runsError}</span>
                 <button type="button" className="small-button" onClick={onRetryRuns}>
-                  Retry
+                  {t('common.retry')}
                 </button>
               </div>
             )}
@@ -222,8 +235,8 @@ export default function ConsoleSidebar({
                 {filteredRuns.length === 0 && (
                   <div className="sidebar-empty">
                     {query
-                      ? `No sessions match “${searchQuery.trim()}”.`
-                      : 'No saved sessions yet. Start one from the Dive Bar.'}
+                      ? t('sidebar.noMatch', { query: searchQuery.trim() })
+                      : t('sidebar.noSessions')}
                   </div>
                 )}
               </>
@@ -232,10 +245,18 @@ export default function ConsoleSidebar({
 
           <div className="sidebar-clear-zone">
             {confirmClear ? (
-              <div className="clear-confirm" role="alertdialog" aria-label="Clear history confirmation">
+              <div
+                className="clear-confirm"
+                role="alertdialog"
+                aria-label={t('sidebar.clearConfirmAria')}
+              >
                 <div className="clear-confirm-text">
-                  Clear {savedRunsCount} saved session{savedRunsCount === 1 ? '' : 's'}? This cannot be
-                  undone.
+                  {t(
+                    savedRunsCount === 1
+                      ? 'sidebar.clearConfirmOne'
+                      : 'sidebar.clearConfirmMany',
+                    { count: savedRunsCount },
+                  )}
                 </div>
                 <div className="clear-confirm-actions">
                   <button
@@ -245,7 +266,7 @@ export default function ConsoleSidebar({
                     onClick={onConfirmClear}
                     disabled={clearing}
                   >
-                    {clearing ? 'Clearing…' : 'Clear history'}
+                    {clearing ? t('sidebar.clearing') : t('sidebar.clearHistory')}
                   </button>
                   <button
                     type="button"
@@ -254,7 +275,7 @@ export default function ConsoleSidebar({
                     onClick={onCancelClear}
                     disabled={clearing}
                   >
-                    Cancel
+                    {t('common.cancel')}
                   </button>
                 </div>
               </div>
@@ -266,7 +287,7 @@ export default function ConsoleSidebar({
                   data-action="request-clear-history"
                   onClick={onRequestClear}
                 >
-                  Clear history
+                  {t('sidebar.clearHistory')}
                 </button>
               )
             )}
@@ -275,10 +296,10 @@ export default function ConsoleSidebar({
       ) : (
         <div className="sidebar-settings-nav">
           <button type="button" className="sidebar-back-button" onClick={onBackToTasks}>
-            ← Back to sessions
+            {t('sidebar.backToSessions')}
           </button>
-          <div className="sidebar-settings-title">Settings</div>
-          <nav className="settings-nav" aria-label="Settings sections">
+          <div className="sidebar-settings-title">{t('sidebar.settingsTitle')}</div>
+          <nav className="settings-nav" aria-label={t('sidebar.settingsSectionsAria')}>
             {SETTINGS_GROUPS.map((group) => {
               const active = group.id === activeSettingsGroup;
               return (
@@ -293,12 +314,12 @@ export default function ConsoleSidebar({
                   <span className="settings-nav-icon" aria-hidden="true">
                     {group.icon}
                   </span>
-                  <span className="settings-nav-label">{group.label}</span>
+                  <span className="settings-nav-label">{t(group.labelKey)}</span>
                   {dirtyGroups.includes(group.id) && (
                     <span
                       className="sidebar-dirty-dot"
-                      title="Unsaved changes in this section"
-                      aria-label="Unsaved changes"
+                      title={t('sidebar.unsavedSectionTitle')}
+                      aria-label={t('sidebar.unsavedSectionAria')}
                     />
                   )}
                 </button>
@@ -313,13 +334,13 @@ export default function ConsoleSidebar({
           <div className="sidebar-runtime-row">
             <span className={`runtime-dot ${sidecarAlive ? 'alive' : 'dead'}`} aria-hidden="true" />
             <span className="runtime-label">
-              {sidecarAlive ? 'Runtime online' : 'Runtime offline'}
+              {sidecarAlive ? t('sidebar.runtimeOnline') : t('sidebar.runtimeOffline')}
             </span>
           </div>
-          <div className="sidebar-runtime-meta" title={sidecarMessage}>
+          <div className="sidebar-runtime-meta" title={localizedSidecarMessage}>
             {sidecarAlive
               ? `${config?.bridge || 'desktop'} · ${config?.policy || 'review'}`
-              : sidecarMessage || 'sidecar unavailable'}
+              : localizedSidecarMessage}
           </div>
           {view === 'tasks' && (
             <button
@@ -329,9 +350,12 @@ export default function ConsoleSidebar({
               onClick={onOpenSettings}
             >
               <span aria-hidden="true">⚙</span>
-              <span>Settings</span>
+              <span>{t('sidebar.settingsButton')}</span>
               {dirtyGroups.length > 0 && (
-                <span className="sidebar-dirty-dot" title="Unsaved settings" />
+                <span
+                  className="sidebar-dirty-dot"
+                  title={t('sidebar.unsavedSettingsTitle')}
+                />
               )}
             </button>
           )}

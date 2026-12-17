@@ -1,4 +1,8 @@
 <p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
   <img src="assets/branding/banner.png" alt="iCode Dive — the open-source alternative to OpenAI Skydive. Say it. Dive does it. One voice for desktop actions and coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode, Pi and more to come." width="100%" />
 </p>
 
@@ -20,6 +24,7 @@
   <a href="https://icodehq.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/"><strong>Dive site</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/realtime-models/"><strong>Realtime models primer</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/"><strong>Realtime eval</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
   <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Build &amp; install</strong></a> &nbsp;·&nbsp;
@@ -27,7 +32,36 @@
 </p>
 
 <p align="center">
-  📖 <strong>New to Realtime models?</strong> Read <a href="https://icodehq.github.io/icode-dive/realtime-models/"><strong>What is a Realtime model? A primer for developers and product people</strong></a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
+  🛠️ <strong>No hype. Hard engineering.</strong> We publish the results, including failures.
+</p>
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="left">Capability dimension</th>
+      <th align="left">Qwen-Omni-Realtime</th>
+      <th align="left">What was tested</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>mock provider, sidecar 0.3.1</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td>type / save / click sequences</td></tr>
+    <tr><td>Screen reading</td><td><strong>9/9 (100%)</strong></td><td>text + voice read Build ID and title</td></tr>
+    <tr><td>Voice grounding</td><td><strong>9/9 (100%)</strong></td><td>English, 10 dB noise, Mandarin</td></tr>
+    <tr><td>Tool calling</td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
+    <tr><td>Ambiguous instructions</td><td><strong>0/9 (0%)</strong></td><td>English text/voice + Mandarin voice; acted instead of asking</td></tr>
+    <tr><td>Interruption / recovery</td><td><strong>3/3 PASS</strong></td><td>72–86 ms cancel → “recovered”</td></tr>
+    <tr><td>Voice screen-update probes</td><td><strong>3/3 PASS</strong></td><td>reads updated frame after scroll / click</td></tr>
+    <tr><td>Overall 16-task suite</td><td><strong>12/16 (75%) × 3 runs</strong></td><td>36/48 task attempts, 17 Dec 2026</td></tr>
+  </tbody>
+</table>
+
+<p align="center">
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>Read the evaluation report →</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">Evaluation framework</a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/realtime-models/">Realtime models primer</a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
 </p>
 
 <p align="center">
@@ -435,6 +469,7 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 
 ## Documentation
 
+- [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/) — protocol conformance, capability micro-benchmarks, end-to-end tasks, release gates and a scorecard.
 - [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.
 - [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.

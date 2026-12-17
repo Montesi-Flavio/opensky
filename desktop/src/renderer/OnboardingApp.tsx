@@ -7,24 +7,37 @@ import type {
   SettingsSaveStage,
   SettingsSnapshot,
 } from '../shared/settings';
+import type { MessageKey, Translate } from '../shared/i18n';
+import { resolveLocale } from '../shared/i18n';
+import { localizeErrorMessage } from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 
-const STEPS = ['Model', 'Environment', 'Safety', 'Done'];
+const STEPS: MessageKey[] = [
+  'onboarding.step.model',
+  'onboarding.step.environment',
+  'onboarding.step.safety',
+  'onboarding.step.done',
+];
 
-const POLICIES: { id: AppSettings['policy']; title: string; description: string }[] = [
+const POLICIES: {
+  id: AppSettings['policy'];
+  titleKey: MessageKey;
+  descriptionKey: MessageKey;
+}[] = [
   {
     id: 'review',
-    title: 'Review side effects',
-    description: 'Ask before every click, scroll, drag, type or other side-effect action.',
+    titleKey: 'onboarding.policy.review.title',
+    descriptionKey: 'onboarding.policy.review.description',
   },
   {
     id: 'auto',
-    title: 'Auto-run routine actions',
-    description: 'Run normal actions automatically; sensitive shortcuts still require approval.',
+    titleKey: 'onboarding.policy.auto.title',
+    descriptionKey: 'onboarding.policy.auto.description',
   },
   {
     id: 'dry-run',
-    title: 'Dry-run only',
-    description: 'Observe and plan without clicking or typing. Useful for safe inspection.',
+    titleKey: 'onboarding.policy.dryRun.title',
+    descriptionKey: 'onboarding.policy.dryRun.description',
   },
 ];
 
@@ -34,10 +47,7 @@ interface CheckState {
 }
 
 function errorMessage(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  return raw
-    .replace(/^Error invoking remote method '[^']+': Error: /, '')
-    .replace(/^Error: /, '');
+  return error instanceof Error ? error.message : String(error);
 }
 
 function sleep(ms: number): Promise<void> {
@@ -49,11 +59,24 @@ function normalizeWorkspaceIdInput(value: string): string {
   return match ? match[0] : value;
 }
 
-function providerSummary(providerId: string): string {
-  if (providerId === 'qwen') return 'Alibaba Cloud · API key + Workspace ID';
-  if (providerId === 'gemini') return 'Google AI Studio · API key only';
-  if (providerId === 'mock') return 'Built-in offline test provider · no key needed';
-  return 'Realtime model';
+function providerSummary(providerId: string, t: Translate): string {
+  if (providerId === 'qwen') return t('provider.summary.qwen');
+  if (providerId === 'gemini') return t('provider.summary.gemini');
+  if (providerId === 'mock') return t('provider.summary.mock');
+  return t('provider.summary.realtimeModel');
+}
+
+function policyLabel(policy: string | undefined, t: Translate): string {
+  switch (policy) {
+    case 'review':
+      return t('settings.policy.review');
+    case 'auto':
+      return t('settings.policy.auto');
+    case 'dry-run':
+      return t('settings.policy.dryRun');
+    default:
+      return policy ?? '—';
+  }
 }
 
 function Field({
@@ -84,6 +107,7 @@ function checkGlyph(state: CheckState['state']): string {
 }
 
 export default function OnboardingApp() {
+  const { locale, t, setLocale } = useI18n();
   const [snapshot, setSnapshot] = useState<SettingsSnapshot | null>(null);
   const [form, setForm] = useState<AppSettings | null>(null);
   const [config, setConfig] = useState<ConfigView | null>(null);
@@ -97,15 +121,17 @@ export default function OnboardingApp() {
   const [finishing, setFinishing] = useState(false);
   const [envCheckRunning, setEnvCheckRunning] = useState(false);
   const [envChecks, setEnvChecks] = useState<Record<'runtime' | 'screen' | 'microphone', CheckState>>({
-    runtime: { state: 'checking', detail: 'Not checked yet' },
-    screen: { state: 'checking', detail: 'Not checked yet' },
-    microphone: { state: 'checking', detail: 'Not checked yet' },
+    runtime: { state: 'checking', detail: t('onboarding.check.notChecked') },
+    screen: { state: 'checking', detail: t('onboarding.check.notChecked') },
+    microphone: { state: 'checking', detail: t('onboarding.check.notChecked') },
   });
   const [liveKeyInput, setLiveKeyInput] = useState('');
   const [showLiveKey, setShowLiveKey] = useState(false);
 
   const savingRef = useRef(false);
   const envCheckBusyRef = useRef(false);
+  const tRef = useRef(t);
+  tRef.current = t;
 
   useEffect(() => {
     let mounted = true;
@@ -115,6 +141,7 @@ export default function OnboardingApp() {
         if (!mounted) return;
         setSnapshot(value);
         setForm({ ...value.settings });
+        setLocale(resolveLocale(value.settings.language, navigator.language));
       })
       .catch((err) => {
         if (mounted) setError(errorMessage(err));
@@ -161,7 +188,7 @@ export default function OnboardingApp() {
     const offSave = window.dive.onSettingsSaveProgress((progress: SettingsSaveProgress) => {
       if (!savingRef.current) return;
       if (progress.stage === 'error') {
-        setError(progress.message ?? 'Failed to save settings');
+        setError(progress.message ?? tRef.current('onboarding.save.failed'));
       }
       setSaveStage(progress.stage);
     });
@@ -171,7 +198,7 @@ export default function OnboardingApp() {
       offStatus();
       offSave();
     };
-  }, []);
+  }, [setLocale]);
 
   useEffect(() => {
     if (!sidecarAlive) {
@@ -212,10 +239,13 @@ export default function OnboardingApp() {
   }, [step]);
 
   if (!form || !snapshot) {
+    const loadError = error ? localizeErrorMessage(error, locale) : null;
     return (
       <div className="onboarding-shell">
         <div className="onboarding-loading">
-          {error ? `Could not load settings: ${error}` : 'Loading setup…'}
+          {loadError
+            ? t('onboarding.loadError', { detail: loadError })
+            : t('onboarding.loading')}
         </div>
       </div>
     );
@@ -244,9 +274,9 @@ export default function OnboardingApp() {
   }
 
   function saveStageLabel(): string {
-    if (saveStage === 'restarting') return 'Restarting runtime…';
-    if (saveStage === 'saving') return 'Saving…';
-    return 'Applying settings…';
+    if (saveStage === 'restarting') return t('onboarding.save.restarting');
+    if (saveStage === 'saving') return t('onboarding.save.saving');
+    return t('onboarding.save.applying');
   }
 
   async function applySettings(
@@ -290,21 +320,21 @@ export default function OnboardingApp() {
         await sleep(250);
       }
     }
-    throw new Error(errorMessage(lastError) || 'runtime did not respond');
+    throw new Error(localizeErrorMessage(lastError, locale) || t('onboarding.runtimeDidNotRespond'));
   }
 
   function modelFormError(): string | null {
     if (!form || !snapshot) {
-      return 'Settings are still loading.';
+      return t('onboarding.error.stillLoading');
     }
     if (!form.liveProvider) {
-      return 'Choose a provider to continue.';
+      return t('onboarding.error.chooseProvider');
     }
     if (!isMock && !snapshot.liveApiKeyConfigured && !liveKeyInput.trim()) {
-      return 'Paste your API key to continue.';
+      return t('onboarding.error.pasteApiKey');
     }
     if (form.liveProvider === 'qwen' && !form.liveWorkspaceId.trim()) {
-      return 'Add your Workspace ID from Bailian (starts with ws-).';
+      return t('onboarding.error.workspaceId');
     }
     return null;
   }
@@ -332,51 +362,67 @@ export default function OnboardingApp() {
     }
     envCheckBusyRef.current = true;
     setEnvCheckRunning(true);
+    const translate = tRef.current;
     setEnvChecks({
-      runtime: { state: 'checking', detail: 'Checking runtime…' },
-      screen: { state: 'checking', detail: 'Checking screen capture…' },
-      microphone: { state: 'checking', detail: 'Requesting microphone…' },
+      runtime: { state: 'checking', detail: translate('onboarding.env.checkingRuntime') },
+      screen: { state: 'checking', detail: translate('onboarding.env.checkingScreen') },
+      microphone: { state: 'checking', detail: translate('onboarding.env.requestingMic') },
     });
 
-    let runtime: CheckState = { state: 'fail', detail: 'Runtime did not respond' };
+    let runtime: CheckState = {
+      state: 'fail',
+      detail: translate('onboarding.env.runtimeFailed'),
+    };
     try {
       await waitForRuntime(8000);
       const status = await window.dive.getStatus().catch(() => null);
       runtime = {
         state: 'ok',
-        detail: status?.pid ? `Sidecar online · pid ${status.pid}` : 'Sidecar online',
+        detail: status?.pid
+          ? translate('onboarding.env.runtimeOkPid', { pid: status.pid })
+          : translate('onboarding.env.runtimeOk'),
       };
     } catch (err) {
-      runtime = { state: 'fail', detail: errorMessage(err) };
+      runtime = { state: 'fail', detail: localizeErrorMessage(err, locale) };
     }
 
-    let screen: CheckState = { state: 'warn', detail: 'Screen capture could not be checked' };
+    let screen: CheckState = {
+      state: 'warn',
+      detail: translate('onboarding.env.screenCouldNotCheck'),
+    };
     try {
       const nextConfig = await window.dive.getConfig();
       setConfig(nextConfig);
       const bridge = nextConfig.bridge ?? 'auto';
       screen = {
         state: 'ok',
-        detail: bridge === 'mock' ? 'Desktop bridge ready (mock)' : `Active-window capture via ${bridge} bridge`,
+        detail:
+          bridge === 'mock'
+            ? translate('onboarding.env.screenMock')
+            : translate('onboarding.env.screenBridge', { bridge }),
       };
     } catch (err) {
-      screen = { state: 'warn', detail: errorMessage(err) };
+      screen = { state: 'warn', detail: localizeErrorMessage(err, locale) };
     }
 
-    let microphone: CheckState = { state: 'warn', detail: 'Microphone unavailable' };
+    let microphone: CheckState = {
+      state: 'warn',
+      detail: translate('onboarding.env.micUnavailable'),
+    };
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('No microphone API');
+        throw new Error(translate('onboarding.env.micNoApi'));
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       for (const track of stream.getTracks()) {
         track.stop();
       }
-      microphone = { state: 'ok', detail: 'Microphone is available' };
+      microphone = { state: 'ok', detail: translate('onboarding.env.micAvailable') };
     } catch (err) {
+      const detail = localizeErrorMessage(err, locale) || errorMessage(err);
       microphone = {
         state: 'warn',
-        detail: `Microphone unavailable — text input still works (${errorMessage(err)})`,
+        detail: translate('onboarding.env.micUnavailableDetail', { detail }),
       };
     }
 
@@ -398,6 +444,10 @@ export default function OnboardingApp() {
   }
 
   const progressPercent = ((step + 1) / STEPS.length) * 100;
+  const localizedError = error ? localizeErrorMessage(error, locale) : null;
+  const localizedProvidersError = providersError
+    ? localizeErrorMessage(providersError, locale)
+    : null;
 
   return (
     <div className="onboarding-shell" data-onboarding-step={step + 1}>
@@ -408,21 +458,37 @@ export default function OnboardingApp() {
         <div className="onboarding-brand">
           <div className="onboarding-mark">↗</div>
           <div>
-            <div className="onboarding-title">iCode Dive Setup</div>
-            <div className="onboarding-subtitle">{STEPS[step]}</div>
+            <div className="onboarding-title">{t('app.title.setup')}</div>
+            <div className="onboarding-subtitle">{t(STEPS[step])}</div>
           </div>
         </div>
         <div className="onboarding-header-actions">
+          <select
+            className="onboarding-language-select"
+            data-setting="language"
+            aria-label={t('settings.about.languageLabel')}
+            title={t('settings.about.languageLabel')}
+            value={form.language}
+            onChange={(event) => {
+              const nextLanguage = event.target.value as AppSettings['language'];
+              update('language', nextLanguage);
+              setLocale(resolveLocale(nextLanguage, navigator.language));
+            }}
+          >
+            <option value="system">{t('settings.about.languageSystem')}</option>
+            <option value="en">{t('settings.about.languageEn')}</option>
+            <option value="zh-CN">{t('settings.about.languageZh')}</option>
+          </select>
           <div className="onboarding-step-count">
-            Step {step + 1} of {STEPS.length}
+            {t('onboarding.stepCount', { current: step + 1, total: STEPS.length })}
           </div>
           {window.dive.platform !== 'darwin' && (
             <button
               type="button"
               className="onboarding-window-close"
               data-action="close-window"
-              aria-label="Close"
-              title="Close"
+              aria-label={t('common.close')}
+              title={t('common.close')}
               onClick={() => window.dive.windowControls.close()}
             >
               <svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true">
@@ -442,21 +508,20 @@ export default function OnboardingApp() {
       </div>
 
       <main className="onboarding-body">
-        {error && (
+        {localizedError && (
           <div className="onboarding-error" role="alert">
-            {error}
+            {localizedError}
           </div>
         )}
 
         {step === 0 && (
           <>
-            <p className="onboarding-lead">
-              Connect one realtime model. It listens to your voice, sees shared screen frames and
-              calls harness tools.
-            </p>
+            <p className="onboarding-lead">{t('onboarding.model.lead')}</p>
             <section className="onboarding-card">
-              <div className="onboarding-card-title">Realtime model</div>
-              {providersError && <div className="onboarding-error">{providersError}</div>}
+              <div className="onboarding-card-title">{t('onboarding.model.cardTitle')}</div>
+              {localizedProvidersError && (
+                <div className="onboarding-error">{localizedProvidersError}</div>
+              )}
               <div className="onboarding-form-grid">
                 {orderedProviders.map((provider) => {
                   const selected = form.liveProvider === provider.id;
@@ -472,7 +537,7 @@ export default function OnboardingApp() {
                       <span className="onboarding-policy-copy">
                         <span className="onboarding-policy-title">{provider.name}</span>
                         <span className="onboarding-policy-description">
-                          {providerSummary(provider.id)}
+                          {providerSummary(provider.id, t)}
                         </span>
                       </span>
                     </button>
@@ -483,19 +548,21 @@ export default function OnboardingApp() {
               {selectedProvider && (
                 <div className="onboarding-hint">
                   {isMock ? (
-                    <>Mock Live is built in for offline testing — no credentials or network needed.</>
+                    <>{t('onboarding.model.mockHint')}</>
                   ) : isQwen ? (
-                    <>In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).</>
+                    <>{t('onboarding.model.qwenHint')}</>
                   ) : (
-                    <>Create an API key in Google AI Studio. No workspace or region is needed.</>
+                    <>{t('onboarding.model.geminiHint')}</>
                   )}{' '}
                   {selectedProvider.consoleUrl && (
                     <button
                       type="button"
                       className="settings-link-button"
-                      onClick={() => void window.dive.openExternal(selectedProvider.consoleUrl as string)}
+                      onClick={() =>
+                        void window.dive.openExternal(selectedProvider.consoleUrl as string)
+                      }
                     >
-                      Open console ↗
+                      {t('common.openConsole')}
                     </button>
                   )}
                   {selectedProvider.docsUrl && (
@@ -504,9 +571,11 @@ export default function OnboardingApp() {
                       <button
                         type="button"
                         className="settings-link-button"
-                        onClick={() => void window.dive.openExternal(selectedProvider.docsUrl as string)}
+                        onClick={() =>
+                          void window.dive.openExternal(selectedProvider.docsUrl as string)
+                        }
                       >
-                        Setup docs ↗
+                        {t('common.setupDocs')}
                       </button>
                     </>
                   )}
@@ -516,11 +585,11 @@ export default function OnboardingApp() {
               {selectedProvider && !isMock && (
                 <div className="onboarding-form-grid">
                   <Field
-                    label="API key"
+                    label={t('onboarding.field.apiKey')}
                     hint={
                       snapshot.liveApiKeyConfigured
-                        ? 'A key is saved securely on this device. Enter a new key to replace it.'
-                        : 'Stored securely on this device with OS encryption.'
+                        ? t('onboarding.field.apiKeySavedHint')
+                        : t('onboarding.field.apiKeyHint')
                     }
                   >
                     <div className="onboarding-secret-row">
@@ -529,7 +598,11 @@ export default function OnboardingApp() {
                         data-setting="liveApiKey"
                         value={liveKeyInput}
                         autoComplete="off"
-                        placeholder={snapshot.liveApiKeyConfigured ? '•••••••• saved securely' : 'Paste your API key'}
+                        placeholder={
+                          snapshot.liveApiKeyConfigured
+                            ? t('onboarding.field.apiKeyPlaceholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
                         onChange={(event) => setLiveKeyInput(event.target.value)}
                       />
                       <button
@@ -538,15 +611,15 @@ export default function OnboardingApp() {
                         data-action="toggle-api-key"
                         onClick={() => setShowLiveKey((value) => !value)}
                       >
-                        {showLiveKey ? 'Hide' : 'Show'}
+                        {showLiveKey ? t('common.hide') : t('common.show')}
                       </button>
                     </div>
                   </Field>
 
                   {isQwen && (
                     <Field
-                      label="Workspace ID"
-                      hint="Starts with ws-. You can also paste the workspace URL."
+                      label={t('onboarding.field.workspaceId')}
+                      hint={t('onboarding.field.workspaceIdHint')}
                     >
                       <input
                         type="text"
@@ -561,14 +634,14 @@ export default function OnboardingApp() {
                   )}
 
                   {isQwen && (
-                    <Field label="Region">
+                    <Field label={t('onboarding.field.region')}>
                       <select
                         data-setting="liveRegion"
                         value={form.liveRegion}
                         onChange={(event) => update('liveRegion', event.target.value)}
                       >
-                        <option value="cn-beijing">Beijing (cn-beijing)</option>
-                        <option value="cn-singapore">Singapore (cn-singapore)</option>
+                        <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                        <option value="cn-singapore">{t('region.cnSingapore')}</option>
                       </select>
                     </Field>
                   )}
@@ -587,11 +660,9 @@ export default function OnboardingApp() {
                     <span className="onboarding-toggle-thumb" />
                   </span>
                   <span className="onboarding-policy-copy">
-                    <span className="onboarding-policy-title">Let the model see my screen</span>
+                    <span className="onboarding-policy-title">{t('onboarding.video.title')}</span>
                     <span className="onboarding-policy-description">
-                      Sends the active window to the realtime model at about {form.liveFps} FPS while
-                      a session is running. Frames are not saved to disk. You can change this later
-                      in Settings → Model.
+                      {t('onboarding.video.description', { fps: form.liveFps })}
                     </span>
                   </span>
                 </label>
@@ -602,19 +673,17 @@ export default function OnboardingApp() {
 
         {step === 1 && (
           <>
-            <p className="onboarding-lead">
-              Check that the runtime can run, see the desktop and hear your microphone.
-            </p>
+            <p className="onboarding-lead">{t('onboarding.env.lead')}</p>
             <section className="onboarding-card">
-              <div className="onboarding-card-title">Runtime &amp; permissions</div>
+              <div className="onboarding-card-title">{t('onboarding.env.cardTitle')}</div>
               <div className="onboarding-check-list">
                 {(
                   [
-                    ['runtime', 'Runtime'],
-                    ['screen', 'Screen capture'],
-                    ['microphone', 'Microphone'],
+                    ['runtime', 'onboarding.check.runtime'],
+                    ['screen', 'onboarding.check.screen'],
+                    ['microphone', 'onboarding.check.microphone'],
                   ] as const
-                ).map(([key, label]) => {
+                ).map(([key, labelKey]) => {
                   const check = envChecks[key];
                   return (
                     <div className="onboarding-check-row" key={key} data-check={key}>
@@ -622,7 +691,7 @@ export default function OnboardingApp() {
                         {checkGlyph(check.state)}
                       </span>
                       <div className="onboarding-check-copy">
-                        <div className="onboarding-check-label">{label}</div>
+                        <div className="onboarding-check-label">{t(labelKey)}</div>
                         <div className="onboarding-check-detail">{check.detail}</div>
                       </div>
                     </div>
@@ -637,11 +706,14 @@ export default function OnboardingApp() {
                   onClick={() => void runEnvironmentChecks()}
                   disabled={envCheckRunning}
                 >
-                  {envCheckRunning ? 'Checking…' : 'Check all'}
+                  {envCheckRunning ? t('onboarding.env.checking') : t('onboarding.env.checkAll')}
                 </button>
                 {config && (
                   <span className="onboarding-hint">
-                    Platform: {window.dive.platform} · bridge: {config.bridge ?? 'auto'}
+                    {t('onboarding.env.platformBridge', {
+                      platform: window.dive.platform,
+                      bridge: config.bridge ?? 'auto',
+                    })}
                   </span>
                 )}
               </div>
@@ -651,11 +723,9 @@ export default function OnboardingApp() {
 
         {step === 2 && (
           <>
-            <p className="onboarding-lead">
-              Decide how iCode Dive should handle actions that change your desktop.
-            </p>
+            <p className="onboarding-lead">{t('onboarding.safety.lead')}</p>
             <section className="onboarding-card">
-              <div className="onboarding-card-title">Approval &amp; safety</div>
+              <div className="onboarding-card-title">{t('onboarding.safety.cardTitle')}</div>
               <div className="onboarding-policy-list">
                 {POLICIES.map((option) => {
                   const active = form.policy === option.id;
@@ -669,17 +739,16 @@ export default function OnboardingApp() {
                     >
                       <span className="onboarding-policy-radio" aria-hidden="true" />
                       <span className="onboarding-policy-copy">
-                        <span className="onboarding-policy-title">{option.title}</span>
-                        <span className="onboarding-policy-description">{option.description}</span>
+                        <span className="onboarding-policy-title">{t(option.titleKey)}</span>
+                        <span className="onboarding-policy-description">
+                          {t(option.descriptionKey)}
+                        </span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-              <div className="onboarding-hint">
-                Review is recommended for a new install. Side-effect actions wait for Allow in the
-                Dive Bar approval card or Confirm Pill.
-              </div>
+              <div className="onboarding-hint">{t('onboarding.safety.hint')}</div>
             </section>
           </>
         )}
@@ -687,37 +756,42 @@ export default function OnboardingApp() {
         {step === 3 && (
           <section className="onboarding-card onboarding-done">
             <div className="onboarding-done-mark">✓</div>
-            <div className="onboarding-done-title">Ready to dive</div>
-            <div className="onboarding-done-subtitle">
-              Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.
-            </div>
+            <div className="onboarding-done-title">{t('onboarding.done.title')}</div>
+            <div className="onboarding-done-subtitle">{t('onboarding.done.subtitle')}</div>
             <div className="onboarding-summary">
               <div className="onboarding-summary-row">
-                <span className="onboarding-summary-label">Model</span>
+                <span className="onboarding-summary-label">{t('onboarding.summary.model')}</span>
                 <span className="onboarding-summary-value ev-mono">
-                  {selectedProvider?.name ?? form.liveProvider} · {form.liveModel || 'default'}
+                  {selectedProvider?.name ?? form.liveProvider} ·{' '}
+                  {form.liveModel || t('onboarding.summary.defaultModel')}
                 </span>
               </div>
               <div className="onboarding-summary-row">
-                <span className="onboarding-summary-label">Voice</span>
+                <span className="onboarding-summary-label">{t('onboarding.summary.voice')}</span>
                 <span className="onboarding-summary-value">
-                  {form.liveSpeakReplies ? 'Spoken replies on' : 'Text replies only'}
+                  {form.liveSpeakReplies
+                    ? t('onboarding.summary.voiceOn')
+                    : t('onboarding.summary.voiceOff')}
                 </span>
               </div>
               <div className="onboarding-summary-row">
-                <span className="onboarding-summary-label">Screen</span>
+                <span className="onboarding-summary-label">{t('onboarding.summary.screen')}</span>
                 <span className="onboarding-summary-value">
-                  {form.liveVideoEnabled ? 'Active window shared' : 'Screen sharing off'}
+                  {form.liveVideoEnabled
+                    ? t('onboarding.summary.screenOn')
+                    : t('onboarding.summary.screenOff')}
                 </span>
               </div>
               <div className="onboarding-summary-row">
-                <span className="onboarding-summary-label">Approval</span>
-                <span className="onboarding-summary-value ev-mono">{form.policy}</span>
+                <span className="onboarding-summary-label">
+                  {t('onboarding.summary.approval')}
+                </span>
+                <span className="onboarding-summary-value ev-mono">
+                  {policyLabel(form.policy, t)}
+                </span>
               </div>
             </div>
-            <div className="onboarding-hint">
-              Press the mic in the Dive Bar to start a realtime session, or type in the bar.
-            </div>
+            <div className="onboarding-hint">{t('onboarding.done.hint')}</div>
           </section>
         )}
       </main>
@@ -733,12 +807,10 @@ export default function OnboardingApp() {
             }}
             disabled={saving || finishing}
           >
-            Back
+            {t('common.back')}
           </button>
         ) : (
-          <span className="onboarding-footer-hint">
-            Settings stay local · API keys encrypted on this device
-          </span>
+          <span className="onboarding-footer-hint">{t('onboarding.footer.hint')}</span>
         )}
 
         <div className="onboarding-footer-actions">
@@ -753,7 +825,7 @@ export default function OnboardingApp() {
               onClick={() => void handleModelContinue()}
               disabled={saving || !form.liveProvider}
             >
-              {saving ? saveStageLabel() : 'Continue'}
+              {saving ? saveStageLabel() : t('common.continue')}
             </button>
           )}
           {step === 1 && (
@@ -762,7 +834,7 @@ export default function OnboardingApp() {
               className="onboarding-button primary"
               onClick={() => setStep(2)}
             >
-              Continue
+              {t('common.continue')}
             </button>
           )}
           {step === 2 && (
@@ -771,7 +843,7 @@ export default function OnboardingApp() {
               className="onboarding-button primary"
               onClick={() => setStep(3)}
             >
-              Continue
+              {t('common.continue')}
             </button>
           )}
           {step === 3 && (
@@ -782,7 +854,7 @@ export default function OnboardingApp() {
               onClick={() => void handleFinish()}
               disabled={finishing || saving}
             >
-              {finishing ? 'Finishing…' : 'Finish'}
+              {finishing ? t('onboarding.finishing') : t('onboarding.finish')}
             </button>
           )}
         </div>

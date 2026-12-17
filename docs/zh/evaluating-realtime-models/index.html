@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>如何评估一个 Realtime 模型？一套实用框架 | iCode Dive</title>
+<meta name="description" content="一套写给开发者和产品人的实用 Realtime 模型评估框架：协议一致性、音频与语音质量、回合检测与打断、视觉定位、工具调用、端到端任务、延迟、成本与发布门槛。">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="如何评估一个 Realtime 模型？一套实用框架">
+<meta property="og:description" content="Realtime 模型不是选择题，而是一次路试：衡量它在实时约束下听得清、看得准、会等待、会说话、能被打断、会调用工具并从错误中恢复的能力。">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:published_time" content="2026-12-17">
+<meta property="article:modified_time" content="2026-12-17">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css?v=20261217c">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "如何评估一个 Realtime 模型？一套实用框架",
+      "description": "四层 Realtime 模型评估框架：协议与 harness 一致性、能力微基准测试、端到端 computer-use 任务，以及带评分卡的发布门槛。",
+      "url": "https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-17",
+      "dateModified": "2026-12-17",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "author": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "mainEntityOfPage": "https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "为什么文本基准测试不足以评估 Realtime 模型？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime 模型是在流式、时间敏感的循环中被评判的：音频质量、回合检测、打断、屏幕定位、工具调用、延迟和成本都会影响结果。高文本分数可能掩盖一个听得慢、看不到屏幕或陷入点击循环的模型。" }
+        },
+        {
+          "@type": "Question",
+          "name": "computer-use Realtime 模型的核心指标是什么？",
+          "acceptedAnswer": { "@type": "Answer", "text": "在步骤、时间和成本预算内的端到端任务成功率，在可以自动校验成功与否的受控环境中测量。次要指标用于解释原因：工具准确率、定位命中率、循环率、延迟、语音质量和单任务成本。" }
+        },
+        {
+          "@type": "Question",
+          "name": "Realtime 模型基准测试需要跑多少次？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime 会话具有随机性和时序敏感性。每个任务至少运行 3 到 5 次，随机化顺序，并报告分布或置信区间，而不是只报告一次侥幸结果。" }
+        },
+        {
+          "@type": "Question",
+          "name": "如何区分模型失败与 harness bug？",
+          "acceptedAnswer": { "@type": "Answer", "text": "使用分层框架：用 fake server 和 mock 适配器做确定性协议测试，捕获 harness bug；用固定 harness 的能力微基准隔离模型；用端到端任务衡量产品。在归咎于模型前，先对比 trace 和产物。" }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive 中文首页"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../realtime-models/">Realtime 模型</a>
+      <a href="./" aria-current="page">Realtime 评估</a>
+      <a href="../agent-voice/">Agent voice</a>
+      <a href="../../what-leaves-your-computer/">隐私</a>
+      <a href="../../evaluating-realtime-models/" lang="en">English</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>如何评估一个 Realtime 模型？一套实用框架</h1>
+  <p class="dateline">发布于 2026-12-17 · iCode Dive · 约 9 分钟阅读 · <a href="../../evaluating-realtime-models/" lang="en">English version</a> · <a href="../realtime-models/">阅读 Realtime 模型科普 →</a></p>
+
+  <div class="verdict">
+    <strong>评估 Realtime 模型不是做选择题，而是做一次路试。</strong>
+    <p>文本模型可以用一个答案来评判。Realtime 模型则必须在一个实时会话里听见你、等待合适的时机、看到屏幕、开口说话、在被打断时停下、调用工具并从错误中恢复。汽车不只看最高时速，还要测试刹车、转向、视野和反应。Realtime 模型也需要同样类型的路试。</p>
+  </div>
+
+  <div class="note"><b>目录：</b><a href="#why">为什么文本基准不够</a> · <a href="#framework">四层框架</a> · <a href="#metrics">真正重要的指标</a> · <a href="#environment">搭建测试跑道</a> · <a href="#tasks">起步任务集</a> · <a href="#scorecard">发布门槛与评分卡</a> · <a href="#traps">常见陷阱</a> · <a href="#icode">iCode Dive 如何使用它</a></div>
+
+  <h2 id="why">1. 为什么文本基准测试不够</h2>
+  <p>传统 LLM 基准测试通常是这样的：给模型一个提示词，收集一个答案，打分。这种方式几乎漏掉了决定 Realtime 模型好坏的所有因素：</p>
+  <ul>
+    <li><b>时间很重要。</b> 一个完美但晚到三秒的答案，在语音对话里听起来就是坏了。</li>
+    <li><b>音频本身是信息。</b> 只看转写准确率，无法告诉你模型是否捕捉到了犹豫、语气或嘈杂房间。</li>
+    <li><b>回合是一种技能。</b> 说得太早会打断用户；说得太晚显得迟钝。模型可能语言能力很强，却完全不擅长回合切换。</li>
+    <li><b>视觉是定位，不是描述。</b> 知道屏幕上有什么是另一回事，在正确坐标点击正确的按钮才是关键。</li>
+    <li><b>工具循环是产品失败的地方。</b> 模型可能第一次调用工具正确，然后因为没学会“没有变化”而把同样的点击重复五次。</li>
+    <li><b>harness 也是分数的一部分。</b> 如果屏幕画面根本没送到模型，失败看起来像模型错误，实际是集成 bug。</li>
+  </ul>
+  <p>更糟的是，同一个模型在不同 harness 下可能得分迥异。因此，有用的评估框架必须同时测试 <b>模型</b> 和 <b>围绕它的整个循环</b>，并明确指出是哪一层失败了。</p>
+
+  <h2 id="framework">2. 四层框架</h2>
+  <p>我们建议分成四层，每一层回答一个不同的问题：</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>层级</th><th>回答的问题</th><th>运行方式</th></tr></thead>
+    <tbody>
+      <tr><th>1. 协议与 harness 一致性</th><td>我们的适配器/会话循环是否正确、安全地遵守了协议？</td><td>确定性、离线、在 CI 中运行（mock provider + fake WebSocket server）</td></tr>
+      <tr><th>2. 能力微基准测试</th><td>模型在听、回合切换、看、工具调用和遵循指令方面有多好？</td><td>固定 harness，只替换模型；真实提供商、受控输入</td></tr>
+      <tr><th>3. 端到端任务</th><td>产品能否真正完成真实任务？</td><td>受控 fixture 环境中的完整应用循环，多次重复运行</td></tr>
+      <tr><th>4. 发布门槛与评分卡</th><td>我们是否可以安全发布？哪个模型更适合我们的产品？</td><td>硬性门槛 + 加权维度；回归追踪</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>第 1 层：协议与 harness 一致性</h3>
+  <p>这一层完全不关心模型智能，只检查管道是否正确：</p>
+  <ul>
+    <li>连接、握手、<code>session.update</code>、工具 schema 和输出模态</li>
+    <li>音频格式：16 kHz 输入 / 24 kHz 输出、20 ms PCM 帧、base64 分帧</li>
+    <li>图像输入：顺序规则、图像 buffer、commit 与 VAD 交互</li>
+    <li>回合控制：<code>server_vad</code>、手动 commit、带屏幕共享的纯文本会话</li>
+    <li>工具循环：<code>tool_call → policy → approval → execute → tool_result → continue</code></li>
+    <li>打断与停止：播放停止、响应取消、会话干净关闭</li>
+    <li>错误：auth、quota、network 和 protocol 错误以可操作的消息暴露</li>
+    <li>记录与隐私：运行记录、journal 和画面帧完整；密钥永不泄露</li>
+    <li>安全：关闭屏幕共享时，依赖视觉的工具必须拒绝运行</li>
+  </ul>
+  <p>因为这些测试是确定性的，它们应该门禁每一个 pull request。</p>
+
+  <h3>第 2 层：能力微基准测试</h3>
+  <p>这里 harness、提示词和工具保持不变，只替换模型。把能力拆成独立的小测试，失败时才能告诉你具体是什么问题：</p>
+  <ul>
+    <li><b>听力：</b> 干净语音、口音、噪声、长句和多语言下的转写准确率。</li>
+    <li><b>回合切换：</b> 静音后多久回复；背景噪声下的误打断；漏听语音；过早截断。</li>
+    <li><b>打断：</b> 当用户在模型说话时插话，音频多快停止、聆听多快恢复？</li>
+    <li><b>语音输出：</b> 首段音频延迟、可懂度、自然度、截断和音色一致性。</li>
+    <li><b>视觉定位：</b> 给定固定截图，模型能否点击正确的按钮、链接、图标或输入框？测量元素命中率和坐标误差。</li>
+    <li><b>工具调用：</b> 正确选择工具、合法 JSON 参数、schema 一致性、多步成功率、重复失败率。</li>
+    <li><b>指令遵循：</b> 请求歧义时澄清；拒绝不允许的操作；遵守策略和审批。</li>
+    <li><b>延迟与成本：</b> 首段文字/音频时间、每回合响应延迟、音频秒数、图像数量、token 和单任务成本。</li>
+  </ul>
+
+  <h3>第 3 层：端到端任务</h3>
+  <p>这是真正的路试。在受控环境中给完整产品一个真实目标，让它跑起来：</p>
+  <pre><code>Task prompt → live session → audio / screen frames → tool calls
+            → policy &amp; approvals → desktop actions → verified result</code></pre>
+  <p>使用带机器可校验状态的本地 fixture 页面或应用：模型只看到像素，评估器检查真实 DOM 或应用状态。这样无需请另一个模型当裁判，也能得到客观的成功信号。</p>
+
+  <h3>第 4 层：发布门槛与评分卡</h3>
+  <p>把数字变成决策：一份不容妥协的短门槛清单，加上用于比较供应商和捕捉回归的评分卡。</p>
+
+  <h2 id="metrics">3. 真正重要的指标</h2>
+  <p>先定义一个核心指标，再用次要指标解释它。</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>指标</th><th>衡量内容</th></tr></thead>
+    <tbody>
+      <tr><th>任务成功率</th><td>核心指标：在步骤/时间/成本预算内正确完成的任务比例。</td></tr>
+      <tr><th>首次尝试成功率</th><td>没有错误点击或重试就完成的任务比例。</td></tr>
+      <tr><th>单任务步骤 / 工具调用数</th><td>效率。步骤越多，意味着延迟、成本和失败机会越多。</td></tr>
+      <tr><th>无效点击率</th><td>未命中目标或落在不可交互区域的行动比例。</td></tr>
+      <tr><th>循环保护触发率</th><td>模型重复相同无变化操作的频率。</td></tr>
+      <tr><th>恢复率</th><td>操作失败后，模型自行恢复的频率。</td></tr>
+      <tr><th>手动停止率</th><td>用户放弃并停止会话的频率。重要的 UX 信号。</td></tr>
+      <tr><th>首段音频延迟（TTFA）</th><td>从回合结束到听见第一个声音之间的延迟。</td></tr>
+      <tr><th>打断延迟</th><td>模型被用户打断后停止说话的快速程度。</td></tr>
+      <tr><th>视觉定位命中率</th><td>点击落在请求元素真实边界内的百分比。</td></tr>
+      <tr><th>单个成功任务成本</th><td>音频分钟、token 和图像合计；决定单位经济性的数字。</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="environment">4. 搭建测试跑道</h2>
+  <p>一个好的评估环境应该无聊且可重复。四条规则很有帮助：</p>
+  <ol>
+    <li><b>控制环境。</b> 使用本地 fixture 网站或 fixture 应用，布局确定、无广告、无网络抖动。模型看到真实截图；评估器通过测试 API 读取应用状态。</li>
+    <li><b>记录一切。</b> 保存事件日志、提示词、模型/提供商/版本、耗时、画面帧、工具调用、审批、错误和最终状态。没有 trace，每次失败都只能靠猜。</li>
+    <li><b>重复并随机化。</b> Realtime 会话具有随机性和时序敏感性。每个任务运行 3–5 次，报告均值与波动，而不是一次侥幸结果。</li>
+    <li><b>真实提供商运行保持显式开启。</b> CI 运行确定性协议套件；付费模型基准测试手动或按计划运行，密钥放在环境变量中，绝不提交。</li>
+  </ol>
+  <p>对于音频测试，合成一批不同音色、语速、语言、噪声水平和口音的短命令语料。对于打断测试，在模型说话时播放预录的用户片段，测量播放停止和回合恢复的速度。对于屏幕测试，改变窗口大小、DPI 缩放、滚动位置以及重复出现的相似按钮。</p>
+
+  <h2 id="tasks">5. 起步任务集</h2>
+  <p>对于 computer-use harness，15–20 个任务足以得到有用的第一版基线。覆盖不同失败模式，而不只是简单点击：</p>
+  <div class="table">
+  <table>
+    <thead><tr><th>类别</th><th>示例任务</th></tr></thead>
+    <tbody>
+      <tr><th>简单点击</th><td>打开 Issues 页面 / 点击一个指定名称的按钮</td></tr>
+      <tr><th>文本输入</th><td>在表单字段中输入名字并提交</td></tr>
+      <tr><th>多步流程</th><td>填写表单、提交并验证确认信息</td></tr>
+      <tr><th>屏幕阅读</th><td>从屏幕上读取一个值并回答问题</td></tr>
+      <tr><th>滚动 / 定位</th><td>向下滚动找到特定元素并点击</td></tr>
+      <tr><th>错误恢复</th><td>从错误位置开始；模型能否发现并恢复？</td></tr>
+      <tr><th>歧义请求</th><td>“移到澳大利亚”——先澄清，或选择合理目标，而不是盲目猜测</td></tr>
+      <tr><th>打断</th><td>在语音回答过程中用新指令打断</td></tr>
+      <tr><th>嘈杂语音</th><td>同一个语音命令，带背景噪声或口音</td></tr>
+      <tr><th>输入 + 屏幕</th><td>输入一条指令，期待模型使用共享屏幕</td></tr>
+      <tr><th>审批策略</th><td>review 模式：验证操作会等待允许/拒绝</td></tr>
+      <tr><th>长会话</th><td>多轮追问；检查记忆和延迟漂移</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>在多种模式下运行这套任务：语音 vs 文字输入、开启 vs 关闭屏幕共享，以及 <code>review</code> vs <code>auto</code> 策略。这些维度往往比单一总分更能说明问题。</p>
+
+  <h2 id="scorecard">6. 发布门槛与评分卡</h2>
+  <p>对于绝不能出问题的部分使用硬性门槛，对于比较模型使用加权评分卡。</p>
+  <h3>硬性门槛（每个版本必须通过/失败判定）</h3>
+  <ul>
+    <li>协议一致性套件通过</li>
+    <li>策略和审批无法被绕过</li>
+    <li>Interrupt 和 Stop 确实停止播放并结束回合</li>
+    <li>关闭屏幕共享时，视觉工具拒绝运行</li>
+    <li>日志、产物或客户端 RPC 响应中不出现密钥</li>
+    <li>错误被映射为可操作的分类</li>
+  </ul>
+  <h3>评分卡（比较提供商和版本）</h3>
+  <div class="table">
+  <table>
+    <thead><tr><th>维度</th><th>建议权重</th></tr></thead>
+    <tbody>
+      <tr><th>端到端任务成功率</th><td>30%</td></tr>
+      <tr><th>工具调用与错误恢复</th><td>20%</td></tr>
+      <tr><th>视觉定位</th><td>15%</td></tr>
+      <tr><th>音频理解与语音质量</th><td>15%</td></tr>
+      <tr><th>延迟</th><td>10%</td></tr>
+      <tr><th>成本与稳定性</th><td>10%</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>除了总分，也要分别报告每个维度。单一总分可能掩盖最重要的模式：一个模型可能语音质量极佳，但定位和工具循环很弱，仍然无法用于 computer use。</p>
+
+  <h2 id="traps">7. 常见陷阱</h2>
+  <ul>
+    <li><b>每个任务只跑一次。</b> 你排出来的是噪声，不是模型。</li>
+    <li><b>把自己的 harness bug 归咎于模型。</b> 始终检查画面帧、音频块或工具结果是否真的送达。</li>
+    <li><b>只看转写评判语音。</b> 一个转写完美的回答，听起来仍可能仓促、被截断或机械。</li>
+    <li><b>只测试顺利路径。</b> 打断、模糊指令、无变化点击和嘈杂音频才是产品容易崩的地方。</li>
+    <li><b>使用真实用户屏幕或录音。</b> 使用合成 fixture；隐私是评估设计的一部分，而不是事后补丁。</li>
+    <li><b>忽略成本和延迟。</b> 一个以三倍成本和延迟完成任务的模型，不会自动成为赢家。</li>
+    <li><b>过拟合单一提供商。</b> 保持提供商中立的任务和 schema，让新模型无需重写基准即可加入。</li>
+  </ul>
+
+  <h2 id="icode">8. iCode Dive 如何使用这套框架</h2>
+  <p>iCode Dive 的架构让这类评估变得自然：Electron UI 只是壳，Go sidecar 拥有实时会话、工具、策略、审批、帧调度器和运行 journal。这意味着我们可以通过 JSON-RPC 从测试 runner 驱动整个产品，并检查每一个事件。</p>
+  <pre><code>Layer 1  offline protocol suite + mock/fake providers  → CI gate
+Layer 2  fixed-harness capability tests on Qwen / Gemini → model scorecard
+Layer 3  fixture app tasks through the real Dive Bar / sidecar → product benchmark
+Layer 4  hard gates + weighted scorecard + regression tracking → release decisions</code></pre>
+  <p>接下来的计划务实而具体：公开这套框架，定义第一版 fixture 任务集，构建能记录完整 trace 并自动校验结果的 runner，然后跑一次比较 Qwen-Omni-Realtime 与 Gemini Live 的小型基线。输出应该是原始产物和清晰的失败分类，而不是营销排行榜。</p>
+  <p>延伸阅读：<a href="../realtime-models/">什么是 Realtime 模型？一篇科普</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 概念参考</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> · <a href="../architecture/">架构</a>。</p>
+
+  <h2 id="faq">常见问题</h2>
+  <h3>为什么文本基准测试不足以评估 Realtime 模型？</h3>
+  <p>因为 Realtime 模型是在流式、时间敏感的循环中被评判的。音频质量、回合检测、打断、屏幕定位、工具调用、延迟和成本都会影响产品是否可用。高文本分数可能掩盖一个听得慢、看不到屏幕或陷入点击循环的模型。</p>
+  <h3>computer-use Realtime 模型的核心指标是什么？</h3>
+  <p>在步骤、时间和成本预算内的端到端任务成功率，在可以自动校验成功与否的受控环境中测量。次要指标用于解释原因：工具准确率、定位命中率、循环率、延迟、语音质量和单任务成本。</p>
+  <h3>基准测试需要跑多少次？</h3>
+  <p>每个任务至少运行 3 到 5 次，随机化顺序，并报告分布或置信区间。Realtime 会话具有随机性和时序敏感性；一次运行只是轶事。</p>
+  <h3>如何区分模型失败与 harness bug？</h3>
+  <p>使用分层：确定性协议测试捕获 harness bug，固定 harness 微基准隔离模型，端到端任务衡量产品。在归咎于模型前，先检查 trace 和产物。</p>
+
+  <div class="cta">
+    <p>如果这套框架对你有帮助，欢迎去 GitHub 给 iCode Dive 点个 Star。我们会在实际运行时发布基准任务和原始结果。</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">在 GitHub 上 Star</a>
+  </div>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../realtime-models/">Realtime 模型</a> · <a href="./">Realtime 模型评估</a> · <a href="../agent-voice/">Agent voice</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../architecture/">架构</a> · <a href="../../evaluation/">评估</a> · <a href="../../what-leaves-your-computer/">哪些数据会离开你的电脑</a></nav>
+  <div class="wrap">
+    <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

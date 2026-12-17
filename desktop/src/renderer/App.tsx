@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConfigView, RunGetResult, RunMeta, SidecarStatus } from '../shared/rpc';
 import type { SettingsSnapshot } from '../shared/settings';
+import { formatTime, type Locale, type Translate } from '../shared/i18n';
+import { localizeErrorMessage, localizeStatusMessage } from '../shared/i18n/errors';
 import ConsoleSidebar, { type TaskSelection } from './ConsoleSidebar';
 import SettingsView from './SettingsView';
 import TitleBar from './TitleBar';
 import TaskDetail, { type TaskDetailEvent, type TaskDetailHeader } from './TaskDetail';
+import { useI18n } from './i18n/I18nProvider';
 import type { SettingsGroupId } from './settingsMeta';
 
 function errorMessage(error: unknown): string {
@@ -21,11 +24,11 @@ function formatDurationMs(ms: number | undefined): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-function formatStarted(value: string | number | undefined): string {
+function formatStarted(value: string | number | undefined, locale: Locale): string {
   if (value === undefined) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return typeof value === 'string' ? value : '';
-  return date.toLocaleString([], {
+  return date.toLocaleString(locale, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -33,24 +36,22 @@ function formatStarted(value: string | number | undefined): string {
   });
 }
 
-function formatEventTime(event: { timestamp?: string }): string {
+function formatEventTime(event: { timestamp?: string }, locale: Locale): string {
   if (!event.timestamp) return '—';
-  const date = new Date(event.timestamp);
-  if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleTimeString();
+  return formatTime(event.timestamp, locale);
 }
 
-function historyStatus(meta: RunMeta): { label: string; cls: string } {
+function historyStatus(meta: RunMeta, t: Translate): { label: string; cls: string } {
   switch (meta.finishReason) {
     case 'done':
-      return { label: 'done', cls: 'done' };
+      return { label: t('status.run.done'), cls: 'done' };
     case 'failed':
-      return { label: 'failed', cls: 'error' };
+      return { label: t('status.run.failed'), cls: 'error' };
     case 'stopped':
-      return { label: 'stopped', cls: 'stopped' };
+      return { label: t('status.run.stopped'), cls: 'stopped' };
     case undefined:
     case '':
-      return { label: 'incomplete', cls: 'error' };
+      return { label: t('status.run.incomplete'), cls: 'error' };
     default:
       return { label: meta.finishReason, cls: 'error' };
   }
@@ -65,7 +66,9 @@ function historyDuration(meta: RunMeta): string {
 }
 
 export default function App() {
+  const { locale, t } = useI18n();
   const [sidecarAlive, setSidecarAlive] = useState(false);
+  const [sidecarPid, setSidecarPid] = useState<number | undefined>(undefined);
   const [sidecarMessage, setSidecarMessage] = useState('starting sidecar…');
   const [config, setConfig] = useState<ConfigView | null>(null);
   const [view, setView] = useState<'tasks' | 'settings'>('tasks');
@@ -120,13 +123,8 @@ export default function App() {
     let mounted = true;
     const applyStatus = (status: SidecarStatus) => {
       setSidecarAlive(status.alive);
-      setSidecarMessage(
-        status.alive
-          ? status.pid
-            ? `connected · pid ${status.pid}`
-            : 'connected'
-          : (status.message ?? 'sidecar disconnected'),
-      );
+      setSidecarPid(status.pid);
+      setSidecarMessage(status.alive ? '' : (status.message ?? 'sidecar disconnected'));
       if (status.alive) {
         refreshConfig();
         refreshSettings();
@@ -159,7 +157,8 @@ export default function App() {
       .then(() => {
         if (mounted) {
           setSidecarAlive(true);
-          setSidecarMessage('connected');
+          setSidecarPid(undefined);
+          setSidecarMessage('');
         }
       })
       .catch(() => undefined);
@@ -265,25 +264,31 @@ export default function App() {
     }
   }
 
+  const displaySidecarMessage = sidecarAlive
+    ? sidecarPid
+      ? t('status.connectedPid', { pid: sidecarPid })
+      : t('status.connected')
+    : localizeStatusMessage(sidecarMessage, locale);
+
   let taskView;
   if (selection) {
     if (historyError) {
       taskView = (
         <div className="task-detail">
           <div className="panel loading-panel">
-            <div className="error-banner">{historyError}</div>
+            <div className="error-banner">{localizeErrorMessage(historyError, locale)}</div>
           </div>
         </div>
       );
     } else {
       const meta = historyDetail?.meta;
-      const status = meta ? historyStatus(meta) : { label: 'loading', cls: 'idle' };
+      const status = meta ? historyStatus(meta, t) : { label: t('status.run.loading'), cls: 'idle' };
       const header: TaskDetailHeader = {
         prompt: meta?.text ?? '',
         status: status.label,
         statusClass: status.cls,
         duration: meta ? historyDuration(meta) : '—',
-        startedAt: meta ? formatStarted(meta.startedAt) : undefined,
+        startedAt: meta ? formatStarted(meta.startedAt, locale) : undefined,
         runtime: meta ? `${meta.mode ?? '—'} / ${meta.model ?? '—'}` : undefined,
         policy: meta?.policy,
         runId: meta?.runId,
@@ -292,7 +297,7 @@ export default function App() {
       const events: TaskDetailEvent[] = historyDetail
         ? historyDetail.events.map((event) => ({
             event,
-            timeLabel: formatEventTime(event),
+            timeLabel: formatEventTime(event, locale),
           }))
         : [];
       taskView = (
@@ -302,7 +307,7 @@ export default function App() {
           events={events}
           savedRunId={selection.runId}
           loading={historyLoading}
-          emptyStepsText="No readable steps in this session."
+          emptyStepsText={t('task.emptySteps.history')}
           canReplay
         />
       );
@@ -313,10 +318,11 @@ export default function App() {
         <div className="tasks-empty-mark" aria-hidden="true">
           ↗
         </div>
-        <h2>No sessions yet</h2>
+        <h2>{t('tasks.empty.title')}</h2>
         <p>
-          Press the mic in the Dive Bar or type there to start a realtime session. Press{' '}
-          <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd> to show the Dive Bar.
+          {t('tasks.empty.bodyPrefix')}
+          <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>
+          {t('tasks.empty.bodySuffix')}
         </p>
       </div>
     );
@@ -341,7 +347,7 @@ export default function App() {
             refreshSettings();
           }}
           sidecarAlive={sidecarAlive}
-          sidecarMessage={sidecarMessage}
+          sidecarMessage={displaySidecarMessage}
           config={config}
           selection={selection}
           onSelectRun={(runId) => {
@@ -352,7 +358,7 @@ export default function App() {
           runs={runs}
           savedRunsCount={runs.length}
           runsLoading={runsLoading}
-          runsError={runsError}
+          runsError={runsError ? localizeErrorMessage(runsError, locale) : null}
           onRetryRuns={() => void refreshRuns()}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
@@ -378,7 +384,9 @@ export default function App() {
             />
           ) : (
             <div className="tasks-view">
-              {error && <div className="error-banner">{error}</div>}
+              {error && (
+                <div className="error-banner">{localizeErrorMessage(error, locale)}</div>
+              )}
               {taskView}
             </div>
           )}

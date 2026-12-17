@@ -1,4 +1,6 @@
 import type { RunEvent } from '../shared/rpc';
+import { localizeSidecarMessage } from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 
 export function compactJson(value: unknown): string {
   if (value === undefined) {
@@ -12,9 +14,15 @@ export function compactJson(value: unknown): string {
 }
 
 export default function EventBody({ event }: { event: RunEvent }) {
+  const { locale, t } = useI18n();
+
   switch (event.type) {
     case 'state':
-      return <span className="ev-text">state → {event.state}</span>;
+      return (
+        <span className="ev-text">
+          {t('event.state', { state: event.state ?? '' })}
+        </span>
+      );
     case 'tool_call':
       return (
         <span className="ev-text">
@@ -25,57 +33,71 @@ export default function EventBody({ event }: { event: RunEvent }) {
     case 'tool_result':
       return (
         <span className="ev-text">
-          <span className={event.ok ? 'ev-ok' : 'ev-fail'}>{event.ok ? 'ok' : 'failed'}</span>
-          <span>{event.text || event.error || ''}</span>
+          <span className={event.ok ? 'ev-ok' : 'ev-fail'}>
+            {event.ok ? t('event.resultOk') : t('event.resultFailed')}
+          </span>
+          <span>
+            {event.text ||
+              (event.error ? localizeSidecarMessage(event.error, locale) : '')}
+          </span>
         </span>
       );
     case 'frame':
       return (
         <span className="ev-text">
-          frame <span className="ev-mono">{event.frameId}</span>
+          {t('event.frame', { frameId: event.frameId ?? '' })}
           {event.width && event.height ? ` · ${event.width}×${event.height}` : ''}
         </span>
       );
     case 'approval_request':
       return (
         <span className="ev-text">
-          approval requested · <span className="ev-tool-name">{event.name}</span>
-          {event.reason ? ` · ${event.reason}` : ''}
+          {t('event.approvalRequested', { name: event.name ?? '' })}
+          {event.reason ? ` · ${localizeSidecarMessage(event.reason, locale)}` : ''}
         </span>
       );
     case 'approval_resolved':
       return (
         <span className="ev-text">
-          approval {event.allowed ? 'allowed' : 'denied'}
-          {event.reason ? ` · ${event.reason}` : ''}
+          {event.allowed ? t('event.approvalAllowed') : t('event.approvalDenied')}
+          {event.reason ? ` · ${localizeSidecarMessage(event.reason, locale)}` : ''}
         </span>
       );
     case 'plan_updated':
-      return <span className="ev-text">plan updated · {event.items?.length ?? 0} items</span>;
+      return (
+        <span className="ev-text">
+          {t('event.planUpdated', { count: event.items?.length ?? 0 })}
+        </span>
+      );
     case 'mark':
       return (
         <span className="ev-text">
-          mark ({event.x}, {event.y}){event.label ? ` · ${event.label}` : ''}
+          {t('event.mark', { x: event.x ?? 0, y: event.y ?? 0 })}
+          {event.label ? ` · ${event.label}` : ''}
         </span>
       );
     case 'guard':
       return (
         <span className="ev-text">
-          guard · {event.reason} {event.text ? `· ${event.text}` : ''}
+          {t('event.guard', { reason: event.reason ?? '' })}
+          {event.text ? ` · ${event.text}` : ''}
         </span>
       );
     case 'context_compacted':
       return (
         <span className="ev-text">
-          context compacted · dropped {event.droppedMessages ?? 0} · ~{event.estimatedTokens ?? 0} tokens
+          {t('event.contextCompacted', {
+            dropped: event.droppedMessages ?? 0,
+            tokens: event.estimatedTokens ?? 0,
+          })}
         </span>
       );
     case 'run_end':
       return (
         <span className="ev-text">
-          finished · <span className="ev-mono">{event.finishReason}</span>
+          {t('event.finished', { reason: event.finishReason ?? '' })}
           {event.summary ? ` · ${event.summary}` : ''}
-          {event.error ? ` · ${event.error}` : ''}
+          {event.error ? ` · ${localizeSidecarMessage(event.error, locale)}` : ''}
         </span>
       );
     default:

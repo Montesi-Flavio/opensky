@@ -10,6 +10,7 @@
     "build": "npm run build:main && npm run build:renderer",
     "build:sidecar": "node scripts/build-sidecar.mjs",
     "typecheck": "tsc -p tsconfig.main.json --noEmit && tsc -p tsconfig.renderer.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-dist/tests/*.test.js\"",
     "package": "node scripts/package.mjs",
     "start": "electron ."
   },

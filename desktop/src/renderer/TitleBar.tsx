@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useI18n } from './i18n/I18nProvider';
 
 function MinimizeIcon() {
   return (
@@ -45,6 +46,7 @@ function CloseIcon() {
 }
 
 export default function TitleBar() {
+  const { t } = useI18n();
   const controls = window.dive.windowControls;
   const isMac = window.dive.platform === 'darwin';
   const [maximized, setMaximized] = useState(false);
@@ -78,7 +80,7 @@ export default function TitleBar() {
           ↗
         </span>
         <span className="title-bar-name">iCode Dive</span>
-        <span className="title-bar-subtitle">computer-use runtime</span>
+        <span className="title-bar-subtitle">{t('titlebar.subtitle')}</span>
       </div>
       <div className="title-bar-spacer" />
       {!isMac && (
@@ -87,8 +89,8 @@ export default function TitleBar() {
             type="button"
             className="title-bar-button"
             data-window-action="minimize"
-            aria-label="Minimize"
-            title="Minimize"
+            aria-label={t('common.minimize')}
+            title={t('common.minimize')}
             onClick={() => controls.minimize()}
           >
             <MinimizeIcon />
@@ -97,8 +99,8 @@ export default function TitleBar() {
             type="button"
             className="title-bar-button"
             data-window-action="maximize"
-            aria-label={maximized ? 'Restore' : 'Maximize'}
-            title={maximized ? 'Restore' : 'Maximize'}
+            aria-label={maximized ? t('common.restore') : t('common.maximize')}
+            title={maximized ? t('common.restore') : t('common.maximize')}
             onClick={() => controls.toggleMaximize()}
           >
             <MaximizeIcon restored={maximized} />
@@ -107,8 +109,8 @@ export default function TitleBar() {
             type="button"
             className="title-bar-button close"
             data-window-action="close"
-            aria-label="Close"
-            title="Close"
+            aria-label={t('common.close')}
+            title={t('common.close')}
             onClick={() => controls.close()}
           >
             <CloseIcon />
