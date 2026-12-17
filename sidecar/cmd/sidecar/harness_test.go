@@ -10,6 +10,7 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
 	"github.com/icodehq/icode-dive/sidecar/internal/service"
 )
@@ -36,6 +37,7 @@ func newHarness(t *testing.T) *harness {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
 	svc := service.New(cfg, desktop.NewMockBridge())
+	svc.RegisterLiveAdapter(live.NewMockAdapter())
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
