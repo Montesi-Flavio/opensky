@@ -55,21 +55,26 @@
       <th align="left">Qwen-Omni-Realtime</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">GLM-Realtime Flash</th>
+      <th align="left">Gemini 4 Live</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>0/9 (0%)</strong></td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td><strong>0/6 (0%)</strong></td></tr>
-    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td></tr>
-    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>0/9 (0%)</strong></td></tr>
-    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>0/3 (0%)</strong></td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
-    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>3/9 (33%)</strong></td></tr>
-    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>not run</td></tr>
-    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>15/48 (31%)</strong></td></tr>
-    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>empty response / unconfirmed</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>6/9 (67%)</strong></td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td><strong>0/6 (0%)</strong></td><td><strong>5/6 (83%)</strong></td></tr>
+    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>9/9 (100%)</strong></td></tr>
+    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>0/3 (0%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>3/9 (33%)</strong></td><td><strong>0/9 (0%)</strong></td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>not run</td><td>not run</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>15/48 (31%)</strong></td><td><strong>35/48 (73%)</strong></td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>empty response / unconfirmed</td><td>not tested</td></tr>
   </tbody>
 </table>
+
+<p align="center">
+  <sub>Gemini 4 Live's 35/48 includes two spoken-form answers (“Four eight two one.”) accepted as <code>4821</code>; the raw strict keyword score was 33/48.</sub>
+</p>
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>Evaluation reports →</strong></a> &nbsp;·&nbsp;

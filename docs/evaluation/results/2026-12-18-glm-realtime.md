@@ -11,7 +11,7 @@ Status: **valid voice-first baseline with a documented blocking limitation** —
 - Video: `beta_fields.chat_mode = "video_passive"`, `input_audio_buffer.append_video_frame` JPEG frames repeated at 2 FPS while audio streams
 - Credentials: supplied only through the evaluation sidecar environment; temporary key file deleted after testing
 - Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/)
-- Related reports: [Qwen-Omni-Realtime](./2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./2026-12-17-doubao-seedrealtime.md) · [Reports index](./README.md)
+- Related reports: [Qwen-Omni-Realtime](./2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./2026-12-18-gemini-live.md) · [Reports index](./README.md)
 
 ## Headline
 
