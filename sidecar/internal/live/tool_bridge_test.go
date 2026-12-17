@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -42,13 +42,13 @@ type fakeApprover struct {
 	allow      bool
 	block      bool
 	cancelled  bool
-	request    agent.ApprovalRequest
+	request    approval.Request
 	requestID  string
 	mu         sync.Mutex
 	prepareErr error
 }
 
-func (f *fakeApprover) Prepare(req agent.ApprovalRequest) (*agent.PendingApproval, error) {
+func (f *fakeApprover) Prepare(req approval.Request) (*approval.Pending, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.prepareErr != nil {
@@ -58,14 +58,14 @@ func (f *fakeApprover) Prepare(req agent.ApprovalRequest) (*agent.PendingApprova
 	if f.requestID == "" {
 		f.requestID = "apr_test"
 	}
-	return &agent.PendingApproval{
+	return &approval.Pending{
 		RequestID: f.requestID,
-		Wait: func(ctx context.Context) (agent.ApprovalDecision, error) {
+		Wait: func(ctx context.Context) (approval.Decision, error) {
 			if f.block {
 				<-ctx.Done()
-				return agent.ApprovalDecision{}, ctx.Err()
+				return approval.Decision{}, ctx.Err()
 			}
-			return agent.ApprovalDecision{Allowed: f.allow, Reason: "test decision"}, nil
+			return approval.Decision{Allowed: f.allow, Reason: "test decision"}, nil
 		},
 		Cancel: func() {
 			f.mu.Lock()
@@ -322,5 +322,94 @@ func TestToolBridgeApproverError(t *testing.T) {
 	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult })
 	if result.OK == nil || *result.OK || !strings.Contains(result.Error, "approval error") {
 		t.Fatalf("unexpected approver error result: %+v", result)
+	}
+}
+
+func TestToolBridgeSendsFrameImmediatelyAfterObserve(t *testing.T) {
+	frame := desktop.Frame{WindowID: "mock-win", Width: 320, Height: 180, MimeType: "image/jpeg"}
+	tool := &testTool{name: "observe", result: tools.ToolResult{OK: true, Text: "observed", Frame: &frame}}
+	adapter := &fakeLiveSession{}
+	scheduler := NewFrameScheduler(
+		"live_test",
+		VideoConfig{Enabled: true, FPS: 1},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 1},
+		desktop.NewMockBridge(),
+		tools.NewRunState(),
+		adapter.SendFrame,
+		nil,
+	)
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, scheduler, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_observe", Name: "observe", Arguments: json.RawMessage(`{}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_observe" })
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("unexpected observe result: %+v", result)
+	}
+	adapter.mu.Lock()
+	defer adapter.mu.Unlock()
+	if len(adapter.frames) != 1 || len(adapter.frames[0].JPEG) == 0 {
+		t.Fatalf("observe should send an immediate frame, got %d", len(adapter.frames))
+	}
+}
+
+func TestToolBridgeRequiresScreenSharingForVisionTools(t *testing.T) {
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	adapter := &fakeLiveSession{}
+	scheduler := NewFrameScheduler(
+		"live_test",
+		VideoConfig{Enabled: false, FPS: 1},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 1},
+		desktop.NewMockBridge(),
+		tools.NewRunState(),
+		adapter.SendFrame,
+		nil,
+	)
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, scheduler, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_click", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_click" })
+	if result.OK == nil || *result.OK || !strings.Contains(result.Error, "screen sharing is disabled") {
+		t.Fatalf("unexpected disabled-screen result: %+v", result)
+	}
+	if tool.calls != 0 {
+		t.Fatalf("vision tool must not execute when screen sharing is disabled, calls=%d", tool.calls)
+	}
+}
+
+func TestToolBridgeLoopGuardBlocksRepeatedNoChangeActions(t *testing.T) {
+	unchanged := false
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked", Changed: &unchanged}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+
+	enqueueAndWait := func(callID, args string) Event {
+		t.Helper()
+		if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: callID, Name: "click", Arguments: json.RawMessage(args)}); err != nil {
+			t.Fatalf("Enqueue %s: %v", callID, err)
+		}
+		return waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == callID })
+	}
+
+	first := enqueueAndWait("call_1", `{"x":569,"y":128}`)
+	second := enqueueAndWait("call_2", `{"y":128,"x":569}`)
+	if first.OK == nil || !*first.OK || second.OK == nil || !*second.OK {
+		t.Fatalf("first two attempts should execute: %+v %+v", first, second)
+	}
+	third := enqueueAndWait("call_3", `{"x":569,"y":128}`)
+	if third.OK == nil || *third.OK || !strings.Contains(third.Error, "loop guard") {
+		t.Fatalf("third identical no-change click should be blocked: %+v", third)
+	}
+	if tool.calls != 2 {
+		t.Fatalf("blocked click must not execute, calls=%d", tool.calls)
+	}
+
+	fourth := enqueueAndWait("call_4", `{"x":600,"y":400}`)
+	if fourth.OK == nil || !*fourth.OK {
+		t.Fatalf("a different target should execute: %+v", fourth)
+	}
+	if tool.calls != 3 {
+		t.Fatalf("different target calls=%d, want 3", tool.calls)
 	}
 }

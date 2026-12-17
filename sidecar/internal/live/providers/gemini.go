@@ -48,7 +48,7 @@ func (a *GeminiAdapter) Info() live.ProviderInfo {
 		Capabilities: live.Capabilities{
 			Transports:        []string{"websocket"},
 			AudioInRates:      []int{geminiInputAudioRate},
-			AudioOut:          false, // P2: text/transcription output only
+			AudioOut:          true,
 			VideoMode:         live.VideoModeFrames,
 			MaxFPS:            1,
 			ToolCalling:       true,
@@ -359,21 +359,27 @@ func (s *geminiSession) handleEventData(data []byte) {
 	}
 	content := msg.ServerContent
 	if content.InputTranscription != nil && content.InputTranscription.Text != "" {
-		s.lastInputText = content.InputTranscription.Text
-		s.emit(live.Event{
-			Type:  live.EventInputTranscript,
-			Role:  "user",
-			Text:  content.InputTranscription.Text,
-			Final: false,
-		})
+		full, delta := mergeGeminiTranscript(s.lastInputText, content.InputTranscription.Text)
+		s.lastInputText = full
+		if delta != "" {
+			s.emit(live.Event{
+				Type:  live.EventInputTranscript,
+				Role:  "user",
+				Delta: delta,
+				Final: false,
+			})
+		}
 	}
 	if content.OutputTranscription != nil && content.OutputTranscription.Text != "" {
-		s.lastOutputText = content.OutputTranscription.Text
-		s.emit(live.Event{
-			Type:  live.EventOutputText,
-			Text:  content.OutputTranscription.Text,
-			Final: false,
-		})
+		full, delta := mergeGeminiTranscript(s.lastOutputText, content.OutputTranscription.Text)
+		s.lastOutputText = full
+		if delta != "" {
+			s.emit(live.Event{
+				Type:  live.EventOutputText,
+				Delta: delta,
+				Final: false,
+			})
+		}
 	}
 	if content.ModelTurn != nil && s.cfg.OutputAudio {
 		for _, part := range content.ModelTurn.Parts {
@@ -409,6 +415,19 @@ func (s *geminiSession) handleEventData(data []byte) {
 		}
 		s.emit(live.Event{Type: live.EventTurnEnd, Reason: "completed"})
 	}
+}
+
+func mergeGeminiTranscript(previous, chunk string) (string, string) {
+	if chunk == "" {
+		return previous, ""
+	}
+	if strings.HasPrefix(chunk, previous) {
+		return chunk, strings.TrimPrefix(chunk, previous)
+	}
+	if previous != "" && strings.HasPrefix(previous, chunk) {
+		return previous, ""
+	}
+	return previous + chunk, chunk
 }
 
 func (s *geminiSession) sendJSON(v any) error {

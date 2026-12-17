@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>什么是 Realtime 模型？Realtime 模型科普：原理、协议、WebSocket 与 WebRTC | iCode Dive</title>
+<meta name="description" content="一篇给开发者和产品人的 Realtime 模型科普：Realtime 模型是什么、和级联语音助手的区别、模型内部如何工作、VAD 与 commit、WebSocket 与 WebRTC 的差异、工具调用、常见工程坑以及如何评估选型。">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/realtime-models/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/realtime-models/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/realtime-models/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/realtime-models/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:title" content="什么是 Realtime 模型？一篇给开发者和产品人的科普">
+<meta property="og:description" content="Realtime 模型不是“更快的聊天模型”，而是把听、看、想、说放进同一个实时会话的多模态模型。本文讲清它的概念、原理、协议和常见坑。">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/zh/realtime-models/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:published_time" content="2026-12-17">
+<meta property="article:modified_time" content="2026-12-17">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css?v=20261217a">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "什么是 Realtime 模型？一篇给开发者和产品人的科普",
+      "description": "Realtime 模型是原生流式音频交互模型：通过持久连接持续接收音频、画面和文字，低延迟地直接输出语音、文字或工具调用。本文介绍其概念、工作原理、WebSocket/WebRTC、VAD 与 commit、工具调用、常见工程坑和评估方法。",
+      "url": "https://icodehq.github.io/icode-dive/zh/realtime-models/",
+      "inLanguage": "zh-CN",
+      "datePublished": "2026-12-17",
+      "dateModified": "2026-12-17",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "author": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "mainEntityOfPage": "https://icodehq.github.io/icode-dive/zh/realtime-models/"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "什么是 Realtime 模型？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime 模型是一类通过持久连接持续接收音频（以及可选画面、文字）流，原生理解音频并低延迟地直接输出语音、文字或工具调用的多模态模型。它不经过 ASR 转写文本再调用文本模型、再做 TTS 的级联流程。" }
+        },
+        {
+          "@type": "Question",
+          "name": "Realtime 模型和普通 Omni 模型有什么区别？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Omni 只说明模型支持多种模态的输入输出；Realtime 还要求流式长连接、持续音频输入输出、回合检测（VAD）、打断（barge-in）和低延迟交互。普通 Omni 模型通常一次传入整段音频并返回一段结果，不属于 Realtime。" }
+        },
+        {
+          "@type": "Question",
+          "name": "WebSocket 和 WebRTC 怎么选？",
+          "acceptedAnswer": { "@type": "Answer", "text": "WebSocket 实现简单、事件与工具调用都在同一条连接里，适合服务端/桌面 sidecar 统一编排；WebRTC 使用 UDP/SRTP 媒体轨、内建抖动缓冲和回声消除，适合浏览器或移动端实时通话和弱网环境，但需要信令、临时 token，部分厂商的图片与 manual 回合能力在 WebRTC 下受限。" }
+        },
+        {
+          "@type": "Question",
+          "name": "Realtime 模型能直接操作电脑吗？",
+          "acceptedAnswer": { "@type": "Answer", "text": "Realtime 模型本身只能输出文字、语音和结构化工具调用，不能直接控制电脑。需要 harness 把模型发出的工具调用经过策略、审批后通过桌面桥接执行，并把最新屏幕画面和结果回传给模型。" }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive 中文首页"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a>
+      <a href="../../best-openai-skydive-alternatives/">开源替代方案</a>
+      <a href="../../what-leaves-your-computer/">隐私</a>
+      <a href="../agent-voice/">Agent voice</a>
+      <a href="./" aria-current="page">Realtime 模型</a>
+      <a href="../../realtime-models/" lang="en">English</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>什么是 Realtime 模型？一篇给开发者和产品人的科普</h1>
+  <p class="dateline">发布于 2026-12-17 · iCode Dive · 约 8 分钟阅读 · <a href="../../realtime-models/" lang="en">English version</a></p>
+
+  <div class="verdict">
+    <strong>一句话：Realtime 模型不是“更快的聊天模型”，而是把听、看、想、说放进同一个实时会话的多模态模型。</strong>
+    <p>传统语音助手像接力赛：先语音识别，再让文本大模型回答，最后语音合成。Realtime 模型更像电话那头的人：声音直接进模型，模型边说边听，还能同时看屏幕、调用工具，用户可以随时打断。</p>
+  </div>
+
+  <div class="note"><b>本文目录：</b><a href="#what">它是什么</a> · <a href="#how">内部如何工作</a> · <a href="#session">一次会话的流程</a> · <a href="#transport">WebSocket vs WebRTC</a> · <a href="#routes">三条技术路线</a> · <a href="#limits">能力边界与常见坑</a> · <a href="#evaluate">如何评估选型</a></div>
+
+  <h2 id="what">1. 从“接力赛”到“打电话”</h2>
+  <p>过去几年，几乎所有的语音 AI 产品都采用同一条级联流水线：</p>
+  <pre><code>麦克风 → ASR 语音识别 → 文字 → 文本大模型 → 回复文字 → TTS 语音合成 → 喇叭</code></pre>
+  <p>这条流水线能跑通，但问题很明显：每一棒都要等上一棒结束，延迟层层叠加；模型只能看到识别后的文字，听不到语气、停顿、情绪和背景音；用户很难自然打断；而且需要分别接入、配置和付费三套服务。</p>
+  <p>Realtime 模型把中间的文字瓶颈拿掉了：</p>
+  <pre><code>麦克风音频流 ─┐
+屏幕画面帧   ─┼─→ Realtime 模型 ─→ 语音 / 文字 / 工具调用
+文字输入     ─┘</code></pre>
+  <p>它直接接收流式音频（有的还同时接收图片、视频帧和文字），在模型内部理解声音和画面，再直接生成语音、文字或结构化的工具调用。声音不再需要先变成文字，语气和节奏得以保留，延迟也大幅降低。</p>
+
+  <h2 id="terms">2. 先把几个容易混的词分清</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>术语</th><th>含义</th></tr></thead>
+    <tbody>
+      <tr><th>Realtime 模型</th><td>原生支持流式音频输入输出、持久会话、回合管理和打断的多模态模型。</td></tr>
+      <tr><th>Omni 模型</th><td>支持任意模态输入/输出（文字、图片、音频、视频）。Omni 不一定是 Realtime，也可能是普通的一次性 Chat 模型。</td></tr>
+      <tr><th>Native audio / Speech-to-speech</th><td>模型直接理解音频并直接生成语音，不经过 ASR 文本瓶颈。</td></tr>
+      <tr><th>Streaming（流式）</th><td>输入输出按增量小块传输。流式不等于全双工。</td></tr>
+      <tr><th>Full-duplex（全双工）</th><td>模型说话时仍能继续听，用户随时可以打断（barge-in）。</td></tr>
+      <tr><th>Realtime API</th><td>把 Realtime 模型暴露给应用的协议与接口（WebSocket / WebRTC 等），不是模型本身。</td></tr>
+      <tr><th>VAD</th><td>Voice Activity Detection，判断用户什么时候开始/停止说话。</td></tr>
+      <tr><th>Turn / Commit</th><td>一次“用户发言回合”的边界。Commit 后缓冲区里的音频/图片成为模型看到的用户消息。</td></tr>
+      <tr><th>Barge-in</th><td>用户打断模型当前输出，模型停止说话并开始听。</td></tr>
+      <tr><th>Transcript（转写）</th><td>音频对应的文字副本，方便显示和审计；不是模型内部真正使用的“文字中间层”。</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>用这个标准判断：<b>Qwen-Omni-Realtime</b>、<b>Gemini Live</b>、<b>OpenAI Realtime</b> 属于 Realtime 模型；<b>Qwen3.8-Omni-Flash 的普通 Chat Completions 接口</b>只是 Omni 模型，不是 Realtime；<b>Whisper + 文本大模型 + TTS</b> 是级联方案。</p>
+
+  <h2 id="how">3. 模型内部大概如何工作</h2>
+  <p>Realtime 模型的内部可以粗略拆成三层：</p>
+  <ol>
+    <li><b>音频编码器</b>：把连续的麦克风波形切成小帧（常见 20 毫秒一帧），编码成模型能处理的音频 token 或特征表示。</li>
+    <li><b>多模态主干</b>：像处理文字一样，把音频 token、图像 token、文字 token 放进同一个上下文里统一理解。</li>
+    <li><b>输出解码</b>：模型边生成边输出的，可能是文字、语音 token（再由声码器还原成 PCM 波形），也可能是工具调用。</li>
+  </ol>
+  <p>一些直观的数字：</p>
+  <ul>
+    <li>常见输入音频：16 kHz、单声道、PCM16；每 20 毫秒一帧 = 16,000 × 0.02 × 2 字节 = <b>640 字节</b>。</li>
+    <li>常见输出音频：24 kHz、单声道、PCM16，每秒约 48 KB。</li>
+    <li>1 秒音频会被编码成几十个音频 token（不同模型编码率不同）；图片也会消耗视觉 token，分辨率越高越贵。</li>
+    <li>音频、图片、文字和工具结果都占用上下文窗口，所以长会话会变慢、变贵，最终触发截断或时长上限。</li>
+  </ul>
+  <p>这就是为什么 Realtime 产品通常不会无限保存和回放原始音频：harness 更常保留的是文字事件、关键帧和结构化日志。</p>
+
+  <h2 id="session">4. 一次 Realtime 会话是怎么进行的</h2>
+  <p>Realtime 会话建立在一条持久连接上（常见 WebSocket 或 WebRTC），而不是“发一个 HTTP 请求等一个 JSON”。流程大致是：</p>
+  <pre><code>1. 建立连接
+2. session.update：配置模型、系统指令、工具、输出模态、音色、VAD 模式
+3. 持续输入：音频帧 / 图片帧 / 文字 / 工具结果
+4. 持续输出：文字增量 / 音频增量 / 工具调用 / 回合结束 / 用量 / 错误
+5. 结束：用户停止、会话超时或发生错误</code></pre>
+
+  <h3>VAD 和回合（Turn）</h3>
+  <p>语音对话里，模型必须知道“用户什么时候说完了”。常见做法有：</p>
+  <ul>
+    <li><b>server_vad</b>：服务端检测语音，用户停顿后自动 commit 成用户回合并触发回复。</li>
+    <li><b>manual</b>：客户端显式发送 commit / response.create，适合按键说话、纯文字输入或需要精确控制的场景。</li>
+    <li><b>语义 VAD</b>：结合静音和语义判断一句话是否说完，部分厂商支持。</li>
+  </ul>
+  <p>静音等待太短会误截断，太长则交互变慢。另外外放时还要处理回声问题，否则模型可能把自己的声音当成用户在说话；所以要么做回声消除，要么建议戴耳机。</p>
+
+  <h3>工具调用</h3>
+  <p>Realtime 模型本身不能直接控制电脑，它做的是“决定调用哪个工具”：</p>
+  <pre><code>模型发出 tool_call (call_id, name, arguments)
+        ↓
+harness 走策略、审批、执行桌面操作
+        ↓
+把 function_call_output + 最新画面发回模型
+        ↓
+模型继续同一个回合：继续调用工具或语音回复</code></pre>
+  <p>这和文本模型的 function calling 原理一样，只是发生在实时流式会话里。要注意：模型每一步通常需要 harness 把最新的屏幕截图和结果喂回去，否则它可能凭旧画面重复点击。</p>
+
+  <h3>图片和屏幕怎么输入</h3>
+  <p>不同厂商做法不同：有的模型允许在实时输入里直接发送图片/视频帧；有的模型（例如 Qwen-Omni-Realtime）通过图片缓冲区 <code>input_image_buffer.append</code> 把图片挂到音频时间线上，并随音频一起 commit。理解这一点非常关键，否则很容易遇到“图片必须在音频之后”“commit 清空缓冲后不能直接发图”之类的协议报错。</p>
+
+  <h2 id="transport">5. WebSocket 和 WebRTC 有什么区别</h2>
+  <p>WebSocket 和 WebRTC 都是接入 Realtime 模型的方式，不是模型本身。两者本质不同：</p>
+  <pre><code>WebSocket（WSS）：
+客户端 / Sidecar ──JSON 事件 + base64 音频/图片──→ 厂商
+                  ←─JSON 事件──────────────────
+
+WebRTC：
+客户端 ──SDP/ICE 信令──→ 厂商（通常需临时 token）
+客户端 ←─SRTP 音频/视频轨 + DataChannel 事件──→ 厂商</code></pre>
+  <div class="table">
+  <table>
+    <thead><tr><th>维度</th><th>WebSocket</th><th>WebRTC</th></tr></thead>
+    <tbody>
+      <tr><th>传输层</th><td>TCP 长连接</td><td>UDP/SRTP 媒体轨 + DataChannel</td></tr>
+      <tr><th>接入复杂度</th><td>低：一次握手，事件全在一条连接</td><td>高：SDP/ICE/DTLS 信令、NAT 穿透、临时 token</td></tr>
+      <tr><th>实时媒体质量</th><td>依赖应用自己缓冲，丢包会阻塞后续数据</td><td>内置抖动缓冲、丢包补偿、自适应码率，弱网更稳</td></tr>
+      <tr><th>音频处理</th><td>应用自己负责采集、重采样、回声消除、播放队列</td><td>浏览器/WebRTC 栈提供 AEC、降噪、AGC 等能力</td></tr>
+      <tr><th>图片/屏幕输入</th><td>离散事件发送，容易精确控制 1 FPS 截图</td><td>走视频轨；部分厂商不支持图片 buffer / manual 模式</td></tr>
+      <tr><th>回合控制</th><td>事件最完整，支持 manual commit、各种控制事件</td><td>部分厂商仅支持 VAD 模式，控制能力受限</td></tr>
+      <tr><th>鉴权</th><td>长期 API Key 留在可信服务端/sidecar</td><td>通常签发短期临时凭证给客户端，长期 key 不下发</td></tr>
+      <tr><th>适合场景</th><td>服务端编排、桌面 sidecar、工具调用与审计</td><td>浏览器/移动端实时通话、弱网、低延迟语音</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>一句话：<b>WebSocket 强在控制与工程简单，WebRTC 强在实时媒体质量与弱网体验。</b> 对做 computer-use harness 的产品来说（需要截图、工具调用、策略、审批、日志都在一个地方），WebSocket 往往更合适；对纯语音/视频聊天产品，WebRTC 更合适。</p>
+
+  <h2 id="routes">6. 三条技术路线与能力分层</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>路线</th><th>做法</th><th>优点</th><th>缺点</th></tr></thead>
+    <tbody>
+      <tr><th>级联</th><td>ASR → 文本 LLM → TTS</td><td>文本模型强、可控、易调试</td><td>延迟高，丢失语气/情绪，难打断</td></tr>
+      <tr><th>混合</th><td>流式 ASR/TTS 或文本模型配语音层</td><td>折中</td><td>仍然是多段流水线</td></tr>
+      <tr><th>原生 Realtime</th><td>一个多模态模型直接处理音频、画面、文字</td><td>低延迟、保留声音信息、原生打断、多模态统一</td><td>工具规划可能弱一些、协议复杂、成本与调试难度高</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>行业里也可以按能力从低到高分四层：</p>
+  <ul>
+    <li><b>L1：原生实时音视频</b>：音频 + 画面流式输入，语音/文字输出，可打断、可工具调用。<br>代表：Qwen-Omni-Realtime、Gemini Live、OpenAI Realtime、Doubao Seed Realtime。</li>
+    <li><b>L2：实时音频 + 独立图片输入</b>：音频实时，画面通过独立 item 或帧输入。</li>
+    <li><b>L3：非实时 Omni 对话模型</b>：可以传整段音频/图片并返回文字或音频，但不是持续实时会话。<br>代表：Qwen3.8-Omni-Flash 的普通 Chat Completions 形态。</li>
+    <li><b>L4：纯 ASR / TTS</b>：只负责识别或合成。<br>代表：Whisper 及各类语音识别/合成服务。</li>
+  </ul>
+
+  <h2 id="limits">7. Realtime 模型擅长什么、不擅长什么</h2>
+  <p><b>擅长：</b></p>
+  <ul>
+    <li>低延迟语音对话、实时打断（barge-in）</li>
+    <li>从声音里理解语气、语速、情绪、停顿</li>
+    <li>把语音、画面、文字放在同一个会话里理解</li>
+    <li>边对话边决定调用工具，适合语音助手和交互式 agent</li>
+  </ul>
+  <p><b>不擅长 / 要注意：</b></p>
+  <ul>
+    <li>复杂任务规划、严格结构化输出、多步工具调用，整体上通常弱于成熟的文本大模型</li>
+    <li>各家事件协议、音频参数、图片提交方式都不一样，适配成本高</li>
+    <li>音频和图片 token 消耗大，长会话成本和上下文压力高</li>
+    <li>端到端黑盒，出错时排查比“ASR 文本 + LLM 日志 + TTS”难得多</li>
+    <li>模型不会自己看屏幕，必须由 harness 主动提供画面，否则就会出现“盲点”</li>
+  </ul>
+
+  <h2 id="pitfalls">8. 工程上最容易踩的坑</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>现象</th><th>底层原因</th><th>解决思路</th></tr></thead>
+    <tbody>
+      <tr><th>模型“瞎点”/答非所问</th><td>没有把屏幕帧发给模型</td><td>默认开启屏幕共享，每次 observe / 动作后回传最新帧</td></tr>
+      <tr><th><code>append image before append audio</code></th><td>图片挂在音频时间线上，当前缓冲区没有音频</td><td>发图前确保有音频（如补一帧 20ms 静音），跟踪缓冲状态</td></tr>
+      <tr><th>VAD 后协议报错</th><td>服务端自动 commit 清空音频缓冲</td><td>跟踪 <code>input_audio_buffer.committed</code>，或使用 manual 模式</td></tr>
+      <tr><th>纯文字带图无效</th><td>该厂商图片只能随音频缓冲 commit</td><td>用 manual commit 流程，或选支持消息内直接带图的模型</td></tr>
+      <tr><th>模型重复点击同一位置</th><td>工具循环缺少视觉反馈，或模型规划弱</td><td>loop guard、每步截屏回传、清晰错误提示</td></tr>
+      <tr><th>模型自问自答 / 打断无效</th><td>外放回声被麦克风采集，或未取消播放队列</td><td>回声消除/耳机、打断时停止播放并取消当前回复</td></tr>
+      <tr><th>长会话变慢、变贵、断线</th><td>音频与图片 token 塞满上下文</td><td>限制会话时长、降低帧率/分辨率、压缩历史</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="evaluate">9. 怎么评估和选择一个 Realtime 模型</h2>
+  <p>不要只看“支不支持实时”，建议按下面这些维度做实测：</p>
+  <ol>
+    <li><b>延迟</b>：首字/首音频延迟（TTFA）、打断响应延迟</li>
+    <li><b>语音质量</b>：自然度、音色、情感、语速、中文与多语言</li>
+    <li><b>听觉理解</b>：口音、噪声、远场、多人声、长句</li>
+    <li><b>视觉理解</b>：看屏幕能否准确定位按钮、图标、文本</li>
+    <li><b>工具调用</b>：工具选择准确率、参数正确率、多步任务完成率、重复失败率</li>
+    <li><b>协议能力</b>：VAD/manual 模式、图片输入方式、转写、打断、用量统计</li>
+    <li><b>上下文与成本</b>：最大时长、上下文限制、计费方式、并发限制</li>
+    <li><b>接入与合规</b>：地区可用性、Workspace/Key 申请、网络稳定性、数据流向</li>
+  </ol>
+
+  <h2 id="icode">10. iCode Dive 为什么选择 Realtime-only</h2>
+  <p>iCode Dive 是一个语音优先的 computer-use harness：Electron 只是界面壳，Go sidecar 负责会话、工具、策略、审批、桌面桥接、日志和回放。我们最终只保留了一个 Realtime 模型作为“耳朵、眼睛、嘴巴和决策者”：</p>
+  <pre><code>Dive Bar（语音 / 文字）
+        │ JSON-RPC over NDJSON stdio
+        ▼
+Go sidecar
+  ├─ live session manager：会话与事件
+  ├─ provider adapters：Qwen-Omni-Realtime / Gemini Live / Mock
+  ├─ frame scheduler：活动窗口抓帧与发送
+  ├─ tool bridge：工具调用 → 策略 → 审批 → 执行 → 回传
+  └─ runtime：run.json / journal.jsonl 记录
+        │
+        ▼
+Realtime 模型</code></pre>
+  <p>目前我们用 <b>WebSocket</b> 接入 <b>Qwen-Omni-Realtime</b> 和 <b>Gemini Live</b>：Electron 端用 AudioWorklet 采集 16 kHz PCM、用 WebAudio 播放 24 kHz PCM，sidecar 统一处理协议事件、工具与审批；另外内置 Mock provider 方便离线开发和测试。</p>
+  <p>想看更技术向的细节，可以继续阅读仓库里的 <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 模型概念整理</a>、<a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> 和 <a href="../../architecture/">架构文档</a>。</p>
+
+  <h2 id="faq">常见问题</h2>
+  <h3>Realtime 模型能完全替代文本模型吗？</h3>
+  <p>不能简单替代。Realtime 模型强在实时语音交互、声音理解和打断；复杂任务规划、严格结构化输出、多步工具调用目前往往还是文本模型更稳。很多产品会把两者结合，或者用 Realtime 模型做交互层、用 harness 做可靠性保障。</p>
+  <h3>为什么语音对话还需要 VAD？</h3>
+  <p>因为模型需要知道“用户这句话说完了没有”。没有 VAD 就只能靠按键说话或固定时长切分；VAD 负责判断说话开始/结束，决定什么时候把这一轮提交给模型并触发回复。</p>
+  <h3>WebSocket 和 WebRTC 哪个更好？</h3>
+  <p>没有绝对更好。WebSocket 简单、事件完整、适合 sidecar 统一编排；WebRTC 实时媒体质量更好、弱网更稳、内置回声消除，但信令复杂、部分厂商能力受限。要看产品更看重“控制与工程简单”还是“实时通话体验”。</p>
+  <h3>Realtime 模型能直接操作电脑吗？</h3>
+  <p>不能。模型只能输出语音、文字和工具调用；真正点击、输入、看屏幕的是 harness 和桌面桥接。也正因为如此，策略、审批、日志和回放应该由 harness 负责，而不是交给模型。</p>
+
+  <div class="cta">
+    <p>如果这篇文章对你有帮助，欢迎去 GitHub 给 iCode Dive 点个 Star。</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">Star on GitHub</a>
+  </div>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../../architecture/">Architecture</a> · <a href="../../evaluation/">Evaluation</a> · <a href="../../blog/why-a-harness/">Why a harness</a> · <a href="../../what-leaves-your-computer/">Privacy</a></nav>
+  <div class="wrap">
+    <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

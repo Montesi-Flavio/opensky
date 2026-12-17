@@ -124,12 +124,12 @@ Legend:
 
 ## Product notes for iCode Dive
 
-- Default **push-to-talk** remains L4 (local STT first), with cloud ASR as fallback.
-- **Live mode** candidates, in order:
-  1. **Domestic**: Qwen-Omni-Realtime (WebSocket first; WebRTC later for AEC) — native audio + video frames.
-  2. **Domestic**: Doubao-Seed-Realtime-1.0 — cap screen frames at 1 FPS (hard max 2), keep sessions short (64K context).
-  3. **Overseas**: Gemini Live — 1 FPS JPEG + 16 kHz PCM; WSS.
-  4. **Overseas**: GPT-Realtime-2.1 — audio realtime + image items (no native video); keep only recent images and delete old image items.
-  5. **Local**: MiniCPM-o 4.5 / Qwen3-Omni via self-host.
-- Keep action execution behind iCode Dive's existing policy engine (`dry-run` / `review` / `auto`), Confirm Pill, action limits, journal and replay. Provider function calls map to those tools; no provider receives direct OS control.
-- Store keys only in the main process/sidecar secure storage; never in the renderer or logs. Realtime providers receive mic audio and screen frames continuously — require explicit opt-in and default to active-window capture.
+- Since v0.3.0, iCode Dive is realtime-only: **Qwen-Omni-Realtime** (WebSocket) and **Gemini Live** (WSS) are the shipped adapters; a deterministic mock provider covers offline development, tests and packaged smoke. The legacy whisper/push-to-talk and text-planning paths were removed.
+- Qwen-Omni-Realtime: microphone PCM16 16 kHz, spoken PCM16 24 kHz replies, optional active-window JPEG frames via `input_image_buffer.append` (a short silent audio frame is prepended when no recent audio was sent), function calls and tool results over WebSocket. Needs an API key and Workspace ID.
+- Gemini Live: setup handshake with audio responses, realtime audio/video/text input, transcripts, function calls and tool responses. Needs an API key.
+- **Future adapter candidates**, in order:
+  1. **Domestic**: Doubao-Seed-Realtime-1.0 — cap screen frames at 1 FPS (hard max 2), keep sessions short (64K context).
+  2. **Overseas**: GPT-Realtime-2.1 — audio realtime + image items (no native video); keep only recent images and delete old image items.
+  3. **Local**: MiniCPM-o 4.5 / Qwen3-Omni via self-host.
+- Keep action execution behind iCode Dive's policy engine (`dry-run` / `review` / `auto`), Confirm Pill, action limits, journal and replay. Provider function calls map to those tools; no provider receives direct OS control.
+- Store keys only in the main process/sidecar secure storage; never in the renderer or logs. Realtime providers receive mic audio and optional active-window frames while a session is active — active-window capture is the default.

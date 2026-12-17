@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -19,7 +20,18 @@ import (
 const (
 	defaultLiveApprovalTimeout = 60 * time.Second
 	toolQueueSize              = 64
+	loopGuardNoChangeLimit     = 2
 )
+
+var screenDependentTools = map[string]bool{
+	"observe":         true,
+	"observe_region":  true,
+	"wait_for_change": true,
+	"mark":            true,
+	"click":           true,
+	"scroll":          true,
+	"drag":            true,
+}
 
 // ToolBridge executes provider-neutral tool calls with the same policy,
 // approval, observation and audit model as the text agent loop.
@@ -36,6 +48,11 @@ type ToolBridge struct {
 
 	approvalTimeout time.Duration
 	queue           chan Event
+
+	// Loop guard state is only accessed by the single run goroutine.
+	lastActionSig  string
+	noChangeStreak int
+	lastNoChange   bool
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -124,12 +141,21 @@ func (b *ToolBridge) handle(ctx context.Context, ev Event) {
 		Name:  ev.Name,
 		Input: normalizeToolInput(ev.Arguments),
 	}
-	result := b.runCall(ctx, call)
-	if ctx.Err() != nil {
-		return
+	var result tools.ToolResult
+	if reason := b.loopGuardReason(call); reason != "" {
+		result = tools.ToolResult{OK: false, Error: reason}
+	} else {
+		result = b.runCall(ctx, call)
+		if ctx.Err() != nil {
+			return
+		}
+		b.recordActionResult(call, result)
 	}
-	if result.OK && b.scheduler != nil && b.policy != nil && policy.IsSideEffect(call.Name) {
-		_, _ = b.scheduler.CaptureNow(ctx)
+	if result.OK && b.scheduler != nil {
+		sendFrame := result.Frame != nil || (b.policy != nil && policy.IsSideEffect(call.Name))
+		if sendFrame {
+			_, _ = b.scheduler.CaptureNow(ctx)
+		}
 	}
 	ok := result.OK
 	output := result.Text
@@ -167,6 +193,12 @@ func (b *ToolBridge) handle(ctx context.Context, ev Event) {
 func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall) tools.ToolResult {
 	if b.deps.Tools == nil {
 		return tools.ToolResult{OK: false, Error: "tools are not configured"}
+	}
+	if b.scheduler != nil && !b.scheduler.ScreenSharingEnabled() && screenDependentTools[call.Name] {
+		return tools.ToolResult{
+			OK:    false,
+			Error: `screen sharing is disabled; enable "Let the model see my screen" in Settings → Model before using ` + call.Name,
+		}
 	}
 	tool, ok := b.deps.Tools.Get(call.Name)
 	if !ok {
@@ -220,7 +252,7 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 	if b.deps.Approver == nil {
 		return false, "approval required but no approval handler is configured", nil
 	}
-	pending, err := b.deps.Approver.Prepare(agent.ApprovalRequest{
+	pending, err := b.deps.Approver.Prepare(approval.Request{
 		TaskID:     b.sessionID,
 		ToolCallID: call.ID,
 		ToolName:   call.Name,
@@ -291,6 +323,63 @@ func (b *ToolBridge) ensureObservation(ctx context.Context) error {
 	thumbnail := desktop.ThumbnailFromImage(capture.Image)
 	b.state.RecordObservation(&window, &frame, &thumbnail, nil)
 	return nil
+}
+
+func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {
+	if !policy.IsSideEffect(call.Name) {
+		return ""
+	}
+	if !b.lastNoChange || b.noChangeStreak < loopGuardNoChangeLimit {
+		return ""
+	}
+	if actionSignature(call) != b.lastActionSig {
+		return ""
+	}
+	return fmt.Sprintf(
+		"loop guard: repeated %s with identical input produced no visible change %d times; observe the screen and choose a different target",
+		call.Name,
+		b.noChangeStreak,
+	)
+}
+
+func (b *ToolBridge) recordActionResult(call model.ToolCall, result tools.ToolResult) {
+	changed := result.OK && result.Changed != nil && *result.Changed
+	if !policy.IsSideEffect(call.Name) {
+		if changed {
+			b.lastActionSig = ""
+			b.noChangeStreak = 0
+			b.lastNoChange = false
+		}
+		return
+	}
+	signature := actionSignature(call)
+	noChange := result.OK && result.Changed != nil && !*result.Changed
+	switch {
+	case noChange && b.lastNoChange && signature == b.lastActionSig:
+		b.noChangeStreak++
+	case noChange:
+		b.noChangeStreak = 1
+	default:
+		b.noChangeStreak = 0
+	}
+	b.lastActionSig = signature
+	b.lastNoChange = noChange
+}
+
+func actionSignature(call model.ToolCall) string {
+	raw := strings.TrimSpace(string(call.Input))
+	if raw == "" || raw == "null" {
+		return call.Name
+	}
+	var decoded any
+	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
+		return call.Name + ":" + raw
+	}
+	canonical, err := json.Marshal(decoded)
+	if err != nil {
+		return call.Name + ":" + raw
+	}
+	return call.Name + ":" + string(canonical)
 }
 
 func (b *ToolBridge) emitEvent(ev Event) {

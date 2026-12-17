@@ -10,7 +10,6 @@ const sidecarDir = path.join(rootDir, 'sidecar');
 const buildDir = path.join(desktopDir, 'build');
 const stageDir = path.join(buildDir, 'stage');
 const releaseDir = path.join(desktopDir, 'release');
-const whisperDir = path.join(sidecarDir, 'bin', 'whisper');
 
 const args = process.argv.slice(2);
 function flag(name) {
@@ -42,7 +41,6 @@ if (arch !== process.arch) {
   throw new Error(`packaging must run with a native ${arch} toolchain (host=${process.arch}, requested=${arch})`);
 }
 const sidecarName = platform === 'win' ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
-const whisperKey = `${runtimePlatform}-${arch}`;
 const smokeScreenshotName = platform === 'win' ? 'smoke-bar.png' : `smoke-bar-${platform}-${arch}.png`;
 
 function fail(message) {
@@ -84,37 +82,12 @@ function buildDesktop() {
   run(process.execPath, [nodeBin('vite', 'bin', 'vite.js'), 'build']);
 }
 
-function copyFiltered(source, destination) {
-  fs.cpSync(source, destination, {
-    recursive: true,
-    filter: (src) => {
-      const normalized = src.split(path.sep).join('/');
-      return !normalized.includes('/.cache') && !normalized.endsWith('.zip');
-    },
-  });
-}
-
 function prepareStage() {
   const sidecarBinary = path.join(sidecarDir, 'bin', sidecarName);
   requireFile(
     sidecarBinary,
     'Run "npm run build:sidecar" (or omit --skip-build) before packaging.',
   );
-
-  const manifestPath = path.join(whisperDir, 'manifest.json');
-  requireFile(
-    manifestPath,
-    `Run "node sidecar/scripts/fetch-whisper.mjs --platform ${whisperKey} --model base" before packaging.`,
-  );
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  const binaryEntry = manifest?.binaries?.[whisperKey]?.path;
-  const modelName = manifest?.defaultModel ?? 'base';
-  const modelEntry = manifest?.models?.[modelName]?.path;
-  if (!binaryEntry || !modelEntry) {
-    fail(`whisper manifest is missing ${whisperKey} binary or default model paths`);
-  }
-  requireFile(path.join(whisperDir, binaryEntry));
-  requireFile(path.join(whisperDir, modelEntry));
 
   requireFile(path.join(desktopDir, 'dist', 'renderer', 'onboarding.html'), 'Run the desktop build before packaging.');
 
@@ -131,12 +104,7 @@ function prepareStage() {
   fs.copyFileSync(sidecarBinary, stagedSidecar);
   if (platform !== 'win') {
     fs.chmodSync(stagedSidecar, 0o755);
-  }
-  copyFiltered(whisperDir, path.join(stageDir, 'whisper'));
-  if (platform !== 'win' && binaryEntry) {
-    fs.chmodSync(path.join(stageDir, 'whisper', binaryEntry), 0o755);
-  }
-  fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
+  }  fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
   fs.copyFileSync(noticesPath, path.join(stageDir, 'THIRD_PARTY_NOTICES.md'));
   fs.copyFileSync(iconSource, path.join(stageDir, 'icon.png'));
   fs.copyFileSync(iconSource, path.join(buildDir, 'icon.png'));
@@ -201,24 +169,13 @@ function verifyOutput() {
   const required = [
     appExecutable,
     path.join(resourcesDir, 'sidecar', sidecarName),
-    path.join(resourcesDir, 'whisper', 'manifest.json'),
     path.join(resourcesDir, 'LICENSE'),
     path.join(resourcesDir, 'THIRD_PARTY_NOTICES.md'),
     path.join(resourcesDir, 'icon.png'),
   ];
   for (const filePath of required) {
     requireFile(filePath);
-  }
-  const manifest = JSON.parse(fs.readFileSync(path.join(resourcesDir, 'whisper', 'manifest.json'), 'utf8'));
-  const binaryEntry = manifest?.binaries?.[whisperKey]?.path;
-  const modelName = manifest?.defaultModel ?? 'base';
-  const modelEntry = manifest?.models?.[modelName]?.path;
-  if (!binaryEntry || !modelEntry) {
-    fail(`packaged whisper manifest is missing ${whisperKey} binary or model`);
-  }
-  requireFile(path.join(resourcesDir, 'whisper', binaryEntry));
-  requireFile(path.join(resourcesDir, 'whisper', modelEntry));
-  for (const installer of installers) {
+  }  for (const installer of installers) {
     requireFile(path.join(releaseDir, installer));
   }
   return { unpackedDir, appExecutable, installers: installers.sort() };
@@ -236,10 +193,7 @@ function runSmoke(appExecutable) {
   env.ICODE_DIVE_SMOKE = '1';
   env.ICODE_DIVE_SMOKE_SCREENSHOT = smokeScreenshot;
   env.ICODE_DIVE_BRIDGE = 'mock';
-  env.ICODE_DIVE_PROVIDER = 'mock';
   env.ICODE_DIVE_POLICY = 'review';
-  env.ICODE_DIVE_PTT = 'off';
-  env.ICODE_DIVE_STT_PROVIDER = 'mock';
   const result = spawnSync(
     appExecutable,
     [`--user-data-dir=${smokeProfile}`, '--no-sandbox', '--disable-gpu'],

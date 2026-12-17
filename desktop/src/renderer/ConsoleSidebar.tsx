@@ -1,16 +1,8 @@
 import type { RefObject } from 'react';
-import type { ConfigView, RunMeta, VoiceState } from '../shared/rpc';
+import type { ConfigView, RunMeta } from '../shared/rpc';
 import { SETTINGS_GROUPS, type SettingsGroupId } from './settingsMeta';
 
-export type TaskSelection = { kind: 'live' } | { kind: 'history'; runId: string };
-
-export interface SidebarLiveTask {
-  prompt: string;
-  statusLabel: string;
-  statusClass: string;
-  duration: string;
-  running: boolean;
-}
+export type TaskSelection = { kind: 'history'; runId: string };
 
 interface ConsoleSidebarProps {
   view: 'tasks' | 'settings';
@@ -21,11 +13,8 @@ interface ConsoleSidebarProps {
   onOpenSettings: () => void;
   sidecarAlive: boolean;
   sidecarMessage: string;
-  voiceState: VoiceState;
   config: ConfigView | null;
-  liveTask: SidebarLiveTask | null;
   selection: TaskSelection | null;
-  onSelectLive: () => void;
   onSelectRun: (runId: string) => void;
   runs: RunMeta[];
   savedRunsCount: number;
@@ -108,11 +97,8 @@ export default function ConsoleSidebar({
   onOpenSettings,
   sidecarAlive,
   sidecarMessage,
-  voiceState,
   config,
-  liveTask,
   selection,
-  onSelectLive,
   onSelectRun,
   runs,
   savedRunsCount,
@@ -137,7 +123,7 @@ export default function ConsoleSidebar({
 
   const query = searchQuery.trim().toLowerCase();
   const filteredRuns = query
-    ? runs.filter((run) => (run.text || '(empty task)').toLowerCase().includes(query))
+    ? runs.filter((run) => (run.text || '(empty session)').toLowerCase().includes(query))
     : runs;
 
   const buckets: { key: 'today' | 'yesterday' | 'earlier'; label: string; items: RunMeta[] }[] = [
@@ -167,7 +153,7 @@ export default function ConsoleSidebar({
       >
         <div className="task-row-top">
           <span className={`task-row-status-dot status-${status.cls}`} aria-hidden="true" />
-          <span className="task-row-title">{run.text || '(empty task)'}</span>
+          <span className="task-row-title">{run.text || '(empty session)'}</span>
           <span className="task-row-time">{runTimeLabel(run, bucket)}</span>
         </div>
         <div className="task-row-meta">
@@ -191,8 +177,8 @@ export default function ConsoleSidebar({
               ref={searchInputRef}
               type="search"
               value={searchQuery}
-              placeholder="Search tasks…"
-              aria-label="Search tasks"
+              placeholder="Search sessions…"
+              aria-label="Search sessions"
               onChange={(event) => onSearchChange(event.target.value)}
             />
             {searchQuery ? (
@@ -210,7 +196,7 @@ export default function ConsoleSidebar({
           </div>
 
           <div className="sidebar-list-scroll">
-            {runsLoading && <div className="sidebar-empty">Loading tasks…</div>}
+            {runsLoading && <div className="sidebar-empty">Loading sessions…</div>}
             {!runsLoading && runsError && (
               <div className="sidebar-error">
                 <span>{runsError}</span>
@@ -221,42 +207,6 @@ export default function ConsoleSidebar({
             )}
             {!runsLoading && !runsError && (
               <>
-                {liveTask && (
-                  <div className="task-group">
-                    <div className="task-group-header">
-                      <span>Current</span>
-                    </div>
-                    <button
-                      type="button"
-                      className={`task-row task-row-live ${
-                        selection?.kind === 'live' ? 'selected' : ''
-                      } ${liveTask.running ? 'is-running' : ''}`}
-                      data-run-id="live"
-                      aria-current={selection?.kind === 'live' ? 'true' : undefined}
-                      onClick={onSelectLive}
-                    >
-                      <div className="task-row-top">
-                        <span
-                          className={`task-row-status-dot status-${liveTask.statusClass}`}
-                          aria-hidden="true"
-                        />
-                        <span className="task-row-title">
-                          {liveTask.prompt || '(empty task)'}
-                        </span>
-                        <span className="task-row-live-badge">
-                          {liveTask.running ? 'LIVE' : 'CURRENT'}
-                        </span>
-                      </div>
-                      <div className="task-row-meta">
-                        <span className={`task-row-state status-${liveTask.statusClass}`}>
-                          {liveTask.statusLabel}
-                        </span>
-                        <span className="task-row-duration">{liveTask.duration}</span>
-                      </div>
-                    </button>
-                  </div>
-                )}
-
                 {buckets.map((bucket) =>
                   bucket.items.length > 0 ? (
                     <div className="task-group" key={bucket.key}>
@@ -272,8 +222,8 @@ export default function ConsoleSidebar({
                 {filteredRuns.length === 0 && (
                   <div className="sidebar-empty">
                     {query
-                      ? `No tasks match “${searchQuery.trim()}”.`
-                      : 'No saved tasks yet. Start one from the Dive Bar.'}
+                      ? `No sessions match “${searchQuery.trim()}”.`
+                      : 'No saved sessions yet. Start one from the Dive Bar.'}
                   </div>
                 )}
               </>
@@ -284,7 +234,7 @@ export default function ConsoleSidebar({
             {confirmClear ? (
               <div className="clear-confirm" role="alertdialog" aria-label="Clear history confirmation">
                 <div className="clear-confirm-text">
-                  Clear {savedRunsCount} saved run{savedRunsCount === 1 ? '' : 's'}? This cannot be
+                  Clear {savedRunsCount} saved session{savedRunsCount === 1 ? '' : 's'}? This cannot be
                   undone.
                 </div>
                 <div className="clear-confirm-actions">
@@ -324,12 +274,8 @@ export default function ConsoleSidebar({
         </>
       ) : (
         <div className="sidebar-settings-nav">
-          <button
-            type="button"
-            className="sidebar-back-button"
-            onClick={onBackToTasks}
-          >
-            ← Back to tasks
+          <button type="button" className="sidebar-back-button" onClick={onBackToTasks}>
+            ← Back to sessions
           </button>
           <div className="sidebar-settings-title">Settings</div>
           <nav className="settings-nav" aria-label="Settings sections">
@@ -365,22 +311,14 @@ export default function ConsoleSidebar({
       <footer className="sidebar-footer">
         <div className="sidebar-runtime">
           <div className="sidebar-runtime-row">
-            <span
-              className={`runtime-dot ${sidecarAlive ? 'alive' : 'dead'}`}
-              aria-hidden="true"
-            />
+            <span className={`runtime-dot ${sidecarAlive ? 'alive' : 'dead'}`} aria-hidden="true" />
             <span className="runtime-label">
               {sidecarAlive ? 'Runtime online' : 'Runtime offline'}
             </span>
-            {voiceState !== 'idle' && (
-              <span className={`voice-pill voice-${voiceState}`}>
-                {voiceState === 'processing' ? 'transcribing' : 'listening'}
-              </span>
-            )}
           </div>
           <div className="sidebar-runtime-meta" title={sidecarMessage}>
             {sidecarAlive
-              ? `${config?.model || 'model'} · ${config?.policy || 'policy'}`
+              ? `${config?.bridge || 'desktop'} · ${config?.policy || 'review'}`
               : sidecarMessage || 'sidecar unavailable'}
           </div>
           {view === 'tasks' && (

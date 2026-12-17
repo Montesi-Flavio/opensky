@@ -1,7 +1,11 @@
 package live
 
 import (
+	"encoding/json"
+	"fmt"
 	"path/filepath"
+	"strings"
+	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
@@ -11,6 +15,31 @@ type sessionRuntime struct {
 	scheduler  *FrameScheduler
 	toolBridge *ToolBridge
 	journal    store.Journal
+
+	runID     string
+	runDir    string
+	meta      store.RunMeta
+	lastReply string
+	lastError string
+	finished  bool
+}
+
+// consoleEvent matches the RunEvent JSON shape consumed by the Console
+// history view, so realtime sessions live in the same run store as before.
+type consoleEvent struct {
+	Type         string          `json:"type"`
+	TaskID       string          `json:"taskId,omitempty"`
+	Timestamp    string          `json:"timestamp,omitempty"`
+	ToolCallID   string          `json:"toolCallId,omitempty"`
+	RequestID    string          `json:"requestId,omitempty"`
+	Name         string          `json:"name,omitempty"`
+	Input        json.RawMessage `json:"input,omitempty"`
+	OK           *bool           `json:"ok,omitempty"`
+	Reason       string          `json:"reason,omitempty"`
+	Text         string          `json:"text,omitempty"`
+	Error        string          `json:"error,omitempty"`
+	FinishReason string          `json:"finishReason,omitempty"`
+	Summary      string          `json:"summary,omitempty"`
 }
 
 func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionRuntime {
@@ -23,12 +52,24 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 		SettleDelay: deps.SettleDelay,
 	}
 	if deps.DataDir != "" {
-		if journal, err := store.NewFileJournal(filepath.Join(deps.DataDir, "live", sess.id, "events.jsonl")); err == nil {
+		runtime.runID = fmt.Sprintf("live-%s-%d", sess.id, time.Now().UnixMilli())
+		runtime.runDir = filepath.Join(deps.DataDir, "runs", runtime.runID)
+		runtime.meta = store.RunMeta{
+			RunID:     runtime.runID,
+			TaskID:    sess.id,
+			Text:      "Realtime session",
+			StartedAt: time.Now().UTC(),
+			Policy:    string(deps.PolicyConfig.Mode),
+			Mode:      sess.cfg.Provider,
+			Model:     sess.cfg.Model,
+		}
+		_ = store.WriteRunMeta(runtime.runDir, runtime.meta)
+		if journal, err := store.NewFileJournal(filepath.Join(runtime.runDir, "journal.jsonl")); err == nil {
 			runtime.journal = journal
 		}
 		if deps.Tools != nil {
 			if frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{
-				Dir: filepath.Join(deps.DataDir, "live", sess.id, "frames"),
+				Dir: filepath.Join(runtime.runDir, "frames"),
 			}); err == nil {
 				env.Frames = frames
 			}
@@ -59,11 +100,146 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 			runtime.scheduler,
 			env,
 			emit,
-			runtime.journal,
+			nil,
 		)
 	}
-	runtime.scheduler.Start(sess.ctx)
+	if runtime.scheduler != nil {
+		runtime.scheduler.Start(sess.ctx)
+	}
 	return runtime
+}
+
+func (r *sessionRuntime) recordEvent(ev Event) {
+	if r == nil {
+		return
+	}
+	if ev.Timestamp == "" {
+		ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	switch ev.Type {
+	case EventInputTranscript:
+		if ev.Final && strings.TrimSpace(ev.Text) != "" {
+			r.noteUserText(ev.Text)
+		}
+	case EventOutputText:
+		if ev.Delta != "" {
+			r.lastReply += ev.Delta
+		}
+		if ev.Final && strings.TrimSpace(ev.Text) != "" {
+			r.lastReply = ev.Text
+		}
+	case EventError:
+		if strings.TrimSpace(ev.Message) != "" {
+			r.lastError = ev.Message
+		}
+	}
+	recorded := consoleEventFor(ev)
+	if recorded != nil && r.journal != nil {
+		_ = r.journal.Append(recorded)
+	}
+}
+
+func (r *sessionRuntime) noteUserText(text string) {
+	if r == nil || r.journal == nil {
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	if r.meta.Text == "" || r.meta.Text == "Realtime session" {
+		r.meta.Text = truncateText(text, 120)
+		_ = store.WriteRunMeta(r.runDir, r.meta)
+	}
+}
+
+func (r *sessionRuntime) finish(reason string, errText string) {
+	if r == nil || r.finished || r.runDir == "" {
+		return
+	}
+	r.finished = true
+	finishReason := "done"
+	switch reason {
+	case "stopped":
+		finishReason = "stopped"
+	case "", "completed":
+		finishReason = "done"
+	default:
+		finishReason = "failed"
+	}
+	if errText == "" {
+		errText = r.lastError
+	}
+	now := time.Now().UTC()
+	r.meta.FinishedAt = &now
+	r.meta.FinishReason = finishReason
+	r.meta.Error = errText
+	r.meta.Summary = truncateText(r.lastReply, 240)
+	_ = store.WriteRunMeta(r.runDir, r.meta)
+	if r.journal != nil {
+		_ = r.journal.Append(consoleEvent{
+			Type:         "run_end",
+			TaskID:       r.meta.TaskID,
+			Timestamp:    now.Format(time.RFC3339Nano),
+			FinishReason: finishReason,
+			Summary:      r.meta.Summary,
+			Error:        errText,
+		})
+	}
+}
+
+func consoleEventFor(ev Event) *consoleEvent {
+	switch ev.Type {
+	case EventToolCall:
+		return &consoleEvent{
+			Type:       "tool_call",
+			TaskID:     ev.SessionID,
+			Timestamp:  ev.Timestamp,
+			ToolCallID: ev.CallID,
+			Name:       ev.Name,
+			Input:      ev.Arguments,
+		}
+	case EventToolResult:
+		return &consoleEvent{
+			Type:       "tool_result",
+			TaskID:     ev.SessionID,
+			Timestamp:  ev.Timestamp,
+			ToolCallID: ev.CallID,
+			Name:       ev.Name,
+			OK:         ev.OK,
+			Text:       ev.Output,
+			Error:      ev.Error,
+		}
+	case EventApprovalRequest:
+		return &consoleEvent{
+			Type:       "approval_request",
+			TaskID:     ev.SessionID,
+			Timestamp:  ev.Timestamp,
+			ToolCallID: ev.CallID,
+			RequestID:  ev.RequestID,
+			Name:       ev.Name,
+			Input:      ev.Input,
+			Reason:     ev.Reason,
+		}
+	case EventError:
+		return &consoleEvent{
+			Type:      "guard",
+			TaskID:    ev.SessionID,
+			Timestamp: ev.Timestamp,
+			Reason:    ev.Code,
+			Text:      ev.Message,
+		}
+	default:
+		return nil
+	}
+}
+
+func truncateText(value string, max int) string {
+	cleaned := strings.Join(strings.Fields(value), " ")
+	if len(cleaned) <= max {
+		return cleaned
+	}
+	return cleaned[:max-1] + "…"
 }
 
 func (r *sessionRuntime) Close() {

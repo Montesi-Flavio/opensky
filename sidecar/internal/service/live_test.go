@@ -7,13 +7,12 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
-	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
 
 func TestServiceLiveMockFlow(t *testing.T) {
 	cfg := config.Default()
 	cfg.DataDir = t.TempDir()
-	svc := New(cfg, model.NewMockModel(), desktop.NewMockBridge(), nil)
+	svc := New(cfg, desktop.NewMockBridge())
 	defer func() {
 		if err := svc.Shutdown(2 * time.Second); err != nil {
 			t.Fatalf("Shutdown: %v", err)
@@ -79,6 +78,24 @@ func TestServiceLiveMockFlow(t *testing.T) {
 		t.Fatalf("StopLive = %+v, %v", stop, err)
 	}
 	waitEvent(func(ev live.Event) bool { return ev.Type == live.EventClosed })
+
+	runs, err := svc.ListRuns(10)
+	if err != nil {
+		t.Fatalf("ListRuns: %v", err)
+	}
+	if len(runs.Runs) != 1 {
+		t.Fatalf("runs = %+v, want 1 recorded realtime session", runs.Runs)
+	}
+	if runs.Runs[0].Text != "service hello" || runs.Runs[0].FinishReason != "stopped" || runs.Runs[0].FinishedAt == nil {
+		t.Fatalf("unexpected recorded run: %+v", runs.Runs[0])
+	}
+	detail, err := svc.GetRun(runs.Runs[0].RunID)
+	if err != nil {
+		t.Fatalf("GetRun: %v", err)
+	}
+	if len(detail.Events) == 0 {
+		t.Fatal("recorded realtime session has no events")
+	}
 
 	if _, err := svc.StopLive("missing"); err == nil {
 		t.Fatal("StopLive unknown should fail")

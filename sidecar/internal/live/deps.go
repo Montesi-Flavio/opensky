@@ -3,7 +3,7 @@ package live
 import (
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/agent"
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
@@ -12,7 +12,7 @@ import (
 // ApprovalBroker is the subset of the service approval broker the live
 // controller needs. The service approver implements it.
 type ApprovalBroker interface {
-	Prepare(req agent.ApprovalRequest) (*agent.PendingApproval, error)
+	Prepare(req approval.Request) (*approval.Pending, error)
 	ClearTask(taskID string)
 }
 

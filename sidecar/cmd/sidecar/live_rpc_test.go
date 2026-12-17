@@ -6,9 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
-	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
 )
 
@@ -25,7 +23,7 @@ func decodeLiveEvent(t *testing.T, msg wireMessage) live.Event {
 }
 
 func TestSidecarLiveProvidersListAndStartStop(t *testing.T) {
-	h := newHarness(t, model.NewMockModel(), desktop.NewMockBridge())
+	h := newHarness(t)
 
 	h.send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "live.providers.list"})
 	msg := h.nextMessage()
@@ -184,7 +182,7 @@ func TestSidecarLiveProvidersListAndStartStop(t *testing.T) {
 }
 
 func TestSidecarLiveRPCMethodsAndErrors(t *testing.T) {
-	h := newHarness(t, model.NewMockModel(), desktop.NewMockBridge())
+	h := newHarness(t)
 
 	// Unknown provider -> invalid params.
 	h.send(map[string]any{

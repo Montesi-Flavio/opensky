@@ -1,14 +1,6 @@
 import type { AppSettings } from '../shared/settings';
 
-export type SettingsGroupId =
-  | 'general'
-  | 'model'
-  | 'voice'
-  | 'approval'
-  | 'desktop'
-  | 'shortcuts'
-  | 'privacy'
-  | 'about';
+export type SettingsGroupId = 'model' | 'approval' | 'desktop' | 'privacy' | 'about';
 
 export interface SettingsGroupDef {
   id: SettingsGroupId;
@@ -19,22 +11,10 @@ export interface SettingsGroupDef {
 
 export const SETTINGS_GROUPS: SettingsGroupDef[] = [
   {
-    id: 'general',
-    label: 'General',
-    description: 'Everyday behavior and a quick view of the active runtime.',
-    icon: '◎',
-  },
-  {
     id: 'model',
-    label: 'Model & Protocol',
-    description: 'Choose the planning model endpoint and streaming protocol.',
+    label: 'Model',
+    description: 'Connect the realtime model that drives iCode Dive.',
     icon: '◇',
-  },
-  {
-    id: 'voice',
-    label: 'Voice',
-    description: 'Speech-to-text provider and local whisper settings.',
-    icon: '◉',
   },
   {
     id: 'approval',
@@ -47,12 +27,6 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
     label: 'Desktop & Bridge',
     description: 'Platform and desktop automation bridge in use.',
     icon: '▤',
-  },
-  {
-    id: 'shortcuts',
-    label: 'Shortcuts',
-    description: 'Push-to-talk and keyboard shortcuts.',
-    icon: '⌘',
   },
   {
     id: 'privacy',
@@ -69,31 +43,17 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
 ];
 
 export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
-  general: ['autoSubmitVoice'],
   model: [
-    'provider',
-    'baseUrl',
-    'model',
-    'authScheme',
-    'anthropicVersion',
-    'maxTokens',
-  ],
-  voice: [
-    'sttProvider',
-    'sttLanguage',
-    'sttBaseUrl',
-    'sttModel',
     'liveProvider',
     'liveModel',
     'liveRegion',
     'liveWorkspaceId',
     'liveVideoEnabled',
-    'liveOutputAudio',
+    'liveSpeakReplies',
     'liveFps',
   ],
   approval: ['policy'],
   desktop: [],
-  shortcuts: ['pttEnabled'],
   privacy: ['contentProtection'],
   about: [],
 };
@@ -111,4 +71,3 @@ export function computeDirtyGroups(
   }
   return dirtyGroups;
 }
-
