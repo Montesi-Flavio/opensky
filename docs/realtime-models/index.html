@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What is a Realtime model? A primer for developers and product people | iCode Dive</title>
+<meta name="description" content="A plain-English guide to Realtime models: what they are, how they differ from cascaded voice assistants, how audio tokens, VAD and commits work, WebSocket vs WebRTC, tool calling, common engineering pitfalls and how to evaluate a provider.">
+<link rel="canonical" href="https://icodehq.github.io/icode-dive/realtime-models/">
+<link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/realtime-models/">
+<link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/realtime-models/">
+<link rel="alternate" hreflang="x-default" href="https://icodehq.github.io/icode-dive/realtime-models/">
+<meta name="robots" content="index, follow">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="iCode Dive">
+<meta property="og:title" content="What is a Realtime model? A primer for developers and product people">
+<meta property="og:description" content="A Realtime model is not a faster chat model. It is a multimodal model that listens, sees, thinks and speaks in one live session. Here is how it works, how to connect to it, and where the pitfalls are.">
+<meta property="og:url" content="https://icodehq.github.io/icode-dive/realtime-models/">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="article:published_time" content="2026-12-17">
+<meta property="article:modified_time" content="2026-12-17">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<link rel="icon" href="../favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css?v=20261217b">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "TechArticle",
+      "headline": "What is a Realtime model? A primer for developers and product people",
+      "description": "A Realtime model is a natively streaming multimodal model that takes audio (and optionally screen frames and text) over a persistent session and emits speech, text or tool calls with low latency. This primer covers its concepts, internal pipeline, WebSocket vs WebRTC, VAD and commits, tool calling, common pitfalls and evaluation criteria.",
+      "url": "https://icodehq.github.io/icode-dive/realtime-models/",
+      "inLanguage": "en",
+      "datePublished": "2026-12-17",
+      "dateModified": "2026-12-17",
+      "image": "https://icodehq.github.io/icode-dive/og.png",
+      "author": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "publisher": { "@type": "Organization", "name": "iCode Dive", "url": "https://icodehq.github.io/icode-dive/" },
+      "mainEntityOfPage": "https://icodehq.github.io/icode-dive/realtime-models/"
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "What is a Realtime model?",
+          "acceptedAnswer": { "@type": "Answer", "text": "A Realtime model is a multimodal model that continuously receives streaming audio (and optionally screen frames and text) over a persistent connection, understands the audio natively and emits speech, text or tool calls with low latency. It does not use an ASR-to-text-then-LLM-then-TTS cascade." }
+        },
+        {
+          "@type": "Question",
+          "name": "How is a Realtime model different from an Omni chat model?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Omni only says the model accepts and produces multiple modalities. Realtime additionally requires a persistent streaming session, continuous audio input and output, turn detection (VAD), interruption (barge-in) and low-latency interaction. A regular Omni chat model usually takes a whole audio clip and returns one result, so it is not Realtime." }
+        },
+        {
+          "@type": "Question",
+          "name": "WebSocket or WebRTC: which should I use?",
+          "acceptedAnswer": { "@type": "Answer", "text": "WebSocket is simpler: events and tool calls share one connection, which suits server-side or desktop sidecar orchestration. WebRTC uses UDP/SRTP media tracks with jitter buffering and echo cancellation, which suits browser or mobile real-time calls and poor networks, but it needs signaling and ephemeral tokens, and some providers limit image buffers or manual turn control over WebRTC." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can a Realtime model control a computer directly?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. The model can only emit text, audio and structured tool calls. A harness must evaluate policy and approvals, execute tools through a desktop bridge, and send fresh screen frames and tool results back to the model." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../" aria-label="iCode Dive home"><span class="mark" aria-hidden="true">↗</span><span>iCode Dive</span></a>
+    <nav aria-label="Main">
+      <a href="../icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
+      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
+      <a href="../what-leaves-your-computer/">Privacy</a>
+      <a href="../agent-voice/">Agent voice</a>
+      <a href="./" aria-current="page">Realtime models</a>
+      <a href="../zh/realtime-models/" lang="zh-CN">中文</a>
+      <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<article class="wrap">
+  <h1>What is a Realtime model? A primer for developers and product people</h1>
+  <p class="dateline">Published 17 Dec 2026 · iCode Dive · ~8 min read · <a href="../zh/realtime-models/" lang="zh-CN">中文版</a></p>
+
+  <div class="verdict">
+    <strong>In one sentence: a Realtime model is not a faster chat model. It is a multimodal model that listens, sees, thinks and speaks inside one live session.</strong>
+    <p>A classic voice assistant is a relay race: speech recognition, then a text model, then speech synthesis. A Realtime model is more like the person on the other end of a phone call: audio goes straight into the model, the model listens while it speaks, can look at shared screen frames and call tools, and you can interrupt it at any time.</p>
+  </div>
+
+  <div class="note"><b>Contents:</b> <a href="#what">What it is</a> · <a href="#terms">Terminology</a> · <a href="#how">How it works inside</a> · <a href="#session">How a session runs</a> · <a href="#transport">WebSocket vs WebRTC</a> · <a href="#routes">Architecture routes</a> · <a href="#limits">Limits and pitfalls</a> · <a href="#evaluate">How to evaluate</a></div>
+
+  <h2 id="what">1. From a relay race to a phone call</h2>
+  <p>For years, almost every voice AI product used the same cascaded pipeline:</p>
+  <pre><code>Microphone → ASR → text → text LLM → reply text → TTS → speaker</code></pre>
+  <p>It works, but the problems are obvious. Every leg waits for the previous one, so latency stacks up. The model only sees transcribed text, so it loses tone, pauses, emotion and background sound. Users cannot interrupt naturally. And you have to integrate, configure and pay for three separate services.</p>
+  <p>A Realtime model removes the text bottleneck:</p>
+  <pre><code>Microphone audio stream ─┐
+Active-window frames    ─┼─→ Realtime model ─→ speech / text / tool calls
+Typed text               ─┘</code></pre>
+  <p>It takes streaming audio directly (and often images, video frames and text too), understands sound and screen inside the model, and emits speech, text or structured tool calls. Audio no longer has to become text first; tone and rhythm survive, and latency drops sharply.</p>
+
+  <h2 id="terms">2. Sorting out the terminology</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Term</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><th>Realtime model</th><td>A multimodal model built for live sessions: streaming audio input and output, persistent session state, turn management and interruption.</td></tr>
+      <tr><th>Omni model</th><td>Accepts and emits any mix of text, images, audio and video. Omni does not imply Realtime; an Omni model can be a regular one-shot chat model.</td></tr>
+      <tr><th>Native audio / speech-to-speech</th><td>The model understands audio and generates speech directly, without an ASR text bottleneck.</td></tr>
+      <tr><th>Streaming</th><td>Input and output travel in small incremental chunks. Streaming alone does not mean full duplex.</td></tr>
+      <tr><th>Full duplex</th><td>The model keeps listening while speaking, and the user can interrupt (barge-in).</td></tr>
+      <tr><th>Realtime API</th><td>The protocol and transport that expose a Realtime model to applications (WebSocket, WebRTC, etc.). It is the interface, not the model.</td></tr>
+      <tr><th>VAD</th><td>Voice Activity Detection: deciding when the user starts and stops speaking.</td></tr>
+      <tr><th>Turn / commit</th><td>The boundary of one user utterance. Committing turns buffered audio/images into a user message the model can see.</td></tr>
+      <tr><th>Barge-in</th><td>The user interrupts the model mid-response; the model stops talking and starts listening.</td></tr>
+      <tr><th>Transcript</th><td>A text copy of the audio for display and auditing. It is not the internal text layer the model thinks in.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>With that test in mind: <b>Qwen-Omni-Realtime</b>, <b>Gemini Live</b> and <b>OpenAI Realtime</b> are Realtime models. <b>Qwen3.8-Omni-Flash over regular Chat Completions</b> is an Omni model, not Realtime. <b>Whisper + a text LLM + TTS</b> is a cascade.</p>
+
+  <h2 id="how">3. How a Realtime model works inside</h2>
+  <p>Roughly, there are three layers:</p>
+  <ol>
+    <li><b>Audio encoder</b>: slices the continuous microphone waveform into small frames (often 20 ms) and encodes them into audio tokens or feature representations.</li>
+    <li><b>Multimodal backbone</b>: like text tokens, audio tokens, visual tokens and text tokens share one context and are modelled together.</li>
+    <li><b>Output decoder</b>: the model streams text, audio tokens (converted back to PCM by a vocoder) and/or structured tool calls.</li>
+  </ol>
+  <p>A few useful numbers:</p>
+  <ul>
+    <li>Typical input audio: 16 kHz, mono, PCM16. A 20 ms frame is 16,000 × 0.02 × 2 bytes = <b>640 bytes</b>.</li>
+    <li>Typical output audio: 24 kHz, mono, PCM16, about 48 KB per second.</li>
+    <li>One second of audio becomes a few dozen audio tokens (the rate depends on the model). Images cost visual tokens too, and higher resolution costs more.</li>
+    <li>Audio, images, text and tool results all occupy the context window. Long sessions get slower, more expensive and eventually hit truncation or duration limits.</li>
+  </ul>
+  <p>That is why Realtime products usually do not keep and replay raw audio forever: the harness keeps text events, key frames and structured logs instead.</p>
+
+  <h2 id="session">4. How a Realtime session runs</h2>
+  <p>A Realtime session lives on a persistent connection (usually WebSocket or WebRTC), not a request/response HTTP call:</p>
+  <pre><code>1. Open the connection
+2. session.update: configure model, instructions, tools, output modalities, voice, VAD mode
+3. Stream inputs: audio frames / image frames / text / tool results
+4. Stream outputs: text deltas / audio deltas / tool calls / turn end / usage / errors
+5. End: user stops, session times out or an error occurs</code></pre>
+
+  <h3>VAD and turns</h3>
+  <p>In a voice conversation the model must know when the user has finished a sentence. The common modes are:</p>
+  <ul>
+    <li><b>server_vad</b>: the server detects speech and automatically commits a user turn and starts a response after a pause.</li>
+    <li><b>manual</b>: the client explicitly sends commit / response.create, useful for push-to-talk, typed input or precise turn control.</li>
+    <li><b>semantic VAD</b>: combines silence and semantics to decide whether a sentence is complete; supported by some providers.</li>
+  </ul>
+  <p>Silence waiting is a trade-off: too short and the model cuts users off; too long and the interaction feels slow. With speakers, echo is another issue: the model may hear its own voice as the user. Use echo cancellation or headphones.</p>
+
+  <h3>Tool calling</h3>
+  <p>A Realtime model cannot control a computer by itself. It decides which tool to call:</p>
+  <pre><code>Model emits tool_call (call_id, name, arguments)
+        ↓
+Harness applies policy and approvals, then executes the desktop action
+        ↓
+Send function_call_output and the latest screen frame back to the model
+        ↓
+Model continues the same turn: another tool call or a spoken reply</code></pre>
+  <p>This is the same idea as function calling in text models, except it happens inside a live streaming session. Note that the model usually needs the harness to feed back the latest screenshot and result after each step; otherwise it may keep clicking based on a stale frame.</p>
+
+  <h3>How images and screen frames get in</h3>
+  <p>Providers differ. Some accept image/video frames directly in the realtime input. Some (for example Qwen-Omni-Realtime) append images to an image buffer via <code>input_image_buffer.append</code>, tied to the audio timeline and committed together with audio. That detail matters: it is the source of protocol errors such as "image must come after audio" and "commit cleared the audio buffer".</p>
+
+  <h2 id="transport">5. WebSocket vs WebRTC</h2>
+  <p>WebSocket and WebRTC are both ways to connect to a Realtime model, not the model itself:</p>
+  <pre><code>WebSocket (WSS):
+Client / sidecar ──JSON events + base64 audio/images──→ provider
+                 ←─JSON events──────────────────────
+
+WebRTC:
+Client ──SDP/ICE signaling──→ provider (usually with an ephemeral token)
+Client ←─SRTP audio/video tracks + DataChannel events──→ provider</code></pre>
+  <div class="table">
+  <table>
+    <thead><tr><th>Dimension</th><th>WebSocket</th><th>WebRTC</th></tr></thead>
+    <tbody>
+      <tr><th>Transport</th><td>TCP long connection</td><td>UDP/SRTP media tracks + DataChannel</td></tr>
+      <tr><th>Integration complexity</th><td>Low: one handshake, all events on one connection</td><td>High: SDP/ICE/DTLS signaling, NAT traversal, ephemeral tokens</td></tr>
+      <tr><th>Real-time media quality</th><td>Application-managed buffering; packet loss blocks later data</td><td>Jitter buffer, loss concealment and adaptive bitrate built in; better on weak networks</td></tr>
+      <tr><th>Audio processing</th><td>App owns capture, resampling, echo cancellation and playback queue</td><td>Browser/WebRTC stack provides AEC, noise suppression and AGC</td></tr>
+      <tr><th>Image/screen input</th><td>Discrete events; easy to send 1 FPS active-window screenshots</td><td>Goes over a video track; some providers drop image buffers / manual turns</td></tr>
+      <tr><th>Turn control</th><td>Most complete: manual commit and rich control events</td><td>Some providers only support VAD over WebRTC</td></tr>
+      <tr><th>Auth</th><td>Long-lived API key stays in a trusted server or sidecar</td><td>Usually issues a short-lived token to the client; long-lived key never ships</td></tr>
+      <tr><th>Best fit</th><td>Server orchestration, desktop sidecars, tool calls and audit</td><td>Browser/mobile live calls, weak networks, low-latency voice</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>In short: <b>WebSocket is strong on control and engineering simplicity; WebRTC is strong on real-time media quality and weak-network experience.</b> For a computer-use harness that needs screenshots, tool calls, policy, approvals and logs in one place, WebSocket is usually the better fit. For a pure voice/video chat product, WebRTC is often better.</p>
+
+  <h2 id="routes">6. Three architecture routes and capability tiers</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Route</th><th>Approach</th><th>Strengths</th><th>Weaknesses</th></tr></thead>
+    <tbody>
+      <tr><th>Cascaded</th><td>ASR → text LLM → TTS</td><td>Strong text models, controllable, easy to debug</td><td>High latency, loses tone/emotion, hard to interrupt</td></tr>
+      <tr><th>Hybrid</th><td>Streaming ASR/TTS or a text model with a voice layer</td><td>Middle ground</td><td>Still a multi-stage pipeline</td></tr>
+      <tr><th>Native Realtime</th><td>One multimodal model handles audio, screen and text directly</td><td>Low latency, preserves audio cues, native interruption, unified multimodal input</td><td>Tool planning can be weaker, protocols are complex, cost and debugging are harder</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>It also helps to classify providers in four tiers:</p>
+  <ul>
+    <li><b>L1: native realtime audio + video</b>: streaming audio and screen frames in; speech/text out; interruptible; tool calling.<br>Examples: Qwen-Omni-Realtime, Gemini Live, OpenAI Realtime, Doubao Seed Realtime.</li>
+    <li><b>L2: realtime audio + separate image input</b>: realtime audio, images sent as separate items/frames.</li>
+    <li><b>L3: non-realtime Omni chat</b>: accepts a whole audio clip or image and returns text/audio, but is not a continuous live session.<br>Example: Qwen3.8-Omni-Flash over regular Chat Completions.</li>
+    <li><b>L4: pure ASR / TTS</b>: recognition or synthesis only.<br>Examples: Whisper and speech recognition/synthesis services.</li>
+  </ul>
+
+  <h2 id="limits">7. What Realtime models are good at — and not</h2>
+  <p><b>Good at:</b></p>
+  <ul>
+    <li>Low-latency voice conversation and interruption (barge-in)</li>
+    <li>Hearing tone, pace, emotion and pauses in audio</li>
+    <li>Understanding voice, screen and text inside one session</li>
+    <li>Deciding to call tools mid-conversation: a good fit for voice assistants and interactive agents</li>
+  </ul>
+  <p><b>Not so good at / things to watch:</b></p>
+  <ul>
+    <li>Complex planning, strict structured output and long multi-step tool loops are often weaker than mature text models</li>
+    <li>Every provider has different event names, audio formats and image submission rules, so adapters are required</li>
+    <li>Audio and image tokens are expensive; long sessions face cost and context pressure</li>
+    <li>End-to-end black boxes are harder to debug than an ASR text + LLM log + TTS pipeline</li>
+    <li>The model does not see the screen on its own: the harness must supply frames, or the model is blind</li>
+  </ul>
+
+  <h2 id="pitfalls">8. Common engineering pitfalls</h2>
+  <div class="table">
+  <table>
+    <thead><tr><th>Symptom</th><th>Root cause</th><th>Fix</th></tr></thead>
+    <tbody>
+      <tr><th>Model clicks blindly / answers off-topic</th><td>No screen frames reach the model</td><td>Enable screen sharing by default; feed a fresh frame after observe and after every action</td></tr>
+      <tr><th><code>append image before append audio</code></th><td>Images sit on the audio timeline; the current buffer has no audio</td><td>Ensure audio exists before images (e.g. a 20 ms silent frame) and track buffer state</td></tr>
+      <tr><th>Protocol error after VAD</th><td>The server auto-commits and clears the audio buffer</td><td>Track <code>input_audio_buffer.committed</code>, or use manual mode</td></tr>
+      <tr><th>Typed text + screen does not work</th><td>Images can only be committed with audio on that provider</td><td>Use a manual commit flow, or pick a provider that accepts images in message items</td></tr>
+      <tr><th>Model clicks the same spot repeatedly</th><td>Tool loop lacks visual feedback, or the model's planning is weak</td><td>Loop guards, a fresh screenshot after every step, clear error feedback</td></tr>
+      <tr><th>Model talks to itself / interruption fails</th><td>Speaker echo is picked up by the mic, or playback is not cancelled</td><td>Echo cancellation/headphones; stop playback and cancel the response on interrupt</td></tr>
+      <tr><th>Long sessions slow, expensive, disconnected</th><td>Audio and image tokens fill the context</td><td>Cap session duration, lower FPS/resolution, compress history</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h2 id="evaluate">9. How to evaluate and choose a Realtime model</h2>
+  <p>Do not stop at "it supports realtime". Benchmark these dimensions:</p>
+  <ol>
+    <li><b>Latency</b>: time to first text/audio (TTFA), interruption response latency</li>
+    <li><b>Voice quality</b>: naturalness, voices, emotion, pace, Chinese and multilingual support</li>
+    <li><b>Audio understanding</b>: accents, noise, far-field, multiple speakers, long sentences</li>
+    <li><b>Visual grounding</b>: can it find buttons, icons and text on a real screen?</li>
+    <li><b>Tool calling</b>: tool choice accuracy, argument accuracy, multi-step task success, repeated-failure rate</li>
+    <li><b>Protocol features</b>: VAD/manual modes, image input, transcripts, interruption, usage reporting</li>
+    <li><b>Context and cost</b>: max duration, context limits, pricing, concurrency limits</li>
+    <li><b>Access and compliance</b>: regional availability, Workspace/Key requirements, network stability, data flow</li>
+  </ol>
+
+  <h2 id="icode">10. Why iCode Dive is realtime-only</h2>
+  <p>iCode Dive is a voice-first computer-use harness: Electron is only a UI shell, and a Go sidecar owns sessions, tools, policy, approvals, desktop bridges, logs and replay. We kept one Realtime model as the ears, eyes, voice and decision maker:</p>
+  <pre><code>Dive Bar (voice / text)
+        │ JSON-RPC over NDJSON stdio
+        ▼
+Go sidecar
+  ├─ live session manager: sessions and events
+  ├─ provider adapters: Qwen-Omni-Realtime / Gemini Live / Mock
+  ├─ frame scheduler: active-window capture and frame delivery
+  ├─ tool bridge: tool call → policy → approval → execute → result
+  └─ runtime: run.json / journal.jsonl recording
+        │
+        ▼
+Realtime model</code></pre>
+  <p>Today we connect to <b>Qwen-Omni-Realtime</b> and <b>Gemini Live</b> over <b>WebSocket</b>: the Electron renderer captures 16 kHz PCM with AudioWorklet and plays 24 kHz PCM with WebAudio, while the sidecar handles protocol events, tools and approvals. A built-in Mock provider keeps development and tests offline.</p>
+  <p>For more technical detail, see the repository's <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime concepts reference</a> (Chinese), <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime model matrix</a> and <a href="../architecture/">architecture docs</a>.</p>
+
+  <h2 id="faq">FAQ</h2>
+  <h3>Can a Realtime model fully replace a text model?</h3>
+  <p>Not simply. Realtime models are strong at live voice interaction, audio understanding and interruption; complex planning, strict structured output and multi-step tool loops are still often more reliable with text models. Many products combine both, or use a Realtime model for interaction and a harness for reliability.</p>
+  <h3>Why does voice conversation still need VAD?</h3>
+  <p>Because the model has to know when the user has finished speaking. Without VAD you only have push-to-talk or fixed-duration chunks. VAD detects speech start/stop and decides when to commit the turn and trigger a reply.</p>
+  <h3>Is WebSocket or WebRTC better?</h3>
+  <p>Neither is universally better. WebSocket is simpler, has complete control events and suits sidecar orchestration. WebRTC has better real-time media quality, weak-network resilience and built-in echo cancellation, but needs signaling and some providers restrict features. Pick based on whether you value control and simplicity or call quality.</p>
+  <h3>Can a Realtime model control a computer directly?</h3>
+  <p>No. The model only emits voice, text and tool calls; the harness and desktop bridge actually look at the screen, click and type. That is why policy, approvals, logs and replay belong in the harness, not in the model.</p>
+
+  <div class="cta">
+    <p>If this primer helped, star iCode Dive on GitHub. It helps other people find the harness.</p>
+    <a class="btn" href="https://github.com/icodehq/icode-dive">Star on GitHub</a>
+  </div>
+</article>
+</main>
+
+<footer>
+  <nav class="wrap guides" aria-label="Guides"><a href="./">Realtime models</a> · <a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../architecture/">Architecture</a> · <a href="../evaluation/">Evaluation</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <div class="wrap">
+    <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
+    <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
+  </div>
+</footer>
+</body>
+</html>

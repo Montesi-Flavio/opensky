@@ -55,7 +55,7 @@ Launched 14 Dec 2026 in the ChatGPT desktop app for macOS (Apple silicon). Close
 
 - [Home](https://icodehq.github.io/icode-dive/): overview, build from source, product tour, runtime.
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/): Skydive gave your voice a mouse, Dive gives your voice a team. One voice-first harness loop that can click, type or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi, with the same policy, approvals, journal and replay. Chinese: https://icodehq.github.io/icode-dive/zh/agent-voice/.
-- [Realtime 模型科普（中文）](https://icodehq.github.io/icode-dive/zh/realtime-models/): what Realtime models are, how sessions, VAD, image buffers, tool calling, WebSocket vs WebRTC and evaluation work.
+- [What is a Realtime model? A primer](https://icodehq.github.io/icode-dive/realtime-models/): what Realtime models are, how sessions, VAD, image buffers, tool calling, WebSocket vs WebRTC and evaluation work. Chinese: https://icodehq.github.io/icode-dive/zh/realtime-models/.
 - [Why iCode Dive is a harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/): the long-form thesis.
 - [Architecture](https://icodehq.github.io/icode-dive/architecture/): Electron shell + Go sidecar.
 - [Best OpenAI Skydive alternatives](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/): head-to-head, why iCode Dive is #1.

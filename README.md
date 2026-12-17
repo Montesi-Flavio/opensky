@@ -430,7 +430,7 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 
 ## Documentation
 
-- [Realtime 模型科普（中文）](https://icodehq.github.io/icode-dive/zh/realtime-models/) — 面向开发者和产品人的 Realtime 模型入门：概念、工作方式、WebSocket 与 WebRTC、VAD 与常见工程坑。
+- [What is a Realtime model? A primer](https://icodehq.github.io/icode-dive/realtime-models/) ([中文](https://icodehq.github.io/icode-dive/zh/realtime-models/)) — Realtime model concepts, session flow, VAD and commits, WebSocket vs WebRTC, tool calling and common engineering pitfalls.
 - [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.
 - [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.
