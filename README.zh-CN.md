@@ -32,6 +32,19 @@
 </p>
 
 <p align="center">
+  <sub><strong>同样来自 iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-workbench">
+    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
+    <strong>iCode Workbench</strong> — 驾驭 Agent 舰队，判断始终在你手里。
+  </a><br/>
+  面向 Claude Code、Codex、OpenCode 与 Pi 的开源 Agent 开发环境。<br/>
+  每个会话独立 Git worktree、持久终端、原地审查，支持本地 / WSL / 远程主机，零遥测。<br/>
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>下载</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/">使用指南</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-workbench/stargazers">在 GitHub 上 Star</a>
+</p>
+
+<p align="center">
   🛠️ <strong>拒绝炒作，只做硬核工程（Hard Engineering）。</strong> 我们公开结果，包括失败。
 </p>
 

@@ -32,6 +32,19 @@
 </p>
 
 <p align="center">
+  <sub><strong>Also from iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-workbench">
+    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
+    <strong>iCode Workbench</strong> — Run a fleet of agents. Keep the judgment.
+  </a><br/>
+  The open-source agent development environment for Claude Code, Codex, OpenCode and Pi.<br/>
+  Per-session Git worktrees, persistent terminals, in-place review, local / WSL / remote hosts, no telemetry.<br/>
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/">Guides</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-workbench/stargazers">Star on GitHub</a>
+</p>
+
+<p align="center">
   🛠️ <strong>No hype. Hard engineering.</strong> We publish the results, including failures.
 </p>
 
