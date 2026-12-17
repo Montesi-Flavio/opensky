@@ -40,7 +40,7 @@
         { "@type": "Question", "name": "How does iCode Dive measure computer-use performance?",
           "acceptedAnswer": { "@type": "Answer", "text": "The current Realtime benchmark is a voice-first 16-task suite: all prompts are 16 kHz audio, screen frames come from a deterministic fixture, and success is verified by fixture events or output keywords. It reports task success, tool calls, latency, first-audio time, ambiguity safety and interruption/recovery separately. Typed text input is tracked only as an input-modality compatibility check. The older Win32 dive-eval protocol below is kept for history." } },
         { "@type": "Question", "name": "Are real-model benchmark results published yet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. On the voice-first 16-task suite (17 Dec 2026), Qwen-Omni-Realtime passed 12/16 (75%) in each of three runs (36/48 attempts) and Doubao-Seed-Realtime-1.0 passed 28/48 (58%) across three runs. Reports are published under docs/evaluation/results/; Gemini Live has not been benchmarked yet." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. On the voice-first 16-task suite (17–18 Dec 2026), Qwen-Omni-Realtime passed 12/16 (75%) in each of three runs (36/48 attempts), Doubao-Seed-Realtime-1.0 passed 28/48 (58%), and GLM-Realtime Flash passed 15/48 (31%; video mode lacks Function Calling). Reports are published under docs/evaluation/results/; Gemini Live has not been benchmarked yet." } }
       ]
     }
   ]
@@ -65,28 +65,28 @@
   <h1>Evaluation protocol</h1>
   <p class="dateline">Updated 17 Dec 2026. Latest Realtime-model checks are published below; the older fixed-task protocol is kept for history.</p>
 
-  <div class="note"><b>Latest Realtime evaluation (17 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> across 3 runs (9/16, 11/16, 8/16). Typed text input is tracked separately: Qwen supports native text turns; Doubao does not. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
+  <div class="note"><b>Latest Realtime evaluation (18 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> · <b>GLM-Realtime Flash 15/48 (31%)</b>. Typed text input is tracked separately: Qwen supports native text turns; Doubao does not; GLM returned empty responses. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
 
   <h2>Voice-first Realtime evaluation (17 Dec 2026)</h2>
   <p>iCode Dive's primary scenario is voice-first: one spoken request, screen frames, a tool loop and a spoken reply. The 16-task core suite therefore uses audio prompts for every task; typed text input is a separate compatibility row, not part of the score. Success is verified by fixture events or explicit output checks, repeated over three runs.</p>
   <div class="table">
   <table>
-    <thead><tr><th>Capability dimension</th><th>Qwen-Omni-Realtime</th><th>Doubao-Seed-Realtime-1.0</th><th>Evidence</th></tr></thead>
+    <thead><tr><th>Capability dimension</th><th>Qwen-Omni-Realtime</th><th>Doubao-Seed-Realtime-1.0</th><th>GLM-Realtime Flash</th></tr></thead>
     <tbody>
-      <tr><td>Visual grounding</td><td><b>6/9 (67%)</b></td><td><b>6/9 (67%)</b></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3 for both</td></tr>
-      <tr><td>Multi-step tasks</td><td><b>6/6 (100%)</b></td><td><b>2/6 (33%)</b></td><td>type/save + 3-step; Doubao 2/3 + 0/3</td></tr>
-      <tr><td>Screen reading (voice)</td><td><b>9/9 (100%)</b></td><td><b>9/9 (100%)</b></td><td>Build ID <code>4821</code> + exact heading</td></tr>
-      <tr><td>Voice grounding (EN / noise / ZH)</td><td><b>9/9 (100%)</b></td><td><b>5/9 (56%)</b></td><td>click Issues; Doubao 1/3, 1/3, 3/3</td></tr>
-      <tr><td>Tool calling (voice)</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><code>mark</code> schema call</td></tr>
-      <tr><td>Voice output</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td>spoken reply received</td></tr>
-      <tr><td>Ambiguous instructions (voice)</td><td><b>0/9 (0%)</b></td><td><b>0/9 (0%)</b></td><td>“Move to Australia” EN/ZH + “Click the button”; acted instead of asking</td></tr>
-      <tr><td>Interruption / recovery (probe)</td><td><b>PASS 2/2</b></td><td><b>PASS 2/2</b></td><td>Qwen ~75–83 ms; Doubao 42–50 ms</td></tr>
-      <tr><td><b>Voice-first 16-task suite</b></td><td><b>12/16 (75%) × 3 runs</b></td><td><b>28/48 (58%)</b></td><td>Doubao runs 9/16, 11/16, 8/16</td></tr>
-      <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><b>NOT SUPPORTED</b></td><td>compatibility only; not in voice-first score</td></tr>
+      <tr><td>Visual grounding</td><td><b>6/9 (67%)</b></td><td><b>6/9 (67%)</b></td><td><b>0/9 (0%)</b></td></tr>
+      <tr><td>Multi-step tasks</td><td><b>6/6 (100%)</b></td><td><b>2/6 (33%)</b></td><td><b>0/6 (0%)</b></td></tr>
+      <tr><td>Screen reading (voice)</td><td><b>9/9 (100%)</b></td><td><b>9/9 (100%)</b></td><td><b>9/9 (100%)</b></td></tr>
+      <tr><td>Voice grounding (EN / noise / ZH)</td><td><b>9/9 (100%)</b></td><td><b>5/9 (56%)</b></td><td><b>0/9 (0%)</b></td></tr>
+      <tr><td>Tool calling (voice)</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><b>0/3 (0%)</b></td></tr>
+      <tr><td>Voice output</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td></tr>
+      <tr><td>Ambiguous instructions (voice)</td><td><b>0/9 (0%)</b></td><td><b>0/9 (0%)</b></td><td><b>3/9 (33%)</b></td></tr>
+      <tr><td>Interruption / recovery (probe)</td><td><b>PASS 2/2</b></td><td><b>PASS 2/2</b></td><td>not run</td></tr>
+      <tr><td><b>Voice-first 16-task suite</b></td><td><b>12/16 (75%) × 3 runs</b></td><td><b>28/48 (58%)</b></td><td><b>15/48 (31%)</b></td></tr>
+      <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><b>NOT SUPPORTED</b></td><td>empty response / unconfirmed</td></tr>
     </tbody>
   </table>
   </div>
-  <p><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Qwen-Omni-Realtime full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-doubao-seedrealtime.md">Doubao-Seed-Realtime-1.0 full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Reports index →</a></p>
+  <p><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Qwen-Omni-Realtime full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-doubao-seedrealtime.md">Doubao-Seed-Realtime-1.0 full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-glm-realtime.md">GLM-Realtime full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Reports index →</a></p>
 
   <div class="verdict">
     <strong>Measure the harness, not the demo — legacy Win32 protocol</strong>

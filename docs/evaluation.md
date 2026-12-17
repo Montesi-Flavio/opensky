@@ -9,7 +9,7 @@ iCode Dive evaluates Realtime models with a **voice-first** 16-task suite: every
 | Qwen-Omni-Realtime | **12/16 (75%) per run — 36/48** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; native text input supported |
 | Doubao-Seed-Realtime-1.0 | **28/48 (58%) — runs 9/16, 11/16, 8/16** | tool-argument corruption; 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; text input unsupported |
 
-Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [GLM-Realtime](./evaluation/results/2026-12-18-glm-realtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
 
 ## Legacy Win32 `dive-eval` protocol
 

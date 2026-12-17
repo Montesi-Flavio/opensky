@@ -54,20 +54,20 @@
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">测试说明</th>
+      <th align="left">GLM-Realtime Flash</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>顶部按钮 6/6；滚动到底部定位 Launch 两边都是 0/3</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td>输入/保存 + 三步操作；Doubao 2/3 + 0/3（工具参数失败）</td></tr>
-    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>读 Build ID <code>4821</code> + 精确标题</td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>点击 Issues；Doubao 分别 1/3、1/3、3/3</td></tr>
-    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><code>mark</code> schema 调用</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>收到语音回复</td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td>“Move to Australia” 中英文 + “Click the button”；两边都直接执行而非追问</td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen 约 75–83 ms；Doubao 42–50 ms；均恢复回答</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3 次</strong></td><td><strong>28/48（58%）</strong></td><td>36/48 vs 28/48 次任务尝试；Doubao 三次 9/16、11/16、8/16</td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>仅作兼容性说明，不计入语音优先分数</td></tr>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>0/9（0%）</strong></td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td><strong>0/6（0%）</strong></td></tr>
+    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td><strong>0/9（0%）</strong></td></tr>
+    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>0/3（0%）</strong></td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>3/9（33%）</strong></td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>未运行</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3</strong></td><td><strong>28/48（58%）</strong></td><td><strong>15/48（31%）</strong></td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>空响应 / 未确认</td></tr>
   </tbody>
 </table>
 
