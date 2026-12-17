@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'i18n/errors.dart';
 import 'models.dart';
 
 class SidecarException implements Exception {
@@ -36,6 +37,10 @@ class SidecarClient {
 
   /// The sidecar's whole environment; null inherits the app's.
   final Map<String, String>? environment;
+
+  /// Builds the exception for a JSON-RPC error reply (the main engine uses
+  /// it to localize the message); null keeps the sidecar's own message.
+  SidecarException Function(RpcErrorInfo info)? errorFactory;
 
   final _status = StreamController<SidecarStatus>.broadcast();
   final _live = StreamController<LiveEvent>.broadcast();
@@ -304,8 +309,17 @@ class SidecarClient {
     }
     final error = message['error'];
     if (error != null) {
-      final text = asJsonMap(error)['message'];
-      completer.completeError(SidecarException(text is String ? text : 'sidecar RPC error'));
+      final map = asJsonMap(error);
+      final data = map['data'] is Map ? asJsonMap(map['data']) : const <String, dynamic>{};
+      final code = map['code'];
+      final text = map['message'];
+      final info = RpcErrorInfo(
+        rpcCode: code is num ? code.toInt() : null,
+        appCode: data['code'] is String ? data['code'] as String : null,
+        message: text is String ? text : 'sidecar RPC error',
+        detail: data['detail'] is String ? data['detail'] as String : null,
+      );
+      completer.completeError(errorFactory?.call(info) ?? SidecarException(info.message));
     } else {
       completer.complete(message['result']);
     }

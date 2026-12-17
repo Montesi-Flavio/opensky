@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'i18n/i18n.dart';
+
 // Port of desktop/src/shared/settings.ts and desktop/src/main/settings.ts. The
 // settings.json format is the same as the Electron shell's. Since upstream
 // v0.3.0 the realtime model is the only model path, so settings only describe
@@ -31,6 +33,7 @@ class AppSettings {
     this.policy = 'review',
     this.contentProtection = true,
     this.onboardingComplete = false,
+    this.language = 'system',
   });
 
   /// Like `normalizeSettings`: unknown or invalid values fall back to defaults.
@@ -63,6 +66,7 @@ class AppSettings {
       policy: policy is String && policyModes.contains(policy) ? policy : d.policy,
       contentProtection: flag('contentProtection', d.contentProtection),
       onboardingComplete: flag('onboardingComplete', d.onboardingComplete),
+      language: isLanguageSetting(input['language']) ? input['language'] as String : d.language,
     );
   }
 
@@ -90,6 +94,9 @@ class AppSettings {
   /// Set when the first-run setup guide was finished.
   final bool onboardingComplete;
 
+  /// UI language: `system` (follow the OS), `en` or `zh-CN`.
+  final String language;
+
   Map<String, Object> toJson() => {
         'version': 1,
         'liveProvider': liveProvider,
@@ -102,6 +109,7 @@ class AppSettings {
         'policy': policy,
         'contentProtection': contentProtection,
         'onboardingComplete': onboardingComplete,
+        'language': language,
       };
 
   AppSettings copyWith({
@@ -115,6 +123,7 @@ class AppSettings {
     String? policy,
     bool? contentProtection,
     bool? onboardingComplete,
+    String? language,
   }) =>
       AppSettings(
         liveProvider: liveProvider ?? this.liveProvider,
@@ -127,6 +136,7 @@ class AppSettings {
         policy: policy ?? this.policy,
         contentProtection: contentProtection ?? this.contentProtection,
         onboardingComplete: onboardingComplete ?? this.onboardingComplete,
+        language: language ?? this.language,
       );
 
   @override
@@ -136,15 +146,17 @@ class AppSettings {
   @override
   int get hashCode => jsonEncode(toJson()).hashCode;
 
-  /// Same checks as `validateSettings`; returns an error message or null.
-  String? validate() {
-    if (!policyModes.contains(policy)) return 'unsupported policy: $policy';
+  /// Same checks as `validateSettings`; returns an error message in [locale]
+  /// or null.
+  String? validate([DiveLocale locale = DiveLocale.en]) {
+    String t(String key, [MessageParams? params]) => translate(locale, key, params);
+    if (!policyModes.contains(policy)) return t('settings.error.unsupportedPolicy', {'policy': policy});
     if (liveProvider.length > 64 || liveWorkspaceId.length > 128) {
-      return 'realtime provider settings are too long';
+      return t('settings.error.providerSettingsTooLong');
     }
-    if (liveFps <= 0 || liveFps > 60) return 'liveFps must be between 0 and 60';
+    if (liveFps <= 0 || liveFps > 60) return t('settings.error.liveFpsRange');
     if (liveProvider == 'qwen' && liveWorkspaceId.trim().isEmpty) {
-      return 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).';
+      return t('settings.error.qwenWorkspaceRequired');
     }
     return null;
   }
@@ -214,9 +226,9 @@ Future<void> saveSettingsFile(String path, AppSettings settings) async {
 }
 
 /// Like `validateRawSettings`: normalizes [raw] and throws on invalid values.
-AppSettings validateRawSettings(Map<String, Object?> raw) {
+AppSettings validateRawSettings(Map<String, Object?> raw, [DiveLocale locale = DiveLocale.en]) {
   final settings = AppSettings.fromJson(raw);
-  final error = settings.validate();
+  final error = settings.validate(locale);
   if (error != null) {
     throw SettingsException(error);
   }
@@ -270,12 +282,10 @@ String normalizeWorkspaceIdInput(String value) {
   return match != null ? match.group(0)! : value;
 }
 
-/// One line about what a realtime provider needs.
-String liveProviderSummary(String providerId, {String fallback = 'Realtime voice + vision model'}) =>
+/// One line about what a realtime provider needs, in [locale]; [fallback]
+/// (default: "Realtime voice + vision model") for providers without one.
+String liveProviderSummary(String providerId, {DiveLocale locale = DiveLocale.en, String? fallback}) =>
     switch (providerId) {
-      'qwen' => 'Alibaba Cloud · API key + Workspace ID',
-      'gemini' => 'Google AI Studio · API key only',
-      'claude' => 'Anthropic Console · API key · turn-based, voice via local Whisper',
-      'mock' => 'Built-in offline test provider · no key needed',
-      _ => fallback,
+      'qwen' || 'gemini' || 'claude' || 'mock' => translate(locale, 'provider.summary.$providerId'),
+      _ => fallback ?? translate(locale, 'provider.summary.realtimeVoiceVision'),
     };
