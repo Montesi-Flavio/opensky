@@ -40,21 +40,23 @@
     <tr>
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">测试内容</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
+      <th align="left">测试说明</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>mock provider，sidecar 0.3.1</td></tr>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td>顶部按钮点击 6/6；滚动到底部定位 Launch 0/3</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td>输入 / 保存 / 点击组合</td></tr>
-    <tr><td>屏幕阅读</td><td><strong>9/9（100%）</strong></td><td>文本 + 语音读取 Build ID 与标题</td></tr>
-    <tr><td>语音定位</td><td><strong>9/9（100%）</strong></td><td>英文、10 dB 噪声、中文</td></tr>
-    <tr><td>工具调用</td><td><strong>3/3（100%）</strong></td><td><code>mark</code> schema 调用</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td>收到语音回复</td></tr>
-    <tr><td>歧义指令处理</td><td><strong>0/9（0%）</strong></td><td>英文文本/语音 + 中文语音；直接执行而非追问</td></tr>
-    <tr><td>打断 / 恢复</td><td><strong>3/3 PASS</strong></td><td>72–86 ms 取消 → “recovered”</td></tr>
-    <tr><td>语音屏幕更新检查</td><td><strong>3/3 PASS</strong></td><td>滚动 / 点击后读取更新画面</td></tr>
-    <tr><td>16 任务总体</td><td><strong>12/16（75%）× 3 次</strong></td><td>36/48 次任务尝试，2026-12-17</td></tr>
+    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>未运行</td><td>mock provider，sidecar 0.3.1</td></tr>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>PASS</strong>（探测）</td><td>Qwen：顶部按钮 6/6，滚动到底部定位 Launch 0/3；Doubao：读取 <code>4821</code>，在 Save 位置 x=396 y=393 调用 mark</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>PASS</strong>（三帧会话）</td><td>Qwen：输入 / 保存 / 点击组合；Doubao：顶部 → 底部 → Issues 画面</td></tr>
+    <tr><td>屏幕阅读</td><td><strong>9/9（100%）</strong></td><td><strong>PASS</strong>（<code>4821</code>）</td><td>文本 + 语音读取 Build ID 与标题</td></tr>
+    <tr><td>语音定位</td><td><strong>9/9（100%）</strong></td><td><strong>PASS</strong>（音频输入输出 + ASR）</td><td>Qwen：英文、10 dB 噪声、中文；Doubao：单条英文语音探测</td></tr>
+    <tr><td>工具调用</td><td><strong>3/3（100%）</strong></td><td><strong>PASS</strong>（单工具 + 并行）</td><td>Qwen：<code>mark</code>；Doubao：<code>mark</code> + <code>ping</code>，聚合 <code>call_id</code> 回传</td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>PASS</strong>（24 kHz PCM16）</td><td>收到语音回复</td></tr>
+    <tr><td>歧义指令处理</td><td><strong>0/9（0%）</strong></td><td>未测试</td><td>Qwen 直接执行而非追问</td></tr>
+    <tr><td>打断 / 恢复</td><td><strong>3/3 PASS</strong>（72–86 ms）</td><td><strong>PASS</strong>（42–57 ms；正常 prompt 2/2）</td><td>Qwen 恢复成功；Doubao 强连续指令 prompt 有残留 caveat</td></tr>
+    <tr><td>语音屏幕更新检查</td><td><strong>3/3 PASS</strong></td><td><strong>PASS</strong>（多帧更新）</td><td>滚动 / 点击后读取更新画面</td></tr>
+    <tr><td>纯文本输入</td><td><strong>PASS</strong>（16 任务套件中使用）</td><td><strong>不支持</strong></td><td>Doubao 没有 <code>response.create</code>；纯文本 item 不触发回复</td></tr>
+    <tr><td>16 任务总体</td><td><strong>12/16（75%）× 3 次</strong></td><td>未运行（仅协议探测）</td><td>36/48 次任务尝试 vs 实时协议探测，2026-12-17</td></tr>
   </tbody>
 </table>
 

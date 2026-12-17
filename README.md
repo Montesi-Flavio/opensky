@@ -40,21 +40,23 @@
     <tr>
       <th align="left">Capability dimension</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">What was tested</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
+      <th align="left">Evidence</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>mock provider, sidecar 0.3.1</td></tr>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3</td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td>type / save / click sequences</td></tr>
-    <tr><td>Screen reading</td><td><strong>9/9 (100%)</strong></td><td>text + voice read Build ID and title</td></tr>
-    <tr><td>Voice grounding</td><td><strong>9/9 (100%)</strong></td><td>English, 10 dB noise, Mandarin</td></tr>
-    <tr><td>Tool calling</td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
-    <tr><td>Ambiguous instructions</td><td><strong>0/9 (0%)</strong></td><td>English text/voice + Mandarin voice; acted instead of asking</td></tr>
-    <tr><td>Interruption / recovery</td><td><strong>3/3 PASS</strong></td><td>72–86 ms cancel → “recovered”</td></tr>
-    <tr><td>Voice screen-update probes</td><td><strong>3/3 PASS</strong></td><td>reads updated frame after scroll / click</td></tr>
-    <tr><td>Overall 16-task suite</td><td><strong>12/16 (75%) × 3 runs</strong></td><td>36/48 task attempts, 17 Dec 2026</td></tr>
+    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>not run</td><td>mock provider, sidecar 0.3.1</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>PASS</strong> (probe)</td><td>Qwen: top-bar 6/6, scroll-to-Launch 0/3; Doubao: read <code>4821</code>, mark Save at x=396 y=393</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>PASS</strong> (3-frame session)</td><td>Qwen: type / save / click; Doubao: top → bottom → Issues frame</td></tr>
+    <tr><td>Screen reading</td><td><strong>9/9 (100%)</strong></td><td><strong>PASS</strong> (<code>4821</code>)</td><td>text + voice Build ID and title</td></tr>
+    <tr><td>Voice grounding</td><td><strong>9/9 (100%)</strong></td><td><strong>PASS</strong> (audio in/out + ASR)</td><td>Qwen: English, 10 dB noise, Mandarin; Doubao: single English voice probe</td></tr>
+    <tr><td>Tool calling</td><td><strong>3/3 (100%)</strong></td><td><strong>PASS</strong> (single + parallel)</td><td>Qwen: <code>mark</code>; Doubao: <code>mark</code> + <code>ping</code> with aggregated <code>call_id</code> results</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>PASS</strong> (24 kHz PCM16)</td><td>spoken replies received</td></tr>
+    <tr><td>Ambiguous instructions</td><td><strong>0/9 (0%)</strong></td><td>not tested</td><td>Qwen acted instead of asking</td></tr>
+    <tr><td>Interruption / recovery</td><td><strong>3/3 PASS</strong> (72–86 ms)</td><td><strong>PASS</strong> (42–57 ms; 2/2 clean)</td><td>Qwen recovered; Doubao strong-continuous-prompt caveat</td></tr>
+    <tr><td>Voice screen-update probes</td><td><strong>3/3 PASS</strong></td><td><strong>PASS</strong> (multi-frame)</td><td>reads updated frame after action / new image</td></tr>
+    <tr><td>Pure text input</td><td><strong>PASS</strong> (used in 16-task suite)</td><td><strong>NOT SUPPORTED</strong></td><td>Doubao has no <code>response.create</code>; text-only item does not trigger a reply</td></tr>
+    <tr><td>Overall 16-task suite</td><td><strong>12/16 (75%) × 3 runs</strong></td><td>not run (protocol probe only)</td><td>36/48 task attempts vs live protocol probe, 17 Dec 2026</td></tr>
   </tbody>
 </table>
 
