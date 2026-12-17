@@ -21,7 +21,7 @@ typedef SaveSettings = Future<void> Function(
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
 const websiteUrl = 'https://icodehq.vercel.app/';
-const releaseLabel = 'v0.1.1';
+const releaseLabel = 'v0.2.0';
 
 const _shortcuts = [
   (keys: ['Ctrl', 'Shift', 'Space'], label: 'Push to talk', note: 'Windows global hook'),
