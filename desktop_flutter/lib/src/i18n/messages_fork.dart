@@ -1,9 +1,14 @@
-// Messages for features only this fork has (the experimental Claude provider).
+// Messages for features only this fork has (the experimental Claude provider,
+// the Italian UI).
 // They are not in the Electron catalogs, so tool/gen_i18n.mjs does not touch
 // this file; i18n.dart merges it over the generated catalogs. Keys that also
 // exist upstream (e.g. settings.mockNoCreds) override the upstream text.
 
 const Map<String, String> forkMessagesEn = {
+  'flutter.onboarding.micPermissionDenied': 'permission denied',
+  'flutter.onboarding.micNoInputDevice': 'no input device found',
+  'flutter.onboarding.micCheckTimedOut': 'microphone check timed out',
+  'settings.about.languageIt': 'Italiano',
   'provider.summary.claude': 'Anthropic Console · API key · turn-based, voice via local Whisper',
   'settings.mockNoCreds':
       'No credentials are needed for Mock Live. Select Qwen, Gemini or Claude when you are ready to connect a real model.',
@@ -19,6 +24,10 @@ const Map<String, String> forkMessagesEn = {
 };
 
 const Map<String, String> forkMessagesZhCn = {
+  'flutter.onboarding.micPermissionDenied': '权限被拒绝',
+  'flutter.onboarding.micNoInputDevice': '未找到输入设备',
+  'flutter.onboarding.micCheckTimedOut': '麦克风检查超时',
+  'settings.about.languageIt': 'Italiano',
   'provider.summary.claude': 'Anthropic Console · API 密钥 · 轮流对话，语音经本地 Whisper',
   'settings.mockNoCreds': 'Mock Live 无需任何凭据。准备好连接真实模型时，请选择 Qwen、Gemini 或 Claude。',
   'onboarding.model.claudeHint':
@@ -30,4 +39,23 @@ const Map<String, String> forkMessagesZhCn = {
   'settings.model.claudeStep3Prefix': '如需语音输入，请将 ',
   'settings.model.claudeStep3And': ' 和 ',
   'settings.model.claudeStep3Suffix': ' 指向本地 whisper.cpp；否则请在 Dive Bar 中输入文字。',
+};
+
+const Map<String, String> forkMessagesIt = {
+  'flutter.onboarding.micPermissionDenied': 'permesso negato',
+  'flutter.onboarding.micNoInputDevice': 'nessun dispositivo di input trovato',
+  'flutter.onboarding.micCheckTimedOut': 'verifica del microfono scaduta',
+  'settings.about.languageIt': 'Italiano',
+  'provider.summary.claude': 'Anthropic Console · chiave API · a turni, voce con Whisper locale',
+  'settings.mockNoCreds':
+      'Mock Live non richiede credenziali. Seleziona Qwen, Gemini o Claude quando vuoi collegare un modello reale.',
+  'onboarding.model.claudeHint':
+      'Crea una chiave API nella Claude Console. Claude funziona a turni e risponde per iscritto; per l\'input vocale imposta ICODE_DIVE_WHISPER_BIN e ICODE_DIVE_WHISPER_MODEL su un whisper.cpp locale.',
+  'settings.model.claudeStep1': 'Apri la Claude Console, crea una chiave API e copiala. Incollala qui sotto.',
+  'settings.model.claudeStep2Prefix': 'Claude funziona ',
+  'settings.model.claudeStep2Strong': 'a turni',
+  'settings.model.claudeStep2Suffix': ': a ogni turno vede uno screenshot e risponde per iscritto (niente risposte vocali).',
+  'settings.model.claudeStep3Prefix': 'Per l\'input vocale imposta ',
+  'settings.model.claudeStep3And': ' e ',
+  'settings.model.claudeStep3Suffix': ' su un whisper.cpp locale; altrimenti scrivi nella Dive Bar.',
 };

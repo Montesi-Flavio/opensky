@@ -1,3 +1,4 @@
+import '../i18n/i18n.dart';
 import '../models.dart';
 
 // Formatting helpers from desktop/src/renderer/App.tsx and ConsoleSidebar.tsx.
@@ -10,37 +11,30 @@ String formatDurationMs(int? ms) {
   return '${totalSeconds ~/ 60}:${(totalSeconds % 60).toString().padLeft(2, '0')}';
 }
 
-String _two(int value) => value.toString().padLeft(2, '0');
-
-const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-/// "Mar 4, 14:05", like `toLocaleString([], {month: 'short', day, hour, minute})`.
-String formatStarted(DateTime? date) {
+/// "Mar 4, 02:05 PM", like `toLocaleString(locale, {month: 'short', day, hour, minute})`.
+String formatStarted(DateTime? date, [DiveLocale locale = DiveLocale.en]) {
   if (date == null) return '';
-  final local = date.toLocal();
-  return '${_months[local.month - 1]} ${local.day}, ${_two(local.hour)}:${_two(local.minute)}';
+  return formatDateTime(date, locale);
 }
 
-String formatClock(DateTime date, {bool seconds = true}) {
-  final local = date.toLocal();
-  final hm = '${_two(local.hour)}:${_two(local.minute)}';
-  return seconds ? '$hm:${_two(local.second)}' : hm;
-}
+/// Upstream `formatTime` (with seconds) or `formatClock` (without).
+String formatClock(DateTime date, {bool seconds = true, DiveLocale locale = DiveLocale.en}) =>
+    formatTime(date, locale, seconds: seconds);
 
-String formatEventTime(RunEvent event) {
+String formatEventTime(RunEvent event, [DiveLocale locale = DiveLocale.en]) {
   final date = DateTime.tryParse(event.timestamp ?? '');
-  return date == null ? '—' : formatClock(date);
+  return date == null ? '—' : formatClock(date, locale: locale);
 }
 
 /// Status label and CSS-like class (`done`, `error`, `stopped`, `working`,
 /// `reviewing`, `idle`).
 typedef StatusInfo = ({String label, String cls});
 
-StatusInfo historyStatus(RunMeta meta) => switch (meta.finishReason) {
-      'done' => (label: 'done', cls: 'done'),
-      'failed' => (label: 'failed', cls: 'error'),
-      'stopped' => (label: 'stopped', cls: 'stopped'),
-      null || '' => (label: 'incomplete', cls: 'error'),
+StatusInfo historyStatus(RunMeta meta, [Translator t = Translator.english]) => switch (meta.finishReason) {
+      'done' => (label: t('status.run.done'), cls: 'done'),
+      'failed' => (label: t('status.run.failed'), cls: 'error'),
+      'stopped' => (label: t('status.run.stopped'), cls: 'stopped'),
+      null || '' => (label: t('status.run.incomplete'), cls: 'error'),
       final reason => (label: reason, cls: 'error'),
     };
 
@@ -60,9 +54,11 @@ DayBucket dayBucket(DateTime date, DateTime now) {
   return DayBucket.earlier;
 }
 
-String runTimeLabel(RunMeta run, DayBucket bucket) {
+/// "08:34 PM" today and yesterday, "Mar 4 08:34 PM" earlier (in [locale]).
+String runTimeLabel(RunMeta run, DayBucket bucket, [DiveLocale locale = DiveLocale.en]) {
   final date = DateTime.tryParse(run.startedAt ?? '')?.toLocal();
   if (date == null) return '—';
-  final time = formatClock(date, seconds: false);
-  return bucket == DayBucket.earlier ? '${date.month}/${date.day} $time' : time;
+  final time = formatClock(date, seconds: false, locale: locale);
+  if (bucket != DayBucket.earlier) return time;
+  return '${formatMonthDay(date, locale)} $time';
 }

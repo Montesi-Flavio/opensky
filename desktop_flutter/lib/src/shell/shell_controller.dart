@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 
 import '../app_controller.dart';
 import '../console/title_bar.dart';
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../onboarding/onboarding_host.dart';
 import '../run_model.dart';
@@ -55,8 +57,8 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     Map<String, String>? environment,
   }) : _env = environment ?? app.env {
     displays = Displays();
-    overlays = OverlayManager(shell: shell, displays: displays);
-    pill = ConfirmPillManager(shell: shell, displays: displays);
+    overlays = OverlayManager(shell: shell, displays: displays, locale: () => app.locale.value);
+    pill = ConfirmPillManager(shell: shell, displays: displays, locale: () => app.locale.value);
   }
 
   static const barId = 'bar';
@@ -597,7 +599,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       screenY: target.start.y,
       toScreenX: target.end?.x,
       toScreenY: target.end?.y,
-      label: describeApprovalAction(name, event.toolInput),
+      label: describeApprovalAction(name, event.toolInput, app.locale.value),
       tone: OverlayTone.action,
       ttl: const Duration(milliseconds: 15000),
     ));
@@ -710,8 +712,8 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     if (!_trayHintShown) {
       _trayHintShown = true;
       unawaited(shell.showBalloon(
-        'iCode Dive',
-        'Still running in the system tray. Use Quit in the tray menu to exit.',
+        app.t('main.window.mainTitle'),
+        app.t('main.tray.balloonContent'),
       ));
     }
   }
@@ -720,13 +722,15 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   // Tray
 
   void updateTrayMenu() {
-    if (quitting || _lastTrayKey == 'tray') return;
-    _lastTrayKey = 'tray';
-    unawaited(shell.setTray(tooltip: 'iCode Dive', items: const [
-      TrayItem(id: 'bar', label: 'Show Dive Bar'),
-      TrayItem(id: 'console', label: 'Open Console'),
-      TrayItem.separator(),
-      TrayItem(id: 'quit', label: 'Quit'),
+    final key = 'tray:${app.locale.value.code}';
+    if (quitting || _lastTrayKey == key) return;
+    _lastTrayKey = key;
+    final t = app.t;
+    unawaited(shell.setTray(tooltip: t('main.window.mainTitle'), items: [
+      TrayItem(id: 'bar', label: t('main.tray.showBar')),
+      TrayItem(id: 'console', label: t('main.tray.openConsole')),
+      const TrayItem.separator(),
+      TrayItem(id: 'quit', label: t('main.tray.quit')),
     ]));
   }
 
@@ -806,7 +810,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     void Function(String stage, [String? message])? onProgress,
   }) async {
     if (liveActive) {
-      throw SettingsException('Cannot change settings while a realtime session is active');
+      throw SettingsException(app.t('main.error.settingsWhileLive'));
     }
     await app.saveSettings(next, secret: secret, onProgress: onProgress);
     await shell.setContentProtection(contentProtectionEnabled);
@@ -831,6 +835,16 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
 
   @override
   void onConfigChanged() => sendBarState();
+
+  @override
+  void onLocaleChanged(DiveLocale locale) {
+    // The tray exists once the desktop UI started (not during the first-run guide).
+    if (_lastTrayKey.isNotEmpty) updateTrayMenu();
+    _sendToBar('locale', {'locale': locale.code});
+    pill.sendLocale();
+    overlays.sendLocale();
+    sendBarState(force: true);
+  }
 
   @override
   void onSidecarStatus(SidecarStatus status) {
@@ -881,7 +895,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
             rawId.isNotEmpty ? rawId : 'approval-${DateTime.now().millisecondsSinceEpoch}';
         approvalRequestId = requestId;
         approvalCallId = event.callId;
-        final action = describeApprovalAction(event.name ?? '', event.toolInput);
+        final action = describeApprovalAction(event.name ?? '', event.toolInput, app.locale.value);
         if (!consoleVisible) {
           showBarInactive();
           final anchor = approvalAnchorFor(event);
@@ -891,7 +905,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
               PillApproval(
                 requestId: requestId,
                 action: action,
-                reason: event.reason,
+                reason: event.reason == null ? null : localizeSidecarMessage(event.reason!, app.locale.value),
                 countdownMs: confirmCountdownMs,
               ),
               anchor,
@@ -935,6 +949,9 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       case 'popupFocus':
         final id = event['id'];
         final focused = event['focused'] == true;
+        // A window got focus: follow an OS language change (browser-window-focus
+        // → refreshSystemLocale in main.ts).
+        if (focused) app.refreshSystemLocale();
         if (id == barId) {
           barFocused = focused;
           if (!focused) {
@@ -948,6 +965,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       case 'popupExited':
         _onPopupExited(event['id'] as String? ?? '');
       case 'mainVisibility':
+        if (event['visible'] == true) app.refreshSystemLocale();
         _onMainVisibility(event['visible'] == true);
       case 'mainClose':
         _onMainClose();
@@ -1000,6 +1018,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     switch (message['type']) {
       case 'ready':
         barReady = true;
+        _sendToBar('locale', {'locale': app.locale.value.code});
         sendBarState(force: true);
       case 'captured':
         final capture = _barCapture;

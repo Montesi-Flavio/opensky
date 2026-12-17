@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'src/app_controller.dart';
 import 'src/console/console_page.dart';
 import 'src/console/title_bar.dart';
+import 'src/i18n/i18n.dart';
 import 'src/onboarding/onboarding_page.dart';
 import 'src/paths.dart';
 import 'src/popups/bar_app.dart';
@@ -47,21 +48,24 @@ Future<void> main(List<String> args) async {
 @pragma('vm:entry-point')
 void barMain(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(PopupRoot(title: 'Dive Bar', child: BarApp(channel: PopupChannel())));
+  final channel = PopupChannel();
+  runApp(PopupRoot(title: 'Dive Bar', messages: channel.messages, child: BarApp(channel: channel)));
 }
 
 /// Confirm Pill popup engine.
 @pragma('vm:entry-point')
 void pillMain(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(PopupRoot(title: 'Confirm Pill', child: PillApp(channel: PopupChannel())));
+  final channel = PopupChannel();
+  runApp(PopupRoot(title: 'Confirm Pill', messages: channel.messages, child: PillApp(channel: channel)));
 }
 
 /// Dive Overlay popup engine (one per display).
 @pragma('vm:entry-point')
 void overlayMain(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(PopupRoot(title: 'Dive Overlay', child: OverlayApp(channel: PopupChannel())));
+  final channel = PopupChannel();
+  runApp(PopupRoot(title: 'Dive Overlay', messages: channel.messages, child: OverlayApp(channel: channel)));
 }
 
 class DiveConsoleApp extends StatelessWidget {
@@ -102,6 +106,13 @@ class DiveConsoleApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return DiveI18nScope(
+      locale: controller.locale,
+      child: _app(),
+    );
+  }
+
+  Widget _app() {
     return MaterialApp(
       title: 'iCode Dive',
       debugShowCheckedModeBanner: false,

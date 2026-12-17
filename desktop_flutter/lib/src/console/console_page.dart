@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_controller.dart';
 import '../desktop_actions.dart' as actions;
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../settings_meta.dart';
@@ -332,7 +334,10 @@ class ConsolePageState extends State<ConsolePage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        if (_error != null) ...[ErrorBanner(_error!), const SizedBox(height: 12)],
+                        if (_error != null) ...[
+                          ErrorBanner(localizeErrorMessage(_error, context.t.locale)),
+                          const SizedBox(height: 12),
+                        ],
                         Expanded(child: _taskView()),
                       ],
                     ),
@@ -344,13 +349,14 @@ class ConsolePageState extends State<ConsolePage> {
   }
 
   Widget _taskView() {
+    final t = context.t;
     final selection = _selection;
     if (selection == null) return const _TasksEmpty();
     if (_historyError != null) {
-      return Center(child: ErrorBanner(_historyError!));
+      return Center(child: ErrorBanner(localizeErrorMessage(_historyError, t.locale)));
     }
     final meta = _historyDetail?.meta;
-    final status = meta == null ? (label: 'loading', cls: 'idle') : historyStatus(meta);
+    final status = meta == null ? (label: t('status.run.loading'), cls: 'idle') : historyStatus(meta, t);
     return TaskDetail(
       key: ValueKey('history:${selection.runId}:$_detailEpoch'),
       header: TaskDetailHeader(
@@ -358,7 +364,7 @@ class ConsolePageState extends State<ConsolePage> {
         status: status.label,
         statusClass: status.cls,
         duration: meta == null ? '—' : historyDuration(meta),
-        startedAt: meta == null ? null : formatStarted(DateTime.tryParse(meta.startedAt ?? '')),
+        startedAt: meta == null ? null : formatStarted(DateTime.tryParse(meta.startedAt ?? ''), t.locale),
         runtime: meta == null ? null : '${meta.mode ?? '—'} / ${meta.model ?? '—'}',
         policy: meta?.policy,
         runId: meta?.runId,
@@ -366,12 +372,12 @@ class ConsolePageState extends State<ConsolePage> {
       ),
       events: [
         for (final event in _historyDetail?.events ?? const <RunEvent>[])
-          TaskDetailEvent(event, timeLabel: formatEventTime(event)),
+          TaskDetailEvent(event, timeLabel: formatEventTime(event, context.t.locale)),
       ],
       dataDir: _app.dataDir,
       savedRunId: selection.runId,
       loading: _historyLoading || _historyDetail == null,
-      emptyStepsText: 'No readable steps in this session.',
+      emptyStepsText: t('task.emptySteps.history'),
       canReplay: true,
     );
   }
@@ -382,6 +388,7 @@ class _TasksEmpty extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.t;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -409,27 +416,25 @@ class _TasksEmpty extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            const Text(
-              'No sessions yet',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: DiveColors.text),
+            Text(
+              t('tasks.empty.title'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: DiveColors.text),
             ),
             const SizedBox(height: 8),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: const Text.rich(
+              child: Text.rich(
                 TextSpan(children: [
-                  TextSpan(
-                    text: 'Press the mic in the Dive Bar or type there to start a realtime session. Press ',
-                  ),
-                  WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Ctrl')),
-                  TextSpan(text: ' '),
-                  WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Alt')),
-                  TextSpan(text: ' '),
-                  WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Space')),
-                  TextSpan(text: ' to show the Dive Bar.'),
+                  TextSpan(text: t('tasks.empty.bodyPrefix')),
+                  const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Ctrl')),
+                  const TextSpan(text: ' '),
+                  const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Alt')),
+                  const TextSpan(text: ' '),
+                  const WidgetSpan(alignment: PlaceholderAlignment.middle, child: Kbd('Space')),
+                  TextSpan(text: t('tasks.empty.bodySuffix')),
                 ]),
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 12, height: 1.6, color: DiveColors.muted),
+                style: const TextStyle(fontSize: 12, height: 1.6, color: DiveColors.muted),
               ),
             ),
           ],

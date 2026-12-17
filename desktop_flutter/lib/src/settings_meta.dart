@@ -3,17 +3,19 @@ import 'settings.dart';
 // Port of desktop/src/renderer/settingsMeta.ts.
 
 enum SettingsGroup {
-  model('Model', 'Connect the realtime model that drives iCode Dive.', '◇'),
-  approval('Approval & Safety', 'Decide when side-effect actions need confirmation.', '⬡'),
-  desktop('Desktop & Bridge', 'Platform and desktop automation bridge in use.', '▤'),
-  privacy('Privacy & Logs', 'Screen capture protection and local data location.', '◌'),
-  about('About', 'Versions and project information.', 'ⓘ');
+  model('◇'),
+  approval('⬡'),
+  desktop('▤'),
+  privacy('◌'),
+  about('ⓘ');
 
-  const SettingsGroup(this.label, this.description, this.icon);
+  const SettingsGroup(this.icon);
 
-  final String label;
-  final String description;
   final String icon;
+
+  /// Catalog keys of the group's label and description.
+  String get labelKey => 'settings.group.$name.label';
+  String get descriptionKey => 'settings.group.$name.description';
 }
 
 /// The realtime-model fields shown in the Model group.
@@ -32,7 +34,7 @@ const groupFields = {
   SettingsGroup.approval: ['policy'],
   SettingsGroup.desktop: <String>[],
   SettingsGroup.privacy: ['contentProtection'],
-  SettingsGroup.about: <String>[],
+  SettingsGroup.about: ['language'],
 };
 
 /// Groups whose fields differ between [saved] and [form].

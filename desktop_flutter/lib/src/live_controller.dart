@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import 'i18n/errors.dart';
+import 'i18n/i18n.dart';
 import 'models.dart';
 import 'sidecar_client.dart';
 
@@ -58,7 +60,9 @@ class LiveController {
     required this.onError,
     AudioOutput? audioOutput,
     AudioRecorder Function()? recorderFactory,
-  })  : _audio = audioOutput ?? const MethodChannelAudioOutput(),
+    DiveLocale Function()? locale,
+  })  : _locale = locale ?? (() => DiveLocale.en),
+        _audio = audioOutput ?? const MethodChannelAudioOutput(),
         _recorderFactory = recorderFactory ?? AudioRecorder.new;
 
   static const sampleRate = 16000;
@@ -72,6 +76,9 @@ class LiveController {
   final void Function(LiveState state) onState;
   final void Function(LiveEvent event) onEvent;
   final void Function(String message) onError;
+
+  /// The UI locale for error messages.
+  final DiveLocale Function() _locale;
   final AudioOutput _audio;
   final AudioRecorder Function() _recorderFactory;
 
@@ -101,7 +108,7 @@ class LiveController {
       return;
     }
     if (_starting || _state != LiveState.idle) {
-      onError('Live session is already active');
+      onError(_t('live.error.alreadyActive'));
       return;
     }
     _starting = true;
@@ -126,7 +133,7 @@ class LiveController {
         await _stopRemote(sessionId);
       }
       _setState(LiveState.idle);
-      onError('Live session failed: ${_message(error)}');
+      onError(_t('live.error.sessionFailed', {'detail': _message(error)}));
       return;
     }
 
@@ -236,7 +243,7 @@ class LiveController {
       _setState(state);
     } else if (event.type == 'error') {
       final text = event.errorText;
-      onError(text.isNotEmpty ? text : 'Live session failed');
+      onError(localizeLiveEventError(event.code, text.isNotEmpty ? text : null, _locale()));
     } else if (event.type == 'closed') {
       _sessionId = null;
       _stopPlayback();
@@ -315,7 +322,7 @@ class LiveController {
 
   void _streamFailed(String sessionId, Object error) {
     if (_acceptingFrames && _sessionId == sessionId) {
-      onError('Live audio stream failed: ${_message(error)}');
+      onError(_t('live.error.audioStreamFailed', {'detail': _message(error)}));
       unawaited(stop());
     }
   }
@@ -378,6 +385,10 @@ class LiveController {
     onState(state);
   }
 
-  static String _message(Object error) =>
-      error is SidecarException ? error.message : (error is StateError ? error.message : '$error');
+  String _t(String key, [MessageParams? params]) => translate(_locale(), key, params);
+
+  String _message(Object error) => localizeSidecarMessage(
+        error is SidecarException ? error.message : (error is StateError ? error.message : cleanErrorMessage(error)),
+        _locale(),
+      );
 }

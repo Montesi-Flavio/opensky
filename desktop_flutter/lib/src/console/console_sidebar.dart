@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../settings_meta.dart';
 import '../theme.dart';
@@ -81,6 +83,7 @@ class ConsoleSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.t;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       decoration: const BoxDecoration(
@@ -95,20 +98,20 @@ class ConsoleSidebar extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (!settingsOpen) ...[
-            _searchBox(),
+            _searchBox(t),
             const SizedBox(height: 12),
-            Expanded(child: _taskList()),
-            _clearZone(),
+            Expanded(child: _taskList(t)),
+            _clearZone(t),
           ] else
-            Expanded(child: _settingsNav()),
+            Expanded(child: _settingsNav(t)),
           const SizedBox(height: 12),
-          _footer(),
+          _footer(t),
         ],
       ),
     );
   }
 
-  Widget _searchBox() {
+  Widget _searchBox(Translator t) {
     return ListenableBuilder(
       listenable: Listenable.merge([search, searchFocus]),
       builder: (context, _) {
@@ -125,7 +128,7 @@ class ConsoleSidebar extends StatelessWidget {
                 cursorColor: DiveColors.accent,
                 decoration: InputDecoration(
                   isDense: true,
-                  hintText: 'Search sessions…',
+                  hintText: t('sidebar.searchPlaceholder'),
                   hintStyle: const TextStyle(color: DiveColors.dim, fontSize: 12),
                   filled: true,
                   fillColor: DiveColors.inputBg,
@@ -188,9 +191,9 @@ class ConsoleSidebar extends StatelessWidget {
     );
   }
 
-  Widget _taskList() {
+  Widget _taskList(Translator t) {
     if (runsLoading && runs.isEmpty) {
-      return const _SidebarEmpty('Loading sessions…');
+      return _SidebarEmpty(t('sidebar.loading'));
     }
     if (runsError != null) {
       return ListView(
@@ -205,9 +208,12 @@ class ConsoleSidebar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(runsError!, style: const TextStyle(fontSize: 11, height: 1.4, color: Color(0xFFFECACA))),
+                Text(
+                  localizeErrorMessage(runsError, t.locale),
+                  style: const TextStyle(fontSize: 11, height: 1.4, color: Color(0xFFFECACA)),
+                ),
                 const SizedBox(height: 8),
-                SmallButton(label: 'Retry', onPressed: onRetryRuns),
+                SmallButton(label: t('common.retry'), onPressed: onRetryRuns),
               ],
             ),
           ),
@@ -216,20 +222,19 @@ class ConsoleSidebar extends StatelessWidget {
     }
     final now = this.now ?? DateTime.now();
     final query = search.text.trim().toLowerCase();
+    final emptySession = t('sidebar.emptySession');
     final filtered = query.isEmpty
         ? runs
-        : runs
-            .where((run) => (run.text.isEmpty ? '(empty session)' : run.text).toLowerCase().contains(query))
-            .toList();
+        : runs.where((run) => (run.text.isEmpty ? emptySession : run.text).toLowerCase().contains(query)).toList();
     final buckets = {for (final bucket in DayBucket.values) bucket: <RunMeta>[]};
     for (final run in filtered) {
       final date = DateTime.tryParse(run.startedAt ?? '');
       buckets[date == null ? DayBucket.earlier : dayBucket(date, now)]!.add(run);
     }
-    const labels = {
-      DayBucket.today: 'Today',
-      DayBucket.yesterday: 'Yesterday',
-      DayBucket.earlier: 'Earlier',
+    final labels = {
+      DayBucket.today: t('sidebar.bucket.today'),
+      DayBucket.yesterday: t('sidebar.bucket.yesterday'),
+      DayBucket.earlier: t('sidebar.bucket.earlier'),
     };
     final children = <Widget>[
       for (final bucket in DayBucket.values)
@@ -238,14 +243,14 @@ class ConsoleSidebar extends StatelessWidget {
           _GroupHeader(labels[bucket]!, count: buckets[bucket]!.length),
           for (final run in buckets[bucket]!) ...[
             const SizedBox(height: 6),
-            _runRow(run, bucket),
+            _runRow(run, bucket, t, emptySession),
           ],
         ],
       if (filtered.isEmpty)
         _SidebarEmpty(
           query.isNotEmpty
-              ? 'No sessions match “${search.text.trim()}”.'
-              : 'No saved sessions yet. Start one from the Dive Bar.',
+              ? t('sidebar.noMatch', {'query': search.text.trim()})
+              : t('sidebar.noSessions'),
         ),
     ];
     return ListView(padding: const EdgeInsets.only(right: 2), children: children);
@@ -304,8 +309,8 @@ class ConsoleSidebar extends StatelessWidget {
         ),
       );
 
-  Widget _runRow(RunMeta run, DayBucket bucket) {
-    final status = historyStatus(run);
+  Widget _runRow(RunMeta run, DayBucket bucket, Translator t, String emptySession) {
+    final status = historyStatus(run, t);
     return _row(
       selected: selection == HistorySelection(run.runId),
       onTap: () => onSelectRun(run.runId),
@@ -313,9 +318,9 @@ class ConsoleSidebar extends StatelessWidget {
         children: [
           StatusDot(status.cls),
           const SizedBox(width: 7),
-          _title(run.text.isEmpty ? '(empty session)' : run.text),
+          _title(run.text.isEmpty ? emptySession : run.text),
           const SizedBox(width: 7),
-          Text(runTimeLabel(run, bucket), style: mono(size: 10, color: DiveColors.dim)),
+          Text(runTimeLabel(run, bucket, t.locale), style: mono(size: 10, color: DiveColors.dim)),
         ],
       ),
       meta: Padding(
@@ -342,7 +347,7 @@ class ConsoleSidebar extends StatelessWidget {
     );
   }
 
-  Widget _clearZone() {
+  Widget _clearZone(Translator t) {
     final Widget child;
     if (confirmClear) {
       child = Container(
@@ -356,7 +361,7 @@ class ConsoleSidebar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Clear $savedRunsCount saved session${savedRunsCount == 1 ? '' : 's'}? This cannot be undone.',
+              t(savedRunsCount == 1 ? 'sidebar.clearConfirmOne' : 'sidebar.clearConfirmMany', {'count': savedRunsCount}),
               style: const TextStyle(fontSize: 11, height: 1.4, color: Color(0xFFFECACA)),
             ),
             const SizedBox(height: 8),
@@ -365,12 +370,12 @@ class ConsoleSidebar extends StatelessWidget {
               runSpacing: 6,
               children: [
                 ConsoleButton(
-                  label: clearing ? 'Clearing…' : 'Clear history',
+                  label: clearing ? t('sidebar.clearing') : t('sidebar.clearHistory'),
                   kind: ConsoleButtonKind.danger,
                   height: 26,
                   onPressed: clearing ? null : onConfirmClear,
                 ),
-                SmallButton(label: 'Cancel', onPressed: clearing ? null : onCancelClear),
+                SmallButton(label: t('common.cancel'), onPressed: clearing ? null : onCancelClear),
               ],
             ),
           ],
@@ -386,7 +391,7 @@ class ConsoleSidebar extends StatelessWidget {
             borderRadius: BorderRadius.circular(7),
           ),
           child: Text(
-            'Clear history',
+            t('sidebar.clearHistory'),
             style: TextStyle(fontSize: 11, color: hovered ? const Color(0xFFCBD5E1) : const Color(0xFF7388A8)),
           ),
         ),
@@ -402,7 +407,7 @@ class ConsoleSidebar extends StatelessWidget {
     );
   }
 
-  Widget _settingsNav() {
+  Widget _settingsNav(Translator t) {
     return ListView(
       children: [
         Align(
@@ -416,16 +421,16 @@ class ConsoleSidebar extends StatelessWidget {
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                '← Back to sessions',
+                t('sidebar.backToSessions'),
                 style: TextStyle(fontSize: 11, color: hovered ? DiveColors.text : DiveColors.muted),
               ),
             ),
           ),
         ),
         const SizedBox(height: 8),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(6, 4, 6, 0),
-          child: _GroupHeader('Settings', padding: EdgeInsets.zero),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(6, 4, 6, 0),
+          child: _GroupHeader(t('sidebar.settingsTitle'), padding: EdgeInsets.zero),
         ),
         const SizedBox(height: 8),
         for (final group in SettingsGroup.values) ...[
@@ -459,7 +464,7 @@ class ConsoleSidebar extends StatelessWidget {
                     const SizedBox(width: 9),
                     Expanded(
                       child: Text(
-                        group.label,
+                        t(group.labelKey),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -469,7 +474,7 @@ class ConsoleSidebar extends StatelessWidget {
                       ),
                     ),
                     if (dirtyGroups.contains(group))
-                      const Tooltip(message: 'Unsaved changes in this section', child: _DirtyDot()),
+                      Tooltip(message: t('sidebar.unsavedSectionTitle'), child: const _DirtyDot()),
                   ],
                 ),
               );
@@ -481,9 +486,12 @@ class ConsoleSidebar extends StatelessWidget {
     );
   }
 
-  Widget _footer() {
+  Widget _footer(Translator t) {
     final bridge = (config?.bridge ?? '').isEmpty ? 'desktop' : config!.bridge!;
     final policy = (config?.policy ?? '').isEmpty ? 'review' : config!.policy!;
+    final message = sidecarMessage.isEmpty
+        ? t('sidebar.sidecarUnavailable')
+        : localizeStatusMessage(sidecarMessage, t.locale);
     return Container(
       padding: const EdgeInsets.only(top: 10),
       decoration: const BoxDecoration(border: Border(top: BorderSide(color: Color(0xB3223352)))),
@@ -513,7 +521,7 @@ class ConsoleSidebar extends StatelessWidget {
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
-                    sidecarAlive ? 'Runtime online' : 'Runtime offline',
+                    sidecarAlive ? t('sidebar.runtimeOnline') : t('sidebar.runtimeOffline'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: DiveColors.body),
@@ -523,11 +531,9 @@ class ConsoleSidebar extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Tooltip(
-              message: sidecarMessage,
+              message: message,
               child: Text(
-                sidecarAlive
-                    ? '$bridge · $policy'
-                    : (sidecarMessage.isEmpty ? 'sidecar unavailable' : sidecarMessage),
+                sidecarAlive ? '$bridge · $policy' : message,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: mono(size: 10, color: const Color(0xFF7388A8)),
@@ -557,7 +563,7 @@ class ConsoleSidebar extends StatelessWidget {
                       const SizedBox(width: 7),
                       Expanded(
                         child: Text(
-                          'Settings',
+                          t('sidebar.settingsButton'),
                           style: TextStyle(
                             fontSize: 11.5,
                             color: hovered ? DiveColors.accent : const Color(0xFFCBD5E1),

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'i18n/i18n.dart';
+
 /// Palette from desktop/src/renderer/styles.css.
 abstract final class DiveColors {
   static const bg = Color(0xFF0B1220);
@@ -25,7 +27,8 @@ abstract final class DiveColors {
 }
 
 const monoFamily = 'Consolas';
-const monoFallback = ['Cascadia Mono', 'Menlo', 'DejaVu Sans Mono', 'monospace'];
+// Chinese faces after the monospace ones, like --mono in styles.css.
+const monoFallback = ['Cascadia Mono', 'Menlo', 'DejaVu Sans Mono', ...cjkFontFallback, 'monospace'];
 
 TextStyle mono({double size = 11, Color color = DiveColors.monoText, FontWeight? weight}) =>
     TextStyle(
@@ -48,7 +51,13 @@ ThemeData buildDiveTheme() {
     scaffoldBackgroundColor: DiveColors.bg,
   );
   return base.copyWith(
-    textTheme: base.textTheme.apply(bodyColor: DiveColors.text, displayColor: DiveColors.text),
+    // The CJK faces keep Simplified Chinese from a Japanese fallback font
+    // (font-family in styles.css).
+    textTheme: base.textTheme.apply(
+      bodyColor: DiveColors.text,
+      displayColor: DiveColors.text,
+      fontFamilyFallback: cjkFontFallback,
+    ),
     textSelectionTheme: const TextSelectionThemeData(
       cursorColor: DiveColors.accent,
       selectionColor: Color(0x552DD4BF),
@@ -63,7 +72,7 @@ ThemeData buildDiveTheme() {
         color: Color(0xFF15233B),
         borderRadius: BorderRadius.all(Radius.circular(8)),
       ),
-      textStyle: TextStyle(color: DiveColors.text, fontSize: 12),
+      textStyle: TextStyle(color: DiveColors.text, fontSize: 12, fontFamilyFallback: cjkFontFallback),
     ),
   );
 }

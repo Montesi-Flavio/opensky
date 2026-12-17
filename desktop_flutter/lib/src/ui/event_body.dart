@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -23,7 +25,7 @@ Color eventTypeColor(String type) => switch (type) {
       _ => DiveColors.eventType,
     };
 
-/// One-line summary of a run event. Port of EventBody in App.tsx.
+/// One-line summary of a run event. Port of desktop/src/renderer/EventBody.tsx.
 class EventBody extends StatelessWidget {
   const EventBody(this.event, {super.key});
 
@@ -37,15 +39,32 @@ class EventBody extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text.rich(TextSpan(style: _text, children: _spans()));
+    return Text.rich(TextSpan(style: _text, children: _spans(context.t)));
   }
 
-  List<InlineSpan> _spans() {
+  /// The catalog text of [key] with [placeholder] replaced by [value], so the
+  /// value can keep its own style.
+  static List<InlineSpan> _template(Translator t, String key, String placeholder, InlineSpan value) {
+    final template = t(key);
+    final marker = '{$placeholder}';
+    final index = template.indexOf(marker);
+    if (index < 0) return [TextSpan(text: template), value];
+    final after = template.substring(index + marker.length);
+    return [
+      if (index > 0) TextSpan(text: template.substring(0, index)),
+      value,
+      if (after.isNotEmpty) TextSpan(text: after),
+    ];
+  }
+
+  List<InlineSpan> _spans(Translator t) {
     final e = event;
     String suffix(String? value) => value != null && value.isNotEmpty ? ' · $value' : '';
+    String localized(String? value) =>
+        value != null && value.isNotEmpty ? localizeSidecarMessage(value, t.locale) : '';
     switch (e.type) {
       case 'state':
-        return [TextSpan(text: 'state → ${e.stateName ?? ''}')];
+        return [TextSpan(text: t('event.state', {'state': e.stateName ?? ''}))];
       case 'tool_call':
         return [
           TextSpan(text: e.name ?? '', style: _tool),
@@ -55,58 +74,49 @@ class EventBody extends StatelessWidget {
       case 'tool_result':
         final ok = e.ok == true;
         return [
-          TextSpan(text: ok ? 'ok' : 'failed', style: ok ? _ok : _fail),
+          TextSpan(text: ok ? t('event.resultOk') : t('event.resultFailed'), style: ok ? _ok : _fail),
           const TextSpan(text: '  '),
-          TextSpan(text: _firstNonEmpty(e.text, e.error)),
+          TextSpan(text: (e.text ?? '').isNotEmpty ? e.text : localized(e.error)),
         ];
       case 'frame':
         final size = e.width != null && e.height != null && e.width != 0 && e.height != 0
             ? ' · ${e.width}×${e.height}'
             : '';
         return [
-          const TextSpan(text: 'frame '),
-          TextSpan(text: e.frameId ?? '', style: _mono),
+          ..._template(t, 'event.frame', 'frameId', TextSpan(text: e.frameId ?? '', style: _mono)),
           TextSpan(text: size),
         ];
       case 'approval_request':
         return [
-          const TextSpan(text: 'approval requested · '),
-          TextSpan(text: e.name ?? '', style: _tool),
-          TextSpan(text: suffix(e.reason)),
+          ..._template(t, 'event.approvalRequested', 'name', TextSpan(text: e.name ?? '', style: _tool)),
+          TextSpan(text: suffix(localized(e.reason))),
         ];
       case 'approval_resolved':
-        return [
-          TextSpan(text: 'approval ${e.allowed == true ? 'allowed' : 'denied'}${suffix(e.reason)}'),
-        ];
+        final resolved = e.allowed == true ? t('event.approvalAllowed') : t('event.approvalDenied');
+        return [TextSpan(text: '$resolved${suffix(localized(e.reason))}')];
       case 'plan_updated':
-        return [TextSpan(text: 'plan updated · ${e.items?.length ?? 0} items')];
+        return [TextSpan(text: t('event.planUpdated', {'count': e.items?.length ?? 0}))];
       case 'mark':
-        return [TextSpan(text: 'mark (${e.x ?? ''}, ${e.y ?? ''})${suffix(e.label)}')];
+        return [TextSpan(text: '${t('event.mark', {'x': e.x ?? 0, 'y': e.y ?? 0})}${suffix(e.label)}')];
       case 'guard':
-        return [TextSpan(text: 'guard · ${e.reason ?? ''}${suffix(e.text)}')];
+        return [TextSpan(text: '${t('event.guard', {'reason': e.reason ?? ''})}${suffix(e.text)}')];
       case 'context_compacted':
         return [
           TextSpan(
-            text: 'context compacted · dropped ${e.droppedMessages ?? 0}'
-                ' · ~${e.estimatedTokens ?? 0} tokens',
+            text: t('event.contextCompacted', {
+              'dropped': e.droppedMessages ?? 0,
+              'tokens': e.estimatedTokens ?? 0,
+            }),
           ),
         ];
       case 'run_end':
         return [
-          const TextSpan(text: 'finished · '),
-          TextSpan(text: e.finishReason ?? '', style: _mono),
-          TextSpan(text: '${suffix(e.summary)}${suffix(e.error)}'),
+          ..._template(t, 'event.finished', 'reason', TextSpan(text: e.finishReason ?? '', style: _mono)),
+          TextSpan(text: '${suffix(e.summary)}${suffix(localized(e.error))}'),
         ];
       default:
         return [TextSpan(text: compactJson(e.data))];
     }
-  }
-
-  static String _firstNonEmpty(String? a, String? b) {
-    if (a != null && a.isNotEmpty) {
-      return a;
-    }
-    return b ?? '';
   }
 }
 

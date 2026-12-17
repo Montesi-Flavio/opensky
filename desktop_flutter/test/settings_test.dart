@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
+import 'package:icode_dive_desktop/src/i18n/i18n.dart';
 import 'package:icode_dive_desktop/src/paths.dart';
 import 'package:icode_dive_desktop/src/secrets.dart';
 import 'package:icode_dive_desktop/src/settings.dart';
@@ -134,6 +135,70 @@ void main() {
     expect(() => store.setLiveApiKey(' '), throwsA(isA<SecretStoreException>()));
     await store.clearLiveApiKey();
     expect(store.hasLiveApiKey(), isFalse);
+  });
+
+  // Port of desktop/tests/settings.test.ts (language setting).
+  group('language setting', () {
+    test('defaults to system, also for legacy files without it', () {
+      expect(const AppSettings().language, 'system');
+      final legacy = AppSettings.fromJson({
+        'version': 1,
+        'liveProvider': 'mock',
+        'liveModel': 'mock-live',
+        'liveFps': 2,
+        'policy': 'auto',
+        'contentProtection': false,
+        'onboardingComplete': true,
+      });
+      expect(legacy.language, 'system');
+      expect(legacy.liveProvider, 'mock');
+      expect(legacy.liveFps, 2);
+      expect(legacy.policy, 'auto');
+      expect(legacy.onboardingComplete, isTrue);
+    });
+
+    test('accepts supported values and falls back on invalid ones', () {
+      for (final value in ['en', 'zh-CN', 'system', 'it']) {
+        expect(AppSettings.fromJson({'language': value}).language, value);
+      }
+      for (final value in ['zh', 'fr-FR', 123]) {
+        expect(AppSettings.fromJson({'language': value}).language, 'system', reason: '$value');
+      }
+    });
+
+    test('round-trips through the settings file', () async {
+      final dir = await Directory.systemTemp.createTemp('dive-settings-lang-');
+      addTearDown(() => dir.delete(recursive: true));
+      final path = p.join(dir.path, 'settings.json');
+      const saved = AppSettings(
+        liveProvider: 'qwen',
+        liveWorkspaceId: 'ws-demo',
+        language: 'zh-CN',
+        onboardingComplete: true,
+      );
+      await saveSettingsFile(path, saved);
+      expect(loadSettingsFile(path).toJson(), saved.toJson());
+      expect(jsonDecode(File(path).readAsStringSync())['language'], 'zh-CN');
+
+      File(path).writeAsStringSync(jsonEncode({'version': 1, 'liveProvider': 'mock', 'policy': 'review'}));
+      final loaded = loadSettingsFile(path);
+      expect(loaded.language, 'system');
+      expect(loaded.liveProvider, 'mock');
+      expect(loaded.liveModel, '');
+    });
+
+    test('validateRawSettings keeps the language', () {
+      expect(validateRawSettings({'version': 1, 'liveProvider': 'mock', 'policy': 'review', 'language': 'en'}).language,
+          'en');
+      expect(validateRawSettings({'version': 1, 'liveProvider': 'mock'}).language, 'system');
+    });
+
+    test('validation errors are localized', () {
+      const qwen = AppSettings(liveProvider: 'qwen');
+      expect(qwen.validate(), 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).');
+      expect(qwen.validate(DiveLocale.zhCn), 'Qwen-Omni-Realtime 需要 Workspace ID（以 ws- 开头）。');
+      expect(const AppSettings(liveFps: 0).validate(DiveLocale.zhCn), 'liveFps 必须在 0 到 60 之间');
+    });
   });
 }
 

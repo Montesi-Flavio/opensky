@@ -94,7 +94,7 @@ class AppSettings {
   /// Set when the first-run setup guide was finished.
   final bool onboardingComplete;
 
-  /// UI language: `system` (follow the OS), `en` or `zh-CN`.
+  /// UI language: `system` (follow the OS), `en`, `zh-CN` or `it`.
   final String language;
 
   Map<String, Object> toJson() => {

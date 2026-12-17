@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../run_model.dart';
 import '../theme.dart';
 import 'event_body.dart';
@@ -16,7 +18,7 @@ class RunSteps extends StatelessWidget {
     this.onSelectStep,
     this.expandedSteps = const {},
     this.onToggleStep,
-    this.emptyText = 'No steps yet.',
+    this.emptyText,
   });
 
   final List<RunStep> steps;
@@ -24,12 +26,13 @@ class RunSteps extends StatelessWidget {
   final ValueChanged<String>? onSelectStep;
   final Set<String> expandedSteps;
   final ValueChanged<String>? onToggleStep;
-  final String emptyText;
+  /// Defaults to `runSteps.empty`.
+  final String? emptyText;
 
   @override
   Widget build(BuildContext context) {
     if (steps.isEmpty) {
-      return EmptyState(emptyText);
+      return EmptyState(emptyText ?? context.t('runSteps.empty'));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -71,6 +74,13 @@ Color _glyphColor(StepStatus status) => switch (status) {
 
 const _plannedColor = Color(0xFFC4B5FD);
 
+String _approvalStateLabel(String state, Translator t) => switch (state) {
+      'pending' => t('status.run.pending'),
+      'allowed' => t('status.run.allowed'),
+      'denied' => t('status.run.denied'),
+      _ => state,
+    };
+
 Color _borderColor(StepStatus status, bool selected) {
   if (selected) return DiveColors.accentStrong;
   return switch (status) {
@@ -100,11 +110,12 @@ class _StepItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.t;
     final badge = switch (step.status) {
-      StepStatus.waiting => ('waiting', DiveColors.amber),
-      StepStatus.planned => ('planned', _plannedColor),
-      StepStatus.denied => ('denied', DiveColors.red),
-      StepStatus.failed => ('failed', DiveColors.red),
+      StepStatus.waiting => (t('runSteps.badge.waiting'), DiveColors.amber),
+      StepStatus.planned => (t('runSteps.badge.planned'), _plannedColor),
+      StepStatus.denied => (t('runSteps.badge.denied'), DiveColors.red),
+      StepStatus.failed => (t('runSteps.badge.failed'), DiveColors.red),
       _ => null,
     };
     final waited = step.waitedMs;
@@ -179,7 +190,7 @@ class _StepItem extends StatelessWidget {
                         if (waited != null && waited > 0) ...[
                           const SizedBox(width: 8),
                           Text(
-                            'waited ${formatStepDuration(waited)}',
+                            t('runSteps.waited', {'duration': formatStepDuration(waited)}),
                             style: mono(size: 10, color: DiveColors.amber),
                           ),
                         ],
@@ -205,7 +216,7 @@ class _StepItem extends StatelessWidget {
                     child: Text(
                       expanded ? '▾' : '▸',
                       textAlign: TextAlign.center,
-                      semanticsLabel: expanded ? 'Hide step details' : 'Show step details',
+                      semanticsLabel: expanded ? t('runSteps.expandHide') : t('runSteps.expandShow'),
                       style: const TextStyle(color: DiveColors.muted, fontSize: 12),
                     ),
                   ),
@@ -256,13 +267,14 @@ class _StepDetailState extends State<_StepDetail> {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.t;
     final step = widget.step;
     final output = step.output;
     final approval = step.approval;
     final frame = step.frame;
     final rows = <(String, Widget)>[
       (
-        'Input',
+        t('runSteps.detail.input'),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(8),
@@ -278,25 +290,28 @@ class _StepDetailState extends State<_StepDetail> {
       ),
       if ((output?.text ?? '').isNotEmpty || (output?.error ?? '').isNotEmpty)
         (
-          'Result',
+          t('runSteps.detail.result'),
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if ((output?.text ?? '').isNotEmpty)
                 SelectableText(output!.text!, style: const TextStyle(color: DiveColors.body, fontSize: 12)),
               if ((output?.error ?? '').isNotEmpty)
-                SelectableText(output!.error!, style: const TextStyle(color: DiveColors.red, fontSize: 12)),
+                SelectableText(
+                  localizeSidecarMessage(output!.error!, t.locale),
+                  style: const TextStyle(color: DiveColors.red, fontSize: 12),
+                ),
             ],
           ),
         ),
       if (approval != null)
         (
-          'Approval',
+          t('runSteps.detail.approval'),
           Text.rich(TextSpan(
             style: const TextStyle(color: DiveColors.body, fontSize: 12),
             children: [
               TextSpan(
-                text: approval.state,
+                text: _approvalStateLabel(approval.state, t),
                 style: TextStyle(
                   fontWeight: FontWeight.w600,
                   color: switch (approval.state) {
@@ -306,15 +321,16 @@ class _StepDetailState extends State<_StepDetail> {
                   },
                 ),
               ),
-              if ((approval.reason ?? '').isNotEmpty) TextSpan(text: ' · ${approval.reason}'),
+              if ((approval.reason ?? '').isNotEmpty)
+                TextSpan(text: ' · ${localizeSidecarMessage(approval.reason!, t.locale)}'),
             ],
           )),
         ),
       if (frame != null)
         (
-          'Frame',
+          t('runSteps.detail.frame'),
           Text(
-            '${frame.frameId ?? 'frame'}'
+            '${frame.frameId ?? t('taskDetail.preview.frameFallback')}'
             '${frame.width != null && frame.height != null ? ' · ${frame.width}×${frame.height}' : ''}',
             style: mono(),
           ),
@@ -346,7 +362,7 @@ class _StepDetailState extends State<_StepDetail> {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
-                  '${_rawOpen ? '▾' : '▸'} Raw events (${step.rawEvents.length})',
+                  '${_rawOpen ? '▾' : '▸'} ${t('runSteps.rawEvents', {'count': step.rawEvents.length})}',
                   style: const TextStyle(color: DiveColors.muted, fontSize: 11),
                 ),
               ),

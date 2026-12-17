@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
 import '../theme.dart';
 
 // Port of desktop/src/renderer/TitleBar.tsx: the frameless Console window's
@@ -76,6 +77,7 @@ class TitleBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = context.t;
     final controls = this.controls;
     return Container(
       height: 40,
@@ -89,23 +91,23 @@ class TitleBar extends StatelessWidget {
           Expanded(
             child: WindowDragArea(
               controls: controls,
-              child: const Padding(
-                padding: EdgeInsets.only(left: 12),
+              child: Padding(
+                padding: const EdgeInsets.only(left: 12),
                 child: Row(
                   children: [
-                    DiveMark(),
-                    SizedBox(width: 8),
-                    Text(
+                    const DiveMark(),
+                    const SizedBox(width: 8),
+                    const Text(
                       'iCode Dive',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFFE6EDF7)),
                     ),
-                    SizedBox(width: 10),
+                    const SizedBox(width: 10),
                     Flexible(
                       child: Text(
-                        'COMPUTER-USE RUNTIME',
+                        t('titlebar.subtitle').toUpperCase(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w600,
                           letterSpacing: 0.9,
@@ -125,18 +127,18 @@ class TitleBar extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TitleBarButton(
-                    tooltip: 'Minimize',
+                    tooltip: t('common.minimize'),
                     icon: Icons.remove_rounded,
                     onPressed: controls.minimize,
                   ),
                   TitleBarButton(
-                    tooltip: maximized ? 'Restore' : 'Maximize',
+                    tooltip: maximized ? t('common.restore') : t('common.maximize'),
                     icon: maximized ? Icons.filter_none_rounded : Icons.crop_square_rounded,
                     iconSize: maximized ? 11 : 13,
                     onPressed: controls.toggleMaximize,
                   ),
                   TitleBarButton(
-                    tooltip: 'Close',
+                    tooltip: t('common.close'),
                     icon: Icons.close_rounded,
                     close: true,
                     onPressed: controls.close,

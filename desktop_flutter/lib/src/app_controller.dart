@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 
+import 'i18n/errors.dart';
+import 'i18n/i18n.dart';
 import 'keep_awake.dart';
 import 'live_controller.dart';
 import 'models.dart';
@@ -35,6 +37,10 @@ mixin AppHooks {
   /// The sidecar was restarted and the runtime state cleared.
   void onRuntimeReset() {}
   void onConfigChanged() {}
+
+  /// The UI locale changed (language setting saved, or the OS language
+  /// changed while the setting is `system`).
+  void onLocaleChanged(DiveLocale locale) {}
 }
 
 /// Sidecar wiring and the realtime session.
@@ -52,16 +58,20 @@ class AppController extends ChangeNotifier {
     Map<String, String>? environment,
     KeepAwake? keepAwake,
     LiveController Function(AppController app)? liveFactory,
+    String Function()? systemLocale,
   })  : env = environment ?? Platform.environment,
-        _keepAwake = keepAwake ?? KeepAwake() {
+        _keepAwake = keepAwake ?? KeepAwake(),
+        _systemLocale = systemLocale ?? (() => Platform.localeName) {
     this.settings = settings ??
         (settingsPath != null ? loadSettingsFile(settingsPath!) : const AppSettings());
+    locale = ValueNotifier(resolveLocale(this.settings.language, _systemLocale()));
     live = liveFactory?.call(this) ??
         LiveController(
           client: requireClient,
           onState: _onLiveState,
           onEvent: _onLiveEvent,
           onError: _onLiveError,
+          locale: () => locale.value,
         );
   }
 
@@ -77,12 +87,32 @@ class AppController extends ChangeNotifier {
   /// Where the realtime API key is kept; null keeps no key.
   final SecretStore? secrets;
   final KeepAwake _keepAwake;
+  final String Function() _systemLocale;
   late final LiveController live;
+
+  /// The effective UI locale (port of `currentLocale` in main.ts).
+  late final ValueNotifier<DiveLocale> locale;
+
+  /// Translates into the current UI locale.
+  Translator get t => Translator(locale.value);
   final _subscriptions = <StreamSubscription<Object?>>[];
   SidecarClient? _client;
 
   /// Set by the desktop shell.
   AppHooks? hooks;
+
+  /// Re-reads the OS language when the setting is `system` (refreshSystemLocale
+  /// in main.ts).
+  void refreshSystemLocale() {
+    if (settings.language != 'system') return;
+    _applyLocale(resolveLocale('system', _systemLocale()));
+  }
+
+  void _applyLocale(DiveLocale next) {
+    if (next == locale.value) return;
+    locale.value = next;
+    hooks?.onLocaleChanged(next);
+  }
 
   /// Saved settings (settings.json); the sidecar runs with them.
   late AppSettings settings;
@@ -102,6 +132,9 @@ class AppController extends ChangeNotifier {
   /// A realtime session is open, opening or closing.
   bool get liveActive => liveState.isActive;
 
+  /// [sidecarMessage] in the UI locale.
+  String get sidecarMessageText => localizeStatusMessage(sidecarMessage, locale.value);
+
   /// Process id of the running sidecar, if it reported one.
   int? get sidecarPid => sidecarAlive ? _sidecarPid : null;
 
@@ -119,7 +152,9 @@ class AppController extends ChangeNotifier {
         await Future<void>.delayed(const Duration(milliseconds: 250));
       }
     }
-    throw SidecarException(lastError == null ? 'runtime did not respond' : '$lastError');
+    throw SidecarException(
+      lastError == null ? t('onboarding.runtimeDidNotRespond') : localizeErrorMessage(lastError, locale.value),
+    );
   }
 
   /// The running sidecar. Throws when there is none, like Electron's
@@ -127,7 +162,7 @@ class AppController extends ChangeNotifier {
   SidecarClient requireClient() {
     final client = _client;
     if (client == null) {
-      throw SidecarException('sidecar is not available');
+      throw SidecarException(t('main.error.sidecarNotAvailable'));
     }
     return client;
   }
@@ -169,7 +204,7 @@ class AppController extends ChangeNotifier {
   /// a message for the Dive Bar.
   Future<void> ensureLiveSession({bool captureAudio = true}) async {
     if (!sidecarAlive) {
-      throw SidecarException('Runtime is offline');
+      throw SidecarException(t('bar.error.runtimeOffline'));
     }
     if (liveActive) {
       return;
@@ -177,7 +212,7 @@ class AppController extends ChangeNotifier {
     final s = settings;
     final provider = s.liveProvider.trim();
     if (provider.isEmpty) {
-      throw SidecarException('Open Settings → Model to connect a realtime provider first');
+      throw SidecarException(t('bar.error.noProvider'));
     }
     String? error;
     final previousOnError = _liveErrorSink;
@@ -247,19 +282,19 @@ class AppController extends ChangeNotifier {
     SecretUpdate? secret,
     void Function(String stage, [String? message])? onProgress,
   }) async {
-    final invalid = next.validate();
+    final invalid = next.validate(locale.value);
     if (invalid != null) {
       throw SettingsException(invalid);
     }
     if (liveActive) {
-      throw SettingsException('Cannot change settings while a realtime session is active');
+      throw SettingsException(t('main.error.settingsWhileLive'));
     }
     onProgress?.call('saving');
     try {
       if (secret != null) {
         final store = secrets;
         if (store == null) {
-          throw const SecretStoreException('secure storage is not initialized');
+          throw SecretStoreException(t('main.error.secureStorageNotInitialized'));
         }
         final key = secret.liveApiKey?.trim() ?? '';
         if (secret.clear) {
@@ -275,6 +310,7 @@ class AppController extends ChangeNotifier {
       settings = next;
       onProgress?.call('restarting');
       await _restartSidecar();
+      _applyLocale(resolveLocale(next.language, _systemLocale()));
       onProgress?.call('ready');
     } on Object catch (err) {
       onProgress?.call('error', '$err');
@@ -312,6 +348,7 @@ class AppController extends ChangeNotifier {
       buildSidecarArgs(settings: settings, env: env, dataDir: dataDir),
       buildSidecarEnvironment(env, liveApiKey),
     );
+    client.errorFactory = (info) => SidecarException(localizeSidecarRpcError(locale.value, info));
     _client = client;
     _subscriptions
       ..add(client.status.listen(_applyStatus))
@@ -374,7 +411,9 @@ class AppController extends ChangeNotifier {
       }
     }
     throw SidecarException(
-      lastError == null ? 'sidecar did not become ready' : 'sidecar did not become ready: $lastError',
+      lastError == null
+          ? t('status.sidecarDidNotBecomeReady')
+          : t('status.sidecarDidNotBecomeReadyDetail', {'detail': localizeErrorMessage(lastError, locale.value)}),
     );
   }
 
@@ -386,6 +425,7 @@ class AppController extends ChangeNotifier {
     }
     _subscriptions.clear();
     _keepAwake.set(false);
+    locale.dispose();
     super.dispose();
   }
 

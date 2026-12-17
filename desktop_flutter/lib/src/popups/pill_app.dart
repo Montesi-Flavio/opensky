@@ -4,6 +4,8 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../shell/popup_channel.dart';
 import '../shell/protocol.dart';
 import 'popup_common.dart';
@@ -113,10 +115,11 @@ class PillAppState extends State<PillApp> {
       await widget.channel.request('confirm', {'requestId': current.requestId, 'allow': allow});
     } on Object catch (err) {
       if (!mounted || _approval?.requestId != current.requestId) return;
+      final t = context.t;
       setState(() {
         _pendingAllow = null;
-        final message = '$err';
-        _error = message.isEmpty ? 'Could not reach the runtime.' : message;
+        final message = localizeErrorMessage(err, t.locale);
+        _error = message.isEmpty ? t('pill.error.runtimeUnreachable') : message;
       });
     }
   }
@@ -147,13 +150,14 @@ class PillAppState extends State<PillApp> {
   Widget build(BuildContext context) {
     final approval = _approval;
     if (approval == null) return const SizedBox.shrink();
+    final t = context.t;
     final total = math.max(1, approval.countdownMs);
     final fraction = (_remainingMs / total).clamp(0.0, 1.0);
     final secondsLeft = math.max(0, (_remainingMs / 1000).ceil());
     final urgent = _remainingMs > 0 && _remainingMs <= urgentMs;
     final reason = (approval.reason ?? '').isNotEmpty
         ? approval.reason!
-        : 'Confirm this side-effect action before it runs.';
+        : t('pill.defaultReason');
     final ringColor = _paused ? _pausedColor : (urgent ? _red : _amber);
     final border = _paused
         ? const Color(0x8094A3B8)
@@ -174,9 +178,13 @@ class PillAppState extends State<PillApp> {
             tween: Tween(begin: 0, end: 1),
             duration: const Duration(milliseconds: 150),
             curve: Curves.easeOut,
-            builder: (context, t, child) => Opacity(
-              opacity: t,
-              child: Transform.translate(offset: Offset(0, 4 * (1 - t)), child: child),
+            builder: (context, value, child) => Semantics(
+              container: true,
+              label: t('pill.aria.required'),
+              child: Opacity(
+                opacity: value,
+                child: Transform.translate(offset: Offset(0, 4 * (1 - value)), child: child),
+              ),
             ),
             child: MouseRegion(
               onEnter: (_) {
@@ -208,19 +216,25 @@ class PillAppState extends State<PillApp> {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            SizedBox(
-                              width: 36,
-                              height: 36,
-                              child: CustomPaint(
-                                painter: _RingPainter(fraction: fraction, color: ringColor),
-                                child: Center(
-                                  child: Text(
-                                    '$secondsLeft',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w700,
-                                      color: valueColor,
-                                      fontFeatures: const [FontFeature.tabularFigures()],
+                            Semantics(
+                              label: secondsLeft == 1
+                                  ? t('pill.aria.secondsOne')
+                                  : t('pill.aria.secondsMany', {'seconds': secondsLeft}),
+                              excludeSemantics: true,
+                              child: SizedBox(
+                                width: 36,
+                                height: 36,
+                                child: CustomPaint(
+                                  painter: _RingPainter(fraction: fraction, color: ringColor),
+                                  child: Center(
+                                    child: Text(
+                                      '$secondsLeft',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w700,
+                                        color: valueColor,
+                                        fontFeatures: const [FontFeature.tabularFigures()],
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -234,7 +248,7 @@ class PillAppState extends State<PillApp> {
                                   Row(
                                     children: [
                                       Text(
-                                        'REVIEW REQUIRED',
+                                        t('pill.kicker').toUpperCase(),
                                         style: TextStyle(
                                           fontSize: 9.5,
                                           fontWeight: FontWeight.w700,
@@ -252,9 +266,9 @@ class PillAppState extends State<PillApp> {
                                             border: Border.all(color: const Color(0x5994A3B8)),
                                             borderRadius: BorderRadius.circular(999),
                                           ),
-                                          child: const Text(
-                                            'PAUSED',
-                                            style: TextStyle(
+                                          child: Text(
+                                            t('pill.paused').toUpperCase(),
+                                            style: const TextStyle(
                                               fontSize: 9.5,
                                               fontWeight: FontWeight.w700,
                                               letterSpacing: 0.38,
@@ -296,26 +310,26 @@ class PillAppState extends State<PillApp> {
                           padding: const EdgeInsets.only(left: 47),
                           child: Row(
                             children: [
-                              const Expanded(
+                              Expanded(
                                 child: Opacity(
                                   opacity: 0.85,
                                   child: Text(
-                                    'Hover pauses · Enter allows · Esc denies',
+                                    t('pill.hint'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontSize: 10, height: 1.2, color: _muted),
+                                    style: const TextStyle(fontSize: 10, height: 1.2, color: _muted),
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               PillButton(
-                                label: _pendingAllow == false ? 'Denying…' : 'Deny',
+                                label: _pendingAllow == false ? t('pill.denying') : t('pill.deny'),
                                 kind: PillButtonKind.deny,
                                 onPressed: _pendingAllow == null ? () => _settle(false) : null,
                               ),
                               const SizedBox(width: 8),
                               PillButton(
-                                label: _pendingAllow == true ? 'Allowing…' : 'Allow',
+                                label: _pendingAllow == true ? t('pill.allowing') : t('pill.allow'),
                                 kind: PillButtonKind.allow,
                                 onPressed: _pendingAllow == null ? () => _settle(true) : null,
                               ),

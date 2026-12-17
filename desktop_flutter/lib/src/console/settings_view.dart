@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../settings_meta.dart';
@@ -29,6 +31,17 @@ String platformLabel(String platform) => switch (platform) {
       'linux' => 'Linux',
       _ => platform,
     };
+
+String _policyLabel(String? policy, Translator t) => switch (policy) {
+      'review' => t('settings.policy.review'),
+      'auto' => t('settings.policy.auto'),
+      'dry-run' => t('settings.policy.dryRun'),
+      _ => policy ?? '—',
+    };
+
+/// [error] localized, or null when there is none.
+String? _localizedError(String? error, DiveLocale locale) =>
+    error == null ? null : localizeErrorMessage(error, locale);
 
 const _strong = TextStyle(color: Color(0xFFF0F5FF), fontWeight: FontWeight.w600);
 
@@ -231,7 +244,8 @@ class SettingsViewState extends State<SettingsView> {
           _stage = stage;
           if (stage == 'error') {
             _saveMessage = message;
-            _error = message ?? 'Failed to save settings';
+            // An empty error shows the generic "Failed to save settings".
+            _error = message ?? '';
           }
         });
       });
@@ -279,7 +293,9 @@ class SettingsViewState extends State<SettingsView> {
         if (mounted) widget.onDirtyGroupsChange(dirty);
       });
     }
+    final t = context.t;
     final group = widget.activeGroup;
+    final error = _localizedError(_error, t.locale);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -288,7 +304,7 @@ class SettingsViewState extends State<SettingsView> {
             padding: const EdgeInsets.fromLTRB(24, 20, 24, 24),
             children: [
               Text(
-                group.label,
+                t(group.labelKey),
                 style: const TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
@@ -298,25 +314,28 @@ class SettingsViewState extends State<SettingsView> {
               ),
               const SizedBox(height: 4),
               Text(
-                group.description,
+                t(group.descriptionKey),
                 style: const TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
               ),
               const SizedBox(height: 14),
-              if (_error != null) ...[ErrorBanner(_error!), const SizedBox(height: 14)],
+              if (error != null) ...[
+                ErrorBanner(error.isEmpty ? t('settings.save.failed') : error),
+                const SizedBox(height: 14),
+              ],
               Align(
                 alignment: Alignment.topLeft,
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 780),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: _gap(_cards(group), 14),
+                    children: _gap(_cards(group, t), 14),
                   ),
                 ),
               ),
             ],
           ),
         ),
-        _saveBar(dirty.isNotEmpty),
+        _saveBar(dirty.isNotEmpty, t),
       ],
     );
   }
@@ -328,52 +347,49 @@ class SettingsViewState extends State<SettingsView> {
         ],
       ];
 
-  List<Widget> _cards(SettingsGroup group) {
+  List<Widget> _cards(SettingsGroup group, Translator t) {
     final snapshot = widget.snapshot;
     switch (group) {
       case SettingsGroup.model:
-        return [_modelCard()];
+        return [_modelCard(t)];
       case SettingsGroup.approval:
         return [
-          _Card('Side-effect policy', [
-            _select('policy', 'Policy mode', const ['review', 'auto', 'dry-run'], const {
-              'review': 'Review — ask before side effects',
-              'auto': 'Auto — run routine actions',
-              'dry-run': 'Dry-run — plan without acting',
+          _Card(t('settings.approval.cardTitle'), [
+            _select('policy', t('settings.approval.policyLabel'), const ['review', 'auto', 'dry-run'], {
+              'review': t('settings.approval.policyReview'),
+              'auto': t('settings.approval.policyAuto'),
+              'dry-run': t('settings.approval.policyDryRun'),
             }, (v) => _update(_form.copyWith(policy: v))),
-            const _Hint(
-              'Every tool call from the realtime model goes through this policy, the approval '
-              'card/Confirm Pill, action limits and the local journal.',
-            ),
+            _Hint(t('settings.approval.hint')),
           ]),
         ];
       case SettingsGroup.desktop:
         return [
-          _Card('Runtime', [
+          _Card(t('settings.desktop.cardTitle'), [
             _summary([
-              ('Platform', platformLabel(widget.platform), false),
-              ('Desktop bridge', widget.config?.bridge ?? 'auto', false),
-              ('Capture source', 'Active window (foreground)', false),
-              ('Policy', widget.config?.policy ?? _form.policy, false),
+              (t('settings.desktop.platform'), platformLabel(widget.platform), false),
+              (t('settings.desktop.bridge'), widget.config?.bridge ?? 'auto', false),
+              (t('settings.desktop.captureSource'), t('settings.desktop.captureSourceValue'), false),
+              (t('settings.desktop.policy'), _policyLabel(widget.config?.policy ?? _form.policy, t), false),
             ]),
           ]),
         ];
       case SettingsGroup.privacy:
         final dataDir = widget.dataDir.isNotEmpty ? widget.dataDir : (snapshot.dataDir ?? '—');
+        final folderError = _localizedError(_folderError, t.locale);
         return [
-          _Card('Screen capture protection', [
+          _Card(t('settings.privacy.protectionTitle'), [
             _toggle(
               'contentProtection',
-              'Exclude iCode Dive windows from screen capture',
-              'Keeps Dive Bar, Console, Dive Overlay and Confirm Pill out of model screenshots and '
-                  'screen-sharing tools.',
+              t('settings.privacy.protectionLabel'),
+              t('settings.privacy.protectionHint'),
               (v) => _update(_form.copyWith(contentProtection: v)),
             ),
           ]),
-          _Card('Local data', [
-            const Text(
-              'Data directory',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
+          _Card(t('settings.privacy.dataTitle'), [
+            Text(
+              t('settings.privacy.dataDir'),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: DiveColors.text),
             ),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -388,41 +404,43 @@ class SettingsViewState extends State<SettingsView> {
               alignment: Alignment.centerLeft,
               child: SmallButton(
                 key: const ValueKey('open-data-folder'),
-                label: 'Open data folder',
+                label: t('settings.privacy.openDataFolder'),
                 onPressed: () => unawaited(_openFolder()),
               ),
             ),
-            if (_folderError != null) ErrorBanner(_folderError!),
-            const _Hint(
-              'Session metadata, journals and frames stay on this machine. Clear history from the '
-              'Tasks sidebar when you want to remove saved sessions.',
-            ),
+            if (folderError != null) ErrorBanner(folderError),
+            _Hint(t('settings.privacy.dataHint')),
           ]),
         ];
       case SettingsGroup.about:
         return [
-          _Card('iCode Dive', [
+          _Card(t('settings.about.languageTitle'), [
+            _select('language', t('settings.about.languageLabel'), languageSettings, {
+              'system': t('settings.about.languageSystem'),
+              'en': t('settings.about.languageEn'),
+              'zh-CN': t('settings.about.languageZh'),
+              'it': t('settings.about.languageIt'),
+            }, (v) => _update(_form.copyWith(language: v)), hint: t('settings.about.languageHint')),
+          ]),
+          _Card(t('settings.about.cardTitle'), [
             _summary([
-              ('Runtime version', widget.config?.version ?? '—', true),
-              ('Desktop shell', 'Flutter', false),
-              ('Release', releaseLabel, false),
+              (t('settings.about.runtimeVersion'), widget.config?.version ?? '—', true),
+              (t('settings.about.desktopShell'), 'Flutter', false),
+              (t('settings.about.release'), releaseLabel, false),
             ]),
             _linkRow(
-              'Repository',
+              t('settings.about.repository'),
               'icodehq/icode-dive',
               repositoryUrl,
               key: const ValueKey('open-repository'),
               monospace: true,
             ),
-            const _Hint(
-              'Realtime-only computer-use harness: one realtime model handles audio, screen frames '
-              'and tools; the sidecar keeps policy, approvals and local history.',
-            ),
+            _Hint(t('settings.about.hint')),
             Align(
               alignment: Alignment.centerLeft,
               child: SmallButton(
                 key: const ValueKey('open-onboarding'),
-                label: 'Open setup guide',
+                label: t('settings.about.openOnboarding'),
                 onPressed: widget.running ? null : widget.openOnboarding,
               ),
             ),
@@ -433,7 +451,7 @@ class SettingsViewState extends State<SettingsView> {
 
   // ---------------------------------------------------------------- Model group
 
-  Widget _modelCard() {
+  Widget _modelCard(Translator t) {
     final snapshot = widget.snapshot;
     final form = _form;
     LiveProviderInfo? selected;
@@ -460,32 +478,30 @@ class SettingsViewState extends State<SettingsView> {
             : liveDirty
                 ? 'warn'
                 : 'ready';
-    const almostDone = 'Almost done — click Save changes at the bottom to apply this setup.';
-    const ready = 'Ready. Open the Dive Bar and press the mic.';
+    final almostDone = t('settings.readiness.almostDone');
+    final ready = t('settings.readiness.ready');
     final statusText = form.liveProvider.isEmpty
-        ? 'Choose a provider to get started.'
+        ? t('settings.readiness.chooseProvider')
         : isMock
             ? (liveDirty ? almostDone : ready)
             : !keyReady
-                ? 'Paste your API key below to continue.'
+                ? t('settings.readiness.pasteApiKey')
                 : !workspaceReady
-                    ? 'Add your Workspace ID from Bailian — it starts with ws-.'
+                    ? t('settings.readiness.addWorkspace')
                     : liveDirty
                         ? almostDone
                         : ready;
 
-    return _Card('Realtime model', [
-      const _Hint(
-        'One realtime model drives everything: audio, optional active-window frames and '
-        'policy-gated tool calls. There is no separate whisper or text-planning model.',
-      ),
-      if (_providersError != null) ErrorBanner(_providersError!),
+    final providersError = _localizedError(_providersError, t.locale);
+    return _Card(t('settings.model.cardTitle'), [
+      _Hint(t('settings.model.cardHint')),
+      if (providersError != null) ErrorBanner(providersError),
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
-            '1. Choose a provider',
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DiveColors.header),
+          Text(
+            t('settings.model.stepChooseProvider'),
+            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DiveColors.header),
           ),
           const SizedBox(height: 8),
           _providerGrid([
@@ -493,7 +509,7 @@ class SettingsViewState extends State<SettingsView> {
               _ProviderCard(
                 key: ValueKey('setting-liveProvider-${provider.id}'),
                 name: provider.name,
-                meta: liveProviderSummary(provider.id),
+                meta: liveProviderSummary(provider.id, locale: t.locale),
                 selected: form.liveProvider == provider.id,
                 onTap: () => _selectProvider(provider.id),
               ),
@@ -501,34 +517,28 @@ class SettingsViewState extends State<SettingsView> {
               _ProviderCard(
                 key: const ValueKey('live-provider-unknown'),
                 name: form.liveProvider,
-                meta: 'Saved provider (unavailable)',
+                meta: t('settings.unknownProvider'),
                 selected: true,
                 unknown: true,
                 trailing: SmallButton(
                   key: const ValueKey('clear-live-provider'),
-                  label: 'Clear',
+                  label: t('common.clear'),
                   onPressed: () => _selectProvider(''),
                 ),
               ),
           ]),
           if (_providers.isEmpty && widget.sidecarAlive && _providersError == null) ...[
             const SizedBox(height: 8),
-            const _Hint('Loading providers…'),
+            _Hint(t('settings.providersLoading')),
           ],
         ],
       ),
       if (selected != null) ...[
-        _setupGuide(selected, isQwen: isQwen, isMock: isMock),
-        if (isMock)
-          const _Hint(
-            'No credentials are needed for Mock Live. Select Qwen, Gemini or Claude when you are ready to '
-            'connect a real model.',
-          )
-        else
-          _apiKeyField(),
+        _setupGuide(selected, t, isQwen: isQwen, isMock: isMock),
+        if (isMock) _Hint(t('settings.mockNoCreds')) else _apiKeyField(t),
         if (isQwen)
           _labeled(
-            'Workspace ID',
+            t('settings.field.workspaceId'),
             TextField(
               key: const ValueKey('setting-liveWorkspaceId'),
               controller: _workspace,
@@ -538,10 +548,10 @@ class SettingsViewState extends State<SettingsView> {
               cursorColor: DiveColors.accent,
               decoration: _inputDecoration('ws-xxxxxxxx'),
             ),
-            hint: 'Starts with ws-. Copy it from Bailian; you can also paste the workspace URL.',
+            hint: t('settings.field.workspaceIdHint'),
           ),
         _Readiness(key: const ValueKey('live-readiness'), tone: tone, text: statusText),
-        _advanced(selected, isQwen: isQwen),
+        _advanced(selected, t, isQwen: isQwen),
         Container(
           padding: const EdgeInsets.only(top: 10),
           decoration: const BoxDecoration(
@@ -552,17 +562,16 @@ class SettingsViewState extends State<SettingsView> {
             children: [
               _toggle(
                 'liveSpeakReplies',
-                'Speak replies aloud',
-                "Streams the model's voice answer through your speakers. Use headphones if you hear echo.",
+                t('settings.toggle.speakReplies'),
+                t('settings.toggle.speakRepliesHint'),
                 (v) => _update(_form.copyWith(liveSpeakReplies: v)),
                 disabled: !selected.capabilities.audioOut,
               ),
               const SizedBox(height: 10),
               _toggle(
                 'liveVideoEnabled',
-                'Let the model see my screen',
-                'Sends the active window at about 1 FPS while a session is running. Frames are not '
-                    'written to disk.',
+                t('settings.toggle.seeScreen'),
+                t('settings.toggle.seeScreenHint'),
                 (v) => _update(_form.copyWith(liveVideoEnabled: v)),
                 disabled: selected.capabilities.videoMode == 'none',
               ),
@@ -584,57 +593,53 @@ class SettingsViewState extends State<SettingsView> {
         );
       });
 
-  Widget _setupGuide(LiveProviderInfo provider, {required bool isQwen, required bool isMock}) {
+  Widget _setupGuide(LiveProviderInfo provider, Translator t, {required bool isQwen, required bool isMock}) {
     final List<List<InlineSpan>> steps;
     if (isMock) {
-      steps = const [
-        [TextSpan(text: 'Built-in offline provider for development and smoke tests.')],
-        [
-          TextSpan(
-            text: 'No API key, workspace or network needed — just press the mic or type in the Dive Bar.',
-          ),
-        ],
+      steps = [
+        [TextSpan(text: t('settings.model.stepMock1'))],
+        [TextSpan(text: t('settings.model.stepMock2'))],
       ];
     } else if (isQwen) {
       steps = [
-        const [
-          TextSpan(text: 'Open the Bailian console, go to '),
-          TextSpan(text: 'API Key', style: _strong),
-          TextSpan(text: ', and copy a key.'),
+        [
+          TextSpan(text: t('settings.model.qwenStep1Prefix')),
+          TextSpan(text: t('settings.model.qwenStep1Strong'), style: _strong),
+          TextSpan(text: t('settings.model.qwenStep1Suffix')),
         ],
         [
-          const TextSpan(text: 'Copy your '),
-          const TextSpan(text: 'Workspace ID', style: _strong),
-          const TextSpan(text: ' — it starts with '),
+          TextSpan(text: t('settings.model.qwenStep2Prefix')),
+          TextSpan(text: t('settings.model.qwenStep2Strong'), style: _strong),
+          TextSpan(text: t('settings.model.qwenStep2Mid')),
           TextSpan(text: 'ws-', style: mono(size: 11, color: DiveColors.monoText)),
-          const TextSpan(text: ' and appears in the console URL or workspace selector.'),
+          TextSpan(text: t('settings.model.qwenStep2Suffix')),
         ],
-        const [
-          TextSpan(text: 'Paste both below. Region stays '),
-          TextSpan(text: 'Beijing', style: _strong),
-          TextSpan(text: ' unless your workspace is in Singapore (change it under Advanced).'),
+        [
+          TextSpan(text: t('settings.model.qwenStep3Prefix')),
+          TextSpan(text: t('settings.model.qwenStep3Strong'), style: _strong),
+          TextSpan(text: t('settings.model.qwenStep3Suffix')),
         ],
       ];
     } else if (provider.id == 'claude') {
-      steps = const [
-        [TextSpan(text: 'Open the Claude Console, create an API key, and copy it. Paste it below.')],
+      steps = [
+        [TextSpan(text: t('settings.model.claudeStep1'))],
         [
-          TextSpan(text: 'Claude is '),
-          TextSpan(text: 'turn-based', style: _strong),
-          TextSpan(text: ': it sees a screenshot with each turn and replies in text (no spoken replies).'),
+          TextSpan(text: t('settings.model.claudeStep2Prefix')),
+          TextSpan(text: t('settings.model.claudeStep2Strong'), style: _strong),
+          TextSpan(text: t('settings.model.claudeStep2Suffix')),
         ],
         [
-          TextSpan(text: 'For voice input, set '),
-          TextSpan(text: 'ICODE_DIVE_WHISPER_BIN', style: _strong),
-          TextSpan(text: ' and '),
-          TextSpan(text: 'ICODE_DIVE_WHISPER_MODEL', style: _strong),
-          TextSpan(text: ' to a local whisper.cpp; otherwise type in the Dive Bar.'),
+          TextSpan(text: t('settings.model.claudeStep3Prefix')),
+          const TextSpan(text: 'ICODE_DIVE_WHISPER_BIN', style: _strong),
+          TextSpan(text: t('settings.model.claudeStep3And')),
+          const TextSpan(text: 'ICODE_DIVE_WHISPER_MODEL', style: _strong),
+          TextSpan(text: t('settings.model.claudeStep3Suffix')),
         ],
       ];
     } else {
-      steps = const [
-        [TextSpan(text: 'Open Google AI Studio, create an API key, and copy it.')],
-        [TextSpan(text: 'Paste it below. No workspace ID or region is needed.')],
+      steps = [
+        [TextSpan(text: t('settings.model.geminiStep1'))],
+        [TextSpan(text: t('settings.model.geminiStep2'))],
       ];
     }
     const stepStyle = TextStyle(fontSize: 11.5, height: 1.45, color: Color(0xFFD6E2F5));
@@ -655,7 +660,7 @@ class SettingsViewState extends State<SettingsView> {
             runSpacing: 6,
             children: [
               Text(
-                'How to connect ${provider.name}',
+                t('settings.model.howToConnect', {'name': provider.name}),
                 style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
@@ -668,13 +673,13 @@ class SettingsViewState extends State<SettingsView> {
                 children: [
                   if ((provider.consoleUrl ?? '').isNotEmpty)
                     _linkButton(
-                      'Open console ↗',
+                      t('common.openConsole'),
                       _external(provider.consoleUrl),
                       key: const ValueKey('open-live-console'),
                     ),
                   if ((provider.docsUrl ?? '').isNotEmpty)
                     _linkButton(
-                      'Setup docs ↗',
+                      t('common.setupDocs'),
                       _external(provider.docsUrl),
                       key: const ValueKey('open-live-docs'),
                     ),
@@ -698,7 +703,7 @@ class SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _advanced(LiveProviderInfo provider, {required bool isQwen}) {
+  Widget _advanced(LiveProviderInfo provider, Translator t, {required bool isQwen}) {
     final models = provider.models;
     final model = _form.liveModel;
     final modelOptions = <String>[
@@ -707,7 +712,7 @@ class SettingsViewState extends State<SettingsView> {
       for (final m in models) m.id,
     ];
     final modelLabels = <String, String>{
-      if (models.isEmpty) model: model.isEmpty ? 'Select a provider first' : model,
+      if (models.isEmpty) model: model.isEmpty ? t('settings.field.selectProviderFirst') : model,
       for (final m in models) m.id: (m.label ?? '').isNotEmpty ? m.label! : m.id,
     };
     return Container(
@@ -733,7 +738,7 @@ class SettingsViewState extends State<SettingsView> {
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    'Advanced options — model${isQwen ? ' & region' : ''}',
+                    isQwen ? t('settings.advanced.summaryModelRegion') : t('settings.advanced.summaryModel'),
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w500,
@@ -749,16 +754,16 @@ class SettingsViewState extends State<SettingsView> {
             _grid([
               _select(
                 'liveModel',
-                'Model',
+                t('settings.field.model'),
                 modelOptions,
                 modelLabels,
                 (v) => _update(_form.copyWith(liveModel: v)),
                 enabled: models.isNotEmpty,
               ),
               if (isQwen)
-                _select('liveRegion', 'Region', const ['cn-beijing', 'cn-singapore'], const {
-                  'cn-beijing': 'Beijing (cn-beijing)',
-                  'cn-singapore': 'Singapore (cn-singapore)',
+                _select('liveRegion', t('settings.field.region'), const ['cn-beijing', 'cn-singapore'], {
+                  'cn-beijing': t('region.cnBeijing'),
+                  'cn-singapore': t('region.cnSingapore'),
                 }, (v) => _update(_form.copyWith(liveRegion: v))),
             ]),
           ],
@@ -767,17 +772,17 @@ class SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _apiKeyField() {
+  Widget _apiKeyField(Translator t) {
     final configured = widget.snapshot.liveApiKeyConfigured;
     final status = _clearApiKey
-        ? 'Saved key will be removed when you save.'
+        ? t('settings.secret.willRemove')
         : _apiKeyInput.isNotEmpty
-            ? 'New key — click Save changes to store it.'
+            ? t('settings.secret.newKey')
             : configured
-                ? 'Saved securely'
-                : 'Not configured yet';
+                ? t('settings.secret.saved')
+                : t('settings.secret.notConfigured');
     return _labeled(
-      'API key',
+      t('settings.field.apiKey'),
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -806,21 +811,21 @@ class SettingsViewState extends State<SettingsView> {
                   style: const TextStyle(color: DiveColors.text, fontSize: 12),
                   cursorColor: DiveColors.accent,
                   decoration: _inputDecoration(configured
-                      ? '•••••••• saved securely — enter a new key to replace'
-                      : 'Paste your API key'),
+                      ? t('settings.secret.placeholderSaved')
+                      : t('onboarding.field.apiKeyPlaceholder')),
                 ),
               ),
               const SizedBox(width: 6),
               SmallButton(
                 key: const ValueKey('toggle-live-api-key'),
-                label: _showApiKey ? 'Hide' : 'Show',
+                label: _showApiKey ? t('common.hide') : t('common.show'),
                 onPressed: () => setState(() => _showApiKey = !_showApiKey),
               ),
               if (configured && !_clearApiKey) ...[
                 const SizedBox(width: 6),
                 SmallButton(
                   key: const ValueKey('clear-live-api-key'),
-                  label: 'Remove',
+                  label: t('settings.secret.remove'),
                   onPressed: () => setState(() {
                     _setText(_apiKey, _onApiKey, '');
                     _clearApiKey = true;
@@ -831,30 +836,31 @@ class SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
-      hint: 'Encrypted and stored on this device. Only sent to the selected provider during a session.',
+      hint: t('settings.field.apiKeyHint'),
     );
   }
 
   // ------------------------------------------------------------------ Save bar
 
-  Widget _saveBar(bool dirty) {
-    var status = 'Changes are saved. Saving restarts the sidecar.';
+  Widget _saveBar(bool dirty, Translator t) {
+    var status = t('settings.save.statusDefault');
     if (widget.running) {
-      status = 'Wait for the active realtime session to finish before saving.';
+      status = t('settings.save.statusRunning');
     } else if (_saving) {
       status = switch (_stage) {
-        'restarting' => 'Restarting runtime…',
-        'saving' => 'Saving…',
-        _ => 'Saving changes…',
+        'restarting' => t('settings.save.restarting'),
+        'saving' => t('settings.save.saving'),
+        _ => t('settings.save.savingChanges'),
       };
     } else if (_stage == 'ready') {
-      status = 'Saved · runtime restarted';
+      status = t('settings.save.ready');
     } else if (_stage == 'error') {
-      status = 'Save failed';
+      status = t('settings.save.error');
     } else if (dirty) {
-      status = 'Unsaved changes';
+      status = t('settings.save.unsaved');
     }
-    if (_stage == 'error' && (_saveMessage ?? '').isNotEmpty) status += ' · $_saveMessage';
+    final saveMessage = _localizedError(_saveMessage, t.locale) ?? '';
+    if (_stage == 'error' && saveMessage.isNotEmpty) status += ' · $saveMessage';
     final saveDisabled = _saving || widget.running || !dirty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -879,13 +885,13 @@ class SettingsViewState extends State<SettingsView> {
           const SizedBox(width: 16),
           SmallButton(
             key: const ValueKey('discard-settings'),
-            label: 'Discard',
+            label: t('settings.discard'),
             onPressed: !dirty || _saving ? null : _discard,
           ),
           const SizedBox(width: 8),
           ConsoleButton(
             key: const ValueKey('save-settings'),
-            label: _saving ? 'Saving…' : 'Save changes',
+            label: _saving ? t('settings.save.saving') : t('settings.saveChanges'),
             kind: ConsoleButtonKind.primary,
             onPressed: saveDisabled ? null : () => unawaited(_save()),
           ),
@@ -939,6 +945,7 @@ class SettingsViewState extends State<SettingsView> {
     ValueChanged<String> onChanged, {
     bool enabled = true,
     String? placeholder,
+    String? hint,
   }) {
     final value = '${_value(field)}';
     return _labeled(
@@ -973,6 +980,7 @@ class SettingsViewState extends State<SettingsView> {
               }
             : null,
       ),
+      hint: hint,
     );
   }
 

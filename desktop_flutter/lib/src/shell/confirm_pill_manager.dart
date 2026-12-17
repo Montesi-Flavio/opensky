@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../i18n/i18n.dart';
 import 'displays.dart';
 import 'native_shell.dart';
 import 'protocol.dart';
@@ -11,7 +12,8 @@ typedef ScreenPoint = ({double x, double y});
 /// desktop/src/main/confirmPill.ts; sizes are logical pixels scaled to the
 /// anchor's display.
 class ConfirmPillManager {
-  ConfirmPillManager({required this.shell, required this.displays});
+  ConfirmPillManager({required this.shell, required this.displays, DiveLocale Function()? locale})
+      : _locale = locale ?? (() => DiveLocale.en);
 
   /// Creates the popup window; call once the displays are known.
   void init() => _ensureWindow();
@@ -27,6 +29,7 @@ class ConfirmPillManager {
 
   final DesktopShell shell;
   final Displays displays;
+  final DiveLocale Function() _locale;
   bool _created = false;
   bool _loaded = false;
   bool _visible = false;
@@ -46,6 +49,7 @@ class ConfirmPillManager {
     switch (message['type']) {
       case 'ready':
         _loaded = true;
+        _send('locale', {'locale': _locale().code});
         _positionWindow();
         if (_current != null) _beginShow();
       case 'resize':
@@ -64,6 +68,11 @@ class ConfirmPillManager {
     _focused = false;
     _cancelReveal();
     _ensureWindow();
+  }
+
+  /// Sends the UI locale to the pill (LOCALE_CHANGED in main.ts).
+  void sendLocale() {
+    if (_loaded) _send('locale', {'locale': _locale().code});
   }
 
   void handleFocus(bool focused) {

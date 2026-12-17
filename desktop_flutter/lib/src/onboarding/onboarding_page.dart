@@ -5,6 +5,8 @@ import 'package:record/record.dart';
 
 import '../console/console_widgets.dart';
 import '../console/title_bar.dart';
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../settings.dart';
 import '../theme.dart';
@@ -14,30 +16,66 @@ import 'onboarding_host.dart';
 // Model → Environment → Safety → Done. One realtime model drives everything,
 // so the guide connects it, checks the desktop and picks the approval policy.
 
-const onboardingSteps = ['Model', 'Environment', 'Safety', 'Done'];
+/// The step names, as catalog keys.
+const onboardingSteps = [
+  'onboarding.step.model',
+  'onboarding.step.environment',
+  'onboarding.step.safety',
+  'onboarding.step.done',
+];
 
 const _policies = [
   (
     id: 'review',
-    title: 'Review side effects',
-    description: 'Ask before every click, scroll, drag, type or other side-effect action.',
+    titleKey: 'onboarding.policy.review.title',
+    descriptionKey: 'onboarding.policy.review.description',
   ),
   (
     id: 'auto',
-    title: 'Auto-run routine actions',
-    description: 'Run normal actions automatically; sensitive shortcuts still require approval.',
+    titleKey: 'onboarding.policy.auto.title',
+    descriptionKey: 'onboarding.policy.auto.description',
   ),
   (
     id: 'dry-run',
-    title: 'Dry-run only',
-    description: 'Observe and plan without clicking or typing. Useful for safe inspection.',
+    titleKey: 'onboarding.policy.dryRun.title',
+    descriptionKey: 'onboarding.policy.dryRun.description',
   ),
 ];
 
-const _regions = {
-  'cn-beijing': 'Beijing (cn-beijing)',
-  'cn-singapore': 'Singapore (cn-singapore)',
+const _regionKeys = {
+  'cn-beijing': 'region.cnBeijing',
+  'cn-singapore': 'region.cnSingapore',
 };
+
+/// The `language` setting values, with their label keys.
+const _languageKeys = {
+  'system': 'settings.about.languageSystem',
+  'en': 'settings.about.languageEn',
+  'zh-CN': 'settings.about.languageZh',
+  'it': 'settings.about.languageIt',
+};
+
+/// The approval policy as shown in the summary (policyLabel in the renderer).
+String _policyLabel(String policy, Translator t) => switch (policy) {
+      'review' => t('settings.policy.review'),
+      'auto' => t('settings.policy.auto'),
+      'dry-run' => t('settings.policy.dryRun'),
+      _ => policy.isEmpty ? '—' : policy,
+    };
+
+/// The reasons [defaultMicrophoneCheck] returns, with their catalog keys.
+const _micProblemKeys = {
+  'permission denied': 'flutter.onboarding.micPermissionDenied',
+  'no input device found': 'flutter.onboarding.micNoInputDevice',
+  'microphone check timed out': 'flutter.onboarding.micCheckTimedOut',
+};
+
+/// A microphone problem in the current language: known reasons are translated,
+/// anything else is localized like any other error.
+String _micProblemText(Object problem, Translator t) {
+  final key = problem is String ? _micProblemKeys[problem] : null;
+  return key != null ? t(key) : localizeErrorMessage(problem, t.locale);
+}
 
 enum CheckState { checking, ok, warn, fail }
 
@@ -105,13 +143,13 @@ class OnboardingPageState extends State<OnboardingPage> {
   bool _showApiKey = false;
 
   bool _envCheckRunning = false;
-  Map<String, EnvCheck> _envChecks = const {
-    'runtime': EnvCheck(CheckState.checking, 'Not checked yet'),
-    'screen': EnvCheck(CheckState.checking, 'Not checked yet'),
-    'microphone': EnvCheck(CheckState.checking, 'Not checked yet'),
-  };
+  late Map<String, EnvCheck> _envChecks;
 
   int get step => _step;
+
+  /// The page's language: the form's `language`, so a pick in the header
+  /// switches the guide at once (and Finish saves it).
+  Translator get _t => Translator(resolveLocale(_form.language, systemLocaleTag()));
 
   @override
   void initState() {
@@ -119,6 +157,8 @@ class OnboardingPageState extends State<OnboardingPage> {
     final app = widget.host.app;
     _snapshot = app.settingsSnapshot;
     _setForm(_snapshot.settings);
+    final notChecked = EnvCheck(CheckState.checking, _t('onboarding.check.notChecked'));
+    _envChecks = {'runtime': notChecked, 'screen': notChecked, 'microphone': notChecked};
     _workspaceId.addListener(_onWorkspaceText);
     _apiKey.addListener(_onApiKeyText);
     _lastAlive = app.sidecarAlive;
@@ -156,7 +196,7 @@ class OnboardingPageState extends State<OnboardingPage> {
         _autoSelectProvider();
       });
     } on Object catch (err) {
-      if (mounted) setState(() => _providersError = '$err');
+      if (mounted) setState(() => _providersError = localizeErrorMessage(err, _t.locale));
     }
   }
 
@@ -228,9 +268,9 @@ class OnboardingPageState extends State<OnboardingPage> {
   // Model step
 
   String _saveStageLabel() => switch (_saveStage) {
-        'restarting' => 'Restarting runtime…',
-        'saving' => 'Saving…',
-        _ => 'Applying settings…',
+        'restarting' => _t('onboarding.save.restarting'),
+        'saving' => _t('onboarding.save.saving'),
+        _ => _t('onboarding.save.applying'),
       };
 
   Future<void> _applySettings(AppSettings next, {String? apiKey}) async {
@@ -248,7 +288,11 @@ class OnboardingPageState extends State<OnboardingPage> {
           if (!mounted || !_saving) return;
           setState(() {
             _saveStage = stage;
-            if (stage == 'error') _error = message ?? 'Failed to save settings';
+            if (stage == 'error') {
+              _error = message != null
+                  ? localizeSidecarMessage(message, _t.locale)
+                  : _t('onboarding.save.failed');
+            }
           });
         },
       );
@@ -266,7 +310,7 @@ class OnboardingPageState extends State<OnboardingPage> {
       if (mounted) {
         setState(() {
           _saveStage = 'error';
-          _error = '$err';
+          _error = localizeErrorMessage(err, _t.locale);
         });
       }
       rethrow;
@@ -276,13 +320,12 @@ class OnboardingPageState extends State<OnboardingPage> {
   }
 
   String? _modelFormError() {
-    if (_form.liveProvider.isEmpty) return 'Choose a provider to continue.';
+    final t = _t;
+    if (_form.liveProvider.isEmpty) return t('onboarding.error.chooseProvider');
     if (!_isMock && !_snapshot.liveApiKeyConfigured && _apiKey.text.trim().isEmpty) {
-      return 'Paste your API key to continue.';
+      return t('onboarding.error.pasteApiKey');
     }
-    if (_isQwen && _form.liveWorkspaceId.trim().isEmpty) {
-      return 'Add your Workspace ID from Bailian (starts with ws-).';
-    }
+    if (_isQwen && _form.liveWorkspaceId.trim().isEmpty) return t('onboarding.error.workspaceId');
     return null;
   }
 
@@ -296,13 +339,16 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       await _applySettings(_form, apiKey: _apiKey.text.trim());
     } on Object {
-      if (mounted) _showError(_error ?? 'Failed to save settings');
+      if (mounted) _showError(_error ?? _t('onboarding.save.failed'));
       return;
     }
     try {
       await widget.host.app.waitForRuntime();
     } on Object catch (err) {
-      if (mounted) _showError('$err');
+      if (mounted) {
+        final detail = localizeErrorMessage(err, _t.locale);
+        _showError(detail.isEmpty ? _t('onboarding.runtimeDidNotRespond') : detail);
+      }
       return;
     }
     if (mounted) _goTo(1);
@@ -319,12 +365,13 @@ class OnboardingPageState extends State<OnboardingPage> {
 
   Future<void> _runEnvironmentChecks() async {
     if (_envCheckRunning) return;
+    final t = _t;
     setState(() {
       _envCheckRunning = true;
-      _envChecks = const {
-        'runtime': EnvCheck(CheckState.checking, 'Checking runtime…'),
-        'screen': EnvCheck(CheckState.checking, 'Checking screen capture…'),
-        'microphone': EnvCheck(CheckState.checking, 'Requesting microphone…'),
+      _envChecks = {
+        'runtime': EnvCheck(CheckState.checking, t('onboarding.env.checkingRuntime')),
+        'screen': EnvCheck(CheckState.checking, t('onboarding.env.checkingScreen')),
+        'microphone': EnvCheck(CheckState.checking, t('onboarding.env.requestingMic')),
       };
     });
     final app = widget.host.app;
@@ -333,9 +380,13 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       await app.waitForRuntime();
       final pid = app.sidecarPid;
-      runtime = EnvCheck(CheckState.ok, pid != null ? 'Sidecar online · pid $pid' : 'Sidecar online');
+      runtime = EnvCheck(
+        CheckState.ok,
+        pid != null ? t('onboarding.env.runtimeOkPid', {'pid': pid}) : t('onboarding.env.runtimeOk'),
+      );
     } on Object catch (err) {
-      runtime = EnvCheck(CheckState.fail, '$err');
+      final detail = localizeErrorMessage(err, t.locale);
+      runtime = EnvCheck(CheckState.fail, detail.isEmpty ? t('onboarding.env.runtimeFailed') : detail);
     }
 
     EnvCheck screen;
@@ -345,10 +396,11 @@ class OnboardingPageState extends State<OnboardingPage> {
       final bridge = config.bridge ?? 'auto';
       screen = EnvCheck(
         CheckState.ok,
-        bridge == 'mock' ? 'Desktop bridge ready (mock)' : 'Active-window capture via $bridge bridge',
+        bridge == 'mock' ? t('onboarding.env.screenMock') : t('onboarding.env.screenBridge', {'bridge': bridge}),
       );
     } on Object catch (err) {
-      screen = EnvCheck(CheckState.warn, '$err');
+      final detail = localizeErrorMessage(err, t.locale);
+      screen = EnvCheck(CheckState.warn, detail.isEmpty ? t('onboarding.env.screenCouldNotCheck') : detail);
     }
 
     EnvCheck microphone;
@@ -361,10 +413,16 @@ class OnboardingPageState extends State<OnboardingPage> {
         onTimeout: () => 'microphone check timed out',
       );
       microphone = problem == null
-          ? const EnvCheck(CheckState.ok, 'Microphone is available')
-          : EnvCheck(CheckState.warn, 'Microphone unavailable — text input still works ($problem)');
+          ? EnvCheck(CheckState.ok, t('onboarding.env.micAvailable'))
+          : EnvCheck(
+              CheckState.warn,
+              t('onboarding.env.micUnavailableDetail', {'detail': _micProblemText(problem, t)}),
+            );
     } on Object catch (err) {
-      microphone = EnvCheck(CheckState.warn, 'Microphone unavailable — text input still works ($err)');
+      microphone = EnvCheck(
+        CheckState.warn,
+        t('onboarding.env.micUnavailableDetail', {'detail': _micProblemText(err, t)}),
+      );
     }
 
     if (!mounted) return;
@@ -396,38 +454,43 @@ class OnboardingPageState extends State<OnboardingPage> {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: const BoxDecoration(color: DiveColors.bg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _header(),
-          _progress(),
-          Expanded(
-            child: ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-              children: [
-                if (_error != null) ...[
-                  _ErrorBox(_error!, key: const ValueKey('onboarding-error')),
-                  const SizedBox(height: 12),
+    // The guide follows its own language pick, whatever the app's locale is.
+    final t = _t;
+    return DiveI18n(
+      translator: t,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(color: DiveColors.bg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(t),
+            _progress(),
+            Expanded(
+              child: ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+                children: [
+                  if (_error != null) ...[
+                    _ErrorBox(_error!, key: const ValueKey('onboarding-error')),
+                    const SizedBox(height: 12),
+                  ],
+                  ...switch (_step) {
+                    0 => _modelStep(t),
+                    1 => _environmentStep(t),
+                    2 => _safetyStep(t),
+                    _ => _doneStep(t),
+                  },
                 ],
-                ...switch (_step) {
-                  0 => _modelStep(),
-                  1 => _environmentStep(),
-                  2 => _safetyStep(),
-                  _ => _doneStep(),
-                },
-              ],
+              ),
             ),
-          ),
-          _footer(),
-        ],
+            _footer(t),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _header() {
+  Widget _header(Translator t) {
     final controls = widget.windowControls;
     return Container(
       height: 58,
@@ -453,24 +516,30 @@ class OnboardingPageState extends State<OnboardingPage> {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
-                            'iCode Dive Setup',
-                            style: TextStyle(
+                          Text(
+                            t('app.title.setup'),
+                            style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: DiveColors.text,
                             ),
                           ),
                           Text(
-                            onboardingSteps[_step],
+                            t(onboardingSteps[_step]),
                             key: const ValueKey('onboarding-step-name'),
                             style: const TextStyle(fontSize: 11, color: DiveColors.muted),
                           ),
                         ],
                       ),
                     ),
+                    _LanguageSelect(
+                      key: const ValueKey('onboarding-language'),
+                      value: _form.language,
+                      onChanged: (language) => _update(_form.copyWith(language: language)),
+                    ),
+                    const SizedBox(width: 10),
                     Text(
-                      'Step ${_step + 1} of ${onboardingSteps.length}',
+                      t('onboarding.stepCount', {'current': _step + 1, 'total': onboardingSteps.length}),
                       style: mono(size: 10.5, color: DiveColors.muted),
                     ),
                     const SizedBox(width: 10),
@@ -482,7 +551,7 @@ class OnboardingPageState extends State<OnboardingPage> {
           if (controls != null)
             TitleBarButton(
               key: const ValueKey('onboarding-close'),
-              tooltip: 'Close',
+              tooltip: t('common.close'),
               icon: Icons.close_rounded,
               close: true,
               width: 46,
@@ -514,26 +583,27 @@ class OnboardingPageState extends State<OnboardingPage> {
         child: Text(text, style: const TextStyle(fontSize: 13, height: 1.45, color: DiveColors.body)),
       );
 
-  List<Widget> _modelStep() {
+  List<Widget> _modelStep(Translator t) {
     final configured = _snapshot.liveApiKeyConfigured;
     final selected = _selectedProvider;
     final ordered = [..._providers]
       ..sort((left, right) => (left.id == 'mock' ? 1 : 0) - (right.id == 'mock' ? 1 : 0));
     final open = widget.openExternal;
     return [
-      _lead(
-        'Connect one realtime model. It listens to your voice, sees shared screen frames and calls harness '
-        'tools.',
-      ),
+      _lead(t('onboarding.model.lead')),
       _OnboardingCard(
-        title: 'Realtime model',
+        title: t('onboarding.model.cardTitle'),
         children: [
           if (_providersError != null) _ErrorBox(_providersError!),
           for (final provider in ordered)
             _PolicyOption(
               key: ValueKey('provider-${provider.id}'),
               title: provider.name,
-              description: liveProviderSummary(provider.id, fallback: 'Realtime model'),
+              description: liveProviderSummary(
+                provider.id,
+                locale: t.locale,
+                fallback: t('provider.summary.realtimeModel'),
+              ),
               active: _form.liveProvider == provider.id,
               onTap: () => _selectProvider(provider.id),
             ),
@@ -545,42 +615,42 @@ class OnboardingPageState extends State<OnboardingPage> {
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _Hint(
-                  _isMock
-                      ? 'Mock Live is built in for offline testing — no credentials or network needed.'
-                      : _isQwen
-                          ? 'In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).'
-                          : _form.liveProvider == 'claude'
-                              ? 'Create an API key in the Claude Console. Claude is turn-based and replies in '
-                                  'text; for voice input set ICODE_DIVE_WHISPER_BIN and ICODE_DIVE_WHISPER_MODEL '
-                                  'to a local whisper.cpp.'
-                              : 'Create an API key in Google AI Studio. No workspace or region is needed.',
+                  t(
+                    _isMock
+                        ? 'onboarding.model.mockHint'
+                        : _isQwen
+                            ? 'onboarding.model.qwenHint'
+                            : _form.liveProvider == 'claude'
+                                ? 'onboarding.model.claudeHint'
+                                : 'onboarding.model.geminiHint',
+                  ),
                 ),
                 if (selected.consoleUrl != null)
                   _LinkButton(
                     key: const ValueKey('open-console'),
-                    label: 'Open console ↗',
+                    label: t('common.openConsole'),
                     onTap: open == null ? null : () => unawaited(open(selected.consoleUrl!)),
                   ),
                 if (selected.docsUrl != null)
                   _LinkButton(
                     key: const ValueKey('open-docs'),
-                    label: 'Setup docs ↗',
+                    label: t('common.setupDocs'),
                     onTap: open == null ? null : () => unawaited(open(selected.docsUrl!)),
                   ),
               ],
             ),
           if (selected != null && !_isMock) ...[
             _Field(
-              label: 'API key',
-              hint: configured
-                  ? 'A key is saved securely on this device. Enter a new key to replace it.'
-                  : 'Stored securely on this device with OS encryption.',
+              label: t('onboarding.field.apiKey'),
+              hint: configured ? t('onboarding.field.apiKeySavedHint') : t('onboarding.field.apiKeyHint'),
               child: Row(
                 children: [
                   Expanded(
                     child: _input(
                       _apiKey,
-                      configured ? '•••••••• saved securely' : 'Paste your API key',
+                      configured
+                          ? t('onboarding.field.apiKeyPlaceholderSaved')
+                          : t('onboarding.field.apiKeyPlaceholder'),
                       key: const ValueKey('onboarding-apiKey'),
                       obscure: !_showApiKey,
                     ),
@@ -588,7 +658,7 @@ class OnboardingPageState extends State<OnboardingPage> {
                   const SizedBox(width: 8),
                   _OnboardingButton(
                     key: const ValueKey('toggle-api-key'),
-                    label: _showApiKey ? 'Hide' : 'Show',
+                    label: _showApiKey ? t('common.hide') : t('common.show'),
                     kind: _ButtonKind.secondary,
                     onPressed: () => setState(() => _showApiKey = !_showApiKey),
                   ),
@@ -597,16 +667,16 @@ class OnboardingPageState extends State<OnboardingPage> {
             ),
             if (_isQwen) ...[
               _Field(
-                label: 'Workspace ID',
-                hint: 'Starts with ws-. You can also paste the workspace URL.',
+                label: t('onboarding.field.workspaceId'),
+                hint: t('onboarding.field.workspaceIdHint'),
                 child: _input(_workspaceId, 'ws-xxxxxxxx', key: const ValueKey('onboarding-liveWorkspaceId')),
               ),
               _Field(
-                label: 'Region',
+                label: t('onboarding.field.region'),
                 child: _dropdown(
                   key: const ValueKey('onboarding-liveRegion'),
                   value: _form.liveRegion,
-                  options: _regions,
+                  options: {for (final entry in _regionKeys.entries) entry.key: t(entry.value)},
                   onChanged: (value) => _update(_form.copyWith(liveRegion: value)),
                 ),
               ),
@@ -615,10 +685,8 @@ class OnboardingPageState extends State<OnboardingPage> {
           if (selected != null && selected.capabilities.videoMode != 'none')
             _ToggleOption(
               key: const ValueKey('onboarding-liveVideoEnabled'),
-              title: 'Let the model see my screen',
-              description: 'Sends the active window to the realtime model at about ${_form.liveFps} FPS while a '
-                  'session is running. Frames are not saved to disk. You can change this later in Settings → '
-                  'Model.',
+              title: t('onboarding.video.title'),
+              description: t('onboarding.video.description', {'fps': _form.liveFps}),
               active: _form.liveVideoEnabled,
               onTap: () => _update(_form.copyWith(liveVideoEnabled: !_form.liveVideoEnabled)),
             ),
@@ -627,19 +695,15 @@ class OnboardingPageState extends State<OnboardingPage> {
     ];
   }
 
-  List<Widget> _environmentStep() {
+  List<Widget> _environmentStep(Translator t) {
     final config = widget.host.app.config;
     return [
-      _lead('Check that the runtime can run, see the desktop and hear your microphone.'),
+      _lead(t('onboarding.env.lead')),
       _OnboardingCard(
-        title: 'Runtime & permissions',
+        title: t('onboarding.env.cardTitle'),
         children: [
-          for (final (key, label) in const [
-            ('runtime', 'Runtime'),
-            ('screen', 'Screen capture'),
-            ('microphone', 'Microphone'),
-          ])
-            _CheckRow(key: ValueKey('check-$key'), label: label, check: _envChecks[key]!),
+          for (final key in const ['runtime', 'screen', 'microphone'])
+            _CheckRow(key: ValueKey('check-$key'), label: t('onboarding.check.$key'), check: _envChecks[key]!),
           Wrap(
             spacing: 10,
             runSpacing: 8,
@@ -647,10 +711,13 @@ class OnboardingPageState extends State<OnboardingPage> {
             children: [
               _OnboardingButton(
                 key: const ValueKey('check-all'),
-                label: _envCheckRunning ? 'Checking…' : 'Check all',
+                label: _envCheckRunning ? t('onboarding.env.checking') : t('onboarding.env.checkAll'),
                 onPressed: _envCheckRunning ? null : () => unawaited(_runEnvironmentChecks()),
               ),
-              if (config != null) _Hint('Platform: ${widget.platform} · bridge: ${config.bridge ?? 'auto'}'),
+              if (config != null)
+                _Hint(
+                  t('onboarding.env.platformBridge', {'platform': widget.platform, 'bridge': config.bridge ?? 'auto'}),
+                ),
             ],
           ),
         ],
@@ -658,30 +725,27 @@ class OnboardingPageState extends State<OnboardingPage> {
     ];
   }
 
-  List<Widget> _safetyStep() {
+  List<Widget> _safetyStep(Translator t) {
     return [
-      _lead('Decide how iCode Dive should handle actions that change your desktop.'),
+      _lead(t('onboarding.safety.lead')),
       _OnboardingCard(
-        title: 'Approval & safety',
+        title: t('onboarding.safety.cardTitle'),
         children: [
           for (final option in _policies)
             _PolicyOption(
               key: ValueKey('policy-${option.id}'),
-              title: option.title,
-              description: option.description,
+              title: t(option.titleKey),
+              description: t(option.descriptionKey),
               active: _form.policy == option.id,
               onTap: () => _update(_form.copyWith(policy: option.id)),
             ),
-          const _Hint(
-            'Review is recommended for a new install. Side-effect actions wait for Allow in the Dive Bar '
-            'approval card or Confirm Pill.',
-          ),
+          _Hint(t('onboarding.safety.hint')),
         ],
       ),
     ];
   }
 
-  List<Widget> _doneStep() {
+  List<Widget> _doneStep(Translator t) {
     final provider = _selectedProvider;
     Widget row(String label, Widget value) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -711,50 +775,57 @@ class OnboardingPageState extends State<OnboardingPage> {
               child: const Text('✓', style: TextStyle(fontSize: 24, color: DiveColors.accent)),
             ),
           ),
-          const Center(
+          Center(
             child: Text(
-              'Ready to dive',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: DiveColors.text),
+              t('onboarding.done.title'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: DiveColors.text),
             ),
           ),
-          const Center(
+          Center(
             child: Text(
-              'Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.',
+              t('onboarding.done.subtitle'),
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
+              style: const TextStyle(fontSize: 12, height: 1.45, color: DiveColors.muted),
             ),
           ),
           Column(
             children: [
               row(
-                'Model',
+                t('onboarding.summary.model'),
                 Text(
-                  '${provider?.name ?? _form.liveProvider} · ${_form.liveModel.isEmpty ? 'default' : _form.liveModel}',
+                  '${provider?.name ?? _form.liveProvider} · '
+                  '${_form.liveModel.isEmpty ? t('onboarding.summary.defaultModel') : _form.liveModel}',
                   key: const ValueKey('summary-model'),
                   style: mono(size: 11.5, color: DiveColors.body),
                 ),
               ),
               row(
-                'Voice',
-                Text(_form.liveSpeakReplies ? 'Spoken replies on' : 'Text replies only', style: valueStyle),
-              ),
-              row(
-                'Screen',
+                t('onboarding.summary.voice'),
                 Text(
-                  _form.liveVideoEnabled ? 'Active window shared' : 'Screen sharing off',
+                  _form.liveSpeakReplies ? t('onboarding.summary.voiceOn') : t('onboarding.summary.voiceOff'),
                   style: valueStyle,
                 ),
               ),
-              row('Approval', Text(_form.policy, style: mono(size: 11.5, color: DiveColors.body))),
+              row(
+                t('onboarding.summary.screen'),
+                Text(
+                  _form.liveVideoEnabled ? t('onboarding.summary.screenOn') : t('onboarding.summary.screenOff'),
+                  style: valueStyle,
+                ),
+              ),
+              row(
+                t('onboarding.summary.approval'),
+                Text(_policyLabel(_form.policy, t), style: mono(size: 11.5, color: DiveColors.body)),
+              ),
             ],
           ),
-          const _Hint('Press the mic in the Dive Bar to start a realtime session, or type in the bar.'),
+          _Hint(t('onboarding.done.hint')),
         ],
       ),
     ];
   }
 
-  Widget _footer() {
+  Widget _footer(Translator t) {
     final busy = _saving || _finishing;
     final List<Widget> actions = [
       if (_saving) ...[
@@ -768,25 +839,25 @@ class OnboardingPageState extends State<OnboardingPage> {
       switch (_step) {
         0 => _OnboardingButton(
             key: const ValueKey('model-continue'),
-            label: _saving ? _saveStageLabel() : 'Continue',
+            label: _saving ? _saveStageLabel() : t('common.continue'),
             kind: _ButtonKind.primary,
             onPressed: _saving || _form.liveProvider.isEmpty ? null : () => unawaited(_modelContinue()),
           ),
         1 => _OnboardingButton(
             key: const ValueKey('environment-continue'),
-            label: 'Continue',
+            label: t('common.continue'),
             kind: _ButtonKind.primary,
             onPressed: () => _goTo(2),
           ),
         2 => _OnboardingButton(
             key: const ValueKey('safety-continue'),
-            label: 'Continue',
+            label: t('common.continue'),
             kind: _ButtonKind.primary,
             onPressed: () => _goTo(3),
           ),
         _ => _OnboardingButton(
             key: const ValueKey('finish-onboarding'),
-            label: _finishing ? 'Finishing…' : 'Finish',
+            label: _finishing ? t('onboarding.finishing') : t('onboarding.finish'),
             kind: _ButtonKind.primary,
             onPressed: busy ? null : () => unawaited(_finish()),
           ),
@@ -803,15 +874,15 @@ class OnboardingPageState extends State<OnboardingPage> {
           if (_step > 0)
             _OnboardingButton(
               key: const ValueKey('onboarding-back'),
-              label: 'Back',
+              label: t('common.back'),
               kind: _ButtonKind.secondary,
               onPressed: busy ? null : () => _goTo(_step - 1),
             )
           else
-            const Expanded(
+            Expanded(
               child: Text(
-                'Settings stay local · API keys encrypted on this device',
-                style: TextStyle(fontSize: 11, color: DiveColors.muted),
+                t('onboarding.footer.hint'),
+                style: const TextStyle(fontSize: 11, color: DiveColors.muted),
               ),
             ),
           if (_step > 0) const Spacer(),
@@ -871,6 +942,68 @@ class OnboardingPageState extends State<OnboardingPage> {
       border: border(DiveColors.inputBorder),
       enabledBorder: border(DiveColors.inputBorder),
       focusedBorder: border(DiveColors.accentStrong),
+    );
+  }
+}
+
+/// `.onboarding-language-select`: the compact language pick in the header.
+class _LanguageSelect extends StatelessWidget {
+  const _LanguageSelect({super.key, required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = context.t;
+    final label = t('settings.about.languageLabel');
+    const style = TextStyle(color: DiveColors.text, fontSize: 10.5);
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        label: label,
+        child: Container(
+          width: 132,
+          height: 26,
+          padding: const EdgeInsets.only(left: 9, right: 4),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xCC121E34),
+            border: Border.all(color: DiveColors.inputBorder),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: _languageKeys.containsKey(value) ? value : 'system',
+              isDense: true,
+              isExpanded: true,
+              iconSize: 16,
+              iconEnabledColor: DiveColors.muted,
+              dropdownColor: const Color(0xFF0F1A2E),
+              borderRadius: BorderRadius.circular(9),
+              focusColor: Colors.transparent,
+              style: style,
+              selectedItemBuilder: (context) => [
+                for (final key in _languageKeys.values)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(t(key), overflow: TextOverflow.ellipsis, style: style),
+                  ),
+              ],
+              items: [
+                for (final entry in _languageKeys.entries)
+                  DropdownMenuItem(
+                    value: entry.key,
+                    child: Text(t(entry.value), style: style.copyWith(fontSize: 12)),
+                  ),
+              ],
+              onChanged: (selected) {
+                if (selected != null && selected != value) onChanged(selected);
+              },
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

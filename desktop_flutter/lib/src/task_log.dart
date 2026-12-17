@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'i18n/i18n.dart';
 import 'models.dart';
 import 'run_model.dart';
 
@@ -11,7 +12,17 @@ String _formatMs(int? ms) {
   return '${(ms / 1000).toStringAsFixed(1)}s';
 }
 
-/// A plain-text summary of a task for "Copy log".
+String _statusLabel(DiveLocale locale, String status) => switch (status) {
+      'done' || 'failed' || 'stopped' || 'incomplete' => translate(locale, 'status.run.$status'),
+      _ => status,
+    };
+
+String _approvalStateLabel(DiveLocale locale, String state) => switch (state) {
+      'pending' || 'allowed' || 'denied' => translate(locale, 'status.run.$state'),
+      _ => state,
+    };
+
+/// A plain-text summary of a task for "Copy log", in [locale].
 String buildTaskLog({
   required String prompt,
   required String status,
@@ -22,44 +33,50 @@ String buildTaskLog({
   String? policy,
   String? runId,
   String? taskId,
+  DiveLocale locale = DiveLocale.en,
 }) {
+  String t(String key, [MessageParams? params]) => translate(locale, key, params);
+  bool has(String? value) => value != null && value.isNotEmpty;
   final lines = <String>[
-    'iCode Dive task',
-    'Prompt: ${prompt.isEmpty ? '(empty task)' : prompt}',
-    'Status: $status',
-    if (duration != null && duration.isNotEmpty) 'Duration: $duration',
-    if (startedAt != null && startedAt.isNotEmpty) 'Started: $startedAt',
-    if (runId != null && runId.isNotEmpty) 'Run: $runId',
-    if (taskId != null && taskId.isNotEmpty) 'Task: $taskId',
-    if (runtime != null && runtime.isNotEmpty) 'Runtime: $runtime',
-    if (policy != null && policy.isNotEmpty) 'Policy: $policy',
+    t('taskLog.title'),
+    '${t('taskLog.prompt')}: ${prompt.isEmpty ? t('taskDetail.emptyTask') : prompt}',
+    '${t('taskLog.status')}: $status',
+    if (has(duration)) '${t('taskLog.duration')}: $duration',
+    if (has(startedAt)) '${t('taskLog.started')}: $startedAt',
+    if (has(runId)) '${t('taskLog.run')}: $runId',
+    if (has(taskId)) '${t('taskLog.task')}: $taskId',
+    if (has(runtime)) '${t('taskLog.runtime')}: $runtime',
+    if (has(policy)) '${t('taskLog.policy')}: $policy',
     '',
-    'Steps (${progress.steps.length}):',
-    if (progress.steps.isEmpty) '  (none)',
+    '${t('taskLog.steps', {'count': progress.steps.length})}:',
+    if (progress.steps.isEmpty) '  ${t('taskLog.none')}',
   ];
   for (final step in progress.steps) {
-    final parts = ['${step.index}. [${step.status.name}] ${step.displayTitle}', '(${step.toolName})'];
+    final parts = [
+      '${step.index}. [${_statusLabel(locale, step.status.name)}] ${step.displayTitle}',
+      '(${step.toolName})',
+    ];
     final duration = _formatMs(step.durationMs);
     if (duration.isNotEmpty) parts.add('· $duration');
     final waited = step.waitedMs;
-    if (waited != null && waited > 0) parts.add('· waited ${_formatMs(waited)}');
+    if (waited != null && waited > 0) parts.add('· ${t('runSteps.waited', {'duration': _formatMs(waited)})}');
     lines.add(parts.join(' '));
     final approval = step.approval;
     if (approval != null) {
       final reason = (approval.reason ?? '').isNotEmpty ? ' · ${approval.reason}' : '';
-      lines.add('   approval: ${approval.state}$reason');
+      lines.add('   ${t('taskLog.approval')}: ${_approvalStateLabel(locale, approval.state)}$reason');
     }
     final output = step.output;
     if ((output?.error ?? '').isNotEmpty) {
-      lines.add('   error: ${output!.error}');
+      lines.add('   ${t('taskLog.error')}: ${output!.error}');
     } else if ((output?.text ?? '').isNotEmpty) {
-      lines.add('   result: ${output!.text}');
+      lines.add('   ${t('taskLog.result')}: ${output!.text}');
     }
   }
   if (progress.plan.isNotEmpty) {
     lines
       ..add('')
-      ..add('Plan:');
+      ..add('${t('taskLog.plan')}:');
     for (var i = 0; i < progress.plan.length; i++) {
       lines.add('  ${i + 1}. ${progress.plan[i]}');
     }
@@ -67,17 +84,17 @@ String buildTaskLog({
   if ((progress.summary ?? '').isNotEmpty) {
     lines
       ..add('')
-      ..add('Summary: ${progress.summary}');
+      ..add('${t('taskLog.summary')}: ${progress.summary}');
   }
   if ((progress.error ?? '').isNotEmpty) {
     lines
       ..add('')
-      ..add('Error: ${progress.error}');
+      ..add('${t('taskLog.error')}: ${progress.error}');
   }
   if (progress.notices.isNotEmpty) {
     lines
       ..add('')
-      ..add('Notices:');
+      ..add('${t('taskLog.notices')}:');
     for (final notice in progress.notices) {
       lines.add('  - ${notice.text}');
     }

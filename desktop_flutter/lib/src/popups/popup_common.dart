@@ -1,27 +1,63 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../i18n/i18n.dart';
 import '../theme.dart';
 
-/// App root for a transparent popup window.
-class PopupRoot extends StatelessWidget {
-  const PopupRoot({super.key, required this.title, required this.child});
+/// App root for a transparent popup window. It follows the UI locale the
+/// Console engine sends as a `locale` message (LOCALE_CHANGED in main.ts).
+class PopupRoot extends StatefulWidget {
+  const PopupRoot({super.key, required this.title, required this.child, this.messages});
 
   final String title;
   final Widget child;
 
+  /// The popup channel's messages; null keeps the OS locale.
+  final Stream<Map<String, dynamic>>? messages;
+
+  @override
+  State<PopupRoot> createState() => _PopupRootState();
+}
+
+class _PopupRootState extends State<PopupRoot> {
+  final _locale = ValueNotifier(resolveLocale('system', Platform.localeName));
+  StreamSubscription<Map<String, dynamic>>? _subscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = widget.messages?.listen((message) {
+      if (message['type'] != 'locale') return;
+      final next = normalizeLocale(message['locale']);
+      if (next != null) _locale.value = next;
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    _locale.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = buildDiveTheme();
-    return MaterialApp(
-      title: title,
-      debugShowCheckedModeBanner: false,
-      color: Colors.transparent,
-      theme: theme.copyWith(
-        scaffoldBackgroundColor: Colors.transparent,
-        canvasColor: Colors.transparent,
+    return DiveI18nScope(
+      locale: _locale,
+      child: MaterialApp(
+        title: widget.title,
+        debugShowCheckedModeBanner: false,
+        color: Colors.transparent,
+        theme: theme.copyWith(
+          scaffoldBackgroundColor: Colors.transparent,
+          canvasColor: Colors.transparent,
+        ),
+        home: Material(type: MaterialType.transparency, child: widget.child),
       ),
-      home: Material(type: MaterialType.transparency, child: child),
     );
   }
 }
@@ -161,4 +197,5 @@ class _PulsingDotState extends State<PulsingDot> with SingleTickerProviderStateM
   }
 }
 
-const popupFontFallback = ['Segoe UI', 'Inter'];
+/// The popups' UI fonts, then the CJK faces (font-family in bar.css/pill.css).
+const popupFontFallback = ['Segoe UI', 'Inter', ...cjkFontFallback];

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../i18n/i18n.dart';
 import 'displays.dart';
 import 'native_shell.dart';
 import 'protocol.dart';
@@ -50,12 +51,14 @@ class _MarkRecord {
 /// One transparent, click-through overlay per display that shows target
 /// markers. Port of desktop/src/main/overlay.ts.
 class OverlayManager {
-  OverlayManager({required this.shell, required this.displays});
+  OverlayManager({required this.shell, required this.displays, DiveLocale Function()? locale})
+      : _locale = locale ?? (() => DiveLocale.en);
 
   static const idPrefix = 'overlay:';
 
   final DesktopShell shell;
   final Displays displays;
+  final DiveLocale Function() _locale;
   final Map<String, _DisplayState> _displays = {};
   final Map<String, _MarkRecord> _records = {};
   bool _suppressed = false;
@@ -69,6 +72,13 @@ class OverlayManager {
         for (final state in _displays.values) state.id: state.marks.values.toList(),
       };
 
+  /// Sends the UI locale to every loaded overlay (LOCALE_CHANGED in main.ts).
+  void sendLocale() {
+    for (final state in _displays.values) {
+      if (state.loaded) _send(state, 'locale', {'locale': _locale().code});
+    }
+  }
+
   bool owns(String popupId) => popupId.startsWith(idPrefix);
 
   void handlePopupMessage(String popupId, Map<String, dynamic> message) {
@@ -76,6 +86,7 @@ class OverlayManager {
     final state = _displays.values.where((s) => s.id == popupId).firstOrNull;
     if (state == null) return;
     state.loaded = true;
+    _send(state, 'locale', {'locale': _locale().code});
     for (final mark in state.marks.values) {
       _send(state, 'mark', {'mark': mark.toJson()});
     }

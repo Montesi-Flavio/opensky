@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../desktop_actions.dart' as actions;
+import '../i18n/errors.dart';
+import '../i18n/i18n.dart';
 import '../models.dart';
 import '../paths.dart';
 import '../run_model.dart';
@@ -97,14 +99,14 @@ Map<String, dynamic>? _inputRecord(Object? input) {
   return input is Map ? asJsonMap(input) : null;
 }
 
-ReplayTarget? replayTargetForStep(RunStep? step) {
+ReplayTarget? replayTargetForStep(RunStep? step, [DiveLocale locale = DiveLocale.en]) {
   if (step == null) return null;
   final name = step.toolName.trim().toLowerCase();
   if (name != 'click' && name != 'scroll' && name != 'drag') return null;
   final input = _inputRecord(step.input);
   if (input == null) return null;
   double? number(Object? value) => value is num && value.isFinite ? value.toDouble() : null;
-  final label = describePlannedTool(name, step.input);
+  final label = describePlannedTool(name, step.input, locale);
   if (name == 'click' || name == 'scroll') {
     final x = number(input['x']);
     final y = number(input['y']);
@@ -130,7 +132,7 @@ class TaskDetail extends StatefulWidget {
     this.savedRunId,
     this.approvals,
     this.loading = false,
-    this.emptyStepsText = 'Submit a task to see readable steps.',
+    this.emptyStepsText,
     this.autoScrollRaw = false,
     this.canReplay = false,
   });
@@ -141,7 +143,8 @@ class TaskDetail extends StatefulWidget {
   final String? savedRunId;
   final Widget? approvals;
   final bool loading;
-  final String emptyStepsText;
+  /// Defaults to `task.emptySteps.default`.
+  final String? emptyStepsText;
   final bool autoScrollRaw;
 
   /// Offers a dry-run replay: the steps are walked through on their frames
@@ -187,6 +190,7 @@ class _TaskDetailState extends State<TaskDetail> {
             RunEventRecord(item.event, receivedAt: item.receivedAt),
         ],
         prompt: widget.header.prompt,
+        locale: context.t.locale,
       );
 
   @override
@@ -275,6 +279,7 @@ class _TaskDetailState extends State<TaskDetail> {
         runId: h.runId,
         taskId: h.taskId,
         progress: progress,
+        locale: context.t.locale,
       ));
       _copyTimer?.cancel();
       _copyTimer = Timer(const Duration(milliseconds: 1600), () {
@@ -333,7 +338,7 @@ class _TaskDetailState extends State<TaskDetail> {
   @override
   Widget build(BuildContext context) {
     if (widget.loading) {
-      return const Center(child: EmptyState('Loading run…'));
+      return Center(child: EmptyState(context.t('taskDetail.loading')));
     }
     final progress = _progress();
     if (_followStep) {
@@ -352,7 +357,10 @@ class _TaskDetailState extends State<TaskDetail> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _header(progress),
-        if (_actionError != null) ...[const SizedBox(height: 12), ErrorBanner(_actionError!)],
+        if (_actionError != null) ...[
+          const SizedBox(height: 12),
+          ErrorBanner(localizeErrorMessage(_actionError, context.t.locale)),
+        ],
         if (widget.approvals != null) ...[const SizedBox(height: 12), widget.approvals!],
         if (_replayActive) ...[const SizedBox(height: 12), _replayBanner(progress)],
         const SizedBox(height: 12),
@@ -394,6 +402,7 @@ class _TaskDetailState extends State<TaskDetail> {
   }
 
   Widget _header(RunProgress progress) {
+    final t = context.t;
     final h = widget.header;
     final color = statusColor(h.statusClass);
     Widget chip(String label, String value) => Row(
@@ -418,7 +427,7 @@ class _TaskDetailState extends State<TaskDetail> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   SelectableText(
-                    h.prompt.isEmpty ? '(empty task)' : h.prompt,
+                    h.prompt.isEmpty ? t('taskDetail.emptyTask') : h.prompt,
                     style: const TextStyle(
                       fontSize: 20,
                       height: 1.25,
@@ -453,10 +462,10 @@ class _TaskDetailState extends State<TaskDetail> {
                 spacing: 12,
                 runSpacing: 6,
                 children: [
-                  if ((h.duration ?? '').isNotEmpty) chip('Duration', h.duration!),
-                  if ((h.startedAt ?? '').isNotEmpty) chip('Started', h.startedAt!),
-                  if ((h.runtime ?? '').isNotEmpty) chip('Model', h.runtime!),
-                  if ((h.policy ?? '').isNotEmpty) chip('Policy', h.policy!),
+                  if ((h.duration ?? '').isNotEmpty) chip(t('taskDetail.meta.duration'), h.duration!),
+                  if ((h.startedAt ?? '').isNotEmpty) chip(t('taskDetail.meta.started'), h.startedAt!),
+                  if ((h.runtime ?? '').isNotEmpty) chip(t('taskDetail.meta.model'), h.runtime!),
+                  if ((h.policy ?? '').isNotEmpty) chip(t('taskDetail.meta.policy'), h.policy!),
                   if (id != null && id.isNotEmpty)
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 220),
@@ -476,26 +485,26 @@ class _TaskDetailState extends State<TaskDetail> {
         if (widget.canReplay && progress.steps.isNotEmpty && !_replayActive) ...[
           SmallButton(
             key: const ValueKey('replay-dry-run'),
-            label: 'Replay dry-run',
+            label: t('taskDetail.action.replayDryRun'),
             onPressed: () => _startReplay(progress),
           ),
           const SizedBox(width: 8),
         ],
         SmallButton(
           label: switch (_copy) {
-            _CopyState.copied => 'Copied',
-            _CopyState.error => 'Copy failed',
-            _CopyState.idle => 'Copy log',
+            _CopyState.copied => t('taskDetail.action.copied'),
+            _CopyState.error => t('taskDetail.action.copyFailed'),
+            _CopyState.idle => t('taskDetail.action.copyLog'),
           },
           onPressed: () => _copyLog(progress),
         ),
         const SizedBox(width: 8),
         Tooltip(
           message: widget.savedRunId != null
-              ? 'Show the run folder in Explorer'
-              : 'Available after the task finishes',
+              ? t('taskDetail.action.openFolderTitle')
+              : t('taskDetail.action.openFolderDisabledTitle'),
           child: SmallButton(
-            label: 'Open folder',
+            label: t('taskDetail.action.openFolder'),
             onPressed: widget.savedRunId != null ? _openFolder : null,
           ),
         ),
@@ -504,9 +513,11 @@ class _TaskDetailState extends State<TaskDetail> {
   }
 
   Widget _stepsPanel(RunProgress progress) {
+    final t = context.t;
+    final count = progress.steps.length;
     return Panel(
-      title: 'Steps',
-      count: '${progress.steps.length} steps',
+      title: t('taskDetail.steps.title'),
+      count: t(count == 1 ? 'taskDetail.steps.countOne' : 'taskDetail.steps.countMany', {'count': count}),
       child: ListView(
         padding: const EdgeInsets.all(10),
         children: [
@@ -521,7 +532,7 @@ class _TaskDetailState extends State<TaskDetail> {
             onToggleStep: (id) => setState(() {
               if (!_expandedSteps.remove(id)) _expandedSteps.add(id);
             }),
-            emptyText: widget.emptyStepsText,
+            emptyText: widget.emptyStepsText ?? t('task.emptySteps.default'),
           ),
           for (final notice in progress.notices)
             Container(
@@ -535,8 +546,9 @@ class _TaskDetailState extends State<TaskDetail> {
               child: Text(notice.text, style: const TextStyle(fontSize: 11, color: Color(0xFFFDE68A))),
             ),
           if ((progress.summary ?? '').isNotEmpty)
-            _outcome('Summary', progress.summary!, error: false),
-          if ((progress.error ?? '').isNotEmpty) _outcome('Error', progress.error!, error: true),
+            _outcome(t('taskDetail.summary'), progress.summary!, error: false),
+          if ((progress.error ?? '').isNotEmpty)
+            _outcome(t('taskDetail.error'), localizeSidecarMessage(progress.error!, t.locale), error: true),
         ],
       ),
     );
@@ -564,6 +576,7 @@ class _TaskDetailState extends State<TaskDetail> {
   }
 
   Widget _rawEventsPanel(double available) {
+    final t = context.t;
     final events = widget.events;
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -580,7 +593,7 @@ class _TaskDetailState extends State<TaskDetail> {
               child: Row(
                 children: [
                   Text(
-                    '${_rawEventsOpen ? '▾' : '▸'}  RAW EVENTS',
+                    '${_rawEventsOpen ? '▾' : '▸'}  ${t('taskDetail.rawEvents').toUpperCase()}',
                     style: const TextStyle(
                       color: DiveColors.header,
                       fontSize: 12,
@@ -601,9 +614,9 @@ class _TaskDetailState extends State<TaskDetail> {
                 alignment: Alignment.centerRight,
                 child: SmallButton(
                   label: switch (_jsonl) {
-                    _CopyState.copied => 'Copied JSONL',
-                    _CopyState.error => 'Copy failed',
-                    _CopyState.idle => 'Copy JSONL',
+                    _CopyState.copied => t('taskDetail.copiedJsonl'),
+                    _CopyState.error => t('taskDetail.action.copyFailed'),
+                    _CopyState.idle => t('taskDetail.copyJsonl'),
                   },
                   onPressed: _copyJsonl,
                 ),
@@ -611,7 +624,7 @@ class _TaskDetailState extends State<TaskDetail> {
             ),
             Flexible(
               child: events.isEmpty
-                  ? const EmptyState('Submit a task to watch the harness plan, observe, act, and review.')
+                  ? EmptyState(t('taskDetail.rawEmpty'))
                   : ListView.builder(
                       controller: _rawScroll,
                       shrinkWrap: true,
@@ -622,7 +635,7 @@ class _TaskDetailState extends State<TaskDetail> {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 6),
                           child: EventRow(
-                            time: item.timeLabel ?? formatEventTime(item.event),
+                            time: item.timeLabel ?? formatEventTime(item.event, context.t.locale),
                             event: item.event,
                           ),
                         );
@@ -641,20 +654,25 @@ class _TaskDetailState extends State<TaskDetail> {
     bool fromPrevious,
     RunStep? selectedStep,
   ) {
+    final t = context.t;
     final count = frame == null
-        ? 'none'
-        : '${frame.frameId ?? 'frame'} · ${frame.width ?? '?'}×${frame.height ?? '?'}'
-            '${fromPrevious ? ' · previous' : ''}';
+        ? t('taskDetail.preview.none')
+        : t('taskDetail.preview.base', {
+              'frameId': frame.frameId ?? t('taskDetail.preview.frameFallback'),
+              'width': frame.width ?? '?',
+              'height': frame.height ?? '?',
+            }) +
+            (fromPrevious ? t('taskDetail.preview.previousSuffix') : '');
     final recent =
         progress.frames.length > 12 ? progress.frames.sublist(progress.frames.length - 12) : progress.frames;
     final path = frame?.path;
     final Widget image;
     if (path == null) {
       image = EmptyState(
-        selectedStep != null ? 'This step did not capture a screen.' : 'No observation frame yet.',
+        selectedStep != null ? t('taskDetail.preview.noScreenCaptured') : t('taskDetail.preview.noFrameYet'),
       );
     } else if (!isInsideDir(path, widget.dataDir)) {
-      image = const EmptyState('No frame image available.');
+      image = EmptyState(t('taskDetail.preview.noImage'));
     } else {
       image = Image.file(
         File(path),
@@ -663,11 +681,11 @@ class _TaskDetailState extends State<TaskDetail> {
         width: double.infinity,
         height: double.infinity,
         gaplessPlayback: true,
-        errorBuilder: (context, _, _) => const Center(child: EmptyState('No frame image available.')),
+        errorBuilder: (context, _, _) => Center(child: EmptyState(t('taskDetail.preview.noImage'))),
       );
     }
     return Panel(
-      title: 'Step frame',
+      title: t('taskDetail.preview.title'),
       count: count,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -682,7 +700,7 @@ class _TaskDetailState extends State<TaskDetail> {
                 children: [
                   Center(child: image),
                   if (_replayActive && path != null && frame != null)
-                    if (replayTargetForStep(selectedStep) case final target?)
+                    if (replayTargetForStep(selectedStep, t.locale) case final target?)
                       _ReplayTargetLayer(target: target, frame: frame),
                 ],
               ),
@@ -702,7 +720,7 @@ class _TaskDetailState extends State<TaskDetail> {
                   children: [
                     for (final item in recent)
                       SmallButton(
-                        label: item.frameId ?? 'frame',
+                        label: item.frameId ?? t('taskDetail.preview.frameFallback'),
                         active: item.path == frame?.path,
                         onPressed: () => setState(() {
                           _followStep = false;
@@ -725,11 +743,12 @@ class _TaskDetailState extends State<TaskDetail> {
   }
 
   Widget _replayBanner(RunProgress progress) {
+    final t = context.t;
     final count = progress.steps.length;
     final done = _replayDone;
     final copy = done
-        ? 'Replayed $count ${count == 1 ? 'step' : 'steps'}. Nothing was clicked or typed.'
-        : 'Step ${(_replayIndex + 1).clamp(1, count)} of $count · No actions are executed';
+        ? t(count == 1 ? 'taskDetail.replay.doneOne' : 'taskDetail.replay.doneMany', {'count': count})
+        : t('taskDetail.replay.progress', {'current': (_replayIndex + 1).clamp(1, count), 'total': count});
     final accent = done ? DiveColors.accent : const Color(0xFFC4B5FD);
     return Container(
       key: const ValueKey('replay-banner'),
@@ -748,7 +767,7 @@ class _TaskDetailState extends State<TaskDetail> {
               borderRadius: BorderRadius.circular(999),
             ),
             child: Text(
-              'DRY-RUN REPLAY',
+              t('taskDetail.replay.badge').toUpperCase(),
               style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, letterSpacing: 0.7, color: accent),
             ),
           ),
@@ -766,14 +785,14 @@ class _TaskDetailState extends State<TaskDetail> {
           if (!done) ...[
             SmallButton(
               key: const ValueKey('replay-pause'),
-              label: _replayPaused ? 'Resume' : 'Pause',
+              label: _replayPaused ? t('taskDetail.replay.resume') : t('taskDetail.replay.pause'),
               onPressed: _toggleReplayPause,
             ),
             const SizedBox(width: 6),
           ],
           SmallButton(
             key: const ValueKey('replay-stop'),
-            label: done ? 'Close' : 'Stop',
+            label: done ? t('taskDetail.replay.close') : t('taskDetail.replay.stop'),
             onPressed: _stopReplay,
           ),
         ],
@@ -782,11 +801,13 @@ class _TaskDetailState extends State<TaskDetail> {
   }
 
   Widget _planPanel(RunProgress progress) {
+    final t = context.t;
+    final count = progress.plan.length;
     return Panel(
-      title: 'Plan',
-      count: '${progress.plan.length} steps',
+      title: t('taskDetail.plan.title'),
+      count: t(count == 1 ? 'taskDetail.plan.stepsOne' : 'taskDetail.plan.stepsMany', {'count': count}),
       child: progress.plan.isEmpty
-          ? const EmptyState('The agent has not published a plan.')
+          ? EmptyState(t('taskDetail.plan.empty'))
           : ListView(
               padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
               children: [
