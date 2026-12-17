@@ -15,6 +15,8 @@ Qualification gate: a model enters the main table only if its hosted realtime AP
 
 Not qualified: **GLM-Realtime Flash** — 15/48 (31%), video mode lacks Function Calling ([report](./evaluation/results/2026-12-18-glm-realtime.md)).
 
+**Verdict:** today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. All three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
+
 Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [GLM-Realtime (not qualified)](./evaluation/results/2026-12-18-glm-realtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
 
 ## Legacy Win32 `dive-eval` protocol
