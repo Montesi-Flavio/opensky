@@ -20,6 +20,7 @@
   <a href="https://icodehq.vercel.app/"><strong>Website</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/"><strong>Dive site</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/realtime-models/"><strong>Realtime models primer</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/"><strong>Realtime eval</strong></a> &nbsp;·&nbsp;
   <a href="#features"><strong>Features</strong></a> &nbsp;·&nbsp;
   <a href="#architecture"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="#install"><strong>Build &amp; install</strong></a> &nbsp;·&nbsp;
@@ -28,6 +29,10 @@
 
 <p align="center">
   📖 <strong>New to Realtime models?</strong> Read <a href="https://icodehq.github.io/icode-dive/realtime-models/"><strong>What is a Realtime model? A primer for developers and product people</strong></a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
+</p>
+
+<p align="center">
+  🧪 <strong>Evaluating Realtime models?</strong> Read <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/"><strong>How do you evaluate a Realtime model? A practical framework</strong></a>
 </p>
 
 <p align="center">
@@ -435,6 +440,7 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 
 ## Documentation
 
+- [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/) — protocol conformance, capability micro-benchmarks, end-to-end tasks, release gates and a scorecard.
 - [Architecture](docs/architecture.md) — Electron UI shell, Go sidecar, JSON-RPC 2.0 / NDJSON stdio, trust boundaries.
 - [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/) — one voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same harness loop.
 - [Protocol](docs/protocol.md) — JSON-RPC methods, error codes, notifications and approval flow.
