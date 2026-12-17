@@ -46,17 +46,16 @@
   </thead>
   <tbody>
     <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>not run</td><td>mock provider, sidecar 0.3.1</td></tr>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>PASS</strong> (probe)</td><td>Qwen: top-bar 6/6, scroll-to-Launch 0/3; Doubao: read <code>4821</code>, mark Save at x=396 y=393</td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>PASS</strong> (3-frame session)</td><td>Qwen: type / save / click; Doubao: top → bottom → Issues frame</td></tr>
-    <tr><td>Screen reading</td><td><strong>9/9 (100%)</strong></td><td><strong>PASS</strong> (<code>4821</code>)</td><td>text + voice Build ID and title</td></tr>
-    <tr><td>Voice grounding</td><td><strong>9/9 (100%)</strong></td><td><strong>PASS</strong> (audio in/out + ASR)</td><td>Qwen: English, 10 dB noise, Mandarin; Doubao: single English voice probe</td></tr>
-    <tr><td>Tool calling</td><td><strong>3/3 (100%)</strong></td><td><strong>PASS</strong> (single + parallel)</td><td>Qwen: <code>mark</code>; Doubao: <code>mark</code> + <code>ping</code> with aggregated <code>call_id</code> results</td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>PASS</strong> (24 kHz PCM16)</td><td>spoken replies received</td></tr>
-    <tr><td>Ambiguous instructions</td><td><strong>0/9 (0%)</strong></td><td>not tested</td><td>Qwen acted instead of asking</td></tr>
-    <tr><td>Interruption / recovery</td><td><strong>3/3 PASS</strong> (72–86 ms)</td><td><strong>PASS</strong> (42–57 ms; 2/2 clean)</td><td>Qwen recovered; Doubao strong-continuous-prompt caveat</td></tr>
-    <tr><td>Voice screen-update probes</td><td><strong>3/3 PASS</strong></td><td><strong>PASS</strong> (multi-frame)</td><td>reads updated frame after action / new image</td></tr>
-    <tr><td>Pure text input</td><td><strong>PASS</strong> (used in 16-task suite)</td><td><strong>NOT SUPPORTED</strong></td><td>Doubao has no <code>response.create</code>; text-only item does not trigger a reply</td></tr>
-    <tr><td>Overall 16-task suite</td><td><strong>12/16 (75%) × 3 runs</strong></td><td>not run (protocol probe only)</td><td>36/48 task attempts vs live protocol probe, 17 Dec 2026</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3 for both</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td>type/save + 3-step; Doubao 2/3 + 0/3 (tool-argument failures)</td></tr>
+    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>Build ID <code>4821</code> + exact heading</td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td>click Issues; Doubao 1/3, 1/3, 3/3</td></tr>
+    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td>“Move to Australia” EN/ZH + “Click the button”; both acted instead of asking</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen ~75–83 ms; Doubao 42–50 ms; both recovered</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3 runs</strong></td><td><strong>28/48 (58%)</strong></td><td>36/48 vs 28/48 task attempts; Doubao runs 9/16, 11/16, 8/16</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>compatibility only; not part of the voice-first score</td></tr>
   </tbody>
 </table>
 

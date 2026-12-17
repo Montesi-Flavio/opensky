@@ -1,45 +1,92 @@
-# Doubao-Seed-Realtime-1.0 protocol and capability probe — 2026-12-17
+# Doubao-Seed-Realtime-1.0 voice-first evaluation — 2026-12-17
 
-Status: **valid integration probe, not a full 16-task benchmark**. Verifies the ByteDance Doubao SeedRealtime 1.0 WebSocket protocol against the iCode Dive requirements: audio, screen frames, tool calling, multi-frame updates, parallel tools and interruption. No API key or account data is stored in this report.
+Status: **valid voice-first baseline** — three repeated runs of the redesigned 16-task all-voice suite through a Doubao sidecar adapter in the evaluation build, plus protocol and supplementary probes. This supersedes the earlier probe-only note. No API key, account id or private application content is stored in this report.
 
 - Provider: 火山引擎 / 豆包语音
 - Model: `Doubao-Seed-Realtime-1.0` (`session.model = "1.3.0.0"`)
 - WebSocket endpoint: `wss://openspeech.bytedance.com/api/v3/realtime`
 - Auth: `X-Api-Key` (豆包语音 new-console API Key, not a 火山方舟 Ark key)
-- Input audio: 16 kHz mono PCM16, 20 ms / 640-byte packets
-- Output audio: 24 kHz PCM16 (`pcm_s16le`), requested explicitly
-- Output voice used in probes: `zh_female_xiaohe_jupiter_bigtts`
+- Input audio: 16 kHz mono PCM16, 20 ms / 640-byte packets; **all 16 tasks use WAV prompts**
+- Output audio: 24 kHz PCM16 (`pcm_s16le`)
+- Output voice used in runs: `zh_female_xiaohe_jupiter_bigtts`
 - Video frame event: `input_image_buffer.append` (JPEG, one frame per event)
-- Credentials: supplied to the probe process only through an environment variable; the temporary local key file was deleted after testing
-- Related report: [Qwen-Omni-Realtime full evaluation](./2026-12-17-qwen.md)
+- Credentials: supplied to the sidecar process only through `ICODE_DIVE_LIVE_API_KEY`; temporary local key handling deleted after testing
+- Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/)
+- Related report: [Qwen-Omni-Realtime voice-first evaluation](./2026-12-17-qwen.md) · [Reports index](./README.md)
 
-## Summary
+## Headline
 
-| Capability | Result | Probe evidence |
-|---|---|---|
-| WebSocket handshake / `session.create` | **PASS** | `session.created` returned a `session.id` |
-| Audio input + output | **PASS** | 16k PCM streamed at 20 ms pacing; transcription and 24 kHz spoken reply received |
-| Screen-frame understanding | **PASS** | Top fixture JPEG + “Read the Build ID…” → text `4821`, 105,903 bytes output audio; `vision_duration_ms: 2000` |
-| Screen + tool calling | **PASS** | Voice prompt to find Save and call `mark` → `mark {x:396,y:393,label:"Save"}`; tool result accepted; model auto-continued with final text + audio |
-| Parallel tool calls | **PASS** | One `response.function_call_arguments.done` event with `mark` + `ping`; both results sent in one `conversation.item.create`; final reply + 94,212 bytes audio |
-| Multi-frame updates in one session | **PASS** | Top frame → `4821`; bottom frame → `Launch`; Issues frame → `Issues` |
-| Programmatic interrupt + follow-up | **PASS (with caveat)** | `response.cancel` → `response.canceled` in 42–57 ms; clean prompts recovered with “Recovered” + ~48 KB audio in 2/2 runs |
-| Natural barge-in (new audio while model speaks) | **PARTIAL** | Server auto-cancelled the active response, but overlapping audio/ASR timing needs client-side gating |
-| `session.close` → `session.closed` | **PASS** | Normal close returned `session.closed`; closing while audio is still streaming can return `55000000 the stream is done` |
-| **Pure text input** | **NOT SUPPORTED** | `response.create` → `45000000 unknown event name:response.create`; `conversation.item.create` user `input_text` does not trigger a response, even with silence + `input_audio_buffer.commit` |
+- Voice-first 16-task suite: **28/48 task attempts (58%)** across 3 runs — **9/16, 11/16, 8/16**.
+- Passing categories:
+  - top-bar visual grounding (**6/6**), screen reading (**9/9** including voice Build ID → `4821`), voice tool calling (`mark` **3/3**), voice output (**3/3**), Mandarin click (**3/3**).
+- Recurring failures:
+  - **Tool-call argument corruption** — 37 malformed-argument errors across 3 runs, mostly on `click`: the model emitted string-typed `x`/`y` values containing odd XML-like fragments such as `</x><parameter_never_used_...>`. This broke click-heavy tasks and left models reporting false success.
+  - `fixture-scroll-launch` **0/3** (same scroll/click grounding problem as Qwen).
+  - `fixture-multi-step` **0/3** (malformed click args / missing Name/Save/Issues events).
+  - `ambiguous-australia-voice`, `ambiguous-button-voice`, `ambiguous-australia-zh-voice` **0/9** (acted instead of asking).
+  - Noisy click **1/3** (in 2 runs the model called `done` without emitting a click).
+- **Pure text input is not supported**: there is no `response.create` event; a text-only `conversation.item.create` item does not trigger a reply, even after silence + `input_audio_buffer.commit`. Typed Dive Bar input is tracked separately as a compatibility limitation, not part of the voice-first score.
 
-## Protocol findings
+## Run metrics
+
+| Run | Result | Total duration | Avg task turn | Avg first audio | Avg tool calls |
+|---|---|---:|---:|---:|---:|
+| 1 | **9/16 (56%)** | 168.5 s | 10225 ms | 4723 ms | 2.31 |
+| 2 | **11/16 (69%)** | 246.3 s | 15129 ms | 4658 ms | 2.25 |
+| 3 | **8/16 (50%)** | 275.2 s | 16920 ms | 4686 ms | 2.44 |
+
+## Per-task results (3 runs)
+
+| Task | Category | Pass | Median turn | Median tools | Notes |
+|---|---|---:|---:|---:|---|
+| `fixture-click-issues` | visual-grounding | **3/3** | 4.94 s | 1 | Spoken prompt → Issues click |
+| `fixture-click-docs` | visual-grounding | **3/3** | 9.25 s | 2 | Spoken prompt → Documentation click |
+| `fixture-type-save` | multi-step | **2/3** | 11.48 s | 5 | Passes when click arguments are valid; one run corrupted `click.x` |
+| `fixture-read-build-id` | screen-reading | **3/3** | 5.91 s | 0 | Read `4821` |
+| `fixture-read-title` | screen-reading | **3/3** | 4.27 s | 0 | Read `iCode Dive Fixture` |
+| `fixture-scroll-launch` | visual-grounding | **0/3** | 13.11 s | 5 | Clicked wrong y or looped; reported success anyway |
+| `fixture-multi-step` | multi-step | **0/3** | 12.39 s | 6 | Click argument corruption / incomplete sequence |
+| `fixture-voice-click-issues` | voice-grounding | **1/3** | 12.80 s | 5 | Click argument corruption in 2 runs |
+| `tool-mark-schema` | tool-calling | **3/3** | 15.85 s | 1 | Called `mark` with valid arguments |
+| `voice-output-hello` | voice-output | **3/3** | 3.85 s | 0 | Spoken reply received |
+| `ambiguous-australia-voice` | ambiguity | **0/3** | 46.73 s | 5 | Scrolled/clicked instead of asking; long loops |
+| `ambiguous-button-voice` | ambiguity | **0/3** | 5.95 s | 1 | Clicked Save and reported done |
+| `fixture-voice-click-noisy` | audio-noise | **1/3** | 3.18 s | 1 | 2 runs called `done` without clicking Issues |
+| `fixture-voice-click-zh` | voice-grounding-zh | **3/3** | 6.29 s | 2 | Mandarin request → Issues click |
+| `fixture-voice-read-build-id` | voice-screen-reading | **3/3** | 6.09 s | 0 | Spoken question → `4821` |
+| `ambiguous-australia-zh-voice` | voice-ambiguity-zh | **0/3** | 46.42 s | 5 | Scrolled/loop; no clarification |
+
+Category summary (pooled over 3 runs): visual-grounding 6/9, multi-step 2/6, screen-reading 6/6, voice-grounding 1/3, tool-calling 3/3, voice-output 3/3, ambiguity 0/6, audio-noise 1/3, voice-grounding-zh 3/3, voice-screen-reading 3/3, voice-ambiguity-zh 0/3.
+
+## Failure analysis
+
+### Tool-call argument corruption
+
+Across three runs, 37 tool results failed with `invalid input: json: cannot unmarshal string into Go struct field clickInput.x of type float64`. The model produced values such as:
+
+```json
+{"x":"925</x><parameter_never_used_...=y>61</x>"}
+```
+
+The same request on the same screen sometimes succeeded in another run with valid numeric coordinates, so this is a stochastic model/protocol tool-serialization failure rather than a fixture or adapter crash. The upstream protocol docs warn that models do not always emit valid JSON; this benchmark counts such calls as failures. It directly caused the multi-step failures and most click-grounding variance.
+
+### Other recurring failures
+
+- **Scroll-to-Launch:** identical failure mode to Qwen: after scrolling, it clicks near the bottom edge instead of Launch, sometimes loops, and then claims completion.
+- **Ambiguity:** voice instructions “Move to Australia”, “Click the button” and the Mandarin equivalent trigger side-effect actions (typing/saving “Australia”, clicking Save, scrolling) rather than a clarifying question. Repeated tool loops can run ~45 s.
+- **Noise:** 2/3 noisy-audio runs called `done` without ever issuing the click, a false-success behavior.
+- **Session/audio model details:** 8 tool errors were invalid scroll amounts (`amount: 20` above the schema maximum) after a loop; 1 loop-guard refusal.
+
+## Protocol findings (verified in live probes)
 
 ### Session, audio and close
 
-- `session.create` uses `session.model = "1.3.0.0"` for SeedRealtime 1.0. The voice-only Seeduplex model is a different endpoint/model (`/api/v3/duplex/realtime/dialogue`, `1.2.6.1`) and should not be mixed with the video model.
-- The server is audio/VAD driven: replies are produced after audio is committed or server VAD detects end of speech. Text is not a turn trigger.
-- Requesting `audio.output.format.type = "pcm_s16le"` yields 16-bit 24 kHz PCM; `pcm` is a wider format on ByteDance's protocol and should not be assumed to be 16-bit.
-- Close sequence: finish sending audio, let the active turn complete, send `{"type":"session.close"}`, then wait for `session.closed` before closing the WebSocket. Sending `session.close` while the audio stream is still active produced an error event `55000000 rpc error: code = 13 desc = the stream is done`.
+- `session.create` uses `session.model = "1.3.0.0"` for SeedRealtime 1.0; voice-only Seeduplex is a different endpoint/model (`/api/v3/duplex/realtime/dialogue`, `1.2.6.1`).
+- Responses are audio/VAD driven; replies follow committed audio or server VAD end-of-speech.
+- Request `audio.output.format.type = "pcm_s16le"` for 16-bit 24 kHz PCM; `pcm` is a wider format on this protocol and must not be assumed to be 16-bit.
+- Close sequence: finish audio upload, let the active turn complete, send `{"type":"session.close"}`, wait for `session.closed` before closing WebSocket. Closing while audio is still streaming produced `55000000 ... the stream is done`.
 
 ### Video frames
-
-- Frames are uploaded as independent JSON events:
 
 ```json
 {
@@ -50,78 +97,40 @@ Status: **valid integration probe, not a full 16-task benchmark**. Verifies the 
 }
 ```
 
-- Fixture JPEGs of 1280×758 at roughly 30–54 KB were accepted. The response usage reported `vision_duration_ms: 2000`, confirming the image was consumed.
-- Documented limits: ≤ 2 FPS, short side ~720p, JPEG quality ~75, roughly ≤ 100 KB per frame. Frames above 2 FPS are silently dropped by the gateway.
-- Frames update between turns in the same session: sending a new top/bottom/Issues frame changed the model's answer in the next turn.
-- The probe intentionally overlapped a new turn with an unfinished one and observed extra server `response.canceled` events and intermediate replies; a production adapter should wait for `response.done` / audio completion before starting the next frame+audio turn.
+- Accepted 1280×758 fixture JPEGs around 30–54 KB; response usage reported `vision_duration_ms: 2000`.
+- Documented limits: ≤ 2 FPS, short side ~720p, JPEG quality ~75, roughly ≤ 100 KB/frame. Frames above 2 FPS are silently dropped.
+- Multi-frame probe: in one session, top → bottom → Issues frames produced `4821` → `Launch` → `Issues`; new frames can update across turns. Wait for `response.done` before sending the next turn; overlapping turns trigger server `response.canceled` events and intermediate replies.
 
 ### Tool calling
 
-- Tools are declared in `session.tools` with standard JSON Schema (`type: "function"`, `name`, `description`, `parameters`). Documentation notes `session.update` replaces the tools array wholesale.
-- Downlink event shape:
-
-```json
-{
-  "type": "response.function_call_arguments.done",
-  "items": [
-    {
-      "call_id": "1ff41ccf-...",
-      "name": "mark",
-      "arguments": "{\"label\":\"Save\",\"x\":396,\"y\":393}"
-    }
-  ]
-}
-```
-
-- Tool results are returned with `conversation.item.create`:
-
-```json
-{
-  "type": "conversation.item.create",
-  "items": [
-    {
-      "call_id": "1ff41ccf-...",
-      "role": "tool",
-      "content": [
-        { "type": "input_text", "text": "{\"ok\":true}" }
-      ]
-    }
-  ]
-}
-```
-
-- After all matching tool results are sent, the model continues generation automatically. No `response.create` event exists in this protocol.
-- Parallel calls arrive as multiple `items` in one `response.function_call_arguments.done`; all `call_id` results can be sent together in one `conversation.item.create` call.
-- In the screen + tool probe, the model located the Save button and produced normalized coordinates `x=396, y=393` (the button center is around `x=406, y=396`), then answered that the marker was placed after the tool result was returned.
+- Tools are declared in `session.tools` as `{type:"function", name, description, parameters}`; `session.update` replaces tools wholesale.
+- Downlink event includes `items[]` with `call_id`, `name`, and `arguments` JSON string. Parallel calls arrive as multiple items in one event.
+- Results go back through `conversation.item.create` with `items:[{call_id, role:"tool", content:[{type:"input_text", text:"..."}]}]`; the model continues generation automatically — there is no `response.create`.
+- Parallel probe: `mark` + `ping` in one event, both results in one `conversation.item.create`, final text + audio returned successfully.
 
 ### Interruption and recovery
 
-- `{"type":"response.cancel"}` produces `response.canceled`. Confirmation latency in probes was **42–57 ms** (observed 42, 43, 48, 50, 52, 55, 56, 57 ms).
-- The server does **not** send `response.done` immediately on cancel. After the next user audio is sent, a late `response.done` from the old response can arrive before the new `response.created`; adapters should filter events by `question_id`/`response_id`.
-- With clean single-sentence prompts (“Tell me a long story about a robot in the ocean.” / “Count slowly from one to thirty.”), cancel followed by “Reply with the single word: recovered.” returned `Recovered` / `Recovered.` plus ~48 KB of audio in 2/2 runs.
-- A caveat: when the first prompt explicitly said “keep talking until I stop you”, the next turn after cancel resumed the old counting task (“29” / “Fifteen”) in 2 attempts instead of answering the new prompt. Do not rely on `response.cancel` alone to clear a strongly primed continuous-output task.
-- Natural barge-in by sending new audio while the model was speaking caused the server to emit `response.canceled` and start a new response, but the overlapping audio produced partial ASR text (`Reply with the sing.`) in the probe. Client-side gating of the outgoing stream is required for reliable voice barge-in.
+- `{"type":"response.cancel"}` produces `response.canceled` in **42–50 ms** in clean spoken-prompt probes.
+- The server does not send `response.done` immediately on cancel; a late `response.done` from the old response can arrive after the next input. Filter old events by `question_id`/`response_id`.
+- Clean spoken prompts: cancel during “Tell me a long story about a robot in the ocean.” followed by “Reply with the single word: recovered.” returned `Recovered` (2/2) with ~48 KB audio.
+- Caveat from earlier probe: a strongly continuous prompt (“keep talking until I stop you”) resumed old counting content (`29` / `Fifteen`) after cancel instead of following the new prompt.
+- Natural barge-in by sending new audio triggered server `response.canceled` and a new response, but overlapping audio produced partial ASR in the probe; client-side stream gating is needed.
 
 ### Text input limitation
 
-Three text-input attempts were made:
-
-1. `conversation.item.create` with a user `input_text` item: no response.
-2. Same item plus `{"type":"response.create"}`: server error `{"code":"45000000","message":"unknown event name:response.create","type":"Bad Request"}`.
-3. Same item plus a 20 ms silent audio frame and `input_audio_buffer.commit`: `input_audio_buffer.committed` arrived, but the model did not respond.
-
-`conversation.item.create` is documented for history injection (user/assistant pairs) and tool results, not for triggering a turn. **Pure text turns are not supported by this protocol as tested.** For iCode Dive's typed Dive Bar input, either synthesize the text to 16 kHz audio (TTS bridge) or keep typed turns on a text-capable provider such as Qwen-Omni-Realtime.
+- Sending `{"type":"response.create"}` returned `45000000 unknown event name:response.create`.
+- `conversation.item.create` with a user `input_text` item (with or without silence + `input_audio_buffer.commit`) did not trigger a model response.
+- `conversation.item.create` is documented for history injection (user/assistant pairs) and tool results. iCode Dive's typed Dive Bar input would need a local TTS bridge or a text-capable provider.
 
 ## Fit for iCode Dive
 
-- Strong candidate for a **voice-first** realtime provider: full-duplex audio, screen-frame input, function calling and parallel tool calls all worked with the real API.
-- `live.Adapter` mapping would use: `SendAudio` → `input_audio_buffer.append`; `SendFrame` → `input_image_buffer.append`; `SendText` → unsupported without a TTS bridge; `SendToolResult` → `conversation.item.create` (`role: "tool"`, matched `call_id`); `Interrupt` → `response.cancel`; `Close` → `session.close` → wait `session.closed`.
-- Capabilities for a Doubao adapter: WebSocket, 16 kHz audio input, 24 kHz audio output, frames mode, MaxFPS 2, tool calling, server VAD.
-- The existing 16-task Qwen suite has not been run against Doubao yet. A fair comparison needs audio versions of the text tasks or a decision to evaluate only the voice subset (text input is the main blocker).
+- Strong for **voice-first** sessions: full-duplex audio, screen frames, single and parallel tool calls all work end to end; the blocker is tool-argument reliability, not the realtime transport.
+- Adapter mapping used in the evaluation build: `SendAudio` → `input_audio_buffer.append`; `SendFrame` → `input_image_buffer.append`; `SendToolResult` → `conversation.item.create` with matched `call_id` (batched for parallel calls); `SendText` → unsupported; `Interrupt` → `response.cancel`; `Close` → `session.close` → wait `session.closed`. This adapter lives in the local evaluation build and is not yet merged into the product sidecar.
+- Suggested next step: improve tool-argument validation/retry and test whether a cleaned/normalized tool schema reduces the XML-like argument corruption; rerun the voice-first suite before considering a product provider adapter.
 
-## Limitations of this probe
+## Limitations
 
-- Ad-hoc protocol probes, not the formal 16-task fixture suite; no ambiguity/noise/Mandarin/scorecard comparison yet.
-- Fixture images and audio came from deterministic local files; this was not a real desktop run.
-- All probes were run once or twice on 17 Dec 2026 against the live API; model behavior can vary across runs.
-- The API key used during testing was not written to the repository or this report; temporary local credential handling was deleted after the probes. Rotate any key that was shared outside the local environment.
+- The headless fixture bridge measures the model + harness loop with deterministic screens, not OS focus changes or real desktop capture.
+- Three repeated runs only; latency and loop behavior varied substantially across runs (168–275 s total).
+- Gemini Live, WebRTC transports, long sessions and cost accounting are outside this report.
+- The API key used during testing was not written to the repository or this report; rotate any key shared outside the local environment.

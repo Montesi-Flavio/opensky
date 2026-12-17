@@ -255,10 +255,11 @@
   <h2 id="icode">8. How iCode Dive uses this framework</h2>
   <p>iCode Dive's architecture makes this kind of evaluation natural: the Electron UI is only a shell, and the Go sidecar owns the realtime session, tools, policy, approvals, frame scheduler and run journal. That means we can drive the whole product from a test runner over JSON-RPC and inspect every event.</p>
   <pre><code>Layer 1  offline protocol suite + mock/fake providers  → CI gate
-Layer 2  fixed-harness capability tests on Qwen / Gemini → model scorecard
+Layer 2  voice-first fixture suite on Qwen / Doubao (Gemini pending) → model scorecard
 Layer 3  fixture app tasks through the real Dive Bar / sidecar → product benchmark
 Layer 4  hard gates + weighted scorecard + regression tracking → release decisions</code></pre>
-  <p>The immediate plan is modest and concrete: publish this framework, define a first fixture task set, build a runner that records full traces and verifies results automatically, then run a small baseline comparing Qwen-Omni-Realtime and Gemini Live. The output should be raw artifacts and clear failure categories — not a marketing leaderboard.</p>
+  <p>The core benchmark must follow iCode Dive's primary scenario: <b>voice-first</b>. Every task in the 16-task suite uses a 16 kHz audio prompt (a spoken request), screen frames, tool-loop verification and a spoken reply. Typed text input is not part of the core score; it is reported separately as an input-modality compatibility check (native text turn vs TTS bridge vs unsupported). This matters because audio-native models such as Doubao-Seed-Realtime-1.0 do not implement typed Realtime turns at all.</p>
+  <p>The voice-first suite is published with three repeated runs on Qwen-Omni-Realtime and Doubao-Seed-Realtime-1.0, plus protocol conformance and spoken interruption/recovery probes: <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">evaluation reports index</a>. The output is raw metrics and clear failure categories — not a marketing leaderboard.</p>
   <p>Further reading: <a href="../realtime-models/">What is a Realtime model? A primer</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime concepts reference</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime model matrix</a> · <a href="../architecture/">architecture</a>.</p>
 
   <h2 id="faq">FAQ</h2>
