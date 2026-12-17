@@ -61,8 +61,7 @@
 </table>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md"><strong>Qwen evaluation report →</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-doubao-seedrealtime.md">Doubao-Seed-Realtime-1.0 probe →</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>Evaluation reports →</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/evaluating-realtime-models/">Evaluation framework</a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/realtime-models/">Realtime models primer</a> · <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">中文版</a>
 </p>
