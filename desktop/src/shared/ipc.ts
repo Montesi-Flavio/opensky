@@ -43,4 +43,5 @@ export const IPC = {
   LIVE_INTERRUPT: 'dive:live-interrupt',
   LIVE_STOP: 'dive:live-stop',
   LIVE_EVENT: 'dive:live-event',
+  LOCALE_CHANGED: 'dive:locale-changed',
 } as const;

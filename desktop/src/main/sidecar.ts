@@ -9,6 +9,13 @@ interface PendingRequest {
   reject: (error: Error) => void;
 }
 
+export interface SidecarRpcErrorInfo {
+  rpcCode?: number;
+  appCode?: string;
+  message: string;
+  detail?: string;
+}
+
 export class SidecarClient extends EventEmitter {
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -16,6 +23,7 @@ export class SidecarClient extends EventEmitter {
   private stdoutBuffer = '';
   private stopping = false;
   private logStream: fs.WriteStream | null = null;
+  private errorFactory: ((info: SidecarRpcErrorInfo) => Error) | null = null;
 
   constructor(
     private readonly binaryPath: string,
@@ -24,6 +32,10 @@ export class SidecarClient extends EventEmitter {
     private readonly env: NodeJS.ProcessEnv = process.env,
   ) {
     super();
+  }
+
+  setErrorFactory(factory: (info: SidecarRpcErrorInfo) => Error): void {
+    this.errorFactory = factory;
   }
 
   start(): void {
@@ -164,7 +176,11 @@ export class SidecarClient extends EventEmitter {
       method?: string;
       params?: unknown;
       result?: unknown;
-      error?: { message?: string };
+      error?: {
+        code?: number;
+        message?: string;
+        data?: { code?: string; detail?: string } | null;
+      };
     };
     try {
       message = JSON.parse(line);
@@ -186,7 +202,22 @@ export class SidecarClient extends EventEmitter {
       }
       this.pending.delete(id);
       if (message.error) {
-        pending.reject(new Error(message.error.message ?? 'sidecar RPC error'));
+        const error = message.error;
+        const info: SidecarRpcErrorInfo = {
+          rpcCode: typeof error.code === 'number' ? error.code : undefined,
+          appCode:
+            error.data && typeof error.data === 'object' && typeof error.data.code === 'string'
+              ? error.data.code
+              : undefined,
+          message: error.message ?? 'sidecar RPC error',
+          detail:
+            error.data &&
+            typeof error.data === 'object' &&
+            typeof error.data.detail === 'string'
+              ? error.data.detail
+              : undefined,
+        };
+        pending.reject(this.errorFactory ? this.errorFactory(info) : new Error(info.message));
       } else {
         pending.resolve(message.result);
       }

@@ -4,8 +4,15 @@ import type { RunEvent } from '../shared/rpc';
 import { buildEventsJsonl, buildTaskLog } from '../shared/taskLog';
 import { buildRunProgress, describePlannedTool } from '../shared/runModel';
 import type { RunStep, StepFrame } from '../shared/runModel';
+import { formatTime, type Locale } from '../shared/i18n';
+import { localizeErrorMessage, localizeSidecarMessage } from '../shared/i18n/errors';
 import EventBody from './EventBody';
 import RunSteps from './RunSteps';
+import { useI18n } from './i18n/I18nProvider';
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
 
 export interface TaskDetailEvent {
   event: RunEvent;
@@ -73,7 +80,7 @@ function parseInputRecord(input: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function replayTargetForStep(step: RunStep | null): ReplayTarget | null {
+function replayTargetForStep(step: RunStep | null, locale: Locale): ReplayTarget | null {
   if (!step) {
     return null;
   }
@@ -87,7 +94,7 @@ function replayTargetForStep(step: RunStep | null): ReplayTarget | null {
   }
   const num = (value: unknown): number | null =>
     typeof value === 'number' && Number.isFinite(value) ? value : null;
-  const label = describePlannedTool(name, step.input);
+  const label = describePlannedTool(name, step.input, locale);
   if (name === 'click' || name === 'scroll') {
     const x = num(input.x);
     const y = num(input.y);
@@ -130,15 +137,11 @@ function previewFrameForStep(
   return { frame: null, fromPrevious: false };
 }
 
-function formatEventTime(event: RunEvent): string {
+function formatEventTime(event: RunEvent, locale: Locale): string {
   if (!event.timestamp) {
     return '—';
   }
-  const date = new Date(event.timestamp);
-  if (Number.isNaN(date.getTime())) {
-    return '—';
-  }
-  return date.toLocaleTimeString();
+  return formatTime(event.timestamp, locale);
 }
 
 export default function TaskDetail({
@@ -150,10 +153,11 @@ export default function TaskDetail({
   liveNotice,
   loading = false,
   error,
-  emptyStepsText = 'Submit a task to see readable steps.',
+  emptyStepsText,
   autoScrollRaw = false,
   canReplay = false,
 }: TaskDetailProps) {
+  const { locale, t } = useI18n();
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [pinnedFramePath, setPinnedFramePath] = useState<string | null>(null);
   const [expandedSteps, setExpandedSteps] = useState<Record<string, boolean>>({});
@@ -221,8 +225,8 @@ export default function TaskDetail({
     [events],
   );
   const progress = useMemo(
-    () => buildRunProgress(records, header.prompt),
-    [records, header.prompt],
+    () => buildRunProgress(records, header.prompt, locale),
+    [records, header.prompt, locale],
   );
 
   useEffect(() => {
@@ -285,7 +289,7 @@ export default function TaskDetail({
     rawListRef.current.scrollTop = rawListRef.current.scrollHeight;
   }, [autoScrollRaw, rawEventsOpen, events.length]);
 
-  const replayTarget = replayActive ? replayTargetForStep(selectedStep) : null;
+  const replayTarget = replayActive ? replayTargetForStep(selectedStep, locale) : null;
 
   useEffect(() => {
     if (!replayActive || !previewFrameUrl) {
@@ -435,17 +439,20 @@ export default function TaskDetail({
 
   async function handleCopyLog() {
     try {
-      const log = buildTaskLog({
-        prompt: header.prompt,
-        status: header.status,
-        duration: header.duration,
-        startedAt: header.startedAt,
-        runtime: header.runtime,
-        policy: header.policy,
-        runId: header.runId,
-        taskId: header.taskId,
-        progress,
-      });
+      const log = buildTaskLog(
+        {
+          prompt: header.prompt,
+          status: header.status,
+          duration: header.duration,
+          startedAt: header.startedAt,
+          runtime: header.runtime,
+          policy: header.policy,
+          runId: header.runId,
+          taskId: header.taskId,
+          progress,
+        },
+        locale,
+      );
       await window.dive.copyText(log);
       setActionError(null);
       setCopyState('copied');
@@ -456,7 +463,7 @@ export default function TaskDetail({
       }, 1600);
     } catch (err) {
       setCopyState('error');
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(errorMessage(err));
     }
   }
 
@@ -472,7 +479,7 @@ export default function TaskDetail({
       }, 1600);
     } catch (err) {
       setJsonlState('error');
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(errorMessage(err));
     }
   }
 
@@ -484,7 +491,7 @@ export default function TaskDetail({
       await window.dive.revealRun(savedRunId);
       setActionError(null);
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : String(err));
+      setActionError(errorMessage(err));
     }
   }
 
@@ -492,22 +499,29 @@ export default function TaskDetail({
     return (
       <div className="task-detail">
         <div className="panel loading-panel">
-          <div className="empty-state">Loading run…</div>
+          <div className="empty-state">{t('taskDetail.loading')}</div>
         </div>
       </div>
     );
   }
 
-  const previewCount = previewFrame
-    ? `${previewFrame.frameId ?? 'frame'} · ${previewFrame.width ?? '?'}×${previewFrame.height ?? '?'}${previewFromPrevious ? ' · previous' : ''}`
-    : 'none';
+  const previewBase = previewFrame
+    ? t('taskDetail.preview.base', {
+        frameId: previewFrame.frameId ?? t('taskDetail.preview.frameFallback'),
+        width: previewFrame.width ?? '?',
+        height: previewFrame.height ?? '?',
+      })
+    : t('taskDetail.preview.none');
+  const previewCount = previewFromPrevious
+    ? `${previewBase}${t('taskDetail.preview.previousSuffix')}`
+    : previewBase;
 
   return (
     <section className="task-detail" data-task-key={taskKey}>
       <header className="task-header">
         <div className="task-header-copy">
           <div className="task-title-row">
-            <h1 className="task-title">{header.prompt || '(empty task)'}</h1>
+            <h1 className="task-title">{header.prompt || t('taskDetail.emptyTask')}</h1>
             <span className={`task-status-badge status-${header.statusClass}`}>
               {header.status}
             </span>
@@ -515,25 +529,25 @@ export default function TaskDetail({
           <div className="task-meta-row">
             {header.duration && (
               <span className="task-meta-chip">
-                <span className="task-meta-label">Duration</span>
+                <span className="task-meta-label">{t('taskDetail.meta.duration')}</span>
                 {header.duration}
               </span>
             )}
             {header.startedAt && (
               <span className="task-meta-chip">
-                <span className="task-meta-label">Started</span>
+                <span className="task-meta-label">{t('taskDetail.meta.started')}</span>
                 {header.startedAt}
               </span>
             )}
             {header.runtime && (
               <span className="task-meta-chip">
-                <span className="task-meta-label">Model</span>
+                <span className="task-meta-label">{t('taskDetail.meta.model')}</span>
                 {header.runtime}
               </span>
             )}
             {header.policy && (
               <span className="task-meta-chip">
-                <span className="task-meta-label">Policy</span>
+                <span className="task-meta-label">{t('taskDetail.meta.policy')}</span>
                 {header.policy}
               </span>
             )}
@@ -552,7 +566,7 @@ export default function TaskDetail({
               data-action="replay-dry-run"
               onClick={handleStartReplay}
             >
-              Replay dry-run
+              {t('taskDetail.action.replayDryRun')}
             </button>
           )}
           <button
@@ -561,7 +575,11 @@ export default function TaskDetail({
             data-action="copy-log"
             onClick={() => void handleCopyLog()}
           >
-            {copyState === 'copied' ? 'Copied' : copyState === 'error' ? 'Copy failed' : 'Copy log'}
+            {copyState === 'copied'
+              ? t('taskDetail.action.copied')
+              : copyState === 'error'
+                ? t('taskDetail.action.copyFailed')
+                : t('taskDetail.action.copyLog')}
           </button>
           <button
             type="button"
@@ -570,29 +588,39 @@ export default function TaskDetail({
             disabled={!savedRunId}
             title={
               savedRunId
-                ? 'Show the run folder in Finder/Explorer'
-                : 'Available after the task finishes'
+                ? t('taskDetail.action.openFolderTitle')
+                : t('taskDetail.action.openFolderDisabledTitle')
             }
             onClick={() => void handleOpenFolder()}
           >
-            Open folder
+            {t('taskDetail.action.openFolder')}
           </button>
         </div>
       </header>
 
       {(error || actionError) && (
-        <div className="error-banner">{error ?? actionError}</div>
+        <div className="error-banner">
+          {localizeErrorMessage(error ?? actionError, locale)}
+        </div>
       )}
       {liveNotice}
       {approvals}
 
       {replayActive && (
         <section className={`replay-banner ${replayDone ? 'done' : ''}`} data-replay-banner>
-          <span className="replay-badge">Dry-run replay</span>
+          <span className="replay-badge">{t('taskDetail.replay.badge')}</span>
           <span className="replay-copy">
             {replayDone
-              ? `Replayed ${progress.steps.length} ${progress.steps.length === 1 ? 'step' : 'steps'}. Nothing was clicked or typed.`
-              : `Step ${Math.min(replayIndex + 1, progress.steps.length)} of ${progress.steps.length} · No actions are executed`}
+              ? t(
+                  progress.steps.length === 1
+                    ? 'taskDetail.replay.doneOne'
+                    : 'taskDetail.replay.doneMany',
+                  { count: progress.steps.length },
+                )
+              : t('taskDetail.replay.progress', {
+                  current: Math.min(replayIndex + 1, progress.steps.length),
+                  total: progress.steps.length,
+                })}
           </span>
           <div className="replay-actions">
             {!replayDone && (
@@ -602,7 +630,7 @@ export default function TaskDetail({
                 data-action="replay-pause"
                 onClick={() => setReplayPaused((value) => !value)}
               >
-                {replayPaused ? 'Resume' : 'Pause'}
+                {replayPaused ? t('taskDetail.replay.resume') : t('taskDetail.replay.pause')}
               </button>
             )}
             <button
@@ -611,7 +639,7 @@ export default function TaskDetail({
               data-action="replay-stop"
               onClick={handleStopReplay}
             >
-              {replayDone ? 'Close' : 'Stop'}
+              {replayDone ? t('taskDetail.replay.close') : t('taskDetail.replay.stop')}
             </button>
           </div>
         </section>
@@ -621,8 +649,15 @@ export default function TaskDetail({
         <div className="task-main-column">
           <section className="panel steps-panel">
             <div className="panel-header">
-              <span>Steps</span>
-              <span className="panel-count">{progress.steps.length} steps</span>
+              <span>{t('taskDetail.steps.title')}</span>
+              <span className="panel-count">
+                {t(
+                  progress.steps.length === 1
+                    ? 'taskDetail.steps.countOne'
+                    : 'taskDetail.steps.countMany',
+                  { count: progress.steps.length },
+                )}
+              </span>
             </div>
             <div className="steps-body">
               <RunSteps
@@ -631,7 +666,7 @@ export default function TaskDetail({
                 onSelectStep={handleSelectStep}
                 expandedSteps={expandedSteps}
                 onToggleStep={handleToggleStep}
-                emptyText={emptyStepsText}
+                emptyText={emptyStepsText ?? t('task.emptySteps.default')}
               />
               {progress.notices.length > 0 && (
                 <div className="step-notices">
@@ -647,14 +682,14 @@ export default function TaskDetail({
               )}
               {progress.summary && (
                 <div className="task-summary">
-                  <span className="task-meta-label">Summary</span>
+                  <span className="task-meta-label">{t('taskDetail.summary')}</span>
                   <span>{progress.summary}</span>
                 </div>
               )}
               {progress.error && (
                 <div className="task-run-error">
-                  <span className="task-meta-label">Error</span>
-                  <span>{progress.error}</span>
+                  <span className="task-meta-label">{t('taskDetail.error')}</span>
+                  <span>{localizeSidecarMessage(progress.error, locale)}</span>
                 </div>
               )}
             </div>
@@ -667,7 +702,7 @@ export default function TaskDetail({
               onToggle={(event) => setRawEventsOpen(event.currentTarget.open)}
             >
               <summary className="raw-events-summary">
-                <span>Raw events</span>
+                <span>{t('taskDetail.rawEvents')}</span>
                 <span className="panel-count">{events.length}</span>
               </summary>
               <div className="raw-events-toolbar">
@@ -678,17 +713,15 @@ export default function TaskDetail({
                   onClick={() => void handleCopyJsonl()}
                 >
                   {jsonlState === 'copied'
-                    ? 'Copied JSONL'
+                    ? t('taskDetail.copiedJsonl')
                     : jsonlState === 'error'
-                      ? 'Copy failed'
-                      : 'Copy JSONL'}
+                      ? t('taskDetail.action.copyFailed')
+                      : t('taskDetail.copyJsonl')}
                 </button>
               </div>
               <div className="timeline" ref={rawListRef}>
                 {events.length === 0 && (
-                  <div className="empty-state">
-                    Submit a task to watch the harness plan, observe, act, and review.
-                  </div>
+                  <div className="empty-state">{t('taskDetail.rawEmpty')}</div>
                 )}
                 {events.map((item, index) => (
                   <div
@@ -696,7 +729,7 @@ export default function TaskDetail({
                     key={`${taskKey}-${index}`}
                   >
                     <div className="event-time">
-                      {item.timeLabel ?? formatEventTime(item.event)}
+                      {item.timeLabel ?? formatEventTime(item.event, locale)}
                     </div>
                     <div className="event-type">{item.event.type}</div>
                     <div className="event-body">
@@ -712,7 +745,7 @@ export default function TaskDetail({
         <aside className="task-side-column">
           <section className="panel preview-panel">
             <div className="panel-header">
-              <span>Step frame</span>
+              <span>{t('taskDetail.preview.title')}</span>
               <span className="panel-count">{previewCount}</span>
             </div>
             <div className="frame-preview" ref={previewBoxRef}>
@@ -720,18 +753,18 @@ export default function TaskDetail({
                 <img
                   ref={previewImgRef}
                   src={previewFrameUrl}
-                  alt="selected step observation frame"
+                  alt={t('taskDetail.preview.alt')}
                   onLoad={() => setFrameImageTick((value) => value + 1)}
                 />
               ) : (
                 <div className="empty-state">
                   {previewFrame
                     ? previewFailed
-                      ? 'No frame image available.'
-                      : 'Loading frame…'
+                      ? t('taskDetail.preview.noImage')
+                      : t('taskDetail.preview.loadingFrame')
                     : selectedStep
-                      ? 'This step did not capture a screen.'
-                      : 'No observation frame yet.'}
+                      ? t('taskDetail.preview.noScreenCaptured')
+                      : t('taskDetail.preview.noFrameYet')}
                 </div>
               )}
               {replayTarget && replayFrameRect && (() => {
@@ -784,7 +817,7 @@ export default function TaskDetail({
                       aria-pressed={active}
                       onClick={() => handleSelectFrame(frame.path)}
                     >
-                      {frame.frameId ?? 'frame'}
+                      {frame.frameId ?? t('taskDetail.preview.frameFallback')}
                     </button>
                   );
                 })}
@@ -794,11 +827,18 @@ export default function TaskDetail({
 
           <section className="panel plan-panel">
             <div className="panel-header">
-              <span>Plan</span>
-              <span className="panel-count">{progress.plan.length} steps</span>
+              <span>{t('taskDetail.plan.title')}</span>
+              <span className="panel-count">
+                {t(
+                  progress.plan.length === 1
+                    ? 'taskDetail.plan.stepsOne'
+                    : 'taskDetail.plan.stepsMany',
+                  { count: progress.plan.length },
+                )}
+              </span>
             </div>
             {progress.plan.length === 0 ? (
-              <div className="empty-state">The agent has not published a plan.</div>
+              <div className="empty-state">{t('taskDetail.plan.empty')}</div>
             ) : (
               <ol className="plan-list">
                 {progress.plan.map((item, index) => (

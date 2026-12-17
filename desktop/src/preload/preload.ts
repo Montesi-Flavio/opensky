@@ -17,6 +17,7 @@ import type {
   WindowControlsApi,
 } from '../shared/rpc';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+import { readBootLocale, subscribeLocale } from './locale';
 
 const windowControls: WindowControlsApi = {
   minimize: () => ipcRenderer.send(IPC.WINDOW_MINIMIZE),
@@ -33,6 +34,7 @@ const windowControls: WindowControlsApi = {
 
 const api: DiveApi = {
   platform: process.platform,
+  locale: readBootLocale(),
   windowControls,
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
@@ -108,6 +110,7 @@ const api: DiveApi = {
     ipcRenderer.on(IPC.LIVE_EVENT, handler);
     return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
   },
+  onLocaleChange: subscribeLocale,
 };
 
 contextBridge.exposeInMainWorld('dive', api);

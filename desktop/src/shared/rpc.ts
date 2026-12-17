@@ -1,3 +1,4 @@
+import type { Locale } from './i18n';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from './settings';
 
 export interface RpcRequest {
@@ -237,6 +238,7 @@ export interface SidecarStatus {
 
 export interface DiveApi {
   readonly platform: string;
+  readonly locale: Locale;
   windowControls: WindowControlsApi;
   ping(): Promise<PingResult>;
   getConfig(): Promise<ConfigView>;
@@ -270,4 +272,5 @@ export interface DiveApi {
   liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
   liveStop(sessionId: string): Promise<LiveStopResult>;
   onLiveEvent(listener: (event: LiveEvent) => void): () => void;
+  onLocaleChange(listener: (locale: Locale) => void): () => void;
 }

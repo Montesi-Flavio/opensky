@@ -1,5 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
 import { IPC } from '../shared/ipc';
+import { localeArgValue, translate, type Locale } from '../shared/i18n';
 import type {
   OverlayClear,
   OverlayMark,
@@ -37,6 +38,7 @@ export interface OverlayManagerOptions {
   preloadPath: string;
   htmlPath: string;
   contentProtection?: boolean;
+  getLocale?: () => Locale;
 }
 
 export class OverlayManager {
@@ -169,6 +171,14 @@ export class OverlayManager {
     }
   }
 
+  setTitle(title: string): void {
+    for (const state of this.displays.values()) {
+      if (!state.window.isDestroyed()) {
+        state.window.setTitle(title);
+      }
+    }
+  }
+
   handleDisplayChange(): void {
     this.clearAll(true);
     const states = [...this.displays.values()];
@@ -218,11 +228,13 @@ export class OverlayManager {
       existing.window.destroy();
     }
 
+    const locale = this.options.getLocale?.() ?? 'en';
     const window = new BrowserWindow({
       x: display.bounds.x,
       y: display.bounds.y,
       width: display.bounds.width,
       height: display.bounds.height,
+      title: translate(locale, 'main.window.overlayTitle'),
       frame: false,
       transparent: true,
       resizable: false,
@@ -235,6 +247,7 @@ export class OverlayManager {
       backgroundColor: '#00000000',
       webPreferences: {
         preload: this.options.preloadPath,
+        additionalArguments: [localeArgValue(locale)],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,

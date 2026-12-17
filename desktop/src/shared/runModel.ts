@@ -1,4 +1,9 @@
 import type { RunEvent } from './rpc';
+import { translate, type Locale, type MessageParams } from './i18n';
+
+function t(locale: Locale, key: Parameters<typeof translate>[1], params?: MessageParams): string {
+  return translate(locale, key, params);
+}
 
 export type StepStatus = 'active' | 'waiting' | 'planned' | 'done' | 'failed' | 'denied' | 'stopped';
 
@@ -147,10 +152,10 @@ function normalizeKey(key: string): string {
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
 }
 
-function displayUrl(raw: string | undefined): string {
+function displayUrl(raw: string | undefined, locale: Locale): string {
   const value = (raw ?? '').trim();
   if (!value) {
-    return 'a link';
+    return t(locale, 'runModel.linkFallback');
   }
   try {
     const url = new URL(value);
@@ -161,19 +166,39 @@ function displayUrl(raw: string | undefined): string {
   }
 }
 
-function displayPath(raw: string | undefined): string {
+function displayPath(raw: string | undefined, locale: Locale): string {
   const value = (raw ?? '').trim();
   if (!value) {
-    return 'an app';
+    return t(locale, 'runModel.appFallback');
   }
   const parts = value.split(/[\\/]/).filter(Boolean);
   return compactText(parts[parts.length - 1] ?? value);
+}
+
+function directionLabel(raw: string | undefined, locale: Locale): string {
+  const direction = compactText(raw ?? '', 16).toLowerCase();
+  if (!direction) {
+    return '';
+  }
+  switch (direction) {
+    case 'up':
+      return t(locale, 'runModel.direction.up');
+    case 'down':
+      return t(locale, 'runModel.direction.down');
+    case 'left':
+      return t(locale, 'runModel.direction.left');
+    case 'right':
+      return t(locale, 'runModel.direction.right');
+    default:
+      return direction;
+  }
 }
 
 export function describeToolCall(
   name: string,
   input: unknown,
   tense: 'active' | 'past',
+  locale: Locale = 'en',
 ): string {
   const tool = (name || 'tool').trim().toLowerCase();
   const active = tense === 'active';
@@ -181,141 +206,178 @@ export function describeToolCall(
 
   switch (tool) {
     case 'observe':
-      return active ? 'Looking at the screen…' : 'Looked at the screen';
+      return t(locale, active ? 'runModel.observe.active' : 'runModel.observe.past');
     case 'observe_region':
-      return active ? 'Looking closer…' : 'Looked closer';
+      return t(locale, active ? 'runModel.observeRegion.active' : 'runModel.observeRegion.past');
     case 'click': {
       const button = (asString(record?.button) ?? 'left').trim().toLowerCase();
       const count = asNumber(record?.count) ?? 1;
       if (count === 2) {
-        return active ? 'Double-clicking…' : 'Double-clicked';
+        return t(
+          locale,
+          active ? 'runModel.click.doubleActive' : 'runModel.click.doublePast',
+        );
       }
       if (button === 'right') {
-        return active ? 'Right-clicking…' : 'Right-clicked';
+        return t(locale, active ? 'runModel.click.rightActive' : 'runModel.click.rightPast');
       }
       if (button === 'middle') {
-        return active ? 'Middle-clicking…' : 'Middle-clicked';
+        return t(locale, active ? 'runModel.click.middleActive' : 'runModel.click.middlePast');
       }
-      return active ? 'Clicking…' : 'Clicked';
+      return t(locale, active ? 'runModel.click.active' : 'runModel.click.past');
     }
     case 'type': {
       const text = compactText(asString(record?.text) ?? '');
       if (!text) {
-        return active ? 'Typing…' : 'Typed';
+        return t(locale, active ? 'runModel.type.active' : 'runModel.type.past');
       }
-      return active ? `Typing "${text}"…` : `Typed "${text}"`;
+      return t(locale, active ? 'runModel.typeWithText.active' : 'runModel.typeWithText.past', {
+        text,
+      });
     }
     case 'press': {
       const keys = asStringArray(record?.keys)
         .slice(0, 4)
         .map(normalizeKey);
       if (keys.length === 0) {
-        return active ? 'Pressing keys…' : 'Pressed keys';
+        return t(locale, active ? 'runModel.press.active' : 'runModel.press.past');
       }
-      const label = keys.join('+');
-      return active ? `Pressing ${label}…` : `Pressed ${label}`;
+      return t(locale, active ? 'runModel.pressWithKeys.active' : 'runModel.pressWithKeys.past', {
+        keys: keys.join('+'),
+      });
     }
     case 'scroll': {
-      const direction = compactText(asString(record?.direction) ?? '', 16).toLowerCase();
+      const direction = directionLabel(asString(record?.direction), locale);
       if (!direction) {
-        return active ? 'Scrolling…' : 'Scrolled';
+        return t(locale, active ? 'runModel.scroll.active' : 'runModel.scroll.past');
       }
-      return active ? `Scrolling ${direction}…` : `Scrolled ${direction}`;
+      return t(
+        locale,
+        active ? 'runModel.scrollWithDirection.active' : 'runModel.scrollWithDirection.past',
+        { direction },
+      );
     }
     case 'drag':
-      return active ? 'Dragging…' : 'Dragged';
+      return t(locale, active ? 'runModel.drag.active' : 'runModel.drag.past');
     case 'open_url': {
-      const target = displayUrl(asString(record?.url));
-      return active ? `Opening ${target}…` : `Opened ${target}`;
+      const target = displayUrl(asString(record?.url), locale);
+      return t(locale, active ? 'runModel.openUrl.active' : 'runModel.openUrl.past', { target });
     }
     case 'open_app': {
-      const target = displayPath(asString(record?.path));
-      return active ? `Opening ${target}…` : `Opened ${target}`;
+      const target = displayPath(asString(record?.path), locale);
+      return t(locale, active ? 'runModel.openApp.active' : 'runModel.openApp.past', { target });
     }
     case 'wait_for_change':
-      return active
-        ? 'Waiting for the screen to change…'
-        : 'Waited for the screen to change';
+      return t(
+        locale,
+        active ? 'runModel.waitForChange.active' : 'runModel.waitForChange.past',
+      );
     case 'plan':
-      return active ? 'Updating the plan…' : 'Updated the plan';
+      return t(locale, active ? 'runModel.plan.active' : 'runModel.plan.past');
     case 'mark': {
       const label = compactText(asString(record?.label) ?? '', 32);
       if (!label) {
-        return active ? 'Marking the screen…' : 'Marked the screen';
+        return t(locale, active ? 'runModel.mark.active' : 'runModel.mark.past');
       }
-      return active ? `Marking "${label}"…` : `Marked "${label}"`;
+      return t(
+        locale,
+        active ? 'runModel.markWithLabel.active' : 'runModel.markWithLabel.past',
+        { label },
+      );
     }
     case 'done': {
       const summary = compactText(asString(record?.summary) ?? '');
       if (active) {
-        return 'Finishing…';
+        return t(locale, 'runModel.done.active');
       }
-      return summary ? `Finished — ${summary}` : 'Finished';
+      return summary
+        ? t(locale, 'runModel.doneWithSummary.past', { summary })
+        : t(locale, 'runModel.done.past');
     }
     case 'fail': {
       const reason = compactText(asString(record?.reason) ?? '');
       if (active) {
-        return 'Reporting a problem…';
+        return t(locale, 'runModel.fail.active');
       }
-      return reason ? `Reported a problem — ${reason}` : 'Reported a problem';
+      return reason
+        ? t(locale, 'runModel.failWithReason.past', { reason })
+        : t(locale, 'runModel.fail.past');
     }
     default: {
-      const label = name || 'tool';
-      return active ? `Running ${label}…` : `Ran ${label}`;
+      const label = name || t(locale, 'runModel.toolFallback');
+      return t(locale, active ? 'runModel.default.active' : 'runModel.default.past', { label });
     }
   }
 }
 
-export function describeApprovalAction(name: string, input: unknown): string {
+export function describeApprovalAction(
+  name: string,
+  input: unknown,
+  locale: Locale = 'en',
+): string {
   const tool = (name || 'tool').trim().toLowerCase();
   const record = recordOf(input);
   switch (tool) {
     case 'observe':
-      return 'Look at the screen';
+      return t(locale, 'approvalAction.observe');
     case 'observe_region':
-      return 'Look closer';
+      return t(locale, 'approvalAction.observeRegion');
     case 'click': {
       const button = (asString(record?.button) ?? 'left').trim().toLowerCase();
       const count = asNumber(record?.count) ?? 1;
-      if (count === 2) return 'Double-click';
-      if (button === 'right') return 'Right-click';
-      if (button === 'middle') return 'Middle-click';
-      return 'Click';
+      if (count === 2) return t(locale, 'approvalAction.doubleClick');
+      if (button === 'right') return t(locale, 'approvalAction.rightClick');
+      if (button === 'middle') return t(locale, 'approvalAction.middleClick');
+      return t(locale, 'approvalAction.click');
     }
     case 'type': {
       const text = compactText(asString(record?.text) ?? '');
-      return text ? `Type "${text}"` : 'Type';
+      return text
+        ? t(locale, 'approvalAction.typeWithText', { text })
+        : t(locale, 'approvalAction.type');
     }
     case 'press': {
       const keys = asStringArray(record?.keys)
         .slice(0, 4)
         .map(normalizeKey);
-      return keys.length > 0 ? `Press ${keys.join('+')}` : 'Press keys';
+      return keys.length > 0
+        ? t(locale, 'approvalAction.pressWithKeys', { keys: keys.join('+') })
+        : t(locale, 'approvalAction.press');
     }
     case 'scroll': {
-      const direction = compactText(asString(record?.direction) ?? '', 16).toLowerCase();
-      return direction ? `Scroll ${direction}` : 'Scroll';
+      const direction = directionLabel(asString(record?.direction), locale);
+      return direction
+        ? t(locale, 'approvalAction.scrollWithDirection', { direction })
+        : t(locale, 'approvalAction.scroll');
     }
     case 'drag':
-      return 'Drag';
+      return t(locale, 'approvalAction.drag');
     case 'open_url':
-      return `Open ${displayUrl(asString(record?.url))}`;
+      return t(locale, 'approvalAction.open', {
+        target: displayUrl(asString(record?.url), locale),
+      });
     case 'open_app':
-      return `Open ${displayPath(asString(record?.path))}`;
+      return t(locale, 'approvalAction.open', {
+        target: displayPath(asString(record?.path), locale),
+      });
     case 'wait_for_change':
-      return 'Wait for the screen to change';
+      return t(locale, 'approvalAction.waitForChange');
     case 'plan':
-      return 'Update the plan';
+      return t(locale, 'approvalAction.plan');
     case 'mark': {
       const label = compactText(asString(record?.label) ?? '', 32);
-      return label ? `Mark "${label}"` : 'Mark the screen';
+      return label
+        ? t(locale, 'approvalAction.markWithLabel', { label })
+        : t(locale, 'approvalAction.mark');
     }
     case 'done':
-      return 'Finish';
+      return t(locale, 'approvalAction.done');
     case 'fail':
-      return 'Report a problem';
+      return t(locale, 'approvalAction.fail');
     default:
-      return `Run ${name || 'tool'}`;
+      return t(locale, 'approvalAction.default', {
+        name: name || t(locale, 'approvalAction.toolFallback'),
+      });
   }
 }
 
@@ -333,6 +395,7 @@ function eventTime(record: RunEventRecord): number | undefined {
 export function buildRunProgress(
   records: RunEventRecord[],
   prompt?: string,
+  locale: Locale = 'en',
 ): RunProgress {
   const steps: RunStep[] = [];
   const stepsById = new Map<string, RunStep>();
@@ -357,8 +420,8 @@ export function buildRunProgress(
       id,
       index: steps.length + 1,
       toolName: name,
-      title: describeToolCall(name, undefined, 'past'),
-      activeTitle: describeToolCall(name, undefined, 'active'),
+      title: describeToolCall(name, undefined, 'past', locale),
+      activeTitle: describeToolCall(name, undefined, 'active', locale),
       status: 'active',
       startedAt: startedAtValue,
       rawEvents: [],
@@ -400,7 +463,7 @@ export function buildRunProgress(
         if (event.dryRun || planned) {
           dryRun = true;
         }
-        const plannedTitle = planned ? describePlannedTool(name, event.input) : '';
+        const plannedTitle = planned ? describePlannedTool(name, event.input, locale) : '';
         if (planned) {
           plannedCount += 1;
         }
@@ -408,8 +471,8 @@ export function buildRunProgress(
           id,
           index: steps.length + 1,
           toolName: name,
-          title: planned ? plannedTitle : describeToolCall(name, event.input, 'past'),
-          activeTitle: planned ? plannedTitle : describeToolCall(name, event.input, 'active'),
+          title: planned ? plannedTitle : describeToolCall(name, event.input, 'past', locale),
+          activeTitle: planned ? plannedTitle : describeToolCall(name, event.input, 'active', locale),
           status: planned ? 'planned' : 'active',
           input: event.input,
           startedAt: time,
@@ -529,7 +592,9 @@ export function buildRunProgress(
         } else {
           notices.push({
             kind: 'mark',
-            text: event.label ? `Marked ${event.label}` : 'Marked the screen',
+            text: event.label
+              ? t(locale, 'runModel.notice.markWithLabel', { label: event.label })
+              : t(locale, 'runModel.notice.mark'),
           });
         }
         break;
@@ -546,7 +611,9 @@ export function buildRunProgress(
       case 'context_compacted':
         notices.push({
           kind: 'context_compacted',
-          text: `Context compacted · dropped ${event.droppedMessages ?? 0} messages`,
+          text: t(locale, 'runModel.notice.contextCompacted', {
+            count: event.droppedMessages ?? 0,
+          }),
         });
         break;
       case 'run_end': {
@@ -608,7 +675,13 @@ export function buildRunProgress(
   };
 }
 
-export function describePlannedTool(name: string, input: unknown): string {
-  const action = describeApprovalAction(name, input);
-  return `Would ${action.charAt(0).toLowerCase()}${action.slice(1)}`;
+export function describePlannedTool(
+  name: string,
+  input: unknown,
+  locale: Locale = 'en',
+): string {
+  const action = describeApprovalAction(name, input, locale);
+  const formatted =
+    locale === 'en' ? `${action.charAt(0).toLowerCase()}${action.slice(1)}` : action;
+  return t(locale, 'runModel.would', { action: formatted });
 }

@@ -7,6 +7,7 @@ import {
   type AppSettings,
   type SettingsSnapshot,
 } from '../shared/settings';
+import type { Locale } from '../shared/i18n';
 
 export function loadSettingsFile(filePath: string): AppSettings {
   try {
@@ -39,9 +40,9 @@ export function buildSettingsSnapshot(
   return { settings, liveApiKeyConfigured };
 }
 
-export function validateRawSettings(raw: unknown): AppSettings {
+export function validateRawSettings(raw: unknown, locale: Locale = 'en'): AppSettings {
   const settings = normalizeSettings(raw);
-  const error = validateSettings(settings);
+  const error = validateSettings(settings, locale);
   if (error) {
     throw new Error(error);
   }

@@ -11,6 +11,7 @@ import {
   session,
   shell,
   Tray,
+  webContents,
 } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,6 +29,15 @@ import {
   validateRawSettings,
 } from './settings';
 import { IPC } from '../shared/ipc';
+import {
+  localeArgValue,
+  resolveLocale,
+  translate,
+  type Locale,
+  type MessageKey,
+  type MessageParams,
+} from '../shared/i18n';
+import { localizeSidecarMessage, localizeSidecarRpcError } from '../shared/i18n/errors';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 import type { BarState, ConsoleSection } from '../shared/bar';
 import { describeApprovalAction } from '../shared/runModel';
@@ -110,6 +120,19 @@ let previousWindowId: string | null = null;
 let activeWindowPollTimer: NodeJS.Timeout | null = null;
 let activeWindowPollInFlight = false;
 let barClickThrough = false;
+let currentLocale: Locale = 'en';
+
+function uiError(key: MessageKey, params?: MessageParams): Error {
+  return new Error(translate(currentLocale, key, params));
+}
+
+function systemLocale(): string {
+  try {
+    return app.getSystemLocale() || app.getLocale();
+  } catch {
+    return app.getLocale();
+  }
+}
 
 const runtime: RuntimeState = {
   sidecarAlive: false,
@@ -383,7 +406,7 @@ function showOverlayForLiveToolCall(event: LiveEvent): void {
     typeof value === 'number' && Number.isFinite(value) ? value : null;
   const toolKey = event.callId?.trim() || `overlay-${++overlayMarkCounter}`;
   const markId = `tool:${toolKey}`;
-  const label = describeApprovalAction(name, input);
+  const label = describeApprovalAction(name, input, currentLocale);
   const kind: 'click' | 'scroll' | 'drag' = name;
   const base = {
     id: markId,
@@ -602,6 +625,7 @@ async function createBarWindow(): Promise<void> {
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, '../preload/bar-preload.js'),
+      additionalArguments: [localeArgValue(currentLocale)],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -743,7 +767,7 @@ function handleLiveEvent(event: LiveEvent): void {
     const requestId = event.requestId?.trim() || `approval-${Date.now()}`;
     runtime.approvalRequestId = requestId;
     runtime.approvalCallId = event.callId;
-    const action = describeApprovalAction(event.name ?? '', event.input);
+    const action = describeApprovalAction(event.name ?? '', event.input, currentLocale);
     if (!consoleIsVisible()) {
       showBarInactive();
       const anchor = liveApprovalAnchor(event);
@@ -753,7 +777,7 @@ function handleLiveEvent(event: LiveEvent): void {
           approval: {
             requestId,
             action,
-            reason: event.reason,
+            reason: event.reason ? localizeSidecarMessage(event.reason, currentLocale) : undefined,
             countdownMs: confirmPillCountdownMs(),
           },
           anchor,
@@ -803,13 +827,14 @@ async function createWindow(): Promise<void> {
     roundedCorners: true,
     backgroundColor: '#0b1220',
     autoHideMenuBar: true,
-    title: 'iCode Dive',
+    title: translate(currentLocale, 'main.window.mainTitle'),
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 14 } }
       : { frame: false }),
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
+      additionalArguments: [localeArgValue(currentLocale)],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -860,7 +885,7 @@ async function createWindow(): Promise<void> {
           tray.displayBalloon({
             iconType: 'info',
             title: 'iCode Dive',
-            content: 'Still running in the system tray. Use Quit in the tray menu to exit.',
+            content: translate(currentLocale, 'main.tray.balloonContent'),
           });
         } catch {
           // ignore balloon failures
@@ -889,22 +914,58 @@ function updateTrayMenu(): void {
   tray.setContextMenu(
     Menu.buildFromTemplate([
       {
-        label: 'Show Dive Bar',
+        label: translate(currentLocale, 'main.tray.showBar'),
         click: () => showBarFocus(),
       },
       {
-        label: 'Open Console',
+        label: translate(currentLocale, 'main.tray.openConsole'),
         click: () => showMainWindow('history'),
       },
       { type: 'separator' },
       {
-        label: 'Quit',
+        label: translate(currentLocale, 'main.tray.quit'),
         click: () => {
           void shutdownAndQuit();
         },
       },
     ]),
   );
+}
+
+function applyLocale(nextLocale: Locale): void {
+  const changed = nextLocale !== currentLocale;
+  currentLocale = nextLocale;
+  updateTrayMenu();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.setTitle(translate(currentLocale, 'main.window.mainTitle'));
+  }
+  if (barWindow && !barWindow.isDestroyed()) {
+    barWindow.setTitle(translate(currentLocale, 'main.window.mainTitle'));
+  }
+  if (onboardingWindow && !onboardingWindow.isDestroyed()) {
+    onboardingWindow.setTitle(translate(currentLocale, 'main.window.onboardingTitle'));
+  }
+  overlayManager?.setTitle(translate(currentLocale, 'main.window.overlayTitle'));
+  confirmPillManager?.setTitle(translate(currentLocale, 'main.window.pillTitle'));
+  if (!changed) {
+    return;
+  }
+  for (const contents of webContents.getAllWebContents()) {
+    if (!contents.isDestroyed()) {
+      contents.send(IPC.LOCALE_CHANGED, currentLocale);
+    }
+  }
+  sendBarState();
+}
+
+function refreshSystemLocale(): void {
+  if (!currentSettings || currentSettings.language !== 'system') {
+    return;
+  }
+  const nextLocale = resolveLocale('system', systemLocale());
+  if (nextLocale !== currentLocale) {
+    applyLocale(nextLocale);
+  }
 }
 
 function createTray(): void {
@@ -945,6 +1006,9 @@ function createClient(args: string[], env: NodeJS.ProcessEnv): void {
     args,
     path.join(app.getPath('userData'), 'logs', 'sidecar.log'),
     env,
+  );
+  newClient.setErrorFactory(
+    (info) => new Error(localizeSidecarRpcError(currentLocale, info)),
   );
   newClient.on('status', sendStatus);
   newClient.on('live', handleLiveEvent);
@@ -991,7 +1055,7 @@ async function waitForSidecarPing(timeoutMs = 4000): Promise<void> {
   let lastError: unknown = null;
   while (Date.now() < deadline) {
     if (!client) {
-      throw new Error('sidecar is not running');
+      throw uiError('status.sidecarNotRunning');
     }
     try {
       await client.request<PingResult>('ping');
@@ -1001,8 +1065,11 @@ async function waitForSidecarPing(timeoutMs = 4000): Promise<void> {
       await sleep(100);
     }
   }
-  const detail = lastError instanceof Error ? lastError.message : String(lastError ?? '');
-  throw new Error(detail ? `sidecar did not become ready: ${detail}` : 'sidecar did not become ready');
+  const rawDetail = lastError instanceof Error ? lastError.message : String(lastError ?? '');
+  const detail = rawDetail ? localizeSidecarMessage(rawDetail, currentLocale) : '';
+  throw detail
+    ? uiError('status.sidecarDidNotBecomeReadyDetail', { detail })
+    : uiError('status.sidecarDidNotBecomeReady');
 }
 
 function resetRuntimeState(message?: string): void {
@@ -1023,7 +1090,7 @@ function resetRuntimeState(message?: string): void {
 
 async function restartSidecar(nextSettings: AppSettings): Promise<void> {
   if (isLiveActive()) {
-    throw new Error('Cannot change settings while a realtime session is active');
+    throw uiError('main.error.settingsWhileLive');
   }
   lastStatus = { alive: false, message: 'restarting sidecar…' };
   runtime.sidecarAlive = false;
@@ -1067,14 +1134,14 @@ function windowForSender(sender: Electron.WebContents): BrowserWindow | null {
 
 function requireClient(): SidecarClient {
   if (!client) {
-    throw new Error('sidecar is not available');
+    throw uiError('main.error.sidecarNotAvailable');
   }
   return client;
 }
 
 function requireSecrets(): SecretStore {
   if (!secretStore) {
-    throw new Error('secure storage is not initialized');
+    throw uiError('main.error.secureStorageNotInitialized');
   }
   return secretStore;
 }
@@ -1115,9 +1182,9 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIG_GET, () => requireClient().request<ConfigView>('config.get'));
   ipcMain.handle(IPC.SETTINGS_GET, () => settingsSnapshot());
   ipcMain.handle(IPC.SETTINGS_SAVE, async (event, raw: unknown, rawSecret?: unknown) => {
-    const next = validateRawSettings(raw);
+    const next = validateRawSettings(raw, currentLocale);
     if (isLiveActive()) {
-      throw new Error('Cannot change settings while a realtime session is active');
+      throw uiError('main.error.settingsWhileLive');
     }
     let liveKeyUpdate: string | null | undefined;
     if (rawSecret && typeof rawSecret === 'object' && 'liveApiKey' in rawSecret) {
@@ -1145,6 +1212,7 @@ function registerIpc(): void {
       sendProgress('restarting');
       await restartSidecar(next);
       applyContentProtection(contentProtectionEnabled());
+      applyLocale(resolveLocale(next.language, systemLocale()));
       const snapshot = settingsSnapshot();
       sendProgress('ready');
       return snapshot;
@@ -1162,11 +1230,11 @@ function registerIpc(): void {
   ipcMain.handle(IPC.RUNS_CLEAR, () => requireClient().request<RunsClearResult>('runs.clear'));
   ipcMain.handle(IPC.RUNS_REVEAL, (_event, runId: unknown) => {
     if (typeof runId !== 'string' || !/^[A-Za-z0-9._-]+$/.test(runId)) {
-      throw new Error('invalid runId');
+      throw uiError('main.error.invalidRunId');
     }
     const runFile = path.join(dataDir, 'runs', runId, 'run.json');
     if (!isInsideDir(runFile, dataDir) || !fs.existsSync(runFile)) {
-      throw new Error('Run folder not found');
+      throw uiError('main.error.runFolderNotFound');
     }
     shell.showItemInFolder(runFile);
     return { ok: true };
@@ -1181,23 +1249,23 @@ function registerIpc(): void {
   });
   ipcMain.handle(IPC.OPEN_EXTERNAL, async (_event, raw: unknown) => {
     if (typeof raw !== 'string') {
-      throw new Error('invalid url');
+      throw uiError('main.error.invalidUrl');
     }
     let target: URL;
     try {
       target = new URL(raw);
     } catch {
-      throw new Error('invalid url');
+      throw uiError('main.error.invalidUrl');
     }
     if (target.protocol !== 'https:' || !EXTERNAL_LINK_HOSTS.has(target.hostname.toLowerCase())) {
-      throw new Error('url is not allowed');
+      throw uiError('main.error.urlNotAllowed');
     }
     await shell.openExternal(target.toString());
     return { ok: true };
   });
   ipcMain.handle(IPC.COPY_TEXT, (_event, text: unknown) => {
     if (typeof text !== 'string' || text.length > 2_000_000) {
-      throw new Error('invalid text');
+      throw uiError('main.error.invalidText');
     }
     clipboard.writeText(text);
     return { ok: true };
@@ -1205,7 +1273,7 @@ function registerIpc(): void {
   ipcMain.handle(IPC.CONFIRM, async (_event, requestId: string, allow: boolean) => {
     const id = typeof requestId === 'string' ? requestId.trim() : '';
     if (!id) {
-      throw new Error('requestId is required');
+      throw uiError('main.error.requestIdRequired');
     }
     const existing = confirmRequests.get(id);
     if (existing) {
@@ -1281,7 +1349,7 @@ function registerIpc(): void {
   );
   ipcMain.handle(IPC.LIVE_START, (_event, params: LiveStartParams) => {
     if (!params || typeof params !== 'object' || typeof params.provider !== 'string' || !params.provider.trim()) {
-      throw new Error('live.start requires a provider');
+      throw uiError('main.error.liveProviderRequired');
     }
     return requireClient().request<LiveStartResult>('live.start', {
       provider: params.provider.trim(),
@@ -1305,10 +1373,10 @@ function registerIpc(): void {
       timestampMs?: number,
     ) => {
       if (typeof sessionId !== 'string' || !sessionId || typeof pcmBase64 !== 'string') {
-        throw new Error('invalid live.audio parameters');
+        throw uiError('main.error.invalidLiveAudio');
       }
       if (pcmBase64.length > 2_000_000) {
-        throw new Error('live audio frame is too large');
+        throw uiError('main.error.liveAudioTooLarge');
       }
       requireClient().notify('live.audio', {
         sessionId,
@@ -1322,7 +1390,7 @@ function registerIpc(): void {
   );
   ipcMain.handle(IPC.LIVE_TEXT, (_event, sessionId: string, text: string) => {
     if (typeof sessionId !== 'string' || !sessionId || typeof text !== 'string' || !text.trim()) {
-      throw new Error('live.text requires sessionId and text');
+      throw uiError('main.error.liveTextRequired');
     }
     return requireClient().request<{ ok: boolean }>('live.text', {
       sessionId,
@@ -1331,7 +1399,7 @@ function registerIpc(): void {
   });
   ipcMain.handle(IPC.LIVE_INTERRUPT, (_event, sessionId: string) => {
     if (typeof sessionId !== 'string' || !sessionId) {
-      throw new Error('live.interrupt requires sessionId');
+      throw uiError('main.error.liveSessionIdRequired');
     }
     return requireClient().request<{ ok: boolean }>('live.interrupt', { sessionId });
   });
@@ -1489,7 +1557,7 @@ async function createOnboardingWindow(firstRun: boolean): Promise<void> {
     show: false,
     roundedCorners: true,
     autoHideMenuBar: true,
-    title: 'iCode Dive Setup',
+    title: translate(currentLocale, 'main.window.onboardingTitle'),
     backgroundColor: '#0b1220',
     ...(process.platform === 'darwin'
       ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } }
@@ -1497,6 +1565,7 @@ async function createOnboardingWindow(firstRun: boolean): Promise<void> {
     ...(iconPath ? { icon: iconPath } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/preload.js'),
+      additionalArguments: [localeArgValue(currentLocale)],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
@@ -1599,6 +1668,7 @@ if (!app.requestSingleInstanceLock()) {
     settingsFile = path.join(app.getPath('userData'), 'settings.json');
     secretStore = new SecretStore(path.join(app.getPath('userData'), 'secrets.json'));
     currentSettings = loadSettingsFile(settingsFile);
+    currentLocale = resolveLocale(currentSettings.language, systemLocale());
 
     configureMediaPermissions();
     registerIpc();
@@ -1606,11 +1676,13 @@ if (!app.requestSingleInstanceLock()) {
       preloadPath: path.join(__dirname, '../preload/overlay-preload.js'),
       htmlPath: path.join(__dirname, '../renderer/overlay.html'),
       contentProtection: contentProtectionEnabled(),
+      getLocale: () => currentLocale,
     });
     confirmPillManager = new ConfirmPillManager({
       preloadPath: path.join(__dirname, '../preload/pill-preload.js'),
       htmlPath: path.join(__dirname, '../renderer/pill.html'),
       contentProtection: contentProtectionEnabled(),
+      getLocale: () => currentLocale,
     });
     startSidecar();
     await createWindow();
@@ -1634,7 +1706,9 @@ if (!app.requestSingleInstanceLock()) {
     screen.on('display-added', handleDisplayChange);
     screen.on('display-removed', handleDisplayChange);
 
+    app.on('browser-window-focus', () => refreshSystemLocale());
     app.on('activate', () => {
+      refreshSystemLocale();
       if (onboardingWindow && !onboardingWindow.isDestroyed()) {
         onboardingWindow.show();
         onboardingWindow.focus();

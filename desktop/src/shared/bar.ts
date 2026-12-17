@@ -1,3 +1,5 @@
+import type { Locale } from './i18n';
+
 export type ConsoleSection = 'task' | 'history' | 'settings';
 
 export interface BarState {
@@ -11,6 +13,7 @@ export interface BarState {
 }
 
 export interface BarWindowApi {
+  readonly locale: Locale;
   getState(): Promise<BarState>;
   resize(height: number): void;
   hide(): void;
@@ -19,4 +22,5 @@ export interface BarWindowApi {
   setClickThrough(enabled: boolean): void;
   onState(listener: (state: BarState) => void): () => void;
   onFocusInput(listener: () => void): () => void;
+  onLocaleChange(listener: (locale: Locale) => void): () => void;
 }

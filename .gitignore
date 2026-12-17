@@ -7,6 +7,7 @@ assets/logo/preview.*
 
 sidecar/bin/
 desktop/node_modules/
+desktop/.test-dist/
 desktop/dist/
 desktop/out/
 desktop/release/

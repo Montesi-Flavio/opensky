@@ -11,9 +11,11 @@ import type {
   PingResult,
 } from '../shared/rpc';
 import type { SettingsSnapshot } from '../shared/settings';
+import { readBootLocale, subscribeLocale } from './locale';
 
 const diveApi = {
   platform: process.platform,
+  locale: readBootLocale(),
   ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
   getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
   confirm: (requestId: string, allow: boolean) =>
@@ -49,9 +51,11 @@ const diveApi = {
     ipcRenderer.on(IPC.LIVE_EVENT, handler);
     return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
   },
+  onLocaleChange: subscribeLocale,
 };
 
 const barApi: BarWindowApi = {
+  locale: readBootLocale(),
   getState: () => ipcRenderer.invoke(IPC.BAR_STATE_GET) as Promise<BarState>,
   resize: (height: number) => ipcRenderer.send(IPC.BAR_RESIZE, height),
   hide: () => ipcRenderer.send(IPC.BAR_HIDE),
@@ -69,6 +73,7 @@ const barApi: BarWindowApi = {
     ipcRenderer.on(IPC.BAR_FOCUS_INPUT, handler);
     return () => ipcRenderer.removeListener(IPC.BAR_FOCUS_INPUT, handler);
   },
+  onLocaleChange: subscribeLocale,
 };
 
 contextBridge.exposeInMainWorld('dive', diveApi);

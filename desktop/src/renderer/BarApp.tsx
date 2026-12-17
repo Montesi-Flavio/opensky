@@ -2,11 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
 import type { BarState, ConsoleSection } from '../shared/bar';
 import type { LiveEvent, LiveState } from '../shared/rpc';
+import type { Translate } from '../shared/i18n';
+import {
+  localizeErrorMessage,
+  localizeLiveEventError,
+  localizeSidecarMessage,
+  localizeStatusMessage,
+} from '../shared/i18n/errors';
+import { useI18n } from './i18n/I18nProvider';
 import { LiveController } from './live/liveController';
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function MicIcon() {
   return (
@@ -52,26 +56,27 @@ function StopIcon() {
   );
 }
 
-function liveStateLabel(state: LiveState): string {
+function liveStateLabel(state: LiveState, t: Translate): string {
   switch (state) {
     case 'connecting':
-      return 'Connecting…';
+      return t('live.state.connecting');
     case 'ready':
-      return 'Realtime ready';
+      return t('live.state.ready');
     case 'thinking':
-      return 'Thinking…';
+      return t('live.state.thinking');
     case 'acting':
-      return 'Using tools…';
+      return t('live.state.acting');
     case 'speaking':
-      return 'Speaking…';
+      return t('live.state.speaking');
     case 'closing':
-      return 'Closing…';
+      return t('live.state.closing');
     default:
-      return 'Listening…';
+      return t('live.state.listening');
   }
 }
 
 export default function BarApp() {
+  const { locale, t } = useI18n();
   const [barState, setBarState] = useState<BarState | null>(null);
   const [liveState, setLiveState] = useState<LiveState>('idle');
   const [liveTranscript, setLiveTranscript] = useState('');
@@ -94,6 +99,10 @@ export default function BarApp() {
   const liveInputRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
+  const tRef = useRef(t);
+  const localeRef = useRef(locale);
+  tRef.current = t;
+  localeRef.current = locale;
 
   const liveActive = liveState !== 'idle' && liveState !== 'closed';
   liveStateRef.current = liveState;
@@ -118,6 +127,10 @@ export default function BarApp() {
       },
       onEvent: (event) => handleLiveEvent(event),
       onError: (message) => setLocalError(message),
+      translate: (key, params) => tRef.current(key, params),
+      localizeError: (error) => localizeErrorMessage(error, localeRef.current),
+      formatLiveError: (code, message) =>
+        localizeLiveEventError(code, message, localeRef.current),
     });
     liveRef.current = controller;
 
@@ -163,7 +176,7 @@ export default function BarApp() {
 
   async function ensureSession(captureAudio = true): Promise<boolean> {
     if (!barState?.sidecarAlive) {
-      setLocalError('Runtime is offline');
+      setLocalError(tRef.current('bar.error.runtimeOffline'));
       return false;
     }
     if (liveStateRef.current !== 'idle' && liveStateRef.current !== 'closed') {
@@ -179,7 +192,7 @@ export default function BarApp() {
       const snapshot = await window.dive.getSettings();
       const provider = snapshot.settings.liveProvider.trim();
       if (!provider) {
-        setLocalError('Open Settings → Model to connect a realtime provider first');
+        setLocalError(tRef.current('bar.error.noProvider'));
         return false;
       }
       await liveRef.current?.start(
@@ -200,7 +213,7 @@ export default function BarApp() {
       );
       return true;
     } catch (error) {
-      setLocalError(errorMessage(error));
+      setLocalError(localizeErrorMessage(error, localeRef.current));
       return false;
     }
   }
@@ -253,15 +266,20 @@ export default function BarApp() {
     try {
       await window.dive.confirm(approval.requestId, allow);
       setLiveApproval(null);
-      setLiveToolStatus(allow ? `Approved ${approval.name}` : `Denied ${approval.name}`);
+      setLiveToolStatus(
+        allow
+          ? tRef.current('bar.tool.approved', { name: approval.name })
+          : tRef.current('bar.tool.denied', { name: approval.name }),
+      );
     } catch (error) {
-      setLocalError(errorMessage(error));
+      setLocalError(localizeErrorMessage(error, localeRef.current));
     } finally {
       setConfirmingLiveApproval(false);
     }
   }
 
   function handleLiveEvent(event: LiveEvent): void {
+    const translate = tRef.current;
     if (event.type === 'input_transcript') {
       const chunk = event.text || event.delta || '';
       if (event.final) {
@@ -283,26 +301,36 @@ export default function BarApp() {
       return;
     }
     if (event.type === 'approval_request' && event.requestId) {
-      const name = event.name || 'action';
+      const name = event.name || translate('bar.approval.actionFallback');
       setLiveApproval({
         requestId: event.requestId,
         callId: event.callId,
         name,
         input: event.input,
-        reason: event.reason,
+        reason: event.reason
+          ? localizeSidecarMessage(event.reason, localeRef.current)
+          : undefined,
       });
-      setLiveToolStatus(`Approval needed · ${name}`);
+      setLiveToolStatus(translate('bar.tool.approvalNeeded', { name }));
       return;
     }
     if (event.type === 'tool_call') {
-      setLiveToolStatus(`Running ${event.name || 'tool'}…`);
+      setLiveToolStatus(
+        translate('bar.tool.running', {
+          name: event.name || translate('bar.tool.fallback'),
+        }),
+      );
       return;
     }
     if (event.type === 'tool_result') {
       setLiveApproval((current) =>
         !current || !event.callId || current.callId === event.callId ? null : current,
       );
-      setLiveToolStatus(`${event.name || 'Tool'} ${event.ok ? 'done' : 'failed'}`);
+      setLiveToolStatus(
+        translate(event.ok ? 'bar.tool.done' : 'bar.tool.failed', {
+          name: event.name || translate('bar.tool.fallbackTitle'),
+        }),
+      );
       return;
     }
     if (event.type === 'turn_end') {
@@ -315,7 +343,9 @@ export default function BarApp() {
       return;
     }
     if (event.type === 'error') {
-      setLocalError(event.message || event.error || 'Realtime session failed');
+      setLocalError(
+        localizeLiveEventError(event.code, event.message || event.error, localeRef.current),
+      );
     }
   }
 
@@ -345,7 +375,19 @@ export default function BarApp() {
   const identityBits = [barState?.identity.model, barState?.identity.policy].filter(
     (value): value is string => Boolean(value),
   );
-  const identityText = identityBits.length > 0 ? identityBits.join(' · ') : 'Realtime harness';
+  const identityText = identityBits.length > 0 ? identityBits.join(' · ') : t('bar.identity.fallback');
+  const placeholder = !barState?.sidecarAlive
+    ? barState?.sidecarMessage
+      ? localizeStatusMessage(barState.sidecarMessage, locale)
+      : t('bar.placeholder.starting')
+    : liveActive
+      ? t('bar.placeholder.live')
+      : t('bar.placeholder.idle');
+  const actionLabel = input.trim()
+    ? t('bar.button.send')
+    : liveActive
+      ? t('bar.button.interrupt')
+      : t('bar.button.startSession');
 
   return (
     <div className="bar-stage" ref={shellRef}>
@@ -362,24 +404,18 @@ export default function BarApp() {
               setInput(event.target.value);
               setLocalError(null);
             }}
-            placeholder={
-              !barState?.sidecarAlive
-                ? barState?.sidecarMessage || 'Starting runtime…'
-                : liveActive
-                  ? 'Type to iCode Dive…'
-                  : 'Ask iCode Dive — type or press the mic'
-            }
+            placeholder={placeholder}
             autoFocus
             spellCheck={false}
             autoComplete="off"
-            aria-label="Ask iCode Dive"
+            aria-label={t('bar.aria.ask')}
             disabled={!barState?.sidecarAlive || submitting}
           />
           <button
             type="button"
             className="bar-icon-button"
-            title="History"
-            aria-label="History"
+            title={t('bar.button.history')}
+            aria-label={t('bar.button.history')}
             disabled={!barState?.sidecarAlive || submitting}
             onClick={() => openConsole('history')}
           >
@@ -388,8 +424,8 @@ export default function BarApp() {
           <button
             type="button"
             className="bar-icon-button"
-            title="Settings"
-            aria-label="Settings"
+            title={t('bar.button.settings')}
+            aria-label={t('bar.button.settings')}
             disabled={!barState?.sidecarAlive || submitting}
             onClick={() => openConsole('settings')}
           >
@@ -398,20 +434,8 @@ export default function BarApp() {
           <button
             type={input.trim() ? 'submit' : 'button'}
             className={`bar-go ${liveState === 'listening' ? 'is-listening' : ''}`}
-            title={
-              input.trim()
-                ? 'Send to iCode Dive'
-                : liveActive
-                  ? 'Interrupt response'
-                  : 'Start realtime session'
-            }
-            aria-label={
-              input.trim()
-                ? 'Send to iCode Dive'
-                : liveActive
-                  ? 'Interrupt response'
-                  : 'Start realtime session'
-            }
+            title={actionLabel}
+            aria-label={actionLabel}
             disabled={!barState?.sidecarAlive || submitting || (liveState === 'connecting' && !input.trim())}
             onClick={input.trim() ? undefined : () => void startVoice()}
           >
@@ -438,9 +462,9 @@ export default function BarApp() {
           </span>
           <span className="bar-identity-right">
             {liveActive ? (
-              <span className="bar-live-state">{liveStateLabel(liveState)}</span>
+              <span className="bar-live-state">{liveStateLabel(liveState, t)}</span>
             ) : (
-              <span className="bar-live-state">Realtime</span>
+              <span className="bar-live-state">{t('bar.identity.realtime')}</span>
             )}
           </span>
         </div>
@@ -453,7 +477,7 @@ export default function BarApp() {
                   liveState === 'listening' || liveState === 'ready' ? 'listening' : 'working'
                 }`}
               />
-              <span className="bar-status-text">{liveStateLabel(liveState)}</span>
+              <span className="bar-status-text">{liveStateLabel(liveState, t)}</span>
               <button
                 type="button"
                 className="bar-link"
@@ -461,35 +485,35 @@ export default function BarApp() {
                 disabled={!barState?.sidecarAlive}
                 onClick={() => void interruptLive()}
               >
-                Interrupt
+                {t('bar.link.interrupt')}
               </button>
               <button
                 type="button"
                 className="bar-stop bar-stop-pill"
                 data-bar-control="true"
-                title="Stop session"
-                aria-label="Stop session"
+                title={t('bar.button.stopSession')}
+                aria-label={t('bar.button.stopSession')}
                 onClick={() => void stopLive()}
               >
                 <StopIcon />
-                <span>Stop</span>
+                <span>{t('bar.button.stop')}</span>
               </button>
             </div>
             {liveTranscript && (
               <div className="bar-live-line">
-                <span className="bar-live-role">You</span>
+                <span className="bar-live-role">{t('bar.role.you')}</span>
                 <span>{liveTranscript}</span>
               </div>
             )}
             {liveReply && (
               <div className="bar-live-line">
-                <span className="bar-live-role">Dive</span>
+                <span className="bar-live-role">{t('bar.role.dive')}</span>
                 <span>{liveReply}</span>
               </div>
             )}
             {liveToolStatus && (
               <div className="bar-live-line">
-                <span className="bar-live-role">Tool</span>
+                <span className="bar-live-role">{t('bar.role.tool')}</span>
                 <span>{liveToolStatus}</span>
               </div>
             )}
@@ -498,7 +522,7 @@ export default function BarApp() {
                 <div className="bar-review-head">
                   <span className="bar-dot dot-reviewing" />
                   <span className="bar-review-title">
-                    Approve action · {liveApproval.name}
+                    {t('bar.approval.title', { name: liveApproval.name })}
                   </span>
                 </div>
                 {liveApproval.reason && (
@@ -512,7 +536,7 @@ export default function BarApp() {
                     disabled={confirmingLiveApproval}
                     onClick={() => void handleLiveApproval(false)}
                   >
-                    Deny
+                    {t('bar.approval.deny')}
                   </button>
                   <button
                     type="button"
@@ -521,7 +545,9 @@ export default function BarApp() {
                     disabled={confirmingLiveApproval}
                     onClick={() => void handleLiveApproval(true)}
                   >
-                    {confirmingLiveApproval ? 'Confirming…' : 'Allow'}
+                    {confirmingLiveApproval
+                      ? t('bar.approval.confirming')
+                      : t('bar.approval.allow')}
                   </button>
                 </div>
               </div>

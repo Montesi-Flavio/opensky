@@ -1,9 +1,13 @@
 import type { LiveEvent, LiveStartParams, LiveState } from '../../shared/rpc';
+import type { MessageKey, MessageParams } from '../../shared/i18n';
 
 export interface LiveControllerCallbacks {
   onState(state: LiveState): void;
   onEvent(event: LiveEvent): void;
   onError(message: string): void;
+  translate(key: MessageKey, params?: MessageParams): string;
+  localizeError(error: unknown): string;
+  formatLiveError(code: string | undefined, message: string | undefined): string;
 }
 
 interface CaptureResources {
@@ -18,13 +22,6 @@ interface PlaybackResources {
   context: AudioContext;
   sources: Set<AudioBufferSourceNode>;
   nextStartTime: number;
-}
-
-function errorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  return String(error);
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -93,7 +90,7 @@ export class LiveController {
       return;
     }
     if (this.starting || this.state !== 'idle') {
-      this.callbacks.onError('Live session is already active');
+      this.callbacks.onError(this.callbacks.translate('live.error.alreadyActive'));
       return;
     }
     this.starting = true;
@@ -118,7 +115,11 @@ export class LiveController {
         await window.dive.liveStop(sessionId).catch(() => undefined);
       }
       this.setState('idle');
-      this.callbacks.onError(`Live session failed: ${errorMessage(error)}`);
+      this.callbacks.onError(
+        this.callbacks.translate('live.error.sessionFailed', {
+          detail: this.callbacks.localizeError(error),
+        }),
+      );
       return;
     }
 
@@ -143,7 +144,7 @@ export class LiveController {
       try {
         await window.dive.liveStop(sessionId);
       } catch (error) {
-        this.callbacks.onError(errorMessage(error));
+        this.callbacks.onError(this.callbacks.localizeError(error));
       }
     }
     if (this.sessionId === sessionId) {
@@ -161,7 +162,7 @@ export class LiveController {
     try {
       await window.dive.liveInterrupt(sessionId);
     } catch (error) {
-      this.callbacks.onError(errorMessage(error));
+      this.callbacks.onError(this.callbacks.localizeError(error));
     }
   }
 
@@ -174,7 +175,7 @@ export class LiveController {
     try {
       await window.dive.liveText(sessionId, trimmed);
     } catch (error) {
-      this.callbacks.onError(errorMessage(error));
+      this.callbacks.onError(this.callbacks.localizeError(error));
     }
   }
 
@@ -217,7 +218,9 @@ export class LiveController {
     if (event.type === 'state' && event.state) {
       this.setState(event.state);
     } else if (event.type === 'error') {
-      this.callbacks.onError(event.message || event.error || 'Live session failed');
+      this.callbacks.onError(
+        this.callbacks.formatLiveError(event.code, event.message || event.error),
+      );
     } else if (event.type === 'closed') {
       this.sessionId = null;
       this.stopPlayback();
@@ -324,7 +327,11 @@ export class LiveController {
       .liveAudio(sessionId, seq, pcmBase64, 16000, timestampMs)
       .catch((error) => {
         if (this.acceptingFrames && this.sessionId === sessionId) {
-          this.callbacks.onError(`Live audio stream failed: ${errorMessage(error)}`);
+          this.callbacks.onError(
+            this.callbacks.translate('live.error.audioStreamFailed', {
+              detail: this.callbacks.localizeError(error),
+            }),
+          );
           void this.stop();
         }
       })

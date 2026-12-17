@@ -9,8 +9,10 @@
   --bar-amber: #fbbf24;
   --bar-red: #f87171;
   --bar-green: #34d399;
-  --bar-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --bar-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei',
+    'Noto Sans SC', monospace;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+    'Microsoft YaHei', 'Noto Sans SC', sans-serif;
 }
 
 * {

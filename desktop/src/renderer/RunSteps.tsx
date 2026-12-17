@@ -1,5 +1,8 @@
 import type { RunStep } from '../shared/runModel';
+import type { Translate } from '../shared/i18n';
+import { localizeSidecarMessage } from '../shared/i18n/errors';
 import EventBody from './EventBody';
+import { useI18n } from './i18n/I18nProvider';
 
 interface RunStepsProps {
   steps: RunStep[];
@@ -45,16 +48,30 @@ function stepTitle(step: RunStep): string {
   return step.status === 'active' || step.status === 'waiting' ? step.activeTitle : step.title;
 }
 
+function approvalStateLabel(state: string, t: Translate): string {
+  switch (state) {
+    case 'pending':
+      return t('status.run.pending');
+    case 'allowed':
+      return t('status.run.allowed');
+    case 'denied':
+      return t('status.run.denied');
+    default:
+      return state;
+  }
+}
+
 export default function RunSteps({
   steps,
   selectedStepId,
   onSelectStep,
   expandedSteps,
   onToggleStep,
-  emptyText = 'No steps yet.',
+  emptyText,
 }: RunStepsProps) {
+  const { locale, t } = useI18n();
   if (steps.length === 0) {
-    return <div className="empty-state">{emptyText}</div>;
+    return <div className="empty-state">{emptyText ?? t('runSteps.empty')}</div>;
   }
 
   return (
@@ -80,13 +97,23 @@ export default function RunSteps({
                 </span>
                 <span className="step-index">{step.index}</span>
                 <span className="step-title">{stepTitle(step)}</span>
-                {step.status === 'waiting' && <span className="step-badge waiting">waiting</span>}
-                {step.status === 'planned' && <span className="step-badge planned">planned</span>}
-                {step.status === 'denied' && <span className="step-badge denied">denied</span>}
-                {step.status === 'failed' && <span className="step-badge failed">failed</span>}
+                {step.status === 'waiting' && (
+                  <span className="step-badge waiting">{t('runSteps.badge.waiting')}</span>
+                )}
+                {step.status === 'planned' && (
+                  <span className="step-badge planned">{t('runSteps.badge.planned')}</span>
+                )}
+                {step.status === 'denied' && (
+                  <span className="step-badge denied">{t('runSteps.badge.denied')}</span>
+                )}
+                {step.status === 'failed' && (
+                  <span className="step-badge failed">{t('runSteps.badge.failed')}</span>
+                )}
                 <span className="step-tool">{step.toolName}</span>
                 {step.waitedMs !== undefined && step.waitedMs > 0 && (
-                  <span className="step-waited">waited {formatStepDuration(step.waitedMs)}</span>
+                  <span className="step-waited">
+                    {t('runSteps.waited', { duration: formatStepDuration(step.waitedMs) })}
+                  </span>
                 )}
                 <span className="step-duration">
                   {running ? '…' : formatStepDuration(step.durationMs)}
@@ -97,7 +124,7 @@ export default function RunSteps({
                 className="step-expand"
                 onClick={() => onToggleStep?.(step.id)}
                 aria-expanded={expanded}
-                aria-label={expanded ? 'Hide step details' : 'Show step details'}
+                aria-label={expanded ? t('runSteps.expandHide') : t('runSteps.expandShow')}
               >
                 {expanded ? '▾' : '▸'}
               </button>
@@ -105,35 +132,44 @@ export default function RunSteps({
             {expanded && (
               <div className="step-detail">
                 <div className="step-detail-grid">
-                  <span className="step-detail-label">Input</span>
+                  <span className="step-detail-label">{t('runSteps.detail.input')}</span>
                   <pre className="step-detail-json">
                     {JSON.stringify(step.input ?? {}, null, 2)}
                   </pre>
                   {(step.output?.text || step.output?.error) && (
                     <>
-                      <span className="step-detail-label">Result</span>
+                      <span className="step-detail-label">{t('runSteps.detail.result')}</span>
                       <div className="step-detail-result">
                         {step.output?.text && <div>{step.output.text}</div>}
-                        {step.output?.error && <div className="ev-fail">{step.output.error}</div>}
+                        {step.output?.error && (
+                          <div className="ev-fail">
+                            {localizeSidecarMessage(step.output.error, locale)}
+                          </div>
+                        )}
                       </div>
                     </>
                   )}
                   {step.approval && (
                     <>
-                      <span className="step-detail-label">Approval</span>
+                      <span className="step-detail-label">{t('runSteps.detail.approval')}</span>
                       <div className="step-detail-result">
                         <span className={`step-approval-state ${step.approval.state}`}>
-                          {step.approval.state}
+                          {approvalStateLabel(step.approval.state, t)}
                         </span>
-                        {step.approval.reason && <span> · {step.approval.reason}</span>}
+                        {step.approval.reason && (
+                          <span>
+                            {' '}
+                            · {localizeSidecarMessage(step.approval.reason, locale)}
+                          </span>
+                        )}
                       </div>
                     </>
                   )}
                   {step.frame && (
                     <>
-                      <span className="step-detail-label">Frame</span>
+                      <span className="step-detail-label">{t('runSteps.detail.frame')}</span>
                       <div className="step-detail-result ev-mono">
-                        {step.frame.frameId ?? 'frame'}
+                        {step.frame.frameId ?? t('taskDetail.preview.frameFallback')}
                         {step.frame.width && step.frame.height
                           ? ` · ${step.frame.width}×${step.frame.height}`
                           : ''}
@@ -143,7 +179,7 @@ export default function RunSteps({
                 </div>
                 {step.rawEvents.length > 0 && (
                   <details className="step-raw">
-                    <summary>Raw events ({step.rawEvents.length})</summary>
+                    <summary>{t('runSteps.rawEvents', { count: step.rawEvents.length })}</summary>
                     <div className="step-raw-list">
                       {step.rawEvents.map((event, index) => (
                         <div
