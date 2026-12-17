@@ -65,7 +65,7 @@
   <h1>Evaluation protocol</h1>
   <p class="dateline">Updated 18 Dec 2026. Latest Realtime-model checks are published below; the older fixed-task protocol is kept for history.</p>
 
-  <div class="note"><b>Latest Realtime evaluation (18 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> · <b>GLM-Realtime Flash 15/48 (31%)</b> · <b>Gemini 4 Live 35/48 (73%)</b> (2 spoken-form answers accepted as 4821; strict keyword score 33/48). Typed text input is tracked separately: Qwen supports native text turns; Doubao does not; GLM returned empty responses; Gemini text input was not tested. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
+  <div class="note"><b>Latest Realtime evaluation (18 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> · <b>GLM-Realtime Flash 15/48 (31%)</b> · <b>Gemini 4 Live 35/48 (73%)</b> (2 spoken-form answers accepted as 4821; strict keyword score 33/48). Typed text input is tracked separately: Qwen and Gemini support native text turns; Doubao does not; GLM returned empty responses. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
 
   <h2>Voice-first Realtime evaluation (17–18 Dec 2026)</h2>
   <p>iCode Dive's primary scenario is voice-first: one spoken request, screen frames, a tool loop and a spoken reply. The 16-task core suite therefore uses audio prompts for every task; typed text input is a separate compatibility row, not part of the score. Success is verified by fixture events or explicit output checks, repeated over three runs.</p>
@@ -80,9 +80,9 @@
       <tr><td>Tool calling (voice)</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><b>0/3 (0%)</b></td><td><b>3/3 (100%)</b></td></tr>
       <tr><td>Voice output</td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td><td><b>3/3 (100%)</b></td></tr>
       <tr><td>Ambiguous instructions (voice)</td><td><b>0/9 (0%)</b></td><td><b>0/9 (0%)</b></td><td><b>3/9 (33%)</b></td><td><b>0/9 (0%)</b></td></tr>
-      <tr><td>Interruption / recovery (probe)</td><td><b>PASS 2/2</b></td><td><b>PASS 2/2</b></td><td>not run</td><td>not run</td></tr>
+      <tr><td>Interruption / recovery (probe)</td><td><b>PASS 2/2</b></td><td><b>PASS 2/2</b></td><td>not run</td><td><b>PASS 3/3</b> (VAD barge-in)</td></tr>
       <tr><td><b>Voice-first 16-task suite</b></td><td><b>12/16 (75%) × 3 runs</b></td><td><b>28/48 (58%)</b></td><td><b>15/48 (31%)</b></td><td><b>35/48 (73%)</b></td></tr>
-      <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><b>NOT SUPPORTED</b></td><td>empty response / unconfirmed</td><td>not tested</td></tr>
+      <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><b>NOT SUPPORTED</b></td><td>empty response / unconfirmed</td><td>native text turn: supported</td></tr>
     </tbody>
   </table>
   </div>

@@ -66,9 +66,9 @@
     <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>0/3（0%）</strong></td><td><strong>3/3（100%）</strong></td></tr>
     <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td></tr>
     <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>3/9（33%）</strong></td><td><strong>0/9（0%）</strong></td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>未运行</td><td>未运行</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>未运行</td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td></tr>
     <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3</strong></td><td><strong>28/48（58%）</strong></td><td><strong>15/48（31%）</strong></td><td><strong>35/48（73%）</strong></td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>空响应 / 未确认</td><td>未测试</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>空响应 / 未确认</td><td>原生文本 turn：支持</td></tr>
   </tbody>
 </table>
 

@@ -66,9 +66,9 @@
     <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>0/3 (0%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
     <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td></tr>
     <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>3/9 (33%)</strong></td><td><strong>0/9 (0%)</strong></td></tr>
-    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>not run</td><td>not run</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>not run</td><td><strong>PASS 3/3</strong> (VAD barge-in)</td></tr>
     <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>15/48 (31%)</strong></td><td><strong>35/48 (73%)</strong></td></tr>
-    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>empty response / unconfirmed</td><td>not tested</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>empty response / unconfirmed</td><td>native text turn: supported</td></tr>
   </tbody>
 </table>
 

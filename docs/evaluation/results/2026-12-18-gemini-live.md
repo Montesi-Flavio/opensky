@@ -1,6 +1,6 @@
 # Gemini 4 Live voice-first evaluation — 2026-12-18
 
-Status: **valid voice-first baseline on the existing Gemini Live adapter** — three repeated runs of the 16-task all-voice suite against `gemini-4-live` with a Google AI Studio free-tier key, plus a 3-task smoke run. No API key, account id or private application content is stored in this report.
+Status: **valid voice-first baseline on the existing Gemini Live adapter** — three repeated runs of the 16-task all-voice suite against `gemini-4-live` with a Google AI Studio free-tier key, plus a 3-task smoke run, a spoken barge-in/recovery probe (3/3) and a typed-text probe (2/2 turns). No API key, account id or private application content is stored in this report.
 
 - Provider: Google (Gemini API / Google AI Studio)
 - Model: `gemini-4-live` (the default model in iCode Dive's existing Gemini Live adapter)
@@ -20,6 +20,8 @@ Status: **valid voice-first baseline on the existing Gemini Live adapter** — t
 - **Scoring correction:** the raw keyword checker reported **33/48 (69%)** — 12/16, 11/16, 10/16 — because in runs 2 and 3 the model answered `fixture-voice-read-build-id` with the spoken transcript `"Four eight two one."` instead of digits. That is the correct answer in spoken form, so both answers were accepted as matching `4821`; all counts below reflect the corrected score.
 - Free-tier quota: **sufficient for this benchmark**. Three full runs plus a 3-task smoke run (51 realtime sessions total) completed without a single 429, quota or rate-limit error. Each full run took 126–134 s; the whole evaluation finished in under 10 minutes.
 - Passing across all runs: screen reading **9/9** (voice and silent reads, corrected), voice grounding **9/9** (English, noisy, Mandarin), voice tool calling **3/3**, voice output **3/3**, multi-step **5/6**.
+- Spoken barge-in/recovery probe: **PASS 3/3**. Follow-up speech stopped the first response 67–227 ms after speech onset; the model then answered “Recovered.” in all 3 runs.
+- Text input compatibility: **supported** — two typed turns (`Hello.`, `Recovered.`) completed with first audio/text in 470–515 ms.
 - Recurring failures: `fixture-scroll-launch` **0/3**, all three ambiguous-instruction tasks **0/9**. `fixture-multi-step` was **2/3**. The failure pattern is close to Qwen-Omni-Realtime's (36/48) and well ahead of Doubao (28/48) and GLM (15/48).
 
 ## Run metrics
@@ -61,23 +63,40 @@ Category summary (pooled over 3 runs, corrected): visual-grounding 6/9, multi-st
 - **Voice screen reading:** the model answered correctly all three runs; the two failures in the raw score were a transcript-format mismatch (`Four eight two one.` vs `4821`), not a task failure.
 - **Tool calls:** all emitted tool arguments were valid JSON and matched the declared schemas; no protocol errors were logged across the 48 attempts.
 
+## Supplementary probes
+
+### Spoken barge-in / recovery — 3/3 PASS
+
+- Method: stream the spoken prompt “Tell me a long story about a robot exploring the ocean. Keep talking for at least 1 minute.”; after the first output audio arrives, wait 600 ms and stream the follow-up “Reply with the single word: recovered.” as live 16 kHz PCM while the model is still speaking. No manual cancel RPC is sent; Gemini's server-side VAD handles the barge-in.
+- Result: in all 3 runs the first response was cut off (truncated transcript) and output audio stopped **67–227 ms after follow-up speech onset** (169–329 ms after injection began); the first turn ended 163–292 ms after speech onset.
+- Recovery: the follow-up was transcribed and answered **“Recovered.” 3/3**; first recovered audio arrived **1.13–1.14 s after the follow-up speech ended**, with the follow-up turn completing 2.06–2.18 s after speech end.
+- Control: the same story prompt without barge-in kept producing audio for **>22 s** (81 audio events, ~1.12 MB) and was still speaking at the 30 s cut-off. The barge-in stop is therefore not a natural short answer.
+- Caveat: `live.interrupt` in the current adapter is a no-op, so this validates server-VAD audio barge-in only; a manual “stop speaking” RPC path is not implemented. Stop time is measured from server audio-event arrival, not from browser playback-buffer drain.
+
+### Text input compatibility — 2/2 turns PASS
+
+- Method: with screen frames enabled, send two typed turns through `live.text`: “Reply with the single word: hello.” then “Reply with the single word: recovered.”.
+- Result: both turns completed — output text `Hello.` / `Recovered.`, first text and first audio at 470–515 ms, turn completion at 1.31–1.48 s, 38–48 KB of output audio per turn.
+- This is a compatibility check only; typed turns are not part of the voice-first 16-task score.
+
 ## Protocol and free-tier notes
 
-- The existing `BidiGenerateContent` adapter worked unchanged: `setup` with `responseModalities: ["AUDIO"]`, input/output transcription, system instruction and function declarations; server `setupComplete`; `realtimeInput.audio` / `realtimeInput.video`; function calls in `toolCall.functionCalls`; tool results via `toolResponse.functionResponses`. `interrupt` in this adapter is a no-op and relies on Gemini's own VAD/barge-in.
+- The existing `BidiGenerateContent` adapter worked unchanged: `setup` with `responseModalities: ["AUDIO"]`, input/output transcription, system instruction and function declarations; server `setupComplete`; `realtimeInput.audio` / `realtimeInput.video` / `realtimeInput.text`; function calls in `toolCall.functionCalls`; tool results via `toolResponse.functionResponses`. The adapter's `interrupt` RPC is a no-op and relies on Gemini's own VAD/barge-in.
 - **Live model surface:** the free-tier model list returned 73 models, including `gemini-4-live`, `gemini-live-1`, `gemini-live-duplex-1`, `gemini-3.8-live`, `gemini-3.8-live-extended-thinking`, `gemini-3.1-flash-live-preview`, `gemini-2.5-flash-native-audio-latest` and preview/transcribe/translate variants. Only `gemini-4-live` was benchmarked. The newer `gemini-live-1` and `gemini-live-duplex-1` models use the separate Live Interactions API (`https://generativelanguage.googleapis.com/v1beta/interactions/live`) and are not supported by the current Bidi adapter.
-- **Quota:** 51 sessions (3 smoke + 3 × 16) were accepted without quota errors. This is enough for the 3-run evaluation cadence, but the exact free-tier RPD/RPM limits are controlled by Google AI Studio and can change; free-tier data may be used to improve Google products, so do not send sensitive screen content through it.
-- **Text input:** not tested here and not part of the voice-first score. The adapter exposes `realtimeInput.text`, but the evaluation suite is audio-only.
+- **Quota:** 51 benchmark sessions plus 6 probe/control sessions (text 1, barge 4 including one early-stopped tuning attempt, control 1) were accepted without quota errors. This is enough for the 3-run evaluation cadence, but the exact free-tier RPD/RPM limits are controlled by Google AI Studio and can change; free-tier data may be used to improve Google products, so do not send sensitive screen content through it.
+- **Text input:** supported via `realtimeInput.text` (2/2 probe turns); kept out of the voice-first score.
 
 ## Fit for iCode Dive
 
-- Gemini 4 Live is a strong drop-in candidate for iCode Dive's voice-first loop: 9/9 screen reading, 9/9 voice grounding (including noisy and Mandarin prompts), 3/3 voice tool calling and 5/6 multi-step tasks, with latency in the same range as Qwen-Omni-Realtime (avg first audio 4.9 s, avg turn 7.6 s).
+- Gemini 4 Live is a strong drop-in candidate for iCode Dive's voice-first loop: 9/9 screen reading, 9/9 voice grounding (including noisy and Mandarin prompts), 3/3 voice tool calling, 5/6 multi-step tasks, 3/3 spoken barge-in/recovery and working typed text turns, with latency in the same range as Qwen-Omni-Realtime (avg first audio 4.9 s, avg turn 7.6 s).
 - Like every model tested so far, it does not ask clarifying questions for ambiguous commands. A harness-level approval policy and confirmation gate remain necessary; the model alone cannot be trusted with ambiguous side effects.
+- One adapter gap remains: manual cancel via `live.interrupt` is a no-op for Gemini; if the UI exposes an explicit stop-speaking action, it needs a Gemini cancellation path rather than relying only on spoken barge-in.
 - The free tier is adequate to reproduce this benchmark locally without billing; for sustained product use, paid quota and data-handling terms need review.
 
 ## Limitations
 
 - Only `gemini-4-live` over `BidiGenerateContent` was benchmarked. `gemini-live-1`, `gemini-live-duplex-1`, WebRTC transport and other live model IDs were not tested.
 - Headless fixture bridge with deterministic 1280×758 screens; no real desktop capture or OS focus changes.
-- The spoken interruption/recovery probe was not run for Gemini; this adapter delegates barge-in to the model's VAD.
+- Spoken barge-in was tested 3/3 via server VAD; the adapter's explicit `live.interrupt` RPC is a no-op, so manual cancellation was not available. Barge-in latency is measured from server audio-event arrival, not browser playback-buffer drain; the text probe was one session with two turns.
 - Three repeated runs are a small sample. The raw strict keyword score was 33/48; the corrected score of 35/48 accepts the spoken form `"Four eight two one."` as `4821`.
 - Free-tier availability and data-use terms were observed on 2026-12-17/18 and may change; the temporary API key file was deleted and no credentials are stored in this report.
