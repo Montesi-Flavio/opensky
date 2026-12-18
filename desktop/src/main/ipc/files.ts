@@ -1,11 +1,13 @@
-import { ipcMain, shell } from 'electron';
+import { app, dialog, ipcMain, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { IPC } from '../../shared/ipc';
-import type { MessageKey, MessageParams } from '../../shared/i18n';
+import { translate, type Locale, type MessageKey, type MessageParams } from '../../shared/i18n';
 
 export interface FilesIpcOptions {
   dataDir: string;
+  logsDir: string;
+  locale(): Locale;
   error(key: MessageKey, params?: MessageParams): Error;
 }
 
@@ -40,6 +42,54 @@ export function registerFilesIpc(options: FilesIpcOptions): void {
       throw new Error(problem);
     }
     return { ok: true };
+  });
+
+  ipcMain.handle(IPC.LOGS_EXPORT, async () => {
+    const logsDir = options.logsDir;
+    let bundle = `iCode Dive log export\nExported: ${new Date().toISOString()}\nLogs directory: ${logsDir}\n\n`;
+    try {
+      if (fs.existsSync(logsDir)) {
+        const entries = fs
+          .readdirSync(logsDir, { withFileTypes: true })
+          .filter((entry) => entry.isFile())
+          .sort((left, right) => left.name.localeCompare(right.name));
+        if (entries.length === 0) {
+          bundle += '(no log files found)\n';
+        }
+        for (const entry of entries) {
+          const filePath = path.join(logsDir, entry.name);
+          try {
+            const content = fs.readFileSync(filePath, 'utf8');
+            bundle += `===== ${entry.name} =====\n${content.trimEnd()}\n\n`;
+          } catch (error) {
+            bundle += `===== ${entry.name} (unreadable: ${error instanceof Error ? error.message : String(error)}) =====\n\n`;
+          }
+        }
+      } else {
+        bundle += '(logs directory not found)\n';
+      }
+    } catch (error) {
+      bundle += `(failed to read logs: ${error instanceof Error ? error.message : String(error)})\n`;
+    }
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').replace('T', '_').slice(0, 19);
+    let defaultDir = options.dataDir;
+    try {
+      const documents = app.getPath('documents');
+      fs.mkdirSync(documents, { recursive: true });
+      defaultDir = documents;
+    } catch {
+      // Fall back to the local data directory when Documents is unavailable.
+    }
+    const result = await dialog.showSaveDialog({
+      title: translate(options.locale(), 'settings.privacy.exportLogsTitle'),
+      defaultPath: path.join(defaultDir, `icode-dive-logs-${stamp}.log`),
+      filters: [{ name: 'Log files', extensions: ['log', 'txt'] }],
+    });
+    if (result.canceled || !result.filePath) {
+      return { ok: false, canceled: true };
+    }
+    fs.writeFileSync(result.filePath, bundle, 'utf8');
+    return { ok: true, path: result.filePath };
   });
 
   ipcMain.handle(IPC.FRAME_DATA_URL, async (_event, framePath: string) => {

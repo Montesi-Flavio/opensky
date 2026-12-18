@@ -294,7 +294,7 @@ func groundingPrompt(query string, width, height int, cropped bool) string {
 The screenshot shows %s and is %dx%d pixels. Coordinates are image pixels with origin at the top-left, strictly inside 0..width and 0..height.
 If the target is not clearly visible, return found=false. Never invent a target.
 If several targets could match, choose the best one and lower confidence.
-point is required. Bounds are optional; include bounds only when they lie fully inside the image.
+point is required and must be a JSON object {"x":0,"y":0} (not an array). Bounds are optional; include bounds only when they lie fully inside the image.
 Return strict JSON only, with this shape:
 {"found":true,"point":{"x":0,"y":0},"bounds":{"x":0,"y":0,"width":0,"height":0},"confidence":0.0,"label":"short target label"}`,
 		query, scope, width, height)
@@ -311,6 +311,31 @@ type wireGrounding struct {
 type wirePoint struct {
 	X *float64 `json:"x"`
 	Y *float64 `json:"y"`
+}
+
+// UnmarshalJSON accepts both {"x":..,"y":..} and the common model shortcut
+// [x, y] without failing the whole grounding response.
+func (p *wirePoint) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var values []float64
+		if err := json.Unmarshal(trimmed, &values); err == nil && len(values) == 2 {
+			p.X = &values[0]
+			p.Y = &values[1]
+			return nil
+		}
+	}
+	type pointObject struct {
+		X *float64 `json:"x"`
+		Y *float64 `json:"y"`
+	}
+	var obj pointObject
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return err
+	}
+	p.X = obj.X
+	p.Y = obj.Y
+	return nil
 }
 
 type wireBounds struct {

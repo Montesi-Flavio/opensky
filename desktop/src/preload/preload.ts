@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from '../shared/ipc';
 import type {
   DiveApi,
+  LogExportResult,
   SidecarStatus,
   WindowControlsApi,
 } from '../shared/rpc';
@@ -50,6 +51,7 @@ const api: DiveApi = {
     ipcRenderer.invoke(IPC.RUNS_REVEAL, runId) as Promise<{ ok: boolean }>,
   openDataFolder: () =>
     ipcRenderer.invoke(IPC.OPEN_DATA_FOLDER) as Promise<{ ok: boolean }>,
+  exportLogs: () => ipcRenderer.invoke(IPC.LOGS_EXPORT) as Promise<LogExportResult>,
   openExternal: (url: string) =>
     ipcRenderer.invoke(IPC.OPEN_EXTERNAL, url) as Promise<{ ok: boolean }>,
   copyText: (text: string) =>

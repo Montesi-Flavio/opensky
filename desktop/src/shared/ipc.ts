@@ -3,6 +3,7 @@ export const IPC = {
   SETTINGS_SAVE: 'dive:settings-save',
   RUNS_REVEAL: 'dive:runs-reveal',
   OPEN_DATA_FOLDER: 'dive:open-data-folder',
+  LOGS_EXPORT: 'dive:logs-export',
   OPEN_EXTERNAL: 'dive:open-external',
   WINDOW_MINIMIZE: 'dive:window-minimize',
   WINDOW_TOGGLE_MAXIMIZE: 'dive:window-toggle-maximize',

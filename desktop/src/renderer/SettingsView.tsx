@@ -147,6 +147,9 @@ export default function SettingsView({
   const [saveMessage, setSaveMessage] = useState<string | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [logsMessage, setLogsMessage] = useState<string | null>(null);
+  const [logsError, setLogsError] = useState<string | null>(null);
+  const [exportingLogs, setExportingLogs] = useState(false);
   const [liveKeyInput, setLiveKeyInput] = useState('');
   const [showLiveKey, setShowLiveKey] = useState(false);
   const [clearLiveKey, setClearLiveKey] = useState(false);
@@ -402,6 +405,25 @@ export default function SettingsView({
     }
   }
 
+  async function handleExportLogs() {
+    if (exportingLogs) {
+      return;
+    }
+    setLogsError(null);
+    setLogsMessage(null);
+    setExportingLogs(true);
+    try {
+      const result = await window.dive.exportLogs();
+      if (result.ok && result.path) {
+        setLogsMessage(tRef.current('settings.privacy.exportLogsSaved', { path: result.path }));
+      }
+    } catch (err) {
+      setLogsError(errorMessage(err));
+    } finally {
+      setExportingLogs(false);
+    }
+  }
+
   const group = SETTINGS_GROUPS.find((item) => item.id === activeGroup) ?? SETTINGS_GROUPS[0];
   let saveStatusText = t('settings.save.statusDefault');
   if (running) {
@@ -425,6 +447,7 @@ export default function SettingsView({
     ? localizeErrorMessage(error, locale) || t('settings.save.failed')
     : null;
   const localizedFolderError = folderError ? localizeErrorMessage(folderError, locale) : null;
+  const localizedLogsError = logsError ? localizeErrorMessage(logsError, locale) : null;
   const localizedProvidersError = liveProvidersError
     ? localizeErrorMessage(liveProvidersError, locale)
     : null;
@@ -862,10 +885,22 @@ export default function SettingsView({
                   >
                     {t('settings.privacy.openDataFolder')}
                   </button>
+                  <button
+                    type="button"
+                    className="small-button"
+                    data-action="export-logs"
+                    disabled={exportingLogs}
+                    onClick={() => void handleExportLogs()}
+                  >
+                    {t('settings.privacy.exportLogs')}
+                  </button>
                 </div>
                 {localizedFolderError && (
                   <div className="error-banner">{localizedFolderError}</div>
                 )}
+                {localizedLogsError && <div className="error-banner">{localizedLogsError}</div>}
+                {logsMessage && <div className="settings-field-hint">{logsMessage}</div>}
+                <div className="settings-field-hint">{t('settings.privacy.exportLogsHint')}</div>
                 <div className="settings-field-hint">{t('settings.privacy.dataHint')}</div>
               </div>
             </section>
@@ -907,7 +942,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.3.6</span>
+                  <span>v0.3.8</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>

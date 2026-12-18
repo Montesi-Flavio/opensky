@@ -419,6 +419,11 @@ export const en = {
   'settings.privacy.dataTitle': 'Local data',
   'settings.privacy.dataDir': 'Data directory',
   'settings.privacy.openDataFolder': 'Open data folder',
+  'settings.privacy.exportLogs': 'Export logs',
+  'settings.privacy.exportLogsTitle': 'Export iCode Dive logs',
+  'settings.privacy.exportLogsSaved': 'Logs saved to {path}',
+  'settings.privacy.exportLogsHint':
+    'Bundles sidecar.log and other files in the local logs folder into one file you can attach to a bug report. Tool arguments may appear in the log.',
   'settings.privacy.dataHint':
     'Session metadata, journals and frames stay on this machine. Clear history from the Tasks sidebar when you want to remove saved sessions.',
   'settings.about.languageTitle': 'Language',

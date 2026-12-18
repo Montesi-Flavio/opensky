@@ -235,3 +235,30 @@ func TestOpenAIGrounderRequiresConfig(t *testing.T) {
 		t.Fatal("expected query validation error")
 	}
 }
+
+func TestOpenAIGrounderAcceptsArrayPoint(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		content := `{"found":true,"point":[50,40],"confidence":0.92,"label":"Launch button"}`
+		_, _ = w.Write([]byte(chatResponse(content)))
+	}))
+	defer server.Close()
+	g, err := NewOpenAI(OpenAIConfig{BaseURL: server.URL, Model: "vision-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := desktop.WindowInfo{
+		ID:   "win",
+		Rect: desktop.Rect{X: 100, Y: 50, Width: 1000, Height: 800},
+	}
+	result, err := g.Locate(context.Background(), Request{
+		Query:  "Launch button",
+		Image:  testImage(100, 80),
+		Window: window,
+	})
+	if err != nil {
+		t.Fatalf("Locate: %v", err)
+	}
+	if result.NormX != 500 || result.NormY != 500 {
+		t.Fatalf("normalized point = (%d,%d), want (500,500)", result.NormX, result.NormY)
+	}
+}

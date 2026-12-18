@@ -329,6 +329,10 @@ func TestQwenToolEventNameMapping(t *testing.T) {
 			"call_id":   "call_1",
 			"arguments": `{"x":100,"y":200}`,
 		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.done",
+			"response": map[string]any{"id": "resp_1", "status": "completed"},
+		})
 		time.Sleep(200 * time.Millisecond)
 	}))
 	defer server.Close()

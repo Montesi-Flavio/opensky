@@ -120,6 +120,12 @@ export type RunGetResult = Omit<Gen.RunsGetResult, 'events'> & { events: RunEven
 export type RunsClearResult = Gen.RunsClearResult;
 export type ConfirmResult = Gen.ConfirmResult;
 
+export interface LogExportResult {
+  ok: boolean;
+  path?: string;
+  canceled?: boolean;
+}
+
 // ---------------------------------------------------------------------------
 
 export interface WindowControlsApi {
@@ -151,6 +157,7 @@ export interface DiveApi {
   clearRuns(): Promise<RunsClearResult>;
   revealRun(runId: string): Promise<{ ok: boolean }>;
   openDataFolder(): Promise<{ ok: boolean }>;
+  exportLogs(): Promise<LogExportResult>;
   openExternal(url: string): Promise<{ ok: boolean }>;
   copyText(text: string): Promise<{ ok: boolean }>;
   onSettingsSaveProgress(listener: (progress: SettingsSaveProgress) => void): () => void;
