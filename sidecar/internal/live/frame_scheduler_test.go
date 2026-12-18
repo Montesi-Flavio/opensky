@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -177,5 +178,101 @@ func TestFrameSchedulerVideoModeNoneDisabled(t *testing.T) {
 	)
 	if scheduler.Enabled() {
 		t.Fatal("VideoModeNone scheduler must be disabled")
+	}
+}
+
+// scriptedBridge fails captures according to a script, then succeeds until
+// failAll is set. Successful captures delegate to the mock bridge, so every
+// frame has the same hash and later captures are deduplicated.
+type scriptedBridge struct {
+	mock    desktop.Bridge
+	mu      sync.Mutex
+	script  []bool // true means this capture fails
+	calls   int
+	failAll atomic.Bool
+}
+
+func (b *scriptedBridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
+	return b.mock.ActiveWindow(ctx)
+}
+func (b *scriptedBridge) FocusWindow(ctx context.Context, id string) error {
+	return b.mock.FocusWindow(ctx, id)
+}
+func (b *scriptedBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	b.mu.Lock()
+	fail := b.failAll.Load()
+	if b.calls < len(b.script) {
+		fail = b.script[b.calls]
+	}
+	b.calls++
+	b.mu.Unlock()
+	if fail {
+		return desktop.CaptureResult{}, errors.New("capture failed")
+	}
+	return b.mock.Capture(ctx, req)
+}
+func (b *scriptedBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
+	return b.mock.Execute(ctx, action)
+}
+func (b *scriptedBridge) WaitForChange(ctx context.Context, req desktop.WaitRequest) (desktop.ChangeResult, error) {
+	return b.mock.WaitForChange(ctx, req)
+}
+func (b *scriptedBridge) callCount() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.calls
+}
+
+func TestFrameSchedulerDegradesOnlyAfterConsecutiveFailures(t *testing.T) {
+	// Send one frame, then fail twice, succeed (deduplicated), fail twice,
+	// succeed (deduplicated): never three failures in a row.
+	bridge := &scriptedBridge{
+		mock:   desktop.NewMockBridge(),
+		script: []bool{false, true, true, false, true, true, false},
+	}
+	var mu sync.Mutex
+	var events []Event
+	scheduler := NewFrameScheduler(
+		"live_1",
+		VideoConfig{Enabled: true, FPS: 10},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 10},
+		bridge,
+		tools.NewRunState(),
+		func(context.Context, ImageFrame) error { return nil },
+		func(ev Event) {
+			mu.Lock()
+			events = append(events, ev)
+			mu.Unlock()
+		},
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for bridge.callCount() < len(bridge.script) {
+		if time.Now().After(deadline) {
+			t.Fatalf("scheduler made %d captures, want at least %d", bridge.callCount(), len(bridge.script))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if scheduler.degraded.Load() {
+		t.Fatal("scheduler degraded without three consecutive failures")
+	}
+
+	bridge.failAll.Store(true)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := len(events)
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) != 1 || events[0].Type != EventError {
+		t.Fatalf("expected one degrade event after three consecutive failures, got %+v", events)
 	}
 }

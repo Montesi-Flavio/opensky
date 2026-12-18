@@ -169,6 +169,9 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 		WindowID:    capture.Window.ID,
 		Hash:        encoded.Hash,
 	}
+	// A successful capture breaks any run of consecutive failures, even if
+	// the frame is then deduplicated or not sent.
+	s.failures = 0
 	var sceneSnapshot *desktop.ObservationSnapshot
 	if s.state != nil {
 		window := capture.Window
@@ -201,7 +204,6 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 	}
 	s.lastHash = frame.Hash
 	s.lastSent = time.Now()
-	s.failures = 0
 	return frame, nil
 }
 
