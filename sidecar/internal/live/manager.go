@@ -267,6 +267,20 @@ func (m *Manager) run(sess *session) {
 	m.emitSession(sess, Event{Type: EventState, State: StateReady})
 	m.emitSession(sess, Event{Type: EventState, State: StateListening})
 
+	pendingApprovalCallID := ""
+	setApprovalPending := func(pending bool) {
+		if aware, ok := providerSession.(ApprovalModeSession); ok {
+			aware.SetApprovalPending(pending)
+		}
+	}
+	clearApproval := func() {
+		if pendingApprovalCallID == "" {
+			return
+		}
+		pendingApprovalCallID = ""
+		setApprovalPending(false)
+	}
+
 	audioErrCh := make(chan error, 1)
 	go func() {
 		for {
@@ -307,6 +321,7 @@ func (m *Manager) run(sess *session) {
 			runtime.finish(reason, errText)
 			runtime.Close()
 		}
+		clearApproval()
 		if m.deps.Approver != nil {
 			m.deps.Approver.ClearTask(sess.id)
 		}
@@ -353,6 +368,7 @@ func (m *Manager) run(sess *session) {
 				})
 			}
 		case <-sess.interruptCh:
+			clearApproval()
 			if runtime != nil && runtime.toolBridge != nil {
 				runtime.toolBridge.CancelPending("interrupted")
 			}
@@ -448,7 +464,13 @@ func (m *Manager) run(sess *session) {
 				if len(pendingCalls) == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateListening})
 				}
+			case EventApprovalRequest:
+				pendingApprovalCallID = ev.CallID
+				setApprovalPending(true)
 			case EventToolResult:
+				if pendingApprovalCallID != "" && ev.CallID == pendingApprovalCallID {
+					clearApproval()
+				}
 				if _, ok := pendingCalls[ev.CallID]; ok {
 					delete(pendingCalls, ev.CallID)
 					if len(pendingCalls) == 0 {

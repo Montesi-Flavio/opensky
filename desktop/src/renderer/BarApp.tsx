@@ -528,6 +528,7 @@ export default function BarApp() {
                 {liveApproval.reason && (
                   <div className="bar-review-reason">{liveApproval.reason}</div>
                 )}
+                <div className="bar-review-voice">{t('bar.approval.voiceHint')}</div>
                 <div className="bar-review-actions">
                   <button
                     type="button"

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -893,5 +894,148 @@ func TestQwenResponseCancelledByNewInputIsNonFatal(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for turn_end")
+	}
+}
+
+func TestQwenSuppressesModelResponseDuringApproval(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	clientMsgs := make(chan map[string]any, 16)
+	triggerSuppressed := make(chan struct{})
+	triggerNormal := make(chan struct{})
+	suppressedDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		var writeMu sync.Mutex
+		write := func(v any) {
+			writeMu.Lock()
+			defer writeMu.Unlock()
+			_ = conn.WriteJSON(v)
+		}
+		write(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		write(map[string]any{"type": "session.updated"})
+		<-triggerSuppressed
+		write(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_suppressed", "status": "in_progress"},
+		})
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			clientMsgs <- msg
+			if msg["type"] == "response.cancel" {
+				break
+			}
+		}
+		write(map[string]any{
+			"type":    "response.output_text.delta",
+			"item_id": "item_sup",
+			"delta":   "should not surface",
+		})
+		write(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_suppressed",
+			"item_id":     "item_call",
+			"call_id":     "call_suppressed",
+			"name":        "click",
+			"arguments":   `{}`,
+		})
+		write(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_suppressed",
+				"status": "completed",
+				"output": []any{map[string]any{
+					"id":        "item_call",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_suppressed",
+					"name":      "click",
+					"arguments": `{}`,
+				}},
+			},
+		})
+		close(suppressedDone)
+		<-triggerNormal
+		write(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_normal", "status": "in_progress"},
+		})
+		write(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_normal",
+			"item_id":     "item_normal",
+			"call_id":     "call_normal",
+			"name":        "click",
+			"arguments":   `{}`,
+		})
+		write(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_normal",
+				"status": "completed",
+				"output": []any{map[string]any{
+					"id":        "item_normal",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_normal",
+					"name":      "click",
+					"arguments": `{}`,
+				}},
+			},
+		})
+		time.Sleep(150 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 16)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	aware, ok := session.(live.ApprovalModeSession)
+	if !ok {
+		t.Fatal("qwen session must implement ApprovalModeSession")
+	}
+	aware.SetApprovalPending(true)
+	close(triggerSuppressed)
+	select {
+	case msg := <-clientMsgs:
+		if msg["type"] != "response.cancel" {
+			t.Fatalf("expected response.cancel during approval, got %#v", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for response.cancel")
+	}
+	select {
+	case ev := <-events:
+		if ev.Type == live.EventToolCall || ev.Type == live.EventOutputText {
+			t.Fatalf("suppressed response leaked event: %+v", ev)
+		}
+	case <-time.After(150 * time.Millisecond):
+	}
+	<-suppressedDone
+	aware.SetApprovalPending(false)
+	close(triggerNormal)
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventToolCall || ev.CallID != "call_normal" {
+			t.Fatalf("expected normal tool call after approval mode, got %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for normal tool call")
 	}
 }

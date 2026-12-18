@@ -125,7 +125,10 @@ remain Linux bridge work.
    cancels playback/response; Stop or Esc closes the session.
 4. **Gate** — every tool call goes through the policy engine. Review approvals
    are delivered as `approval_request` events; the UI raises a Confirm Pill or
-   Dive Bar approval card and returns a single-use `confirm.response`.
+   Dive Bar approval card. The user can answer by voice (`approve`/`deny`,
+   `批准`/`拒绝` — matched deterministically in Electron main from a final live
+   input transcript while the provider suppresses model responses) or with the
+   Allow/Deny controls; either path returns a single-use `confirm.response`.
 5. **Act** — the tool bridge executes approved tools through the desktop bridge
    and returns a `tool_result` to the model, which continues the same turn.
 6. **Record** — the runtime writes run metadata, transcripts, tool events,
@@ -141,6 +144,11 @@ remain Linux bridge work.
   renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
   no-change or repeated-click patterns.
+- Voice approval does not let the model approve itself: the provider response
+  for the approval utterance is suppressed/cancelled, only short unambiguous
+  transcript phrases bound to the pending request ID match, and confirmation
+  still goes through the trusted UI `confirm.response` path (including focus
+  restore and pill cleanup). UI controls remain available as fallback.
 - Run folders and frame reads stay inside the local data directory; frame paths
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen
