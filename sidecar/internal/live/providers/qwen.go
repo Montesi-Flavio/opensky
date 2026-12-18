@@ -901,7 +901,20 @@ func (s *qwenSession) handleErrorEvent(env qwenEnvelope) {
 		log.Printf("qwen ignored image buffer rejection: %s", message)
 		return
 	}
-	if strings.Contains(lowerMessage, "conversation_already_has_active_response") {
+	plainMessage := strings.TrimRight(strings.TrimSpace(message), ".!")
+	if strings.EqualFold(plainMessage, "Response request cancelled by new input") {
+		// The server supersedes a reserved response.create when new user
+		// audio arrives. This is normal barge-in, not a session failure; the
+		// new input owns the turn. Do not retry the cancelled request.
+		s.toolMu.Lock()
+		s.creatingResponse = false
+		s.continuationPending = false
+		s.toolMu.Unlock()
+		log.Printf("qwen response request superseded by new input; awaiting the new input response")
+		return
+	}
+	if strings.Contains(lowerMessage, "conversation_already_has_active_response") ||
+		strings.Contains(lowerMessage, "conversation already has an active response") {
 		s.toolMu.Lock()
 		s.creatingResponse = false
 		s.continuationPending = true

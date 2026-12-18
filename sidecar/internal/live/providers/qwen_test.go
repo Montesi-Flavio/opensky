@@ -847,3 +847,51 @@ func TestQwenCancelledResponseDoesNotDispatchToolCalls(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+func TestQwenResponseCancelledByNewInputIsNonFatal(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":  "error",
+			"error": map[string]any{"type": "invalid_request_error", "message": "Response request cancelled by new input"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_new", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.done",
+			"response": map[string]any{"id": "resp_new", "status": "completed"},
+		})
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type == live.EventError {
+			t.Fatalf("superseded response request must not emit an error event: %+v", ev)
+		}
+		if ev.Type != live.EventTurnEnd || ev.Reason != "completed" {
+			t.Fatalf("expected completed turn_end for the new response, got %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn_end")
+	}
+}

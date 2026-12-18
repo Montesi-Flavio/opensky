@@ -70,6 +70,7 @@ export class LiveController {
   private playback: PlaybackResources | null = null;
   private starting = false;
   private acceptingFrames = false;
+  private micGateUntil = 0;
   private seq = 0;
   private pendingFrames = new Set<Promise<unknown>>();
   private earlyEvents: LiveEvent[] = [];
@@ -344,6 +345,12 @@ export class LiveController {
     if (bytes.byteLength === 0) {
       return;
     }
+    // Half-duplex guard: do not upload microphone audio while the assistant's
+    // TTS reply is playing, otherwise the mic can hear the speakers and the
+    // provider treats its own speech as new user input (barge-in loops).
+    if (Date.now() < this.micGateUntil) {
+      return;
+    }
     const seq = this.seq++;
     const pcmBase64 = encodeBase64(bytes);
     const timestampMs = Date.now();
@@ -433,6 +440,8 @@ export class LiveController {
       const startAt = playback.nextStartTime;
       source.start(startAt);
       playback.nextStartTime = startAt + buffer.duration;
+      const remainingMs = Math.max(0, playback.nextStartTime - playback.context.currentTime) * 1000;
+      this.micGateUntil = Math.max(this.micGateUntil, Date.now() + remainingMs + 250);
       playback.sources.add(source);
       source.onended = () => {
         playback.sources.delete(source);
@@ -443,6 +452,7 @@ export class LiveController {
   }
 
   private stopPlayback(): void {
+    this.micGateUntil = 0;
     const playback = this.playback;
     this.playback = null;
     if (!playback) {

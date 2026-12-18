@@ -221,7 +221,11 @@ renderer --live.start--> sidecar service.liveManager
 - Text output is the default for the action loop. Audio output is opt-in per session:
   - renderer gets `output_audio` PCM frames (24k) and plays them via WebAudio;
   - `live.interrupt` / user speech stops playback immediately;
-  - enable browser `echoCancellation` and/or an echo gate when audio output is on.
+  - enable browser `echoCancellation` and/or an echo gate when audio output is on;
+  - the renderer currently applies a half-duplex gate: microphone upload pauses
+    while assistant audio is scheduled/playing plus a short tail, preventing the
+    mic from feeding TTS playback back to the provider as new user input. The
+    Interrupt control stops playback and reopens the mic immediately.
 - Provider keepalive:
   - Gemini: always send audio/frames at least every 120 s; close cleanly with code 1000.
   - SeedRealtime: when muted send `input_audio_mute.commit`, resume with
