@@ -39,6 +39,7 @@ export const en = {
   'main.error.invalidText': 'invalid text',
   'main.error.requestIdRequired': 'requestId is required',
   'main.error.sidecarNotAvailable': 'sidecar is not available',
+  'main.error.methodNotAllowed': 'RPC method is not allowed for this window',
   'main.error.secureStorageNotInitialized': 'secure storage is not initialized',
   'main.error.liveProviderRequired': 'live.start requires a provider',
   'main.error.invalidLiveAudio': 'invalid live.audio parameters',

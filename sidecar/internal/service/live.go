@@ -5,13 +5,8 @@ import (
 	"strings"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
 )
-
-// LiveStopResult is returned by live.stop.
-type LiveStopResult struct {
-	OK        bool   `json:"ok"`
-	SessionID string `json:"sessionId,omitempty"`
-}
 
 // RegisterLiveAdapter adds a realtime provider adapter. Real providers are
 // registered at startup; tests register the mock adapter explicitly.
@@ -89,17 +84,17 @@ func (s *Service) InterruptLive(sessionID string) error {
 	return mapLiveError(s.live.Interrupt(sessionID))
 }
 
-func (s *Service) StopLive(sessionID string) (LiveStopResult, error) {
+func (s *Service) StopLive(sessionID string) (protocol.LiveStopResult, error) {
 	if s.live == nil {
 		if strings.TrimSpace(sessionID) == "" {
-			return LiveStopResult{OK: true}, nil
+			return protocol.LiveStopResult{OK: true}, nil
 		}
-		return LiveStopResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session not found"}
+		return protocol.LiveStopResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session not found"}
 	}
 	if err := mapLiveError(s.live.Stop(sessionID)); err != nil {
-		return LiveStopResult{}, err
+		return protocol.LiveStopResult{}, err
 	}
-	return LiveStopResult{OK: true, SessionID: strings.TrimSpace(sessionID)}, nil
+	return protocol.LiveStopResult{OK: true, SessionID: strings.TrimSpace(sessionID)}, nil
 }
 
 func mapLiveError(err error) error {

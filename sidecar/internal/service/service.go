@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,31 +16,10 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
+	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
-
-type PingResult struct {
-	Pong    bool   `json:"pong"`
-	Version string `json:"version"`
-}
-
-type ConfirmResult struct {
-	OK bool `json:"ok"`
-}
-
-type RunListResult struct {
-	Runs []store.RunMeta `json:"runs"`
-}
-
-type RunGetResult struct {
-	Meta   store.RunMeta     `json:"meta"`
-	Events []json.RawMessage `json:"events"`
-}
-
-type RunsClearResult struct {
-	OK bool `json:"ok"`
-}
 
 type Service struct {
 	cfg      config.Config
@@ -202,8 +180,8 @@ func (s *Service) groundingForSession(cfg live.Config) (grounding.Grounder, tool
 	}
 }
 
-func (s *Service) Ping() PingResult {
-	return PingResult{Pong: true, Version: s.cfg.Version}
+func (s *Service) Ping() protocol.PingResult {
+	return protocol.PingResult{Pong: true, Version: s.cfg.Version, ProtocolVersion: protocol.ProtocolVersion}
 }
 
 func (s *Service) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
@@ -224,46 +202,46 @@ func (s *Service) Config() config.Config {
 	return s.cfg
 }
 
-func (s *Service) Confirm(requestID string, allow bool) (ConfirmResult, error) {
+func (s *Service) Confirm(requestID string, allow bool) (protocol.ConfirmResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" {
-		return ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
+		return protocol.ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
 	}
 	if err := s.approver.Confirm(requestID, allow); err != nil {
-		return ConfirmResult{}, err
+		return protocol.ConfirmResult{}, err
 	}
-	return ConfirmResult{OK: true}, nil
+	return protocol.ConfirmResult{OK: true}, nil
 }
 
-func (s *Service) ListRuns(limit int) (RunListResult, error) {
+func (s *Service) ListRuns(limit int) (protocol.RunsListResult, error) {
 	runs, err := store.ListRuns(filepath.Join(s.cfg.DataDir, "runs"), limit)
 	if err != nil {
-		return RunListResult{}, fmt.Errorf("list runs: %w", err)
+		return protocol.RunsListResult{}, fmt.Errorf("list runs: %w", err)
 	}
-	return RunListResult{Runs: runs}, nil
+	return protocol.RunsListResult{Runs: runs}, nil
 }
 
-func (s *Service) GetRun(runID string) (RunGetResult, error) {
+func (s *Service) GetRun(runID string) (protocol.RunsGetResult, error) {
 	runID = strings.TrimSpace(runID)
 	if !store.ValidRunID(runID) {
-		return RunGetResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
+		return protocol.RunsGetResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
 	}
 	runDir := filepath.Join(s.cfg.DataDir, "runs", runID)
 	meta, err := store.ReadRunMeta(runDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
+			return protocol.RunsGetResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
 		}
-		return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
+		return protocol.RunsGetResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
 	}
 	events, err := store.ReadRunEvents(runDir)
 	if err != nil {
-		return RunGetResult{}, fmt.Errorf("read run events: %w", err)
+		return protocol.RunsGetResult{}, fmt.Errorf("read run events: %w", err)
 	}
-	return RunGetResult{Meta: meta, Events: events}, nil
+	return protocol.RunsGetResult{Meta: meta, Events: events}, nil
 }
 
-func (s *Service) ClearRuns() (RunsClearResult, error) {
+func (s *Service) ClearRuns() (protocol.RunsClearResult, error) {
 	var keep []string
 	if s.live != nil {
 		if runID := s.live.ActiveRunID(); runID != "" {
@@ -271,9 +249,9 @@ func (s *Service) ClearRuns() (RunsClearResult, error) {
 		}
 	}
 	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs"), keep...); err != nil {
-		return RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
+		return protocol.RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
 	}
-	return RunsClearResult{OK: true}, nil
+	return protocol.RunsClearResult{OK: true}, nil
 }
 
 func (s *Service) Shutdown(timeout time.Duration) error {

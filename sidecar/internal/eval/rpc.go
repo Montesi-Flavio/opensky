@@ -1,7 +1,6 @@
 package eval
 
 import (
-	"bufio"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
 )
 
 // RPCError is a JSON-RPC error returned by the sidecar.
@@ -32,15 +32,6 @@ func (e *RPCError) Error() string {
 		return ""
 	}
 	return fmt.Sprintf("rpc error %d: %s", e.Code, e.Message)
-}
-
-type rpcMessage struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params"`
-	Result  json.RawMessage `json:"result"`
-	Error   *RPCError       `json:"error"`
 }
 
 // SidecarOptions configures a child sidecar process. Credentials are never
@@ -58,18 +49,13 @@ type SidecarOptions struct {
 
 // Client drives a sidecar child process over JSON-RPC 2.0 / NDJSON stdio.
 type Client struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	events chan live.Event
-
-	writeMu sync.Mutex
-	mu      sync.Mutex
-	nextID  int64
-	pending map[int64]chan rpcMessage
-	closed  bool
-	stopCh  chan struct{}
-	done    chan struct{}
-	readWG  sync.WaitGroup
+	cmd       *exec.Cmd
+	stdin     io.WriteCloser
+	transport *rpc.Client
+	events    chan live.Event
+	stopCh    chan struct{}
+	done      chan struct{}
+	closeOnce sync.Once
 }
 
 // StartSidecar starts a sidecar child process and begins reading its NDJSON
@@ -120,61 +106,30 @@ func StartSidecar(opts SidecarOptions) (*Client, error) {
 		return nil, err
 	}
 	c := &Client{
-		cmd:     cmd,
-		stdin:   stdin,
-		events:  make(chan live.Event, 4096),
-		pending: make(map[int64]chan rpcMessage),
-		stopCh:  make(chan struct{}),
-		done:    make(chan struct{}),
+		cmd:    cmd,
+		stdin:  stdin,
+		events: make(chan live.Event, 4096),
+		stopCh: make(chan struct{}),
+		done:   make(chan struct{}),
 	}
-	c.readWG.Add(1)
-	go c.readLoop(stdout)
-	return c, nil
-}
-
-func (c *Client) readLoop(stdout io.Reader) {
-	defer c.readWG.Done()
-	defer func() {
+	c.transport = rpc.NewClient(stdout, stdin)
+	c.transport.OnNotification("live.event", func(raw json.RawMessage) {
+		var ev live.Event
+		if err := json.Unmarshal(raw, &ev); err != nil {
+			return
+		}
+		select {
+		case c.events <- ev:
+		case <-c.stopCh:
+		}
+	})
+	c.transport.Start()
+	go func() {
+		<-c.transport.Done()
 		close(c.done)
 		close(c.events)
 	}()
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 64*1024), 8*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
-			continue
-		}
-		var msg rpcMessage
-		if err := json.Unmarshal([]byte(line), &msg); err != nil {
-			continue
-		}
-		if msg.Method == "live.event" && len(msg.ID) == 0 {
-			var ev live.Event
-			if err := json.Unmarshal(msg.Params, &ev); err == nil {
-				select {
-				case c.events <- ev:
-				case <-c.stopCh:
-					return
-				}
-			}
-			continue
-		}
-		if len(msg.ID) == 0 || string(msg.ID) == "null" {
-			continue
-		}
-		var id int64
-		if err := json.Unmarshal(msg.ID, &id); err != nil {
-			continue
-		}
-		c.mu.Lock()
-		ch := c.pending[id]
-		delete(c.pending, id)
-		c.mu.Unlock()
-		if ch != nil {
-			ch <- msg
-		}
-	}
+	return c, nil
 }
 
 // Events returns the stream of live.event notifications from the sidecar.
@@ -185,104 +140,43 @@ func (c *Client) Done() <-chan struct{} { return c.done }
 
 // Request performs one JSON-RPC request. Pass nil out to ignore the result.
 func (c *Client) Request(ctx context.Context, method string, params any, out any) error {
-	if ctx == nil {
-		ctx = context.Background()
+	err := c.transport.Call(ctx, method, params, out)
+	var rpcErr *rpc.Error
+	if errors.As(err, &rpcErr) {
+		return &RPCError{Code: rpcErr.Code, Message: rpcErr.Message, Data: rpcErr.Data}
 	}
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return errors.New("sidecar client is closed")
-	}
-	id := c.nextID
-	c.nextID++
-	ch := make(chan rpcMessage, 1)
-	c.pending[id] = ch
-	c.mu.Unlock()
-
-	removePending := func() {
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-	}
-
-	req := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-	if params != nil {
-		req["params"] = params
-	}
-	if err := c.writeJSON(req); err != nil {
-		removePending()
-		return err
-	}
-	select {
-	case <-ctx.Done():
-		removePending()
-		return ctx.Err()
-	case <-c.done:
-		removePending()
-		return errors.New("sidecar exited before responding")
-	case msg := <-ch:
-		if msg.Error != nil {
-			return msg.Error
-		}
-		if out != nil && len(msg.Result) > 0 {
-			if err := json.Unmarshal(msg.Result, out); err != nil {
-				return fmt.Errorf("decode %s result: %w", method, err)
-			}
-		}
-		return nil
-	}
+	return err
 }
 
 // Notify sends a JSON-RPC notification (no response expected).
 func (c *Client) Notify(method string, params any) error {
-	req := map[string]any{"jsonrpc": "2.0", "method": method}
-	if params != nil {
-		req["params"] = params
-	}
-	return c.writeJSON(req)
-}
-
-func (c *Client) writeJSON(v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_, err = c.stdin.Write(append(data, '\n'))
-	return err
+	return c.transport.Notify(method, params)
 }
 
 // Close stops the child process and releases resources.
 func (c *Client) Close() {
-	c.mu.Lock()
-	if c.closed {
-		c.mu.Unlock()
-		return
-	}
-	c.closed = true
-	close(c.stopCh)
-	c.mu.Unlock()
-
-	_ = c.stdin.Close()
-	waitDone := make(chan struct{})
-	go func() {
-		_ = c.cmd.Wait()
-		close(waitDone)
-	}()
-	select {
-	case <-waitDone:
-	case <-time.After(2 * time.Second):
-		_ = c.cmd.Process.Kill()
-		<-waitDone
-	}
-	// The read loop closes done/events when stdout reaches EOF. Bound the wait
-	// in case a grandchild kept the pipe open.
-	select {
-	case <-c.done:
-	case <-time.After(time.Second):
-	}
-	c.readWG.Wait()
+	c.closeOnce.Do(func() {
+		close(c.stopCh)
+		_ = c.stdin.Close()
+		waitDone := make(chan struct{})
+		go func() {
+			_ = c.cmd.Wait()
+			close(waitDone)
+		}()
+		select {
+		case <-waitDone:
+		case <-time.After(2 * time.Second):
+			_ = c.cmd.Process.Kill()
+			<-waitDone
+		}
+		// The reader closes done/events when stdout reaches EOF. Bound the wait
+		// in case a grandchild kept the pipe open.
+		select {
+		case <-c.done:
+		case <-time.After(time.Second):
+		}
+		c.transport.Close()
+	})
 }
 
 // PingResult is returned by ping.

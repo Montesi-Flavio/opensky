@@ -1,0 +1,100 @@
+import { ipcRenderer } from 'electron';
+import { IPC } from '../shared/ipc';
+import {
+  RpcMethods,
+  type ConfirmResult,
+  type LiveEvent,
+  type LiveProvidersResult,
+  type LiveStartParams,
+  type LiveStartResult,
+  type LiveStopResult,
+  type PingResult,
+  type RpcMethodName,
+  type RpcParamsByMethod,
+  type RpcResultByMethod,
+  type RunGetResult,
+  type RunListResult,
+  type RunsClearResult,
+  type ConfigView,
+} from '../shared/rpc';
+
+export function invokeRpc<M extends RpcMethodName>(
+  method: M,
+  params?: RpcParamsByMethod[M],
+): Promise<RpcResultByMethod[M]> {
+  return ipcRenderer.invoke(IPC.RPC, method, params) as Promise<RpcResultByMethod[M]>;
+}
+
+export function rpcPing(): Promise<PingResult> {
+  return invokeRpc(RpcMethods.ping);
+}
+
+export function rpcGetConfig(): Promise<ConfigView> {
+  return invokeRpc(RpcMethods.configGet);
+}
+
+export function rpcListRuns(limit?: number): Promise<RunListResult> {
+  return invokeRpc(RpcMethods.runsList, { limit: typeof limit === 'number' ? limit : 0 });
+}
+
+export function rpcGetRun(runId: string): Promise<RunGetResult> {
+  return invokeRpc(RpcMethods.runsGet, { runId }) as Promise<RunGetResult>;
+}
+
+export function rpcClearRuns(): Promise<RunsClearResult> {
+  return invokeRpc(RpcMethods.runsClear);
+}
+
+export function rpcConfirm(requestId: string, allow: boolean): Promise<ConfirmResult> {
+  return invokeRpc(RpcMethods.confirmResponse, { requestId, allow });
+}
+
+export interface LiveApi {
+  ping(): Promise<PingResult>;
+  confirm(requestId: string, allow: boolean): Promise<ConfirmResult>;
+  listLiveProviders(): Promise<LiveProvidersResult>;
+  liveStart(params: LiveStartParams): Promise<LiveStartResult>;
+  liveAudio(
+    sessionId: string,
+    seq: number,
+    pcmBase64: string,
+    sampleRate?: number,
+    timestampMs?: number,
+  ): Promise<{ ok: boolean }>;
+  liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
+  liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
+  liveStop(sessionId: string): Promise<LiveStopResult>;
+  onLiveEvent(listener: (event: LiveEvent) => void): () => void;
+}
+
+/**
+ * Shared preload implementation for live session RPC and approval responses.
+ * Each window's preload composes this with its own local-IPC methods.
+ */
+export function createLiveApi(): LiveApi {
+  return {
+    ping: () => rpcPing(),
+    confirm: (requestId, allow) => rpcConfirm(requestId, allow),
+    listLiveProviders: () => invokeRpc(RpcMethods.liveProvidersList),
+    liveStart: (params) =>
+      invokeRpc(RpcMethods.liveStart, params) as Promise<LiveStartResult>,
+    liveAudio: (sessionId, seq, pcmBase64, sampleRate, timestampMs) =>
+      invokeRpc(RpcMethods.liveAudio, {
+        sessionId,
+        seq,
+        pcm: pcmBase64,
+        sampleRate: typeof sampleRate === 'number' ? sampleRate : 16000,
+        timestampMs: typeof timestampMs === 'number' ? timestampMs : Date.now(),
+      }).then(() => ({ ok: true })),
+    liveText: (sessionId, text) =>
+      invokeRpc(RpcMethods.liveText, { sessionId, text }).then((result) => ({ ok: result.ok })),
+    liveInterrupt: (sessionId) =>
+      invokeRpc(RpcMethods.liveInterrupt, { sessionId }).then((result) => ({ ok: result.ok })),
+    liveStop: (sessionId) => invokeRpc(RpcMethods.liveStop, { sessionId }),
+    onLiveEvent: (listener) => {
+      const handler = (_event: Electron.IpcRendererEvent, event: LiveEvent) => listener(event);
+      ipcRenderer.on(IPC.LIVE_EVENT, handler);
+      return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
+    },
+  };
+}
