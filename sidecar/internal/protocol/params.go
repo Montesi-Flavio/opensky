@@ -1,0 +1,128 @@
+package protocol
+
+import (
+	"encoding/json"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/store"
+)
+
+// EmptyParams is the params type for methods without parameters.
+type EmptyParams struct{}
+
+// OkResult is the common acknowledgement result.
+type OkResult struct {
+	OK bool `json:"ok"`
+}
+
+// PingResult is returned by ping.
+type PingResult struct {
+	Pong            bool   `json:"pong"`
+	Version         string `json:"version"`
+	ProtocolVersion int    `json:"protocolVersion,omitempty"`
+}
+
+// ConfigResult is the non-secret sidecar configuration returned by config.get.
+type ConfigResult struct {
+	Version string `json:"version"`
+	Bridge  string `json:"bridge,omitempty"`
+	Policy  string `json:"policy"`
+}
+
+// WindowInfo is the active-window observation returned by window.active.
+type WindowInfo = desktop.WindowInfo
+
+// WindowFocusParams focuses a window before an approval resumes.
+type WindowFocusParams struct {
+	WindowID string `json:"windowId"`
+}
+
+// RunsListParams limits the saved run list.
+type RunsListParams struct {
+	Limit int `json:"limit"`
+}
+
+// RunsListResult is returned by runs.list.
+type RunsListResult struct {
+	Runs []store.RunMeta `json:"runs"`
+}
+
+// RunsGetParams selects a saved run.
+type RunsGetParams struct {
+	RunID string `json:"runId"`
+}
+
+// RunsGetResult is returned by runs.get.
+type RunsGetResult struct {
+	Meta   store.RunMeta     `json:"meta"`
+	Events []json.RawMessage `json:"events"`
+}
+
+// RunsClearResult is returned by runs.clear.
+type RunsClearResult struct {
+	OK bool `json:"ok"`
+}
+
+// LiveProvidersListResult lists registered realtime providers.
+type LiveProvidersListResult struct {
+	Providers []live.ProviderInfo `json:"providers"`
+}
+
+// LiveStartParams starts one realtime session. The provider API key is read
+// from the sidecar process environment by the handler and never crosses RPC.
+type LiveStartParams struct {
+	Provider     string           `json:"provider"`
+	Model        string           `json:"model,omitempty"`
+	Region       string           `json:"region,omitempty"`
+	WorkspaceID  string           `json:"workspaceId,omitempty"`
+	Instructions string           `json:"instructions,omitempty"`
+	VADMode      string           `json:"vadMode,omitempty"`
+	OutputAudio  bool             `json:"outputAudio,omitempty"`
+	Video        live.VideoConfig `json:"video,omitempty"`
+}
+
+// LiveStartResult is returned by live.start.
+type LiveStartResult = live.StartResult
+
+// LiveAudioParams appends one 16 kHz mono PCM16 microphone chunk.
+type LiveAudioParams struct {
+	SessionID   string `json:"sessionId"`
+	Seq         int    `json:"seq"`
+	PCM         string `json:"pcm"`
+	SampleRate  int    `json:"sampleRate"`
+	TimestampMs int64  `json:"timestampMs"`
+}
+
+// LiveTextParams sends typed user text to the active session.
+type LiveTextParams struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
+}
+
+// LiveInterruptParams interrupts the current model response.
+type LiveInterruptParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// LiveStopParams ends the active session.
+type LiveStopParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// LiveStopResult is returned by live.stop.
+type LiveStopResult struct {
+	OK        bool   `json:"ok"`
+	SessionID string `json:"sessionId,omitempty"`
+}
+
+// ConfirmParams answers an approval request by single-use request ID.
+type ConfirmParams struct {
+	RequestID string `json:"requestId"`
+	Allow     *bool  `json:"allow"`
+}
+
+// ConfirmResult is returned by confirm.response.
+type ConfirmResult struct {
+	OK bool `json:"ok"`
+}

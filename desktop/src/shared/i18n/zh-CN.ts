@@ -37,6 +37,7 @@ export const zhCN: Record<MessageKey, string> = {
   'main.error.invalidText': '无效的文本',
   'main.error.requestIdRequired': '缺少 requestId',
   'main.error.sidecarNotAvailable': 'Sidecar 不可用',
+  'main.error.methodNotAllowed': '当前窗口不能调用这个接口',
   'main.error.secureStorageNotInitialized': '安全存储尚未初始化',
   'main.error.liveProviderRequired': 'live.start 需要提供商',
   'main.error.invalidLiveAudio': '无效的 live.audio 参数',

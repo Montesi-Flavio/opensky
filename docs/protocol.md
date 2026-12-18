@@ -5,7 +5,11 @@ harness or another agent — talk to it with **JSON-RPC 2.0 over NDJSON stdio**.
 Every frame is one JSON object followed by a newline on the sidecar's
 stdin/stdout. The sidecar does not open a network port.
 
-The wire types live in `sidecar/internal/rpc/protocol.go` and `server.go`.
+The wire contract is defined once in `sidecar/internal/protocol` (method names,
+JSON-RPC payload types and event types). The generic JSON-RPC transport lives
+in `sidecar/internal/rpc`. The TypeScript declarations in
+`desktop/src/shared/protocol.gen.ts` are generated from the Go contract by
+`sidecar/cmd/protocol-ts` and checked in CI.
 
 ## Envelope
 
@@ -48,11 +52,11 @@ plus application errors:
 
 | Method | Purpose |
 |---|---|
-| `ping` | Liveness check for the sidecar process. |
+| `ping` | Liveness check for the sidecar process. Returns `version` and `protocolVersion`; the sidecar increments `protocolVersion` on incompatible contract changes. |
 | `config.get` | Read non-secret configuration (version, bridge, policy) from the sidecar. |
 | `window.active` | Query the current active-window observation/bounds used by the desktop bridge. |
 | `window.focus` | Return focus to the target window before an approval resumes. |
-| `live.providers.list` | List registered realtime providers (`mock`, `qwen`, `gemini`), their models, regions and capabilities. |
+| `live.providers.list` | List registered realtime providers (`qwen`, `gemini`, `doubao`, `glm`; plus `mock` with `--enable-mock-provider`), their models, regions and capabilities. |
 | `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
 | `live.audio` | Append a microphone chunk to the active session: `sessionId`, `seq`, base64 16 kHz mono PCM16 `pcm`, `sampleRate`, `timestampMs`. |
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
@@ -78,7 +82,9 @@ plus application errors:
 | `output_text` | `text`/`delta`, `final` |
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
-| `tool_result` | `callId`, `name`, `ok`, `output`/`error` |
+| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
+| `tool_cancelled` | `callIds`, `reason` |
+| `clarification` | `callId`, `status`, `question`, `options` |
 | `approval_request` | `requestId`, `callId`, `name`, `reason`, `input` |
 | `turn_end` | `reason` |
 | `usage` | token/audio/image usage report |

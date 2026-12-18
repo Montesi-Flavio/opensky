@@ -1,4 +1,4 @@
-import { BrowserWindow, screen } from 'electron';
+import { BrowserWindow, screen, type WebContents } from 'electron';
 import { IPC } from '../shared/ipc';
 import { localeArgValue, translate, type Locale } from '../shared/i18n';
 import type { PillApproval } from '../shared/pill';
@@ -129,6 +129,12 @@ export class ConfirmPillManager {
         !this.window.isDestroyed() &&
         this.window.isVisible() &&
         this.window.isFocused(),
+    );
+  }
+
+  isSender(webContents: WebContents): boolean {
+    return Boolean(
+      this.window && !this.window.isDestroyed() && this.window.webContents === webContents,
     );
   }
 
