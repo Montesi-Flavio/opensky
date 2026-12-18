@@ -121,21 +121,22 @@ func (a *QwenAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink)
 
 	sessCtx, cancel := context.WithCancel(ctx)
 	session := &qwenSession{
-		cfg:              cfg,
-		ctx:              sessCtx,
-		cancel:           cancel,
-		conn:             conn,
-		sink:             sink,
-		toolNames:        make(map[string]string),
-		pendingToolCalls: make(map[string][]live.Event),
-		manualMode:       isQwenManualVAD(cfg.VADMode),
-		commitAck:        make(chan struct{}, 1),
-		done:             make(chan struct{}),
-		responseCalls:    make(map[string]map[string]struct{}),
-		responseHandled:  make(map[string]map[string]struct{}),
-		callResponse:     make(map[string]string),
-		pendingOutputs:   make(map[string]*qwenPendingOutput),
-		retiredOutputs:   make(map[string]struct{}),
+		cfg:                 cfg,
+		ctx:                 sessCtx,
+		cancel:              cancel,
+		conn:                conn,
+		sink:                sink,
+		toolNames:           make(map[string]string),
+		pendingToolCalls:    make(map[string][]live.Event),
+		manualMode:          isQwenManualVAD(cfg.VADMode),
+		commitAck:           make(chan struct{}, 1),
+		done:                make(chan struct{}),
+		responseCalls:       make(map[string]map[string]struct{}),
+		responseHandled:     make(map[string]map[string]struct{}),
+		callResponse:        make(map[string]string),
+		pendingOutputs:      make(map[string]*qwenPendingOutput),
+		retiredOutputs:      make(map[string]struct{}),
+		suppressedResponses: make(map[string]struct{}),
 	}
 
 	watchStop := context.AfterFunc(sessCtx, func() {
@@ -248,6 +249,8 @@ type qwenSession struct {
 	callResponse        map[string]string
 	pendingOutputs      map[string]*qwenPendingOutput
 	retiredOutputs      map[string]struct{}
+	suppressedResponses map[string]struct{}
+	approvalPending     atomic.Bool
 }
 
 type qwenPendingOutput struct {
@@ -517,6 +520,9 @@ func (s *qwenSession) handleEventData(data []byte) {
 		return
 	}
 	s.logProtocolEvent(env)
+	if s.shouldDropSuppressedEvent(env) {
+		return
+	}
 	switch env.Type {
 	case "conversation.item.input_audio_transcription.delta":
 		text := firstNonEmpty(env.Delta, env.Transcript, env.Text)
@@ -585,10 +591,18 @@ func (s *qwenSession) handleEventData(data []byte) {
 		}
 	case "response.created":
 		responseID := qwenResponseID(env)
+		suppress := s.approvalPending.Load()
+		newlySuppressed := false
+		if suppress {
+			newlySuppressed = s.markResponseSuppressed(responseID)
+		}
 		s.toolMu.Lock()
 		s.activeResponseID = responseID
 		s.creatingResponse = false
 		s.toolMu.Unlock()
+		if suppress && (responseID == "" || newlySuppressed) {
+			s.cancelResponse(responseID)
+		}
 	case "conversation.item.created":
 		s.handleConversationItemCreated(env)
 	case "response.output_item.added", "response.output_item.done":
@@ -646,6 +660,18 @@ func (s *qwenSession) handleEventData(data []byte) {
 		s.handleErrorEvent(env)
 	default:
 		// session.*, speech_* etc. are protocol housekeeping events.
+	}
+}
+
+func (s *qwenSession) shouldDropSuppressedEvent(env qwenEnvelope) bool {
+	switch env.Type {
+	case "response.text.delta", "response.output_text.delta", "response.text.done", "response.output_text.done",
+		"response.audio_transcript.delta", "response.audio_transcript.done",
+		"response.audio.delta", "response.output_audio.delta", "response.audio.done", "response.output_audio.done",
+		"response.output_item.added", "response.output_item.done", "response.function_call_arguments.done":
+		return s.responseIsSuppressed(env.ResponseID)
+	default:
+		return false
 	}
 }
 
@@ -735,6 +761,24 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 		status = strings.TrimSpace(env.Response.Status)
 	}
 	responseID := qwenResponseID(env)
+	if s.responseIsSuppressed(responseID) {
+		delete(s.pendingToolCalls, responseID)
+		if responseID != "" {
+			delete(s.pendingToolCalls, "")
+		}
+		s.toolMu.Lock()
+		if responseID == "" || s.activeResponseID == responseID {
+			s.activeResponseID = ""
+		}
+		s.creatingResponse = false
+		if responseID != "" {
+			delete(s.suppressedResponses, responseID)
+		}
+		s.toolMu.Unlock()
+		log.Printf("qwen suppressed model response during approval wait: response_id=%s status=%s", responseID, status)
+		s.maybeSendContinuation()
+		return
+	}
 
 	var calls []live.Event
 	if env.Response != nil && env.Response.Output != nil {
@@ -865,6 +909,19 @@ func (s *qwenSession) handleErrorEvent(env qwenEnvelope) {
 		message = strings.TrimSpace(env.Error.Message)
 	}
 	lowerMessage := strings.ToLower(message)
+	lowerCode := ""
+	if env.Error != nil {
+		lowerCode = strings.ToLower(env.Error.Code)
+	}
+	if strings.Contains(lowerCode, "response_cancel_not_active") ||
+		(strings.Contains(lowerMessage, "cancel") &&
+			(strings.Contains(lowerMessage, "not active") ||
+				strings.Contains(lowerMessage, "no active") ||
+				strings.Contains(lowerMessage, "not in progress") ||
+				strings.Contains(lowerMessage, "no response"))) {
+		log.Printf("qwen ignored harmless response.cancel error: %s", message)
+		return
+	}
 	if strings.HasPrefix(lowerMessage, "unknown function call id") {
 		callID := ""
 		if idx := strings.Index(message, ":"); idx >= 0 {
@@ -1343,6 +1400,77 @@ func (s *qwenSession) Close(ctx context.Context) error {
 func (s *qwenSession) emit(ev live.Event) {
 	if s.sink != nil {
 		s.sink.Emit(ev)
+	}
+}
+
+// SetApprovalPending suppresses model responses while the harness is waiting
+// for the user's spoken approval decision. The server still commits and
+// transcribes user audio, but any model response it starts for that speech is
+// cancelled and its output/tool calls are dropped.
+func (s *qwenSession) SetApprovalPending(pending bool) {
+	s.approvalPending.Store(pending)
+	if !pending {
+		return
+	}
+	s.toolMu.Lock()
+	activeID := s.activeResponseID
+	newlySuppressed := false
+	if activeID != "" {
+		if _, ok := s.suppressedResponses[activeID]; !ok {
+			s.suppressedResponses[activeID] = struct{}{}
+			newlySuppressed = true
+		}
+	}
+	s.toolMu.Unlock()
+	if newlySuppressed || activeID == "" {
+		if activeID != "" {
+			s.cancelResponse(activeID)
+		}
+	}
+}
+
+func (s *qwenSession) markResponseSuppressed(responseID string) bool {
+	if responseID == "" {
+		return false
+	}
+	s.toolMu.Lock()
+	defer s.toolMu.Unlock()
+	if _, ok := s.suppressedResponses[responseID]; ok {
+		return false
+	}
+	s.suppressedResponses[responseID] = struct{}{}
+	for len(s.suppressedResponses) > 32 {
+		for id := range s.suppressedResponses {
+			if id != responseID {
+				delete(s.suppressedResponses, id)
+				break
+			}
+		}
+	}
+	return true
+}
+
+func (s *qwenSession) responseIsSuppressed(responseID string) bool {
+	if s.approvalPending.Load() {
+		return true
+	}
+	s.toolMu.Lock()
+	defer s.toolMu.Unlock()
+	if responseID != "" {
+		_, ok := s.suppressedResponses[responseID]
+		return ok
+	}
+	if s.activeResponseID != "" {
+		_, ok := s.suppressedResponses[s.activeResponseID]
+		return ok
+	}
+	return false
+}
+
+func (s *qwenSession) cancelResponse(responseID string) {
+	log.Printf("qwen cancelling response while approval is pending: response_id=%s", responseID)
+	if err := s.sendJSON(map[string]any{"type": "response.cancel", "event_id": qwenEventID()}); err != nil {
+		log.Printf("qwen response.cancel failed: response_id=%s err=%v", responseID, err)
 	}
 }
 

@@ -201,6 +201,11 @@ renderer --live.start--> sidecar service.liveManager
   `MaxActions`, `MinActionInterval`). `dry-run` denies side effects; `review` and
   sensitive actions require approval via `service.approvalBroker`; the existing
   `confirm.response` RPC confirms; UI reuses the Confirm Pill for `approval_request`.
+  Voice approval: while approval is pending, the provider session suppresses and
+  cancels model responses (`ApprovalModeSession`); Electron main matches a short
+  allow/deny transcript against the pending request and calls the same
+  `ApprovalCoordinator`/`confirm.response` path, so focus restore and pill
+  cleanup stay identical. Free-form sentences never match.
 - Approval and provider timeouts: Gemini closes after 120 s with no client message;
   keep the frame/audio keepalive running while waiting or bound live approval timeout;
   if the session drops, emit `error` and stop cleanly rather than sending a stale result.

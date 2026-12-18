@@ -104,6 +104,17 @@ once; the sidecar enforces single-use IDs and a timeout. In `auto` mode policy
 limits and loop guards still apply. In `dry-run` mode side-effect tools are
 blocked or planned without execution.
 
+During a live session, while an approval is pending the sidecar tells the
+provider session to suppress/cancel model responses so the user's spoken
+decision is transcribed without becoming a model turn. Electron's main process
+matches a short, unambiguous final input transcript (`approve`/`allow`/`yes`… or
+`deny`/`no`/`cancel`…, and the Chinese equivalents `批准`/`允许`/`确认`/`可以`…
+or `拒绝`/`取消`/`不批准`…) against the pending request and resolves it through
+the same single-use `confirm.response` path as the Allow/Deny controls. Longer
+sentences, questions and negated approvals never match, so unrelated speech
+cannot authorize an action. UI controls and keyboard shortcuts remain as a
+fallback.
+
 ## What is deliberately not in the protocol
 
 - No network listener, HTTP server or remote auth surface. The sidecar is a child

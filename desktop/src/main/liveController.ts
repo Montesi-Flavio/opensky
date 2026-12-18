@@ -1,6 +1,7 @@
 import { powerSaveBlocker, screen } from 'electron';
 import { describeApprovalAction } from '../shared/runModel';
 import { CONFIRM_PILL_DEFAULT_MS } from '../shared/pill';
+import { parseVoiceApproval } from '../shared/approvalVoice';
 import type { LiveEvent, WindowInfo } from '../shared/rpc';
 import type { Locale } from '../shared/i18n';
 import type { ConfirmPillAnchor, ConfirmPillManager } from './confirmPill';
@@ -83,6 +84,7 @@ export class LiveController {
   private liveState = 'idle';
   private approvalRequestId?: string;
   private approvalCallId?: string;
+  private voiceApprovalRequestId?: string;
   private powerBlockerId: number | null = null;
   private overlayMarkCounter = 0;
   private readonly toolOverlayMarks = new Map<string, string>();
@@ -101,6 +103,22 @@ export class LiveController {
   handleEvent(event: LiveEvent): void {
     const windows = this.options.windows;
     windows.broadcastLiveEvent(event);
+
+    if (event.type === 'input_transcript' && event.final && this.approvalRequestId) {
+      const text = (event.text ?? event.delta ?? '').trim();
+      const decision = text ? parseVoiceApproval(text) : null;
+      if (decision && this.voiceApprovalRequestId !== this.approvalRequestId) {
+        const requestId = this.approvalRequestId;
+        this.voiceApprovalRequestId = requestId;
+        void this.options.approvals
+          .handleConfirm({ requestId, allow: decision === 'allow' })
+          .catch(() => {
+            if (this.voiceApprovalRequestId === requestId) {
+              this.voiceApprovalRequestId = undefined;
+            }
+          });
+      }
+    }
 
     if (event.type === 'state' && event.state) {
       this.liveState = event.state;
@@ -123,6 +141,7 @@ export class LiveController {
         }
         this.approvalRequestId = undefined;
         this.approvalCallId = undefined;
+        this.voiceApprovalRequestId = undefined;
         this.options.confirmPillManager.hide();
       }
       return;
@@ -132,6 +151,7 @@ export class LiveController {
       const requestId = event.requestId?.trim() || `approval-${Date.now()}`;
       this.approvalRequestId = requestId;
       this.approvalCallId = event.callId;
+      this.voiceApprovalRequestId = undefined;
       const locale = this.options.locale();
       const action = describeApprovalAction(event.name ?? '', event.input, locale);
       if (!windows.isConsoleVisible()) {
@@ -171,6 +191,7 @@ export class LiveController {
       this.liveState = 'idle';
       this.approvalRequestId = undefined;
       this.approvalCallId = undefined;
+      this.voiceApprovalRequestId = undefined;
       this.setPowerBlocker(false);
       this.clearOverlayMarks();
       this.options.confirmPillManager.hide();
@@ -185,6 +206,9 @@ export class LiveController {
     this.setPowerBlocker(false);
     this.liveActive = false;
     this.liveState = 'idle';
+    this.approvalRequestId = undefined;
+    this.approvalCallId = undefined;
+    this.voiceApprovalRequestId = undefined;
     this.clearOverlayMarks(true);
     this.options.confirmPillManager.hide();
     this.options.approvals.clear();
@@ -199,6 +223,7 @@ export class LiveController {
     this.liveState = 'idle';
     this.approvalRequestId = undefined;
     this.approvalCallId = undefined;
+    this.voiceApprovalRequestId = undefined;
     this.setPowerBlocker(false);
     this.options.windows.sendBarState();
     this.options.windows.updateTrayMenu();

@@ -496,6 +496,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+.bar-review-voice {
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--bar-text, inherit);
+  opacity: 0.9;
+}
+
 .bar-review-actions {
   display: flex;
   justify-content: flex-end;
