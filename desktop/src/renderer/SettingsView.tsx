@@ -56,6 +56,7 @@ const LIVE_SETTING_FIELDS: (keyof AppSettings)[] = [
   'liveModel',
   'liveRegion',
   'liveWorkspaceId',
+  'liveInputDeviceId',
   'liveVideoEnabled',
   'liveSpeakReplies',
   'liveFps',
@@ -151,6 +152,7 @@ export default function SettingsView({
   const [clearLiveKey, setClearLiveKey] = useState(false);
   const [liveProviders, setLiveProviders] = useState<LiveProviderInfo[]>([]);
   const [liveProvidersError, setLiveProvidersError] = useState<string | null>(null);
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
   const savingRef = useRef(false);
   const tRef = useRef(t);
   tRef.current = t;
@@ -164,6 +166,47 @@ export default function SettingsView({
     setShowLiveKey(false);
     setClearLiveKey(false);
   }, [snapshot]);
+
+  async function loadAudioInputs(requestAccess = false): Promise<void> {
+    const media = navigator.mediaDevices;
+    if (!media?.enumerateDevices) {
+      setAudioInputs([]);
+      return;
+    }
+    const readInputs = async (): Promise<MediaDeviceInfo[]> => {
+      const devices = await media.enumerateDevices().catch(() => [] as MediaDeviceInfo[]);
+      return devices.filter(
+        (device) => device.kind === 'audioinput' && device.deviceId.trim() !== '',
+      );
+    };
+    let inputs = await readInputs();
+    if (requestAccess && inputs.some((device) => !device.label)) {
+      try {
+        const stream = await media.getUserMedia({ audio: true });
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+      } catch {
+        // Keep the device ids we already have; the user can retry later.
+      }
+      inputs = await readInputs();
+    }
+    setAudioInputs(inputs);
+  }
+
+  useEffect(() => {
+    void loadAudioInputs(false);
+    const media = navigator.mediaDevices;
+    if (!media?.addEventListener) {
+      return;
+    }
+    const onDeviceChange = () => {
+      void loadAudioInputs(false);
+    };
+    media.addEventListener('devicechange', onDeviceChange);
+    return () => media.removeEventListener('devicechange', onDeviceChange);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!sidecarAlive) {
@@ -625,6 +668,45 @@ export default function SettingsView({
                       </SettingsField>
                     )}
                   </div>
+
+                  <SettingsField
+                    label={t('settings.field.microphone')}
+                    field="liveInputDeviceId"
+                    hint={t('settings.field.microphoneHint')}
+                  >
+                    <div className="settings-secret-row">
+                      <select
+                        data-setting="liveInputDeviceId"
+                        value={String(currentForm.liveInputDeviceId)}
+                        onChange={(event) => update('liveInputDeviceId', event.target.value)}
+                      >
+                        <option value="">{t('settings.mic.systemDefault')}</option>
+                        {currentForm.liveInputDeviceId &&
+                          !audioInputs.some(
+                            (device) => device.deviceId === currentForm.liveInputDeviceId,
+                          ) && (
+                            <option value={String(currentForm.liveInputDeviceId)}>
+                              {t('settings.mic.unavailable', {
+                                id: String(currentForm.liveInputDeviceId),
+                              })}
+                            </option>
+                          )}
+                        {audioInputs.map((device, index) => (
+                          <option key={device.deviceId || `mic-${index}`} value={device.deviceId}>
+                            {device.label || t('settings.mic.unnamed', { index: index + 1 })}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="refresh-microphones"
+                        onClick={() => void loadAudioInputs(true)}
+                      >
+                        {t('settings.mic.refresh')}
+                      </button>
+                    </div>
+                  </SettingsField>
 
                   <div
                     className={`live-readiness is-${liveStatusTone}`}

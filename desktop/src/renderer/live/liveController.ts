@@ -85,7 +85,10 @@ export class LiveController {
     return this.sessionId;
   }
 
-  async start(params: LiveStartParams, options?: { captureAudio?: boolean }): Promise<void> {
+  async start(
+    params: LiveStartParams,
+    options?: { captureAudio?: boolean; inputDeviceId?: string },
+  ): Promise<void> {
     if (this.disposed) {
       return;
     }
@@ -104,7 +107,7 @@ export class LiveController {
       this.sessionId = started.sessionId;
       this.setState(started.state);
       if (options?.captureAudio !== false) {
-        await this.setupCapture();
+        await this.setupCapture(options?.inputDeviceId);
       }
     } catch (error) {
       const sessionId = this.sessionId;
@@ -230,15 +233,36 @@ export class LiveController {
     this.callbacks.onEvent(event);
   }
 
-  private async setupCapture(): Promise<void> {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        channelCount: 1,
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
-      },
-    });
+  private async openMicrophone(inputDeviceId?: string): Promise<MediaStream> {
+    const constraints: MediaTrackConstraints = {
+      channelCount: 1,
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+    const selected = inputDeviceId?.trim();
+    if (!selected) {
+      return navigator.mediaDevices.getUserMedia({ audio: constraints });
+    }
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        audio: { ...constraints, deviceId: { exact: selected } },
+      });
+    } catch (error) {
+      const name =
+        error && typeof error === 'object' && 'name' in error
+          ? String((error as { name: unknown }).name)
+          : '';
+      if (name !== 'OverconstrainedError' && name !== 'NotFoundError') {
+        throw error;
+      }
+      this.callbacks.onError(this.callbacks.translate('live.error.inputDeviceFallback'));
+      return navigator.mediaDevices.getUserMedia({ audio: constraints });
+    }
+  }
+
+  private async setupCapture(inputDeviceId?: string): Promise<void> {
+    const stream = await this.openMicrophone(inputDeviceId);
     if (this.disposed || !this.sessionId) {
       for (const track of stream.getTracks()) {
         track.stop();

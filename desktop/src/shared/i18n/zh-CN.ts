@@ -86,6 +86,7 @@ export const zhCN: Record<MessageKey, string> = {
   'live.error.alreadyActive': '实时会话已在进行中',
   'live.error.sessionFailed': '实时会话失败：{detail}',
   'live.error.audioStreamFailed': '实时音频流失败：{detail}',
+  'live.error.inputDeviceFallback': '所选麦克风不可用，已回退到系统默认麦克风。',
 
   // Dive Bar
   'bar.placeholder.starting': '正在启动运行时…',
@@ -197,6 +198,7 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.error.providerSettingsTooLong': '实时模型提供商设置过长',
   'settings.error.liveFpsRange': 'liveFps 必须在 0 到 60 之间',
   'settings.error.qwenWorkspaceRequired': 'Qwen-Omni-Realtime 需要 Workspace ID（以 ws- 开头）。',
+  'settings.error.inputDeviceIdTooLong': '麦克风设备 ID 过长',
 
   // Onboarding
   'onboarding.step.model': '模型',
@@ -362,6 +364,12 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.field.model': '模型',
   'settings.field.selectProviderFirst': '请先选择提供商',
   'settings.field.region': '区域',
+  'settings.field.microphone': '麦克风',
+  'settings.field.microphoneHint': '实时语音会话使用的输入设备；“系统默认”跟随操作系统输入设备。',
+  'settings.mic.systemDefault': '系统默认',
+  'settings.mic.unnamed': '麦克风 {index}',
+  'settings.mic.unavailable': '不可用的麦克风（{id}）',
+  'settings.mic.refresh': '刷新设备列表',
   'settings.toggle.speakReplies': '朗读回复',
   'settings.toggle.speakRepliesHint': '通过扬声器播放模型的语音回答。如听到回声，请使用耳机。',
   'settings.toggle.seeScreen': '让模型查看我的屏幕',

@@ -739,6 +739,9 @@ export class WindowManager {
           ((this.barWindow &&
             !this.barWindow.isDestroyed() &&
             contents === this.barWindow.webContents) ||
+            (this.mainWindow &&
+              !this.mainWindow.isDestroyed() &&
+              contents === this.mainWindow.webContents) ||
             (this.onboardingWindow &&
               !this.onboardingWindow.isDestroyed() &&
               contents === this.onboardingWindow.webContents)),

@@ -209,7 +209,7 @@ export default function BarApp() {
             fps: snapshot.settings.liveFps,
           },
         },
-        { captureAudio },
+        { captureAudio, inputDeviceId: snapshot.settings.liveInputDeviceId || undefined },
       );
       return true;
     } catch (error) {
