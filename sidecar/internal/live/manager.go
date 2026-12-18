@@ -477,6 +477,25 @@ func (m *Manager) run(sess *session) {
 						m.emitSession(sess, Event{Type: EventState, State: StateThinking})
 					}
 				}
+				if ev.Terminal {
+					reason := "completed"
+					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
+						reason = "failed"
+					}
+					if runtime != nil {
+						summary := strings.TrimSpace(ev.Summary)
+						errText := strings.TrimSpace(ev.Error)
+						if reason == "failed" && summary == "" {
+							summary = errText
+						}
+						if summary == "" {
+							summary = strings.TrimSpace(ev.Output)
+						}
+						runtime.setTerminalOutcome(summary, errText)
+					}
+					closeSession(reason, false, "", nil)
+					return
+				}
 			case EventOutputText, EventOutputAudio:
 				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
 					text := strings.TrimSpace(ev.Text)

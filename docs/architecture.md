@@ -131,6 +131,9 @@ remain Linux bridge work.
    Allow/Deny controls; either path returns a single-use `confirm.response`.
 5. **Act** — the tool bridge executes approved tools through the desktop bridge
    and returns a `tool_result` to the model, which continues the same turn.
+   Terminal `done` / `fail` tools end the live session instead of continuing:
+   the run is finalized with `finishReason: done` / `failed` and the tool's
+   summary or failure reason.
 6. **Record** — the runtime writes run metadata, transcripts, tool events,
    approval events and errors to `runs/<id>/run.json` and `journal.jsonl`; Console
    history and renderer-only replay read from local data. Raw audio is not saved

@@ -25,7 +25,7 @@ import (
 )
 
 const (
-	defaultGroundingTimeout       = 6 * time.Second
+	defaultGroundingTimeout       = 10 * time.Second
 	defaultGroundingMinConfidence = 0.55
 	defaultGroundingMaxWidth      = 1280
 	groundingCacheTTL             = 20 * time.Second

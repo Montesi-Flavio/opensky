@@ -112,6 +112,11 @@ type Event struct {
 	Reason        string               `json:"reason,omitempty"`
 	RequestID     string               `json:"requestId,omitempty"`
 	Input         json.RawMessage      `json:"input,omitempty"`
+
+	// Terminal metadata is internal to the sidecar (never sent on the wire).
+	Terminal     bool   `json:"-"`
+	FinishReason string `json:"-"`
+	Summary      string `json:"-"`
 }
 
 // AudioFrame is canonical microphone audio: PCM16 mono 16 kHz, usually 20 ms.
