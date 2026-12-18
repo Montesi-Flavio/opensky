@@ -89,7 +89,7 @@ plus application errors:
 | `turn_end` | `reason` |
 | `usage` | token/audio/image usage report |
 | `error` | `code` (`auth`, `quota`, `network`, `protocol`, `timeout`, `media`, `tool`, `connect`, `internal`), `message`, `retryable` |
-| `closed` | session closed; includes `reason` (for example `stopped`, `provider_error`, `closed`) |
+| `closed` | session closed; includes `reason` (for example `completed`, `failed`, `stopped`, `provider_error`, `closed`) |
 
 For a `tool_result`, the sidecar returns the execution result to the provider
 itself and the model continues the turn; clients receive the event for UI and

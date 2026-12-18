@@ -513,12 +513,16 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 		Changed:       result.Changed,
 		ChangeRatio:   result.ChangeRatio,
 		ElapsedMs:     result.ElapsedMs,
+		Terminal:      result.Terminal,
+		FinishReason:  result.FinishReason,
+		Summary:       result.Summary,
 	}
 	b.emitEvent(resultEvent)
 	if b.journal != nil {
 		_ = b.journal.Append(resultEvent)
 	}
-	if b.adapter != nil {
+	// Terminal tools end the live task; do not ask the provider to continue.
+	if b.adapter != nil && !result.Terminal {
 		if sendCtx == nil {
 			sendCtx = context.Background()
 		}

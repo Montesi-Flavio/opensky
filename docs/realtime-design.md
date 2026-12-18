@@ -212,6 +212,9 @@ renderer --live.start--> sidecar service.liveManager
 - After an action, emit `tool_result`, call `adapter.SendToolResult` with the matching
   provider `call_id`, and schedule an immediate post-action frame (for image-item
   providers this is the primary way the model sees the result).
+- Terminal tools (`done`, `fail`) finalize the live run instead of re-prompting the
+  model: do not send their output back to the provider; close the session with
+  reason `completed`/`failed` and store the terminal summary/reason in `run.json`.
 - Journal: create a per-session run directory/journal (like `SubmitTask`) and record
   normalized events/tool calls/results so Live sessions stay auditable and replayable.
   Avoid persisting continuous screen frames by default; keep only action-boundary

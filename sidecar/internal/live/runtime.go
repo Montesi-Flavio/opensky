@@ -17,12 +17,14 @@ type sessionRuntime struct {
 	toolBridge *ToolBridge
 	journal    store.Journal
 
-	runID     string
-	runDir    string
-	meta      store.RunMeta
-	lastReply string
-	lastError string
-	finished  bool
+	runID           string
+	runDir          string
+	meta            store.RunMeta
+	lastReply       string
+	lastError       string
+	terminalSummary string
+	terminalError   string
+	finished        bool
 }
 
 // consoleEvent matches the RunEvent JSON shape consumed by the Console
@@ -164,6 +166,18 @@ func (r *sessionRuntime) noteUserText(text string) {
 	}
 }
 
+func (r *sessionRuntime) setTerminalOutcome(summary, errText string) {
+	if r == nil {
+		return
+	}
+	if text := strings.TrimSpace(summary); text != "" {
+		r.terminalSummary = text
+	}
+	if text := strings.TrimSpace(errText); text != "" {
+		r.terminalError = text
+	}
+}
+
 func (r *sessionRuntime) finish(reason string, errText string) {
 	if r == nil || r.finished || r.runDir == "" {
 		return
@@ -181,11 +195,18 @@ func (r *sessionRuntime) finish(reason string, errText string) {
 	if errText == "" {
 		errText = r.lastError
 	}
+	if r.terminalError != "" {
+		errText = r.terminalError
+	}
+	summary := r.lastReply
+	if r.terminalSummary != "" {
+		summary = r.terminalSummary
+	}
 	now := time.Now().UTC()
 	r.meta.FinishedAt = &now
 	r.meta.FinishReason = finishReason
 	r.meta.Error = errText
-	r.meta.Summary = truncateText(r.lastReply, 240)
+	r.meta.Summary = truncateText(summary, 240)
 	_ = store.WriteRunMeta(r.runDir, r.meta)
 	if r.journal != nil {
 		_ = r.journal.Append(consoleEvent{
