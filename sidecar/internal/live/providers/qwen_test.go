@@ -545,3 +545,305 @@ func TestQwenManualTextCommitsPendingImages(t *testing.T) {
 		t.Fatalf("expected response.create after text item, got %#v", resp)
 	}
 }
+
+func qwenToolTestServer(t *testing.T, handle func(conn *websocket.Conn, msg map[string]any)) (string, func()) {
+	t.Helper()
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_1", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_1",
+			"item_id":     "item_1",
+			"call_id":     "call_1",
+			"name":        "click",
+			"arguments":   `{"x":1,"y":2}`,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_1",
+				"status": "completed",
+				"output": []any{map[string]any{
+					"id":        "item_1",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_1",
+					"name":      "click",
+					"arguments": `{"x":1,"y":2}`,
+				}},
+			},
+		})
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			handle(conn, msg)
+		}
+	}))
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	return wsURL, server.Close
+}
+
+func waitQwenToolCall(t *testing.T, events <-chan live.Event) {
+	t.Helper()
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type == live.EventError {
+				t.Fatalf("unexpected error event: %+v", ev)
+			}
+			if ev.Type == live.EventToolCall {
+				if ev.CallID != "call_1" || ev.Name != "click" {
+					t.Fatalf("unexpected tool call event: %+v", ev)
+				}
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for tool call event")
+		}
+	}
+}
+
+func TestQwenToolResultWaitsForReceiptBeforeContinuation(t *testing.T) {
+	clientMsgs := make(chan map[string]any, 16)
+	allowAck := make(chan struct{})
+	wsURL, stop := qwenToolTestServer(t, func(conn *websocket.Conn, msg map[string]any) {
+		clientMsgs <- msg
+		if msg["type"] != "conversation.item.create" {
+			return
+		}
+		item, _ := msg["item"].(map[string]any)
+		if item["type"] != "function_call_output" {
+			return
+		}
+		<-allowAck
+		_ = conn.WriteJSON(map[string]any{
+			"type": "conversation.item.created",
+			"item": map[string]any{
+				"id":      "item_out_1",
+				"type":    "function_call_output",
+				"status":  "completed",
+				"call_id": item["call_id"],
+			},
+		})
+	})
+	defer stop()
+
+	events := make(chan live.Event, 16)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	waitQwenToolCall(t, events)
+	if err := session.SendToolResult(context.Background(), live.ToolResult{
+		CallID: "call_1", Name: "click", OK: true, ResultJSON: `{"ok":true}`,
+	}); err != nil {
+		t.Fatalf("SendToolResult: %v", err)
+	}
+
+	select {
+	case msg := <-clientMsgs:
+		if msg["type"] != "conversation.item.create" {
+			t.Fatalf("unexpected first client message: %#v", msg)
+		}
+		if _, ok := msg["event_id"].(string); !ok {
+			t.Fatalf("conversation.item.create missing event_id: %#v", msg)
+		}
+		item, _ := msg["item"].(map[string]any)
+		if item["type"] != "function_call_output" || item["call_id"] != "call_1" {
+			t.Fatalf("unexpected function_call_output item: %#v", item)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for function_call_output")
+	}
+
+	select {
+	case msg := <-clientMsgs:
+		t.Fatalf("response.create sent before conversation.item.created receipt: %#v", msg)
+	case <-time.After(150 * time.Millisecond):
+	}
+	close(allowAck)
+
+	select {
+	case msg := <-clientMsgs:
+		if msg["type"] != "response.create" {
+			t.Fatalf("expected response.create after receipt, got %#v", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for response.create after receipt")
+	}
+}
+
+func TestQwenRejectedFunctionCallOutputRecoversWithoutRetryingTool(t *testing.T) {
+	clientMsgs := make(chan map[string]any, 16)
+	wsURL, stop := qwenToolTestServer(t, func(conn *websocket.Conn, msg map[string]any) {
+		clientMsgs <- msg
+		if msg["type"] != "conversation.item.create" {
+			return
+		}
+		item, _ := msg["item"].(map[string]any)
+		if item["type"] != "function_call_output" {
+			return
+		}
+		eventID, _ := msg["event_id"].(string)
+		_ = conn.WriteJSON(map[string]any{
+			"type": "error",
+			"error": map[string]any{
+				"type":     "invalid_request_error",
+				"message":  "Unknown function call id: call_1",
+				"event_id": eventID,
+			},
+		})
+	})
+	defer stop()
+
+	events := make(chan live.Event, 16)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	waitQwenToolCall(t, events)
+	if err := session.SendToolResult(context.Background(), live.ToolResult{
+		CallID: "call_1", Name: "click", OK: true, ResultJSON: `{"ok":true}`,
+	}); err != nil {
+		t.Fatalf("SendToolResult: %v", err)
+	}
+
+	next := func() map[string]any {
+		t.Helper()
+		select {
+		case msg := <-clientMsgs:
+			return msg
+		case <-time.After(time.Second):
+			t.Fatal("timed out waiting for client message")
+			return nil
+		}
+	}
+	if msg := next(); msg["type"] != "conversation.item.create" {
+		t.Fatalf("expected function_call_output, got %#v", msg)
+	}
+	recovery := next()
+	if recovery["type"] != "conversation.item.create" {
+		t.Fatalf("expected recovery conversation item, got %#v", recovery)
+	}
+	recoveryItem, _ := recovery["item"].(map[string]any)
+	if recoveryItem["type"] != "message" || recoveryItem["role"] != "user" {
+		t.Fatalf("unexpected recovery item: %#v", recoveryItem)
+	}
+	content, _ := recoveryItem["content"].([]any)
+	if len(content) != 1 {
+		t.Fatalf("unexpected recovery content: %#v", recoveryItem["content"])
+	}
+	part, _ := content[0].(map[string]any)
+	text, _ := part["text"].(string)
+	for _, want := range []string{"[TOOL_OUTPUT_STATUS]", "call_1", `"ok":true`} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("recovery text missing %q: %s", want, text)
+		}
+	}
+	if msg := next(); msg["type"] != "response.create" {
+		t.Fatalf("expected response.create after recovery item, got %#v", msg)
+	}
+	select {
+	case ev := <-events:
+		if ev.Type == live.EventError {
+			t.Fatalf("unexpected fatal error event during recovery: %+v", ev)
+		}
+	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func TestQwenCancelledResponseDoesNotDispatchToolCalls(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_cancel", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_cancel",
+			"item_id":     "item_x",
+			"call_id":     "call_x",
+			"name":        "click",
+			"arguments":   `{}`,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_cancel",
+				"status": "cancelled",
+				"output": []any{map[string]any{
+					"id":        "item_x",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_x",
+					"name":      "click",
+					"arguments": `{}`,
+				}},
+			},
+		})
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventTurnEnd || ev.Reason != "cancelled" {
+			t.Fatalf("expected cancelled turn_end, got %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn_end")
+	}
+	select {
+	case ev := <-events:
+		if ev.Type == live.EventToolCall {
+			t.Fatalf("cancelled response must not dispatch tool calls: %+v", ev)
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+}

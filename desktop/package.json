@@ -1,6 +1,6 @@
 {
   "name": "icode-dive-desktop",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "description": "iCode Dive desktop UI shell",
   "main": "dist/main/main.js",
