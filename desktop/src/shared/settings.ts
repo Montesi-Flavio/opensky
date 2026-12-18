@@ -15,6 +15,7 @@ export interface AppSettings {
   liveModel: string;
   liveRegion: string;
   liveWorkspaceId: string;
+  liveInputDeviceId: string;
   liveVideoEnabled: boolean;
   liveSpeakReplies: boolean;
   liveFps: number;
@@ -48,6 +49,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveModel: '',
   liveRegion: 'cn-beijing',
   liveWorkspaceId: '',
+  liveInputDeviceId: '',
   liveVideoEnabled: true,
   liveSpeakReplies: true,
   liveFps: 1,
@@ -91,6 +93,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     liveRegion:
       asString(input.liveRegion, DEFAULT_SETTINGS.liveRegion).trim() || DEFAULT_SETTINGS.liveRegion,
     liveWorkspaceId: asString(input.liveWorkspaceId, DEFAULT_SETTINGS.liveWorkspaceId).trim(),
+    liveInputDeviceId: asString(input.liveInputDeviceId, DEFAULT_SETTINGS.liveInputDeviceId).trim(),
     liveVideoEnabled: asBoolean(input.liveVideoEnabled, DEFAULT_SETTINGS.liveVideoEnabled),
     liveSpeakReplies: asBoolean(input.liveSpeakReplies, DEFAULT_SETTINGS.liveSpeakReplies),
     liveFps: asPositiveInt(input.liveFps, DEFAULT_SETTINGS.liveFps),
@@ -107,6 +110,9 @@ export function validateSettings(settings: AppSettings, locale: Locale = 'en'): 
   }
   if (settings.liveProvider.length > 64 || settings.liveWorkspaceId.length > 128) {
     return translate(locale, 'settings.error.providerSettingsTooLong');
+  }
+  if (settings.liveInputDeviceId.length > 256) {
+    return translate(locale, 'settings.error.inputDeviceIdTooLong');
   }
   if (!Number.isFinite(settings.liveFps) || settings.liveFps <= 0 || settings.liveFps > 60) {
     return translate(locale, 'settings.error.liveFpsRange');
