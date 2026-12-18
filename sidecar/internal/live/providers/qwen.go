@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -237,7 +238,7 @@ type qwenEnvelope struct {
 	Delta      string          `json:"delta,omitempty"`
 	Transcript string          `json:"transcript,omitempty"`
 	Text       string          `json:"text,omitempty"`
-	Arguments  string          `json:"arguments,omitempty"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
 	Error      *qwenError      `json:"error,omitempty"`
 	Response   *qwenResponse   `json:"response,omitempty"`
 	Item       *qwenItem       `json:"item,omitempty"`
@@ -560,13 +561,7 @@ func (s *qwenSession) handleEventData(data []byte) {
 		if name == "" && env.ItemID != "" {
 			name = s.toolNames[env.ItemID]
 		}
-		args := json.RawMessage(strings.TrimSpace(env.Arguments))
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
-		} else if !json.Valid(args) {
-			quoted, _ := json.Marshal(env.Arguments)
-			args = json.RawMessage(quoted)
-		}
+		args := qwenToolArguments(env.Arguments)
 		s.emit(live.Event{
 			Type:      live.EventToolCall,
 			ItemID:    env.ItemID,
@@ -770,6 +765,31 @@ func (s *qwenSession) emit(ev live.Event) {
 	if s.sink != nil {
 		s.sink.Emit(ev)
 	}
+}
+
+func qwenToolArguments(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
+		var decoded string
+		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+			break
+		}
+		inner := bytes.TrimSpace([]byte(decoded))
+		if len(inner) == 0 {
+			return json.RawMessage(`{}`)
+		}
+		if !json.Valid(inner) {
+			break
+		}
+		trimmed = inner
+	}
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return json.RawMessage(`{}`)
+	}
+	if json.Valid(trimmed) {
+		return json.RawMessage(append([]byte(nil), trimmed...))
+	}
+	return json.RawMessage(`{}`)
 }
 
 func firstNonEmpty(values ...string) string {

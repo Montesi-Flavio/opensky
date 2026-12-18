@@ -318,7 +318,7 @@ func (PressTool) Name() string {
 }
 
 func (PressTool) Description() string {
-	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. Returns a new observation frame."
+	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. Use [\"end\"] or [\"home\"] to jump to the bottom or top of a scrollable page; if the page does not react, click its content first. Returns a new observation frame."
 }
 
 func (PressTool) InputSchema() map[string]any {
@@ -390,12 +390,12 @@ func (ScrollTool) Description() string {
 
 func (ScrollTool) DescriptionWithOptions(opts DefinitionOptions) string {
 	if opts.Grounding && opts.GroundingRequireQuery {
-		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	if opts.Grounding {
-		return "Scroll a target in the active window. A grounding model is configured: use target.query with a short 2-4 word visible label (for example, \"scroll area\" or \"Launch button\") and let the grounding model locate it; use target.point (normalized 0-1000) or target.bounds (desktop pixels) only when the position is unlabeled or already known. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. A grounding model is configured: use target.query with a short 2-4 word visible label (for example, \"scroll area\" or \"Launch button\") and let the grounding model locate it; use target.point (normalized 0-1000) or target.bounds (desktop pixels) only when the position is unlabeled or already known, and for scrolling the main page a target.point near the center is usually sufficient and faster. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
-	return "Scroll a target in the active window. Use target.point (normalized 0-1000) or target.bounds (desktop pixels); target.query requires a configured grounding model. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+	return "Scroll a target in the active window. Use target.point (normalized 0-1000) or target.bounds (desktop pixels); target.query requires a configured grounding model. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 }
 
 func (ScrollTool) InputSchema() map[string]any {
