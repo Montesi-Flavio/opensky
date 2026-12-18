@@ -4,10 +4,12 @@ import type { ApprovalCoordinator } from '../approvalCoordinator';
 import { registerRpcBridge } from '../rpcBridge';
 import type { SettingsService } from '../settingsService';
 import type { SidecarSupervisor } from '../sidecarSupervisor';
+import type { UpdaterService } from '../updater';
 import type { WindowManager } from '../windowManager';
 import { registerFilesIpc } from './files';
 import { registerSettingsIpc } from './settings';
 import { registerSystemIpc } from './system';
+import { registerUpdatesIpc } from './updates';
 import { registerWindowsIpc } from './windows';
 
 export interface IpcOptions {
@@ -15,6 +17,7 @@ export interface IpcOptions {
   settings: SettingsService;
   supervisor: SidecarSupervisor;
   approvals: ApprovalCoordinator;
+  updater: UpdaterService;
   dataDir: string;
   logsDir: string;
   locale(): Locale;
@@ -45,4 +48,5 @@ export function registerIpc(options: IpcOptions): void {
     error: options.error,
   });
   registerSystemIpc({ status: () => options.supervisor.status(), error: options.error });
+  registerUpdatesIpc({ updater: options.updater, windows: options.windows });
 }

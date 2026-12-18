@@ -9,6 +9,7 @@ import type {
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
 import {
   createLiveApi,
+  createUpdatesApi,
   rpcClearRuns,
   rpcConfirm,
   rpcGetConfig,
@@ -32,6 +33,7 @@ const windowControls: WindowControlsApi = {
 };
 
 const live = createLiveApi();
+const updates = createUpdatesApi();
 
 const api: DiveApi = {
   platform: process.platform,
@@ -88,6 +90,7 @@ const api: DiveApi = {
   liveStop: live.liveStop,
   onLiveEvent: live.onLiveEvent,
   onLocaleChange: subscribeLocale,
+  updates,
 };
 
 contextBridge.exposeInMainWorld('dive', api);

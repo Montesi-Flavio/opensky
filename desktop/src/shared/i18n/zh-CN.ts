@@ -418,6 +418,21 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.about.hint':
     '纯实时的计算机操作 harness：一个实时模型处理音频、屏幕帧和工具；Sidecar 负责策略、审批和本地历史记录。',
   'settings.about.openOnboarding': '打开设置向导',
+  'settings.updates.title': '自动更新',
+  'settings.updates.autoCheck': '自动检查更新',
+  'settings.updates.autoCheckHint': '后台每 6 小时检查 GitHub Releases，有新版本时提供下载。',
+  'settings.updates.check': '检查更新',
+  'settings.updates.checking': '正在检查更新…',
+  'settings.updates.download': '下载更新',
+  'settings.updates.downloading': '正在下载更新… {percent}%',
+  'settings.updates.install': '重启并安装',
+  'settings.updates.progressAria': '更新下载进度',
+  'settings.updates.disabled': '自动更新仅在打包版本中可用。',
+  'settings.updates.idle': '会自动检查更新。',
+  'settings.updates.notAvailable': '当前已是最新版本。',
+  'settings.updates.available': '发现新版本 {version}。',
+  'settings.updates.downloaded': '更新 {version} 已下载，重启即可安装。',
+  'settings.updates.error': '更新失败：{message}',
 
   // Console sidebar
   'sidebar.searchPlaceholder': '搜索会话…',

@@ -138,6 +138,7 @@ function verifyOutput() {
     if (installers.length === 0) {
       fail('electron-builder did not produce an NSIS setup executable');
     }
+    requireFile(path.join(releaseDir, 'latest.yml'), 'electron-builder did not produce update metadata (latest.yml).');
   } else if (platform === 'linux') {
     unpackedDir = path.join(releaseDir, 'linux-unpacked');
     appExecutable = path.join(unpackedDir, 'icode-dive');
@@ -148,6 +149,7 @@ function verifyOutput() {
     if (installers.length === 0) {
       fail('electron-builder did not produce a Linux AppImage');
     }
+    requireFile(path.join(releaseDir, 'latest-linux.yml'), 'electron-builder did not produce update metadata (latest-linux.yml).');
   } else {
     const preferred = path.join(releaseDir, arch === 'arm64' ? 'mac-arm64' : 'mac', 'iCode Dive.app');
     const appBundle = fs.existsSync(preferred)
@@ -165,6 +167,13 @@ function verifyOutput() {
     if (installers.length === 0) {
       fail('electron-builder did not produce a macOS DMG');
     }
+    const archives = fs
+      .readdirSync(releaseDir)
+      .filter((name) => name.toLowerCase().endsWith('.zip'));
+    if (archives.length === 0) {
+      fail('electron-builder did not produce a macOS zip for auto-update');
+    }
+    requireFile(path.join(releaseDir, 'latest-mac.yml'), 'electron-builder did not produce update metadata (latest-mac.yml).');
   }
   const required = [
     appExecutable,
@@ -172,6 +181,7 @@ function verifyOutput() {
     path.join(resourcesDir, 'LICENSE'),
     path.join(resourcesDir, 'THIRD_PARTY_NOTICES.md'),
     path.join(resourcesDir, 'icon.png'),
+    path.join(resourcesDir, 'app-update.yml'),
   ];
   for (const filePath of required) {
     requireFile(filePath);

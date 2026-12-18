@@ -14,6 +14,7 @@ import type { AppSettings } from '../shared/settings';
 import type { BarState, ConsoleSection } from '../shared/bar';
 import type { ConfigView, LiveEvent, SidecarStatus, WindowInfo } from '../shared/rpc';
 import { IPC } from '../shared/ipc';
+import type { UpdateState } from '../shared/updates';
 import { localeArgValue } from '../shared/i18n';
 import { resolveIconPath } from './appPaths';
 import type { ConfirmPillManager } from './confirmPill';
@@ -300,6 +301,14 @@ export class WindowManager {
     this.barWindow?.webContents.send(IPC.LIVE_EVENT, event);
     this.mainWindow?.webContents.send(IPC.LIVE_EVENT, event);
     this.onboardingWindow?.webContents.send(IPC.LIVE_EVENT, event);
+  }
+
+  broadcastUpdateState(state: UpdateState): void {
+    for (const window of [this.mainWindow, this.barWindow, this.onboardingWindow]) {
+      if (window && !window.isDestroyed()) {
+        window.webContents.send(IPC.UPDATES_STATE_CHANGED, state);
+      }
+    }
   }
 
   hideBarWindow(): void {
