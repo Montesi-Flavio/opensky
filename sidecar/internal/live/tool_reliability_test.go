@@ -395,3 +395,15 @@ func TestSceneFreshAllowsDifferentCaptureScales(t *testing.T) {
 		t.Fatal("moved window should be stale")
 	}
 }
+
+func TestNormalizeToolInputUnwrapsDoubleEncodedArguments(t *testing.T) {
+	raw := json.RawMessage(`"{\"target\":{\"point\":{\"x\":100,\"y\":200}},\"direction\":\"down\"}"`)
+	got := normalizeToolInput(raw)
+	if !json.Valid(got) || !strings.Contains(string(got), `"direction":"down"`) {
+		t.Fatalf("normalized input = %s", got)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("normalized input is not an object: %v", err)
+	}
+}

@@ -1,6 +1,7 @@
 package live
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1070,15 +1071,29 @@ func (b *ToolBridge) emitEvent(ev Event) {
 }
 
 func normalizeToolInput(raw json.RawMessage) json.RawMessage {
-	trimmed := json.RawMessage(string(raw))
-	for len(trimmed) > 0 && (trimmed[0] == ' ' || trimmed[0] == '\n' || trimmed[0] == '\t' || trimmed[0] == '\r') {
-		trimmed = trimmed[1:]
+	trimmed := bytes.TrimSpace(raw)
+	// Providers occasionally double-encode JSON arguments as a JSON string
+	// (for example "{\"direction\":\"down\"}"). Unwrap string layers when
+	// they contain valid JSON so validation sees the intended object.
+	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
+		var decoded string
+		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+			break
+		}
+		inner := bytes.TrimSpace([]byte(decoded))
+		if len(inner) == 0 {
+			return json.RawMessage(`{}`)
+		}
+		if !json.Valid(inner) {
+			break
+		}
+		trimmed = inner
 	}
 	if len(trimmed) == 0 {
 		return json.RawMessage(`{}`)
 	}
 	if json.Valid(trimmed) {
-		return trimmed
+		return json.RawMessage(append([]byte(nil), trimmed...))
 	}
 	quoted, _ := json.Marshal(string(raw))
 	return json.RawMessage(quoted)
