@@ -146,6 +146,21 @@ func validateVerify(spec VerifySpec) error {
 	default:
 		return fmt.Errorf("unsupported verify.type %q", spec.Type)
 	}
+	for _, list := range []struct {
+		name    string
+		entries []string
+	}{
+		{"fixtureEvents", spec.FixtureEvents},
+		{"keywords", spec.Keywords},
+		{"requiredTools", spec.RequiredTools},
+		{"forbiddenTools", spec.ForbiddenTools},
+	} {
+		for _, entry := range list.entries {
+			if strings.TrimSpace(entry) == "" {
+				return fmt.Errorf("%s must not contain empty or whitespace-only entries", list.name)
+			}
+		}
+	}
 	if spec.MinOutputAudioMs < 0 {
 		return fmt.Errorf("minOutputAudioMs must not be negative")
 	}
