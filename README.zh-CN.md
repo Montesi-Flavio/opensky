@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.3.3" src="https://img.shields.io/badge/version-v0.3.3-08C?style=flat">
+  <img alt="版本：v0.3.4" src="https://img.shields.io/badge/version-v0.3.4-08C?style=flat">
 </p>
 
 <p align="center">
@@ -109,7 +109,7 @@
 
 说出或输入一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.3。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.3.4。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -247,7 +247,7 @@
 ### 实时会话
 
 - **单一音频源，无 whisper** — 麦克风音频通过 AudioWorklet 以 16 kHz 单声道 PCM16 帧直接流式发送给实时模型。语音回复从 PCM 解码并通过 WebAudio 播放；`Interrupt` 和 `Stop` 会立即切断播放。
-- **输入灵活** — 按下麦克风说话，或在 Dive Bar 中直接输入；输入的文字会发送到同一个实时会话。没有麦克风权限时也可以启动纯文字会话。
+- **输入灵活** — 按下麦克风说话，或在 Dive Bar 中直接输入；输入的文字会发送到同一个实时会话。可以在设置 → 模型中选择指定麦克风，或保持系统默认。没有麦克风权限时也可以启动纯文字会话。
 - **会话记录** — 转写、工具调用、审批事件和错误都会写入本地运行历史；原始音频默认不保存。
 
 ### Onboarding 与打包
