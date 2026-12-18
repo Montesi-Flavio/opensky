@@ -511,6 +511,12 @@ npm run build
 - **安全：** 按 [SECURITY.md](SECURITY.md) 私下报告；不要在公开 issue 中粘贴 API key 或私有屏幕内容。
 - **贡献：** 见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+## 贡献者
+
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-dive)](https://github.com/icodehq/icode-dive/graphs/contributors)
+
+感谢所有贡献代码、文档、审查和问题反馈的人。
+
 ## 非目标
 
 - 替代 API。如果存在可靠的 API 访问方式，那会更快、更便宜也更安全。

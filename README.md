@@ -511,6 +511,12 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 - **Security:** report privately per [SECURITY.md](SECURITY.md); do not paste API keys or private screen contents into public issues.
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
 
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-dive)](https://github.com/icodehq/icode-dive/graphs/contributors)
+
+Thanks to everyone who contributed code, docs, reviews, and issue reports.
+
 ## Non-goals
 
 - Replacing APIs. If reliable API access exists, it is faster, cheaper and safer.
