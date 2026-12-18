@@ -218,11 +218,12 @@ type qwenSession struct {
 	conn   *websocket.Conn
 	sink   live.Sink
 
-	toolNames    map[string]string
-	manualMode   bool
-	imageSeq     atomic.Uint64
-	committedSeq atomic.Uint64
-	commitAck    chan struct{}
+	toolNames        map[string]string
+	pendingToolCalls []live.Event
+	manualMode       bool
+	imageSeq         atomic.Uint64
+	committedSeq     atomic.Uint64
+	commitAck        chan struct{}
 
 	writeMu sync.Mutex
 	closing atomic.Bool
@@ -572,7 +573,10 @@ func (s *qwenSession) handleEventData(data []byte) {
 				truncateForLog(string(args), 600),
 			)
 		}
-		s.emit(live.Event{
+		// Wait for response.done before executing the tool: Qwen can stream
+		// text/audio alongside the function call, and returning function_call_output
+		// before the response completes can be rejected as an unknown call id.
+		s.pendingToolCalls = append(s.pendingToolCalls, live.Event{
 			Type:      live.EventToolCall,
 			ItemID:    env.ItemID,
 			CallID:    env.CallID,
@@ -589,8 +593,21 @@ func (s *qwenSession) handleEventData(data []byte) {
 		if env.Response != nil && env.Response.Status != "" && env.Response.Status != "completed" {
 			reason = env.Response.Status
 		}
+		for _, call := range s.pendingToolCalls {
+			s.emit(call)
+		}
+		s.pendingToolCalls = nil
 		s.emit(live.Event{Type: live.EventTurnEnd, Reason: reason})
 	case "error":
+		if env.Error != nil {
+			log.Printf(
+				"qwen error event: type=%s code=%s param=%s message=%q",
+				env.Error.Type,
+				env.Error.Code,
+				env.Error.Param,
+				truncateForLog(env.Error.Message, 600),
+			)
+		}
 		code, retryable, message := classifyQwenError(env.Error)
 		s.emit(live.Event{
 			Type:      live.EventError,
