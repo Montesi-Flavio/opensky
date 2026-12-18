@@ -45,9 +45,35 @@ func (r *Registry) ValidateCallWithOptions(call model.ToolCall, opts DefinitionO
 		schema = provider.InputSchemaWithOptions(opts)
 	}
 	if err := validateValue(value, schema, ""); err != nil {
+		if schemaType, _ := schema["type"].(string); schemaType == "object" {
+			if _, isObject := value.(map[string]any); !isObject {
+				return fmt.Errorf("%s (got %s)", err.Error(), jsonValueType(value))
+			}
+		}
 		return err
 	}
 	return nil
+}
+
+func jsonValueType(value any) string {
+	switch value.(type) {
+	case nil:
+		return "null"
+	case map[string]any:
+		return "object"
+	case []any:
+		return "array"
+	case string:
+		return "string"
+	case json.Number:
+		return "number"
+	case float64:
+		return "number"
+	case bool:
+		return "boolean"
+	default:
+		return "unknown"
+	}
 }
 
 func validateValue(value any, schema map[string]any, path string) error {

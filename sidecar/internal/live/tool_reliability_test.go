@@ -407,3 +407,21 @@ func TestNormalizeToolInputUnwrapsDoubleEncodedArguments(t *testing.T) {
 		t.Fatalf("normalized input is not an object: %v", err)
 	}
 }
+
+func TestNormalizeToolInputExtractsEmbeddedObject(t *testing.T) {
+	wrapped := json.RawMessage(`"prefix {\"direction\":\"down\",\"target\":{\"point\":{\"x\":500,\"y\":500}}} suffix"`)
+	got := normalizeToolInput(wrapped)
+	var decoded map[string]any
+	if err := json.Unmarshal(got, &decoded); err != nil {
+		t.Fatalf("normalized input = %s: %v", got, err)
+	}
+	if decoded["direction"] != "down" {
+		t.Fatalf("decoded = %v", decoded)
+	}
+	arrayInput := json.RawMessage(`[{"direction":"up","target":{"point":{"x":1,"y":2}}}]`)
+	gotArray := normalizeToolInput(arrayInput)
+	var decodedArray map[string]any
+	if err := json.Unmarshal(gotArray, &decodedArray); err != nil || decodedArray["direction"] != "up" {
+		t.Fatalf("array-unwrapped input = %s (%v)", gotArray, err)
+	}
+}

@@ -18,6 +18,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 interface AppServices {
   dataDir: string;
+  logsDir: string;
   settings: SettingsService;
   supervisor: SidecarSupervisor;
   windows: WindowManager;
@@ -45,6 +46,7 @@ function sleep(ms: number): Promise<void> {
 function createServices(): AppServices {
   const userDataDir = app.getPath('userData');
   const dataDir = path.join(userDataDir, 'data');
+  const logsDir = path.join(userDataDir, 'logs');
   fs.mkdirSync(dataDir, { recursive: true });
 
   let settings!: SettingsService;
@@ -137,6 +139,7 @@ function createServices(): AppServices {
 
   return {
     dataDir,
+    logsDir,
     settings,
     supervisor,
     windows,
@@ -247,6 +250,8 @@ if (!app.requestSingleInstanceLock()) {
       supervisor: active.supervisor,
       approvals: active.approvals,
       dataDir: active.dataDir,
+      logsDir: active.logsDir,
+      locale: () => active.settings.locale(),
       setPillHeight: (height) => active.confirmPillManager.setHeight(height),
       error: (key, params) => active.settings.localizedError(key, params),
     });

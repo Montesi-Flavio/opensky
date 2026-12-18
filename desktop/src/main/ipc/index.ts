@@ -1,4 +1,4 @@
-import type { MessageKey, MessageParams } from '../../shared/i18n';
+import type { Locale, MessageKey, MessageParams } from '../../shared/i18n';
 import { RpcMethods } from '../../shared/rpc';
 import type { ApprovalCoordinator } from '../approvalCoordinator';
 import { registerRpcBridge } from '../rpcBridge';
@@ -16,6 +16,8 @@ export interface IpcOptions {
   supervisor: SidecarSupervisor;
   approvals: ApprovalCoordinator;
   dataDir: string;
+  logsDir: string;
+  locale(): Locale;
   setPillHeight(height: number): void;
   error(key: MessageKey, params?: MessageParams): Error;
 }
@@ -36,6 +38,11 @@ export function registerIpc(options: IpcOptions): void {
   });
   registerSettingsIpc({ settings: options.settings, error: options.error });
   registerWindowsIpc({ windows: options.windows, setPillHeight: options.setPillHeight });
-  registerFilesIpc({ dataDir: options.dataDir, error: options.error });
+  registerFilesIpc({
+    dataDir: options.dataDir,
+    logsDir: options.logsDir,
+    locale: options.locale,
+    error: options.error,
+  });
   registerSystemIpc({ status: () => options.supervisor.status(), error: options.error });
 }

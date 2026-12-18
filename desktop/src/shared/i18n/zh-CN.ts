@@ -397,6 +397,10 @@ export const zhCN: Record<MessageKey, string> = {
   'settings.privacy.dataTitle': '本地数据',
   'settings.privacy.dataDir': '数据目录',
   'settings.privacy.openDataFolder': '打开数据文件夹',
+  'settings.privacy.exportLogs': '导出日志',
+  'settings.privacy.exportLogsTitle': '导出 iCode Dive 日志',
+  'settings.privacy.exportLogsSaved': '日志已保存到 {path}',
+  'settings.privacy.exportLogsHint': '将本地 logs 目录下的 sidecar.log 等文件打包成一个日志文件，便于附在问题反馈中。日志中可能包含工具调用参数。',
   'settings.privacy.dataHint':
     '会话元数据、日志和画面帧都保存在本机。如需删除已保存的会话，请在任务侧边栏中清除历史记录。',
   'settings.about.languageTitle': '语言',

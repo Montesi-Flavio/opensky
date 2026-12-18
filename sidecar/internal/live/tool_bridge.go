@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 	"sync"
@@ -428,6 +429,10 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 	if err := b.validateCall(call); err != nil {
 		b.malformedCalls++
 		reason := "invalid tool call: " + err.Error()
+		if preview := toolInputPreview(call.Input); preview != "" {
+			reason += " (input: " + preview + ")"
+		}
+		log.Printf("invalid tool call: name=%s call_id=%s error=%v input=%q", call.Name, call.ID, err, truncateForLog(string(call.Input), 1000))
 		if b.malformedCalls >= malformedCallLimit {
 			reason += " (malformed tool-call limit reached)"
 		}
@@ -1070,31 +1075,99 @@ func (b *ToolBridge) emitEvent(ev Event) {
 	}
 }
 
+func truncateForLog(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max]) + "…"
+}
+
+func toolInputPreview(input json.RawMessage) string {
+	text := strings.TrimSpace(string(input))
+	if text == "" {
+		return ""
+	}
+	runes := []rune(text)
+	if len(runes) > 160 {
+		return string(runes[:160]) + "…"
+	}
+	return text
+}
+
 func normalizeToolInput(raw json.RawMessage) json.RawMessage {
+	return normalizeToolInputDepth(raw, 0)
+}
+
+func normalizeToolInputDepth(raw json.RawMessage, depth int) json.RawMessage {
 	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return json.RawMessage(`{}`)
+	}
 	// Providers occasionally double-encode JSON arguments as a JSON string
-	// (for example "{\"direction\":\"down\"}"). Unwrap string layers when
-	// they contain valid JSON so validation sees the intended object.
-	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
+	// (for example "{\"direction\":\"down\"}"), or wrap the object in a
+	// sentence/code fence. Unwrap string layers and salvage an embedded JSON
+	// object so schema validation sees the intended arguments.
+	candidate := trimmed
+	for i := 0; i < 3 && len(candidate) > 0 && candidate[0] == '"'; i++ {
 		var decoded string
-		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+		if err := json.Unmarshal(candidate, &decoded); err != nil {
 			break
 		}
 		inner := bytes.TrimSpace([]byte(decoded))
 		if len(inner) == 0 {
 			return json.RawMessage(`{}`)
 		}
-		if !json.Valid(inner) {
-			break
+		if json.Valid(inner) {
+			candidate = inner
+			continue
 		}
-		trimmed = inner
+		if extracted, ok := extractJSONObject(inner); ok {
+			return extracted
+		}
+		return json.RawMessage(append([]byte(nil), candidate...))
 	}
-	if len(trimmed) == 0 {
+	if len(candidate) == 0 {
 		return json.RawMessage(`{}`)
 	}
-	if json.Valid(trimmed) {
-		return json.RawMessage(append([]byte(nil), trimmed...))
+	if json.Valid(candidate) {
+		if candidate[0] == '[' {
+			var items []json.RawMessage
+			if json.Unmarshal(candidate, &items) == nil && len(items) == 1 && depth < 4 {
+				item := bytes.TrimSpace(items[0])
+				if len(item) > 0 {
+					normalized := normalizeToolInputDepth(item, depth+1)
+					if len(normalized) > 0 && normalized[0] == '{' && json.Valid(normalized) {
+						return normalized
+					}
+				}
+			}
+		}
+		return json.RawMessage(append([]byte(nil), candidate...))
+	}
+	if extracted, ok := extractJSONObject(candidate); ok {
+		return extracted
 	}
 	quoted, _ := json.Marshal(string(raw))
 	return json.RawMessage(quoted)
+}
+
+// extractJSONObject salvages a JSON object from text wrappers such as code
+// fences or brief prose around the arguments.
+func extractJSONObject(raw []byte) (json.RawMessage, bool) {
+	text := string(raw)
+	start := bytes.IndexByte([]byte(text), '{')
+	end := bytes.LastIndexByte([]byte(text), '}')
+	if start < 0 || end <= start {
+		return nil, false
+	}
+	candidate := bytes.TrimSpace([]byte(text[start : end+1]))
+	if !json.Valid(candidate) {
+		return nil, false
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(candidate, &obj); err != nil {
+		return nil, false
+	}
+	return json.RawMessage(candidate), true
 }
