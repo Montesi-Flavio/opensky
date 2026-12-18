@@ -94,6 +94,35 @@ func TestLoadTasksAndValidate(t *testing.T) {
 	}
 }
 
+func TestValidateTasksRejectsBlankVerifyEntries(t *testing.T) {
+	base := Task{ID: "t1", Category: "x", Prompt: "do it", RequiresFixture: true}
+	cases := []struct {
+		name   string
+		verify VerifySpec
+	}{
+		{"output_any empty keyword", VerifySpec{Type: VerifyOutputAny, Keywords: []string{""}}},
+		{"output_any whitespace keyword", VerifySpec{Type: VerifyOutputAny, Keywords: []string{"done", "  "}}},
+		{"output_all empty keyword", VerifySpec{Type: VerifyOutputAll, Keywords: []string{""}}},
+		{"output_all whitespace keyword", VerifySpec{Type: VerifyOutputAll, Keywords: []string{" \t"}}},
+		{"blank fixture event", VerifySpec{Type: VerifyFixtureEvents, FixtureEvents: []string{"click:ok", " "}}},
+		{"blank required tool", VerifySpec{Type: VerifyTools, RequiredTools: []string{""}}},
+		{"blank forbidden tool", VerifySpec{Type: VerifyTools, RequiredTools: []string{"mark"}, ForbiddenTools: []string{"  "}}},
+	}
+	for _, tc := range cases {
+		task := base
+		task.Verify = tc.verify
+		file := TaskFile{Version: 1, Name: "sample", Tasks: []Task{task}}
+		if err := ValidateTasks(file); err == nil || !strings.Contains(err.Error(), "empty or whitespace-only") {
+			t.Fatalf("%s: expected blank entry error, got %v", tc.name, err)
+		}
+	}
+	task := base
+	task.Verify = VerifySpec{Type: VerifyOutputAll, Keywords: []string{"done", "4821"}}
+	if err := ValidateTasks(TaskFile{Version: 1, Name: "sample", Tasks: []Task{task}}); err != nil {
+		t.Fatalf("valid keywords rejected: %v", err)
+	}
+}
+
 func TestVerifyTask(t *testing.T) {
 	task := Task{Verify: VerifySpec{Type: VerifyFixtureEvents, FixtureEvents: []string{"click:issues", "input:name"}}}
 	ok, reason := verifyTask(task, TaskResult{}, []string{"input:name=Alice", "click:issues"})
