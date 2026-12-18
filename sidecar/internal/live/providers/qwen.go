@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
@@ -562,6 +563,15 @@ func (s *qwenSession) handleEventData(data []byte) {
 			name = s.toolNames[env.ItemID]
 		}
 		args := qwenToolArguments(env.Arguments)
+		if len(args) == 0 || args[0] != '{' {
+			log.Printf(
+				"qwen tool arguments are not an object: call_id=%s name=%s raw=%q normalized=%q",
+				env.CallID,
+				name,
+				truncateForLog(string(env.Arguments), 600),
+				truncateForLog(string(args), 600),
+			)
+		}
 		s.emit(live.Event{
 			Type:      live.EventToolCall,
 			ItemID:    env.ItemID,
@@ -769,6 +779,10 @@ func (s *qwenSession) emit(ev live.Event) {
 
 func qwenToolArguments(raw json.RawMessage) json.RawMessage {
 	trimmed := bytes.TrimSpace(raw)
+	original := append([]byte(nil), trimmed...)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return json.RawMessage(`{}`)
+	}
 	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
 		var decoded string
 		if err := json.Unmarshal(trimmed, &decoded); err != nil {
@@ -779,17 +793,22 @@ func qwenToolArguments(raw json.RawMessage) json.RawMessage {
 			return json.RawMessage(`{}`)
 		}
 		if !json.Valid(inner) {
-			break
+			return json.RawMessage(original)
 		}
 		trimmed = inner
 	}
 	if len(trimmed) == 0 || string(trimmed) == "null" {
 		return json.RawMessage(`{}`)
 	}
-	if json.Valid(trimmed) {
-		return json.RawMessage(append([]byte(nil), trimmed...))
+	return json.RawMessage(append([]byte(nil), trimmed...))
+}
+
+func truncateForLog(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
 	}
-	return json.RawMessage(`{}`)
+	return string(runes[:max]) + "…"
 }
 
 func firstNonEmpty(values ...string) string {
