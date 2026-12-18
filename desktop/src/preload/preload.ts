@@ -1,22 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from '../shared/ipc';
 import type {
-  ConfirmResult,
-  ConfigView,
   DiveApi,
-  LiveEvent,
-  LiveProvidersResult,
-  LiveStartParams,
-  LiveStartResult,
-  LiveStopResult,
-  PingResult,
-  RunGetResult,
-  RunListResult,
-  RunsClearResult,
   SidecarStatus,
   WindowControlsApi,
 } from '../shared/rpc';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from '../shared/settings';
+import {
+  createLiveApi,
+  rpcClearRuns,
+  rpcConfirm,
+  rpcGetConfig,
+  rpcGetRun,
+  rpcListRuns,
+  rpcPing,
+} from './api';
 import { readBootLocale, subscribeLocale } from './locale';
 
 const windowControls: WindowControlsApi = {
@@ -32,20 +30,22 @@ const windowControls: WindowControlsApi = {
   },
 };
 
+const live = createLiveApi();
+
 const api: DiveApi = {
   platform: process.platform,
   locale: readBootLocale(),
   windowControls,
-  ping: () => ipcRenderer.invoke(IPC.PING) as Promise<PingResult>,
-  getConfig: () => ipcRenderer.invoke(IPC.CONFIG_GET) as Promise<ConfigView>,
+  ping: () => rpcPing(),
+  getConfig: () => rpcGetConfig(),
   getSettings: () => ipcRenderer.invoke(IPC.SETTINGS_GET) as Promise<SettingsSnapshot>,
   saveSettings: (settings: AppSettings, secret?: SaveSecretUpdate) =>
     ipcRenderer.invoke(IPC.SETTINGS_SAVE, settings, secret) as Promise<SettingsSnapshot>,
   openOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_OPEN),
   finishOnboarding: () => ipcRenderer.send(IPC.ONBOARDING_FINISH),
-  listRuns: (limit?: number) => ipcRenderer.invoke(IPC.RUNS_LIST, limit) as Promise<RunListResult>,
-  getRun: (runId: string) => ipcRenderer.invoke(IPC.RUNS_GET, runId) as Promise<RunGetResult>,
-  clearRuns: () => ipcRenderer.invoke(IPC.RUNS_CLEAR) as Promise<RunsClearResult>,
+  listRuns: (limit?: number) => rpcListRuns(limit),
+  getRun: (runId: string) => rpcGetRun(runId),
+  clearRuns: () => rpcClearRuns(),
   revealRun: (runId: string) =>
     ipcRenderer.invoke(IPC.RUNS_REVEAL, runId) as Promise<{ ok: boolean }>,
   openDataFolder: () =>
@@ -60,8 +60,7 @@ const api: DiveApi = {
     ipcRenderer.on(IPC.SETTINGS_SAVE_PROGRESS, handler);
     return () => ipcRenderer.removeListener(IPC.SETTINGS_SAVE_PROGRESS, handler);
   },
-  confirm: (requestId: string, allow: boolean) =>
-    ipcRenderer.invoke(IPC.CONFIRM, requestId, allow) as Promise<ConfirmResult>,
+  confirm: (requestId: string, allow: boolean) => rpcConfirm(requestId, allow),
   getFrameDataUrl: (path: string) =>
     ipcRenderer.invoke(IPC.FRAME_DATA_URL, path) as Promise<string | null>,
   onConsoleNavigate: (listener: (section: 'task' | 'history' | 'settings') => void) => {
@@ -79,37 +78,13 @@ const api: DiveApi = {
     ipcRenderer.on(IPC.STATUS, handler);
     return () => ipcRenderer.removeListener(IPC.STATUS, handler);
   },
-  listLiveProviders: () =>
-    ipcRenderer.invoke(IPC.LIVE_PROVIDERS_LIST) as Promise<LiveProvidersResult>,
-  liveStart: (params: LiveStartParams) =>
-    ipcRenderer.invoke(IPC.LIVE_START, params) as Promise<LiveStartResult>,
-  liveAudio: (
-    sessionId: string,
-    seq: number,
-    pcmBase64: string,
-    sampleRate?: number,
-    timestampMs?: number,
-  ) =>
-    ipcRenderer.invoke(
-      IPC.LIVE_AUDIO,
-      sessionId,
-      seq,
-      pcmBase64,
-      sampleRate,
-      timestampMs,
-    ) as Promise<{ ok: boolean }>,
-  liveText: (sessionId: string, text: string) =>
-    ipcRenderer.invoke(IPC.LIVE_TEXT, sessionId, text) as Promise<{ ok: boolean }>,
-  liveInterrupt: (sessionId: string) =>
-    ipcRenderer.invoke(IPC.LIVE_INTERRUPT, sessionId) as Promise<{ ok: boolean }>,
-  liveStop: (sessionId: string) =>
-    ipcRenderer.invoke(IPC.LIVE_STOP, sessionId) as Promise<LiveStopResult>,
-  onLiveEvent: (listener: (event: LiveEvent) => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, liveEvent: LiveEvent) =>
-      listener(liveEvent);
-    ipcRenderer.on(IPC.LIVE_EVENT, handler);
-    return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
-  },
+  listLiveProviders: live.listLiveProviders,
+  liveStart: live.liveStart,
+  liveAudio: live.liveAudio,
+  liveText: live.liveText,
+  liveInterrupt: live.liveInterrupt,
+  liveStop: live.liveStop,
+  onLiveEvent: live.onLiveEvent,
   onLocaleChange: subscribeLocale,
 };
 

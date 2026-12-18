@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -181,6 +182,23 @@ func qwenEndpoint(cfg live.Config) (string, error) {
 	return base + sep + "model=" + url.QueryEscape(model), nil
 }
 
+// QwenCompatibleBaseURL returns the OpenAI-compatible base URL for a
+// DashScope workspace and region.
+func QwenCompatibleBaseURL(region, workspace string) (string, error) {
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		return "", fmt.Errorf("%w: qwen workspaceId is required", live.ErrInvalid)
+	}
+	if !qwenWorkspacePattern.MatchString(workspace) {
+		return "", fmt.Errorf("%w: invalid qwen workspaceId", live.ErrInvalid)
+	}
+	host, err := qwenHost(region)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("https://%s.%s/compatible-mode/v1", workspace, host), nil
+}
+
 func qwenHost(region string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(region)) {
 	case "", "cn", "cn-beijing", "beijing", "china":
@@ -220,7 +238,7 @@ type qwenEnvelope struct {
 	Delta      string          `json:"delta,omitempty"`
 	Transcript string          `json:"transcript,omitempty"`
 	Text       string          `json:"text,omitempty"`
-	Arguments  string          `json:"arguments,omitempty"`
+	Arguments  json.RawMessage `json:"arguments,omitempty"`
 	Error      *qwenError      `json:"error,omitempty"`
 	Response   *qwenResponse   `json:"response,omitempty"`
 	Item       *qwenItem       `json:"item,omitempty"`
@@ -543,13 +561,7 @@ func (s *qwenSession) handleEventData(data []byte) {
 		if name == "" && env.ItemID != "" {
 			name = s.toolNames[env.ItemID]
 		}
-		args := json.RawMessage(strings.TrimSpace(env.Arguments))
-		if len(args) == 0 {
-			args = json.RawMessage("{}")
-		} else if !json.Valid(args) {
-			quoted, _ := json.Marshal(env.Arguments)
-			args = json.RawMessage(quoted)
-		}
+		args := qwenToolArguments(env.Arguments)
 		s.emit(live.Event{
 			Type:      live.EventToolCall,
 			ItemID:    env.ItemID,
@@ -700,7 +712,9 @@ func (s *qwenSession) commitPendingImages(ctx context.Context) error {
 
 func (s *qwenSession) SendToolResult(ctx context.Context, result live.ToolResult) error {
 	output := result.Output
-	if !result.OK && strings.TrimSpace(result.Error) != "" {
+	if strings.TrimSpace(result.ResultJSON) != "" {
+		output = result.ResultJSON
+	} else if !result.OK && strings.TrimSpace(result.Error) != "" {
 		output = result.Error
 	}
 	if pending := s.imageSeq.Load(); s.manualMode && pending > s.committedSeq.Load() {
@@ -751,6 +765,31 @@ func (s *qwenSession) emit(ev live.Event) {
 	if s.sink != nil {
 		s.sink.Emit(ev)
 	}
+}
+
+func qwenToolArguments(raw json.RawMessage) json.RawMessage {
+	trimmed := bytes.TrimSpace(raw)
+	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
+		var decoded string
+		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+			break
+		}
+		inner := bytes.TrimSpace([]byte(decoded))
+		if len(inner) == 0 {
+			return json.RawMessage(`{}`)
+		}
+		if !json.Valid(inner) {
+			break
+		}
+		trimmed = inner
+	}
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return json.RawMessage(`{}`)
+	}
+	if json.Valid(trimmed) {
+		return json.RawMessage(append([]byte(nil), trimmed...))
+	}
+	return json.RawMessage(`{}`)
 }
 
 func firstNonEmpty(values ...string) string {

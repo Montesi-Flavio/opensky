@@ -39,6 +39,7 @@ export const en = {
   'main.error.invalidText': 'invalid text',
   'main.error.requestIdRequired': 'requestId is required',
   'main.error.sidecarNotAvailable': 'sidecar is not available',
+  'main.error.methodNotAllowed': 'RPC method is not allowed for this window',
   'main.error.secureStorageNotInitialized': 'secure storage is not initialized',
   'main.error.liveProviderRequired': 'live.start requires a provider',
   'main.error.invalidLiveAudio': 'invalid live.audio parameters',
@@ -87,6 +88,8 @@ export const en = {
   'live.error.alreadyActive': 'Live session is already active',
   'live.error.sessionFailed': 'Live session failed: {detail}',
   'live.error.audioStreamFailed': 'Live audio stream failed: {detail}',
+  'live.error.inputDeviceFallback':
+    'Selected microphone is unavailable; using the system default microphone.',
 
   // Dive Bar
   'bar.placeholder.starting': 'Starting runtime…',
@@ -198,6 +201,7 @@ export const en = {
   'settings.error.providerSettingsTooLong': 'realtime provider settings are too long',
   'settings.error.liveFpsRange': 'liveFps must be between 0 and 60',
   'settings.error.qwenWorkspaceRequired': 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).',
+  'settings.error.inputDeviceIdTooLong': 'microphone device id is too long',
 
   // Onboarding
   'onboarding.step.model': 'Model',
@@ -379,6 +383,13 @@ export const en = {
   'settings.field.model': 'Model',
   'settings.field.selectProviderFirst': 'Select a provider first',
   'settings.field.region': 'Region',
+  'settings.field.microphone': 'Microphone',
+  'settings.field.microphoneHint':
+    'Used for realtime voice sessions. System default follows your OS input device.',
+  'settings.mic.systemDefault': 'System default',
+  'settings.mic.unnamed': 'Microphone {index}',
+  'settings.mic.unavailable': 'Unavailable microphone ({id})',
+  'settings.mic.refresh': 'Refresh list',
   'settings.toggle.speakReplies': 'Speak replies aloud',
   'settings.toggle.speakRepliesHint':
     "Streams the model's voice answer through your speakers. Use headphones if you hear echo.",

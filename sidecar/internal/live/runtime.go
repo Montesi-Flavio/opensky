@@ -9,6 +9,7 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 type sessionRuntime struct {
@@ -27,29 +28,39 @@ type sessionRuntime struct {
 // consoleEvent matches the RunEvent JSON shape consumed by the Console
 // history view, so realtime sessions live in the same run store as before.
 type consoleEvent struct {
-	Type         string          `json:"type"`
-	TaskID       string          `json:"taskId,omitempty"`
-	Timestamp    string          `json:"timestamp,omitempty"`
-	ToolCallID   string          `json:"toolCallId,omitempty"`
-	RequestID    string          `json:"requestId,omitempty"`
-	Name         string          `json:"name,omitempty"`
-	Input        json.RawMessage `json:"input,omitempty"`
-	OK           *bool           `json:"ok,omitempty"`
-	Reason       string          `json:"reason,omitempty"`
-	Text         string          `json:"text,omitempty"`
-	Error        string          `json:"error,omitempty"`
-	FinishReason string          `json:"finishReason,omitempty"`
-	Summary      string          `json:"summary,omitempty"`
+	Type          string          `json:"type"`
+	TaskID        string          `json:"taskId,omitempty"`
+	Timestamp     string          `json:"timestamp,omitempty"`
+	ToolCallID    string          `json:"toolCallId,omitempty"`
+	RequestID     string          `json:"requestId,omitempty"`
+	Name          string          `json:"name,omitempty"`
+	Input         json.RawMessage `json:"input,omitempty"`
+	OK            *bool           `json:"ok,omitempty"`
+	Reason        string          `json:"reason,omitempty"`
+	Text          string          `json:"text,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	FinishReason  string          `json:"finishReason,omitempty"`
+	Summary       string          `json:"summary,omitempty"`
+	Status        string          `json:"status,omitempty"`
+	ObservationID string          `json:"observationId,omitempty"`
+	Verdict       *verify.Verdict `json:"verdict,omitempty"`
+	ElapsedMs     int64           `json:"elapsedMs,omitempty"`
 }
 
 func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionRuntime {
 	runtime := &sessionRuntime{}
 	deps := m.deps.withDefaults()
 	state := tools.NewRunState()
+	grounder := deps.Grounder
+	if sess.cfg.Grounder != nil {
+		grounder = sess.cfg.Grounder
+	}
 	env := tools.ToolEnv{
-		Desktop:     deps.Bridge,
-		State:       state,
-		SettleDelay: deps.SettleDelay,
+		Desktop:           deps.Bridge,
+		State:             state,
+		SettleDelay:       deps.SettleDelay,
+		Grounder:          grounder,
+		DefinitionOptions: sess.cfg.DefinitionOptions,
 	}
 	if deps.DataDir != "" {
 		runtime.runID = fmt.Sprintf("live-%s-%d", sess.id, time.Now().UnixMilli())
@@ -201,14 +212,29 @@ func consoleEventFor(ev Event) *consoleEvent {
 		}
 	case EventToolResult:
 		return &consoleEvent{
-			Type:       "tool_result",
+			Type:          "tool_result",
+			TaskID:        ev.SessionID,
+			Timestamp:     ev.Timestamp,
+			ToolCallID:    ev.CallID,
+			Name:          ev.Name,
+			OK:            ev.OK,
+			Text:          ev.Output,
+			Error:         ev.Error,
+			Status:        ev.Status,
+			ObservationID: ev.ObservationID,
+			Verdict:       ev.Verdict,
+			ElapsedMs:     ev.ElapsedMs,
+		}
+	case EventClarification:
+		return &consoleEvent{
+			Type:       "clarification",
 			TaskID:     ev.SessionID,
 			Timestamp:  ev.Timestamp,
 			ToolCallID: ev.CallID,
 			Name:       ev.Name,
-			OK:         ev.OK,
-			Text:       ev.Output,
-			Error:      ev.Error,
+			Status:     ev.Status,
+			Text:       ev.Question,
+			Reason:     ev.Reason,
 		}
 	case EventApprovalRequest:
 		return &consoleEvent{

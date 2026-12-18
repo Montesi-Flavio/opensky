@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -10,35 +9,17 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
+	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
-
-type PingResult struct {
-	Pong    bool   `json:"pong"`
-	Version string `json:"version"`
-}
-
-type ConfirmResult struct {
-	OK bool `json:"ok"`
-}
-
-type RunListResult struct {
-	Runs []store.RunMeta `json:"runs"`
-}
-
-type RunGetResult struct {
-	Meta   store.RunMeta     `json:"meta"`
-	Events []json.RawMessage `json:"events"`
-}
-
-type RunsClearResult struct {
-	OK bool `json:"ok"`
-}
 
 type Service struct {
 	cfg      config.Config
@@ -46,6 +27,7 @@ type Service struct {
 	bridge   desktop.Bridge
 	approver *approvalBroker
 	live     *live.Manager
+	grounder grounding.Grounder
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -67,6 +49,9 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		cfg.DataDir = config.DefaultDataDir()
 	}
+	if strings.TrimSpace(cfg.GroundingMode) == "" {
+		cfg.GroundingMode = config.GroundingPrefer
+	}
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
@@ -80,11 +65,25 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		tools.ObserveRegionTool{},
 		tools.OpenURLTool{},
 		tools.OpenAppTool{},
+		tools.AskClarificationTool{},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
+	var grounder grounding.Grounder
+	if strings.TrimSpace(cfg.GroundingURL) != "" && strings.TrimSpace(cfg.GroundingModel) != "" {
+		if g, err := grounding.NewOpenAI(grounding.OpenAIConfig{
+			BaseURL:       cfg.GroundingURL,
+			Model:         cfg.GroundingModel,
+			APIKey:        os.Getenv(cfg.GroundingAPIKeyEnv),
+			Timeout:       cfg.GroundingTimeout,
+			MinConfidence: cfg.GroundingMinConfidence,
+			MaxWidth:      cfg.GroundingMaxWidth,
+		}); err == nil {
+			grounder = g
+		}
+	}
 	svc := &Service{
 		cfg:        cfg,
 		registry:   registry,
@@ -92,7 +91,28 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		approver:   newApprovalBroker(cfg.ApprovalTimeout),
 		baseCtx:    baseCtx,
 		baseCancel: baseCancel,
+		grounder:   grounder,
 	}
+	var analyzer clarification.Analyzer = clarification.Rules{}
+	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
+		if modelAnalyzer, err := clarification.NewOpenAI(clarification.OpenAIConfig{
+			BaseURL: cfg.ClarifyURL,
+			Model:   cfg.ClarifyModel,
+			APIKey:  os.Getenv(cfg.ClarifyAPIKeyEnv),
+			Timeout: cfg.ClarifyTimeout,
+		}); err == nil {
+			analyzer = clarification.NewComposite(clarification.Rules{}, modelAnalyzer)
+		}
+	}
+	clarifyMode, err := clarification.ParseMode(cfg.ClarifyGate)
+	if err != nil {
+		clarifyMode = clarification.ModeOff
+	}
+	features := config.DefaultFeatures()
+	if cfg.Features != nil {
+		features = *cfg.Features
+	}
+
 	svc.live = live.NewManager(
 		live.NewRegistry(),
 		baseCtx,
@@ -104,16 +124,64 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 				Mode:              policy.Mode(cfg.Policy),
 				MaxActions:        cfg.MaxActions,
 				MinActionInterval: cfg.MinActionInterval,
+				SkipRiskClass:     !features.RiskGate,
 			},
-			DataDir:     cfg.DataDir,
-			SettleDelay: tools.DefaultActionSettle,
+			DataDir:         cfg.DataDir,
+			SettleDelay:     tools.DefaultActionSettle,
+			Grounder:        grounder,
+			ClarifyMode:     clarifyMode,
+			ClarifyAnalyzer: analyzer,
+			DisableStale:    !features.StaleCheck,
+			DisableVerifier: !features.Verifier,
+			DisableFencing:  !features.Fencing,
 		}),
 	)
 	return svc
 }
 
-func (s *Service) Ping() PingResult {
-	return PingResult{Pong: true, Version: s.cfg.Version}
+// groundingForSession returns the grounder and model-facing tool options for a
+// session. A static grounding endpoint wins; otherwise Qwen sessions with a
+// workspace and API key automatically use the compatible vision endpoint so
+// grounding is available without extra configuration.
+func (s *Service) groundingForSession(cfg live.Config) (grounding.Grounder, tools.DefinitionOptions) {
+	mode := strings.ToLower(strings.TrimSpace(s.cfg.GroundingMode))
+	if mode == "" {
+		mode = config.GroundingPrefer
+	}
+	if mode == config.GroundingOff {
+		return nil, tools.DefinitionOptions{}
+	}
+	g := s.grounder
+	if g == nil && strings.EqualFold(strings.TrimSpace(cfg.Provider), "qwen") &&
+		strings.TrimSpace(cfg.APIKey) != "" && strings.TrimSpace(cfg.WorkspaceID) != "" {
+		if baseURL, err := liveproviders.QwenCompatibleBaseURL(cfg.Region, cfg.WorkspaceID); err == nil {
+			model := strings.TrimSpace(s.cfg.GroundingModel)
+			if model == "" {
+				model = "qwen3.8-omni-flash"
+			}
+			if made, err := grounding.NewOpenAI(grounding.OpenAIConfig{
+				BaseURL:       baseURL,
+				Model:         model,
+				APIKey:        cfg.APIKey,
+				Timeout:       s.cfg.GroundingTimeout,
+				MinConfidence: s.cfg.GroundingMinConfidence,
+				MaxWidth:      s.cfg.GroundingMaxWidth,
+			}); err == nil {
+				g = made
+			}
+		}
+	}
+	if g == nil {
+		return nil, tools.DefinitionOptions{}
+	}
+	return g, tools.DefinitionOptions{
+		Grounding:             true,
+		GroundingRequireQuery: mode == config.GroundingRequire,
+	}
+}
+
+func (s *Service) Ping() protocol.PingResult {
+	return protocol.PingResult{Pong: true, Version: s.cfg.Version, ProtocolVersion: protocol.ProtocolVersion}
 }
 
 func (s *Service) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
@@ -134,46 +202,46 @@ func (s *Service) Config() config.Config {
 	return s.cfg
 }
 
-func (s *Service) Confirm(requestID string, allow bool) (ConfirmResult, error) {
+func (s *Service) Confirm(requestID string, allow bool) (protocol.ConfirmResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" {
-		return ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
+		return protocol.ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
 	}
 	if err := s.approver.Confirm(requestID, allow); err != nil {
-		return ConfirmResult{}, err
+		return protocol.ConfirmResult{}, err
 	}
-	return ConfirmResult{OK: true}, nil
+	return protocol.ConfirmResult{OK: true}, nil
 }
 
-func (s *Service) ListRuns(limit int) (RunListResult, error) {
+func (s *Service) ListRuns(limit int) (protocol.RunsListResult, error) {
 	runs, err := store.ListRuns(filepath.Join(s.cfg.DataDir, "runs"), limit)
 	if err != nil {
-		return RunListResult{}, fmt.Errorf("list runs: %w", err)
+		return protocol.RunsListResult{}, fmt.Errorf("list runs: %w", err)
 	}
-	return RunListResult{Runs: runs}, nil
+	return protocol.RunsListResult{Runs: runs}, nil
 }
 
-func (s *Service) GetRun(runID string) (RunGetResult, error) {
+func (s *Service) GetRun(runID string) (protocol.RunsGetResult, error) {
 	runID = strings.TrimSpace(runID)
 	if !store.ValidRunID(runID) {
-		return RunGetResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
+		return protocol.RunsGetResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
 	}
 	runDir := filepath.Join(s.cfg.DataDir, "runs", runID)
 	meta, err := store.ReadRunMeta(runDir)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
+			return protocol.RunsGetResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
 		}
-		return RunGetResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
+		return protocol.RunsGetResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
 	}
 	events, err := store.ReadRunEvents(runDir)
 	if err != nil {
-		return RunGetResult{}, fmt.Errorf("read run events: %w", err)
+		return protocol.RunsGetResult{}, fmt.Errorf("read run events: %w", err)
 	}
-	return RunGetResult{Meta: meta, Events: events}, nil
+	return protocol.RunsGetResult{Meta: meta, Events: events}, nil
 }
 
-func (s *Service) ClearRuns() (RunsClearResult, error) {
+func (s *Service) ClearRuns() (protocol.RunsClearResult, error) {
 	var keep []string
 	if s.live != nil {
 		if runID := s.live.ActiveRunID(); runID != "" {
@@ -181,9 +249,9 @@ func (s *Service) ClearRuns() (RunsClearResult, error) {
 		}
 	}
 	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs"), keep...); err != nil {
-		return RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
+		return protocol.RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
 	}
-	return RunsClearResult{OK: true}, nil
+	return protocol.RunsClearResult{OK: true}, nil
 }
 
 func (s *Service) Shutdown(timeout time.Duration) error {

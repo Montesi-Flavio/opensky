@@ -4,9 +4,12 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/approval"
+	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 // ApprovalBroker is the subset of the service approval broker the live
@@ -18,17 +21,27 @@ type ApprovalBroker interface {
 
 // Dependencies are shared runtime services injected into live sessions.
 type Dependencies struct {
-	Bridge       desktop.Bridge
-	Tools        *tools.Registry
-	Approver     ApprovalBroker
-	PolicyConfig policy.Config
-	DataDir      string
-	SettleDelay  time.Duration
+	Bridge          desktop.Bridge
+	Tools           *tools.Registry
+	Approver        ApprovalBroker
+	PolicyConfig    policy.Config
+	DataDir         string
+	SettleDelay     time.Duration
+	Verifier        verify.Verifier
+	Grounder        grounding.Grounder
+	ClarifyMode     clarification.Mode
+	ClarifyAnalyzer clarification.Analyzer
+	DisableStale    bool
+	DisableVerifier bool
+	DisableFencing  bool
 }
 
 func (d Dependencies) withDefaults() Dependencies {
 	if d.SettleDelay <= 0 {
 		d.SettleDelay = tools.DefaultActionSettle
+	}
+	if d.Verifier == nil {
+		d.Verifier = verify.NewOS()
 	}
 	return d
 }

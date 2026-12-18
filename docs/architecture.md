@@ -49,6 +49,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
   first-run Onboarding and the tray.
 - `contextIsolation: true`, `nodeIntegration: false`; the renderer cannot execute
   tools or open provider sessions directly.
+- `desktop/src/shared/protocol.gen.ts` is generated from the Go protocol contract;
+  `desktop/src/main/rpcBridge.ts` exposes the sidecar RPC surface to renderer
+  windows through one `dive:rpc` channel with a per-window allowlist.
 - The Dive Bar starts voice sessions (AudioWorklet capture of 16 kHz PCM16 via
   `live.audio`) or text-only sessions, plays model audio with WebAudio, and shows
   live transcripts, tool status and inline approvals.
@@ -61,24 +64,39 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `sidecar/internal/live` — realtime session manager, provider-neutral events,
   frame scheduler, tool bridge, runtime recorder and offline mock provider.
 - `sidecar/internal/live/providers` — native WebSocket adapters for
-  Qwen-Omni-Realtime and Gemini Live, including audio, image frames, transcripts,
-  tool calls and error mapping. The Qwen adapter prepends a short silent PCM frame
-  before images when no recent audio was appended.
+  Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
+  including audio, image frames, transcripts, tool calls and error mapping. The
+  Qwen adapter prepends a short silent PCM frame before images when no recent
+  audio was appended.
 - `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers.
-- `sidecar/internal/tools` — observation, coordinate actions and terminal tools.
+- `sidecar/internal/tools` — observation, coordinate actions, target resolution
+  and terminal tools.
+- `sidecar/internal/grounding` — optional OpenAI-compatible vision adapter that
+  resolves `target.query` to viewport coordinates.
+- `sidecar/internal/clarification` — deterministic and optional model-assisted
+  ambiguity detection for the pre-action clarification gate.
+- `sidecar/internal/verify` — post-action screen diff verdicts
+  (`confirmed` / `contradicted` / `uncertain`).
 - `sidecar/internal/policy` — dry-run / review / auto mode evaluation, limits,
   loop guards and approval requests.
 - `sidecar/internal/approval` — shared request/decision/pending broker types used
   by the service and live tool bridge.
 - `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing, geometry and
-  native/mock implementations (Windows, Linux X11/XWayland, macOS).
+  native/mock/fixture implementations (Windows, Linux X11/XWayland, macOS).
 - `sidecar/internal/service` — `live.start` facade, shared harness instructions
   and tool schemas, approvals, run history, window queries and shutdown.
 - `sidecar/internal/store` — run metadata, JSONL journal and frame storage.
 - `sidecar/internal/model` — tool-call and tool-definition wire types.
-- `sidecar/internal/rpc` — JSON-RPC 2.0 server/client types over NDJSON stdio.
-- `sidecar/cmd/sidecar` — process entry point, flags, provider registration and
-  RPC handlers.
+- `sidecar/internal/protocol` — single source of truth for RPC method names,
+  payload types and event types.
+- `sidecar/internal/rpc` — generic JSON-RPC 2.0 server/client over NDJSON stdio.
+- `sidecar/internal/rpcapi` — typed handler binding from the protocol contract to
+  the service facade.
+- `sidecar/internal/eval` and `sidecar/cmd/dive-bench` — headless fixture-based
+  evaluation harness and CLI.
+- `sidecar/cmd/protocol-ts` — generates `desktop/src/shared/protocol.gen.ts` from
+  the Go protocol contract.
+- `sidecar/cmd/sidecar` — process entry point, flags and provider registration.
 
 ### Platform layers
 

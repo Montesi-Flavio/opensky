@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta name="google" content="notranslate">
+<title>iCode Dive Fixture</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: #0b1220; color: #e6edf7; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 18px 28px; border-bottom: 1px solid #223352; background: #0f1a2d; }
+  h1 { margin: 0; font-size: 22px; }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 28px 40px; display: grid; gap: 18px; }
+  .card { padding: 18px 20px; border: 1px solid #223352; border-radius: 12px; background: #111d33; display: grid; gap: 12px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; cursor: pointer; padding: 9px 16px; border-radius: 8px; border: 1px solid #33507c; background: #1b2e4d; color: #e6edf7; }
+  button:hover { border-color: #5eead4; }
+  input { font: inherit; padding: 9px 11px; border-radius: 8px; border: 1px solid #33507c; background: #0b1425; color: #e6edf7; min-width: 220px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: #8ea2c0; }
+  .value { font-size: 16px; font-weight: 600; }
+  .spacer { height: 880px; display: grid; place-items: center; color: #526988; border: 1px dashed #223352; border-radius: 12px; }
+  .topbar { display: flex; gap: 10px; align-items: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1 data-testid="page-title">iCode Dive Fixture</h1>
+  <div class="topbar">
+    <button type="button" data-testid="docs">Documentation</button>
+    <button type="button" data-testid="issues">Issues</button>
+  </div>
+</header>
+<main>
+  <section class="card">
+    <div class="label">Build ID</div>
+    <div class="value" data-testid="build-id">4821</div>
+  </section>
+
+  <section class="card">
+    <div class="label">Profile</div>
+    <div class="row">
+      <input type="text" data-testid="name" placeholder="Name" autocomplete="off">
+      <button type="button" data-testid="save">Save</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label">Scroll area</div>
+    <div class="spacer">Scroll down to reach the Launch button</div>
+    <div class="row">
+      <button type="button" data-testid="launch">Launch</button>
+    </div>
+  </section>
+</main>
+<script>
+(function () {
+  function report(payload) {
+    fetch('/api/event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }).catch(function () {});
+  }
+
+  function testId(target) {
+    var el = target && target.closest ? target.closest('[data-testid]') : null;
+    return el ? el.getAttribute('data-testid') : '';
+  }
+
+  document.addEventListener('click', function (event) {
+    var id = testId(event.target);
+    if (!id) return;
+    if (event.target && event.target.tagName === 'A') event.preventDefault();
+    report({ type: 'click', id: id, value: '' });
+  });
+
+  document.addEventListener('input', function (event) {
+    var id = testId(event.target);
+    if (!id) return;
+    report({ type: 'input', id: id, value: String(event.target.value || '') });
+  });
+
+  window.addEventListener('load', function () {
+    fetch('/api/ready', { method: 'POST' }).catch(function () {});
+  });
+})();
+</script>
+</body>
+</html>

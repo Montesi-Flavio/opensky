@@ -177,11 +177,16 @@ type geminiSession struct {
 }
 
 type geminiServerMessage struct {
-	SetupComplete *struct{}       `json:"setupComplete,omitempty"`
-	ServerContent *geminiContent  `json:"serverContent,omitempty"`
-	ToolCall      *geminiToolCall `json:"toolCall,omitempty"`
-	GoAway        json.RawMessage `json:"goAway,omitempty"`
-	Error         *geminiError    `json:"error,omitempty"`
+	SetupComplete        *struct{}                   `json:"setupComplete,omitempty"`
+	ServerContent        *geminiContent              `json:"serverContent,omitempty"`
+	ToolCall             *geminiToolCall             `json:"toolCall,omitempty"`
+	ToolCallCancellation *geminiToolCallCancellation `json:"toolCallCancellation,omitempty"`
+	GoAway               json.RawMessage             `json:"goAway,omitempty"`
+	Error                *geminiError                `json:"error,omitempty"`
+}
+
+type geminiToolCallCancellation struct {
+	IDs []string `json:"ids"`
 }
 
 type geminiContent struct {
@@ -326,8 +331,19 @@ func (s *geminiSession) handleEventData(data []byte) {
 		s.emit(live.Event{Type: live.EventError, Code: code, Message: message, Retryable: retryable})
 		return
 	}
+	if msg.ToolCallCancellation != nil {
+		ids := append([]string(nil), msg.ToolCallCancellation.IDs...)
+		s.emit(live.Event{Type: live.EventToolCancelled, CallIDs: ids})
+		return
+	}
 	if msg.ToolCall != nil {
-		for _, call := range msg.ToolCall.FunctionCalls {
+		batchSize := len(msg.ToolCall.FunctionCalls)
+		batchID := ""
+		if batchSize > 1 {
+			s.toolSeq++
+			batchID = fmt.Sprintf("gemini_batch_%d", s.toolSeq)
+		}
+		for index, call := range msg.ToolCall.FunctionCalls {
 			id := strings.TrimSpace(call.ID)
 			if id == "" {
 				s.toolSeq++
@@ -346,10 +362,13 @@ func (s *geminiSession) handleEventData(data []byte) {
 				args = json.RawMessage(quoted)
 			}
 			s.emit(live.Event{
-				Type:      live.EventToolCall,
-				CallID:    id,
-				Name:      name,
-				Arguments: args,
+				Type:       live.EventToolCall,
+				CallID:     id,
+				Name:       name,
+				Arguments:  args,
+				BatchID:    batchID,
+				BatchIndex: index,
+				BatchSize:  batchSize,
 			})
 		}
 		return
@@ -497,8 +516,15 @@ func (s *geminiSession) SendToolResult(_ context.Context, result live.ToolResult
 		name = s.toolNames[result.CallID]
 	}
 	response := map[string]any{}
+	payload := strings.TrimSpace(result.ResultJSON)
 	if result.OK {
-		response["result"] = result.Output
+		if payload != "" {
+			response["result"] = payload
+		} else {
+			response["result"] = result.Output
+		}
+	} else if payload != "" {
+		response["error"] = payload
 	} else if result.Error != "" {
 		response["error"] = result.Error
 	} else {

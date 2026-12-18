@@ -3,8 +3,9 @@ package tools
 import "github.com/icodehq/icode-dive/sidecar/internal/model"
 
 type Registry struct {
-	order []string
-	items map[string]Tool
+	order   []string
+	items   map[string]Tool
+	options DefinitionOptions
 }
 
 func NewRegistry(items ...Tool) *Registry {
@@ -30,17 +31,40 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return tool, ok
 }
 
-func (r *Registry) Definitions() []model.ToolDefinition {
+func (r *Registry) SetDefinitionOptions(opts DefinitionOptions) {
+	if r != nil {
+		r.options = opts
+	}
+}
+
+func (r *Registry) DefinitionOptions() DefinitionOptions {
+	if r == nil {
+		return DefinitionOptions{}
+	}
+	return r.options
+}
+
+func (r *Registry) Definitions(opts ...DefinitionOptions) []model.ToolDefinition {
 	if r == nil {
 		return nil
+	}
+	option := r.options
+	if len(opts) > 0 {
+		option = opts[0]
 	}
 	defs := make([]model.ToolDefinition, 0, len(r.order))
 	for _, name := range r.order {
 		tool := r.items[name]
+		description := tool.Description()
+		schema := tool.InputSchema()
+		if provider, ok := tool.(ToolOptionsProvider); ok {
+			description = provider.DescriptionWithOptions(option)
+			schema = provider.InputSchemaWithOptions(option)
+		}
 		defs = append(defs, model.ToolDefinition{
 			Name:        tool.Name(),
-			Description: tool.Description(),
-			InputSchema: tool.InputSchema(),
+			Description: description,
+			InputSchema: schema,
 		})
 	}
 	return defs

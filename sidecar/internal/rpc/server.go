@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"sync"
 )
 
@@ -59,6 +60,19 @@ func (s *Server) HandleAsync(method string, handler Handler) {
 	s.handlersMu.Lock()
 	defer s.handlersMu.Unlock()
 	s.async[method] = handler != nil
+}
+
+// Methods returns the registered handler names in sorted order. It is used by
+// contract tests and introspection.
+func (s *Server) Methods() []string {
+	s.handlersMu.RLock()
+	defer s.handlersMu.RUnlock()
+	names := make([]string, 0, len(s.handlers))
+	for name := range s.handlers {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // Serve reads NDJSON requests until EOF, cancellation, or an output error.

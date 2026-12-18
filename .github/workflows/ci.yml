@@ -50,6 +50,10 @@ jobs:
             echo "$files"
             exit 1
           fi
+      - name: Protocol TypeScript in sync
+        run: |
+          go run ./cmd/protocol-ts -out ../desktop/src/shared/protocol.gen.ts
+          git -C .. diff --exit-code -- desktop/src/shared/protocol.gen.ts
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./cmd/...

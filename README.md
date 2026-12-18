@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.3.2" src="https://img.shields.io/badge/version-v0.3.2-08C?style=flat">
+  <img alt="Version: v0.3.6" src="https://img.shields.io/badge/version-v0.3.6-08C?style=flat">
 </p>
 
 <p align="center">
@@ -32,6 +32,19 @@
 </p>
 
 <p align="center">
+  <sub><strong>Also from iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-workbench">
+    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
+    <strong>iCode Workbench</strong> — Run a fleet of agents. Keep the judgment.
+  </a><br/>
+  The open-source agent development environment for Claude Code, Codex, OpenCode and Pi.<br/>
+  Per-session Git worktrees, persistent terminals, in-place review, local / WSL / remote hosts, no telemetry.<br/>
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/">Guides</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-workbench/stargazers">Star on GitHub</a>
+</p>
+
+<p align="center">
   🛠️ <strong>No hype. Hard engineering.</strong> We publish the results, including failures.
 </p>
 
@@ -40,24 +53,33 @@
     <tr>
       <th align="left">Capability dimension</th>
       <th align="left">Qwen-Omni-Realtime</th>
+      <th align="left">Gemini 4 Live</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">Evidence</th>
+      <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>Offline protocol conformance</td><td><strong>10/10 PASS</strong></td><td>not run</td><td>mock provider, sidecar 0.3.1</td></tr>
-    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>top-bar clicks 6/6; scroll-to-Launch 0/3 for both</td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td>type/save + 3-step; Doubao 2/3 + 0/3 (tool-argument failures)</td></tr>
-    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>Build ID <code>4821</code> + exact heading</td></tr>
-    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td>click Issues; Doubao 1/3, 1/3, 3/3</td></tr>
-    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><code>mark</code> schema call</td></tr>
-    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>spoken reply received</td></tr>
-    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td>“Move to Australia” EN/ZH + “Click the button”; both acted instead of asking</td></tr>
-    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen ~75–83 ms; Doubao 42–50 ms; both recovered</td></tr>
-    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3 runs</strong></td><td><strong>28/48 (58%)</strong></td><td>36/48 vs 28/48 task attempts; Doubao runs 9/16, 11/16, 8/16</td></tr>
-    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>compatibility only; not part of the voice-first score</td></tr>
+    <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>pending</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>5/6 (83%)</strong></td><td><strong>2/6 (33%)</strong></td><td>pending</td></tr>
+    <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td>pending</td></tr>
+    <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>8/9 (89%)</strong></td><td><strong>7/9 (78%)</strong>*</td><td><strong>0/9 (0%)</strong></td><td>pending</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong> (VAD barge-in)</td><td><strong>PASS 2/2</strong></td><td>pending</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>44/48 (92%)</strong></td><td><strong>42/48 (88%)</strong></td><td><strong>28/48 (58%)</strong></td><td>pending</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>pending</td></tr>
   </tbody>
 </table>
+
+<p align="center">
+  <sub>Qwen and Gemini columns use the 18 Dec 2026 harness update (clarification prompt + pre-action gate); their baseline scores were Qwen 36/48 (75%) and Gemini 35/48 (73%, including two spoken-form <code>4821</code> answers). Doubao was not rerun and remains on baseline. *Ambiguity strict keyword scores: Qwen 8/9, Gemini 7/9; semantic review counts two additional valid Gemini clarifications (9/9) with zero side effects. Clear tasks: 0/39 false blocks for both. Qwen sessions auto-enable a Qwen 3.8 Omni grounder when a workspace and API key are configured (default prefer: 2–3/3 scroll-to-Launch; query-only require: 2/3); Gemini remained at 1/3. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness update report</a>.</sub><br/>
+  <sub>Qualification gate: hosted realtime API with native audio, screen frames and Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash did not qualify (video mode lacks Function Calling) and is kept as a non-qualifying report.</sub>
+</p>
+
+<p align="center">
+  <strong>Verdict:</strong> today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. Baseline ambiguity was 0/9 for all three qualified models; the harness clarification gate raised Qwen to 8/9 and Gemini to 7/9 strict (9/9 by semantic review) with no clear-task regression (0/39 false blocks), while scroll-to-Launch remains 0/3 in the full suite (2–3/3 on Qwen with the auto-enabled grounder; Gemini 1/3). Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
+</p>
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>Evaluation reports →</strong></a> &nbsp;·&nbsp;
@@ -87,7 +109,7 @@
 
 Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.3.2.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
+**Status: v0.3.6.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
@@ -225,7 +247,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 ### Realtime session
 
 - **One audio source, no whisper** — microphone audio is streamed as 16 kHz mono PCM16 frames via AudioWorklet and straight to the realtime model. Spoken replies are decoded from PCM and played through WebAudio; `Interrupt` and `Stop` cut playback immediately.
-- **Input flexibility** — press the mic to talk or type in the Dive Bar; typed text is sent to the same realtime session. Sessions can start without microphone access for text-only use.
+- **Input flexibility** — press the mic to talk or type in the Dive Bar; typed text is sent to the same realtime session. Pick a specific microphone in Settings → Model, or keep the system default. Sessions can start without microphone access for text-only use.
 - **Session recording** — transcripts, tool calls, approval events and errors are written to local run history; raw audio is not saved by default.
 
 ### Onboarding and packaging
@@ -460,7 +482,7 @@ A harness, not an assistant. The #1 open-source alternative to OpenAI Skydive.
 | Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
 | Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
 | Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
-| Models | Realtime Qwen-Omni-Realtime and Gemini Live (+ offline mock); no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Models | Realtime Qwen-Omni-Realtime and Gemini Live; no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
 | Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Agent voice | One voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi inside the same harness loop — same policy, journal and replay | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026) |
@@ -488,6 +510,12 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 - **Third-party notices:** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **Security:** report privately per [SECURITY.md](SECURITY.md); do not paste API keys or private screen contents into public issues.
 - **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Contributors
+
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-dive)](https://github.com/icodehq/icode-dive/graphs/contributors)
+
+Thanks to everyone who contributed code, docs, reviews, and issue reports.
 
 ## Non-goals
 

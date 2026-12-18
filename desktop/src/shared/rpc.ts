@@ -1,5 +1,18 @@
 import type { Locale } from './i18n';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from './settings';
+import type * as Gen from './protocol.gen';
+
+export {
+  EventLiveEvent,
+  ProtocolVersion,
+  RpcMethodKinds,
+  RpcMethods,
+} from './protocol.gen';
+export type {
+  RpcMethodName,
+  RpcParamsByMethod,
+  RpcResultByMethod,
+} from './protocol.gen';
 
 export interface RpcRequest {
   jsonrpc: '2.0';
@@ -66,11 +79,19 @@ export interface RunEvent {
   plannedCount?: number;
 }
 
-export interface ConfigView {
-  version: string;
-  bridge?: string;
-  policy?: string;
-}
+// ---------------------------------------------------------------------------
+// Generated wire types. See desktop/src/shared/protocol.gen.ts.
+// ---------------------------------------------------------------------------
+
+export type ConfigView = Gen.ConfigResult;
+export type WindowInfo = Gen.WindowInfo;
+export type LiveCapabilities = Gen.Capabilities;
+export type LiveModelInfo = Gen.ModelInfo;
+export type LiveProviderInfo = Gen.ProviderInfo;
+export type LiveProvidersResult = Gen.LiveProvidersListResult;
+export type LiveUsage = Gen.Usage;
+export type Verdict = Gen.Verdict;
+export type TargetOutcome = Gen.TargetOutcome;
 
 export type LiveState =
   | 'connecting'
@@ -83,144 +104,23 @@ export type LiveState =
   | 'closing'
   | 'closed';
 
-export interface LiveCapabilities {
-  transports?: string[];
-  audioInRates?: number[];
-  audioOut?: boolean;
-  videoMode?: 'frames' | 'image_items' | 'none' | string;
-  maxFps?: number;
-  maxImages?: number;
-  toolCalling?: boolean;
-  parallelTools?: boolean;
-  vadModes?: string[];
-  maxContext?: number;
-  inactivityLimitMs?: number;
-  keepAlive?: string;
-}
+export type LiveVideoConfig = Gen.VideoConfig;
 
-export interface LiveModelInfo {
-  id: string;
-  label?: string;
-  default?: boolean;
-}
+export type LiveStartParams = Gen.LiveStartParams;
 
-export interface LiveProviderInfo {
-  id: string;
-  name: string;
-  region?: string;
-  models: LiveModelInfo[];
-  capabilities: LiveCapabilities;
-  docsUrl?: string;
-  consoleUrl?: string;
-  experimental?: boolean;
-}
+export type LiveStartResult = Omit<Gen.StartResult, 'state'> & { state: LiveState };
 
-export interface LiveProvidersResult {
-  providers: LiveProviderInfo[];
-}
+export type LiveEvent = Omit<Gen.LiveEvent, 'state'> & { state?: LiveState };
 
-export interface LiveVideoConfig {
-  enabled?: boolean;
-  fps?: number;
-  maxWidth?: number;
-  quality?: number;
-}
+export type LiveStopResult = Gen.LiveStopResult;
+export type PingResult = Gen.PingResult;
+export type RunMeta = Gen.RunMeta;
+export type RunListResult = Gen.RunsListResult;
+export type RunGetResult = Omit<Gen.RunsGetResult, 'events'> & { events: RunEvent[] };
+export type RunsClearResult = Gen.RunsClearResult;
+export type ConfirmResult = Gen.ConfirmResult;
 
-export interface LiveStartParams {
-  provider: string;
-  model?: string;
-  region?: string;
-  workspaceId?: string;
-  instructions?: string;
-  vadMode?: string;
-  outputAudio?: boolean;
-  video?: LiveVideoConfig;
-}
-
-export interface LiveStartResult {
-  sessionId: string;
-  provider: string;
-  model?: string;
-  state: LiveState;
-  capabilities: LiveCapabilities;
-}
-
-export interface LiveUsage {
-  inputTokens?: number;
-  outputTokens?: number;
-  audioMs?: number;
-  images?: number;
-  estimatedCostCny?: number;
-}
-
-export interface LiveEvent {
-  type: string;
-  sessionId?: string;
-  timestamp?: string;
-  state?: LiveState;
-  itemId?: string;
-  role?: string;
-  text?: string;
-  delta?: string;
-  final?: boolean;
-  callId?: string;
-  name?: string;
-  arguments?: unknown;
-  ok?: boolean;
-  output?: string;
-  error?: string;
-  pcm?: string;
-  sampleRate?: number;
-  usage?: LiveUsage;
-  code?: string;
-  message?: string;
-  retryable?: boolean;
-  reason?: string;
-  requestId?: string;
-  input?: unknown;
-}
-
-export interface LiveStopResult {
-  ok: boolean;
-  sessionId?: string;
-}
-
-export interface PingResult {
-  pong: boolean;
-  version: string;
-}
-
-export interface RunMeta {
-  runId: string;
-  taskId: string;
-  text: string;
-  startedAt: string;
-  finishedAt?: string;
-  finishReason?: string;
-  summary?: string;
-  error?: string;
-  iterations?: number;
-  policy?: string;
-  mode?: string;
-  model?: string;
-}
-
-export interface RunListResult {
-  runs: RunMeta[];
-}
-
-export interface RunGetResult {
-  meta: RunMeta;
-  events: RunEvent[];
-}
-
-export interface RunsClearResult {
-  ok: boolean;
-}
-
-export interface ConfirmResult {
-  ok: boolean;
-}
+// ---------------------------------------------------------------------------
 
 export interface WindowControlsApi {
   minimize(): void;

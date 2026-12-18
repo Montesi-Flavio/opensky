@@ -49,6 +49,7 @@ export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
     'liveModel',
     'liveRegion',
     'liveWorkspaceId',
+    'liveInputDeviceId',
     'liveVideoEnabled',
     'liveSpeakReplies',
     'liveFps',

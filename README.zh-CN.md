@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.3.2" src="https://img.shields.io/badge/version-v0.3.2-08C?style=flat">
+  <img alt="版本：v0.3.6" src="https://img.shields.io/badge/version-v0.3.6-08C?style=flat">
 </p>
 
 <p align="center">
@@ -32,6 +32,19 @@
 </p>
 
 <p align="center">
+  <sub><strong>同样来自 iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-workbench">
+    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
+    <strong>iCode Workbench</strong> — 驾驭 Agent 舰队，判断始终在你手里。
+  </a><br/>
+  面向 Claude Code、Codex、OpenCode 与 Pi 的开源 Agent 开发环境。<br/>
+  每个会话独立 Git worktree、持久终端、原地审查，支持本地 / WSL / 远程主机，零遥测。<br/>
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>下载</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/">使用指南</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-workbench/stargazers">在 GitHub 上 Star</a>
+</p>
+
+<p align="center">
   🛠️ <strong>拒绝炒作，只做硬核工程（Hard Engineering）。</strong> 我们公开结果，包括失败。
 </p>
 
@@ -40,24 +53,33 @@
     <tr>
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
+      <th align="left">Gemini 4 Live</th>
       <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">测试说明</th>
+      <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>离线协议一致性</td><td><strong>10/10 PASS</strong></td><td>未运行</td><td>mock provider，sidecar 0.3.1</td></tr>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>顶部按钮 6/6；滚动到底部定位 Launch 两边都是 0/3</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td>输入/保存 + 三步操作；Doubao 2/3 + 0/3（工具参数失败）</td></tr>
-    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>读 Build ID <code>4821</code> + 精确标题</td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>点击 Issues；Doubao 分别 1/3、1/3、3/3</td></tr>
-    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><code>mark</code> schema 调用</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>收到语音回复</td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>0/9（0%）</strong></td><td><strong>0/9（0%）</strong></td><td>“Move to Australia” 中英文 + “Click the button”；两边都直接执行而非追问</td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td>Qwen 约 75–83 ms；Doubao 42–50 ms；均恢复回答</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>12/16（75%）× 3 次</strong></td><td><strong>28/48（58%）</strong></td><td>36/48 vs 28/48 次任务尝试；Doubao 三次 9/16、11/16、8/16</td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>仅作兼容性说明，不计入语音优先分数</td></tr>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td><strong>2/6（33%）</strong></td><td>待测</td></tr>
+    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>待测</td></tr>
+    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td><strong>PASS 2/2</strong></td><td>待测</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td><strong>28/48（58%）</strong></td><td>待测</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>待测</td></tr>
   </tbody>
 </table>
+
+<p align="center">
+  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
+  <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。GLM-Realtime Flash 未通过门槛（视频模式没有 Function Calling），仅保留为未入围报告。</sub>
+</p>
+
+<p align="center">
+  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
+</p>
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>评估报告 →</strong></a> &nbsp;·&nbsp;
@@ -87,7 +109,7 @@
 
 说出或输入一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.2。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.3.6。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -225,7 +247,7 @@
 ### 实时会话
 
 - **单一音频源，无 whisper** — 麦克风音频通过 AudioWorklet 以 16 kHz 单声道 PCM16 帧直接流式发送给实时模型。语音回复从 PCM 解码并通过 WebAudio 播放；`Interrupt` 和 `Stop` 会立即切断播放。
-- **输入灵活** — 按下麦克风说话，或在 Dive Bar 中直接输入；输入的文字会发送到同一个实时会话。没有麦克风权限时也可以启动纯文字会话。
+- **输入灵活** — 按下麦克风说话，或在 Dive Bar 中直接输入；输入的文字会发送到同一个实时会话。可以在设置 → 模型中选择指定麦克风，或保持系统默认。没有麦克风权限时也可以启动纯文字会话。
 - **会话记录** — 转写、工具调用、审批事件和错误都会写入本地运行历史；原始音频默认不保存。
 
 ### Onboarding 与打包
@@ -460,7 +482,7 @@ npm run build
 | 状态 | 跨平台（Windows、Linux、macOS）；提供发行版与源码构建 | macOS 可用 | 30 分钟 macOS 专用应用；需从源码构建 | v0.6.2/v0.6.3 下载 |
 | 平台 | 跨平台：Windows、Linux、macOS 为平等目标；平台中立核心在三端 CI 测试；逐 OS 原生桌面 bridge 与打包 | 发布时为 macOS | macOS 14+；Rust Windows/Linux 客户端基础 | macOS、Windows、Linux |
 | 技术栈 | Electron UI 壳 + Go sidecar（JSON-RPC/NDJSON） | OpenAI 桌面应用 | Python 大脑 + SwiftUI 应用 | Electron + JavaScript |
-| 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live（+ 离线 mock）；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
+| 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
 | 捕获 | 仅活动窗口；自身 UI 被排除 | 桌面视频 + 音频流 | 全屏；Private 模式绑定单个应用 | 屏幕捕获 |
 | 安全 | dry-run/review/auto、限制、循环保护、Confirm Pill、Esc×2、本地审计 + replay | 停止控制和 Esc×2 | 安全门、模式、不可逆操作确认、Esc×2 | 权限和输入保护 |
 | Agent voice | 一个声音在同一条 harness 循环里指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi —— 同一套 policy、journal 和 replay | 用于屏幕的 computer-use 语音 | 为 Claude Code、Codex、Cursor 提供 MCP server；未发现集成语音循环 | 应用代码中未发现（2026-12-15） |
@@ -488,6 +510,12 @@ npm run build
 - **第三方声明：** [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - **安全：** 按 [SECURITY.md](SECURITY.md) 私下报告；不要在公开 issue 中粘贴 API key 或私有屏幕内容。
 - **贡献：** 见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 贡献者
+
+[![Contributors](https://contrib.rocks/image?repo=icodehq/icode-dive)](https://github.com/icodehq/icode-dive/graphs/contributors)
+
+感谢所有贡献代码、文档、审查和问题反馈的人。
 
 ## 非目标
 

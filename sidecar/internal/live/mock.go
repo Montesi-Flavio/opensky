@@ -140,13 +140,26 @@ func (s *mockSession) SendToolResult(ctx context.Context, result ToolResult) err
 		return err
 	}
 	ok := result.OK
+	output := result.Output
+	if strings.TrimSpace(result.ResultJSON) != "" {
+		output = result.ResultJSON
+	}
 	s.emit(Event{
-		Type:   EventToolResult,
-		CallID: result.CallID,
-		Name:   result.Name,
-		OK:     &ok,
-		Output: result.Output,
-		Error:  result.Error,
+		Type:          EventToolResult,
+		CallID:        result.CallID,
+		Name:          result.Name,
+		OK:            &ok,
+		Output:        output,
+		Error:         result.Error,
+		Status:        result.Status,
+		ObservationID: result.ObservationID,
+		Verdict:       result.Verdict,
+		Target:        result.Target,
+		Question:      result.Question,
+		Options:       result.Options,
+		Changed:       result.Changed,
+		ChangeRatio:   result.ChangeRatio,
+		ElapsedMs:     result.ElapsedMs,
 	})
 	return nil
 }
