@@ -38,6 +38,9 @@ void main() {
       expect(settings.onboardingComplete, isFalse);
       expect(settings.toJson().containsKey('provider'), isFalse);
       expect(AppSettings.fromJson('garbage').toJson(), const AppSettings().toJson());
+      expect(settings.liveInputDeviceId, '', reason: 'empty follows the system default microphone');
+      expect(AppSettings.fromJson({'liveInputDeviceId': '  mic-1 '}).liveInputDeviceId, 'mic-1');
+      expect(AppSettings.fromJson({'liveInputDeviceId': 42}).liveInputDeviceId, '');
     });
 
     test('round-trips through toJson', () {
@@ -46,6 +49,7 @@ void main() {
         liveModel: 'qwen-omni',
         liveRegion: 'cn-singapore',
         liveWorkspaceId: 'ws-123',
+        liveInputDeviceId: 'mic-7',
         liveVideoEnabled: false,
         liveSpeakReplies: false,
         liveFps: 2,
@@ -65,6 +69,8 @@ void main() {
     expect(const AppSettings(liveProvider: 'qwen').validate(), startsWith('Qwen-Omni-Realtime requires'));
     expect(const AppSettings(liveProvider: 'qwen', liveWorkspaceId: 'ws-1').validate(), isNull);
     expect(AppSettings(liveProvider: 'x' * 65).validate(), 'realtime provider settings are too long');
+    expect(AppSettings(liveInputDeviceId: 'm' * 256).validate(), isNull);
+    expect(AppSettings(liveInputDeviceId: 'm' * 257).validate(), 'microphone device id is too long');
     expect(() => validateRawSettings({'liveProvider': 'qwen'}), throwsA(isA<SettingsException>()));
     expect(validateRawSettings({'liveProvider': 'gemini'}).liveProvider, 'gemini');
   });

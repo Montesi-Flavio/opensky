@@ -325,6 +325,7 @@ class ConsolePageState extends State<ConsolePage> {
                     onSave: widget.saveSettings,
                     onSaved: _onSettingsSaved,
                     listLiveProviders: app.listLiveProviders,
+                    listInputDevices: app.listInputDevices,
                     openDataFolder: widget.openDataFolder ?? () => actions.openDataFolder(app.dataDir),
                     openOnboarding: widget.openOnboarding,
                     openExternal: widget.openExternal,

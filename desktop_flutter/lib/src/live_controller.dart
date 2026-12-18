@@ -103,7 +103,13 @@ class LiveController {
 
   /// Opens a session. With [captureAudio] false (typed turns) the microphone
   /// stays closed. Errors go to [onError]; the controller returns to idle.
-  Future<void> start(LiveStartParams params, {bool captureAudio = true}) async {
+  /// [inputDeviceId] picks the microphone (empty: the OS default); when that
+  /// device is gone the session falls back to the default and says so.
+  Future<void> start(
+    LiveStartParams params, {
+    bool captureAudio = true,
+    String? inputDeviceId,
+  }) async {
     if (_disposed) {
       return;
     }
@@ -122,7 +128,7 @@ class LiveController {
       _sessionId = started.sessionId;
       _setState(started.state);
       if (captureAudio) {
-        await _setupCapture();
+        await _setupCapture(inputDeviceId);
       }
     } on Object catch (error) {
       final sessionId = _sessionId;
@@ -253,7 +259,40 @@ class LiveController {
     onEvent(event);
   }
 
-  Future<void> _setupCapture() async {
+  static const _captureConfig = RecordConfig(
+    encoder: AudioEncoder.pcm16bits,
+    sampleRate: sampleRate,
+    numChannels: channels,
+    echoCancel: true,
+    noiseSuppress: true,
+    autoGain: true,
+  );
+
+  /// Like `openMicrophone` in liveController.ts: the selected device, or the
+  /// system default with a notice when it is no longer available.
+  Future<Stream<Uint8List>> _openMicrophone(AudioRecorder recorder, String? inputDeviceId) async {
+    final selected = inputDeviceId?.trim() ?? '';
+    if (selected.isEmpty) return recorder.startStream(_captureConfig);
+    InputDevice? device;
+    try {
+      for (final candidate in await recorder.listInputDevices()) {
+        if (candidate.id == selected) device = candidate;
+      }
+    } on Object {
+      device = null;
+    }
+    if (device != null) {
+      try {
+        return await recorder.startStream(_captureConfig.copyWith(device: (value: device)));
+      } on Object {
+        // Fall through to the default device.
+      }
+    }
+    onError(_t('live.error.inputDeviceFallback'));
+    return recorder.startStream(_captureConfig);
+  }
+
+  Future<void> _setupCapture(String? inputDeviceId) async {
     final recorder = _recorder ??= _recorderFactory();
     if (!await recorder.hasPermission()) {
       throw StateError('microphone permission denied');
@@ -261,14 +300,7 @@ class LiveController {
     if (_disposed || _sessionId == null) {
       return;
     }
-    final stream = await recorder.startStream(const RecordConfig(
-      encoder: AudioEncoder.pcm16bits,
-      sampleRate: sampleRate,
-      numChannels: channels,
-      echoCancel: true,
-      noiseSuppress: true,
-      autoGain: true,
-    ));
+    final stream = await _openMicrophone(recorder, inputDeviceId);
     _recording = true;
     final sessionId = _sessionId;
     if (_disposed || sessionId == null) {

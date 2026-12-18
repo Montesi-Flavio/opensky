@@ -15,6 +15,7 @@ import 'package:icode_dive_desktop/src/sidecar_client.dart';
 import 'package:icode_dive_desktop/src/task_log.dart';
 import 'package:icode_dive_desktop/src/theme.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:record/record.dart' show InputDevice;
 
 class _NoopKeepAwake extends KeepAwake {
   @override
@@ -37,14 +38,25 @@ const _providers = [
   ),
 ];
 
+final _micRequests = <bool>[];
+
+Future<List<InputDevice>> _fakeMics({bool requestAccess = false}) async {
+  _micRequests.add(requestAccess);
+  return const [
+    InputDevice(id: 'usb-1', label: 'USB Mic'),
+    InputDevice(id: 'array-2', label: ''),
+  ];
+}
+
 /// An AppController whose runtime is "online" without spawning a sidecar.
 class _OnlineApp extends AppController {
-  _OnlineApp()
+  _OnlineApp({super.settings})
       : super(
           sidecarFactory: (args, _) => SidecarClient(binaryPath: 'missing', args: args),
           dataDir: 'C:/dive-data',
           environment: const {},
           keepAwake: _NoopKeepAwake(),
+          inputDevices: _fakeMics,
         ) {
     sidecarAlive = true;
   }
@@ -178,6 +190,37 @@ void main() {
     expect(secrets.single?.liveApiKey, 'sk-test');
     expect(secrets.single?.clear, isFalse);
     expect(find.text('sk-test'), findsNothing, reason: 'the field is cleared after saving');
+  });
+
+  testWidgets('the microphone picker lists input devices and saves the choice', (tester) async {
+    _micRequests.clear();
+    controller = _OnlineApp(settings: const AppSettings(liveProvider: 'gemini', liveInputDeviceId: 'gone-9'));
+    await pumpConsole(tester);
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Microphone'), findsOneWidget);
+    expect(find.text('Unavailable microphone (gone-9)'), findsOneWidget,
+        reason: 'a saved device that is no longer plugged in stays visible');
+    expect(_micRequests, [false]);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('refresh-microphones')));
+    await tester.tap(find.byKey(const ValueKey('refresh-microphones')));
+    await tester.pump();
+    expect(_micRequests, [false, true], reason: 'Refresh asks for microphone access');
+
+    await tester.tap(find.byKey(const ValueKey('setting-liveInputDeviceId-gone-9')));
+    await tester.pumpAndSettle();
+    expect(find.text('System default'), findsWidgets);
+    expect(find.text('Microphone 2'), findsWidgets, reason: 'unnamed devices get a numbered label');
+    await tester.tap(find.text('USB Mic').last);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pump();
+    await tester.pump();
+    expect(saved.single.liveInputDeviceId, 'usb-1');
   });
 
   testWidgets('a saved run replays its steps without executing them', (tester) async {

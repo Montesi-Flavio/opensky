@@ -24,6 +24,7 @@ const liveSettingFields = [
   'liveModel',
   'liveRegion',
   'liveWorkspaceId',
+  'liveInputDeviceId',
   'liveVideoEnabled',
   'liveSpeakReplies',
   'liveFps',

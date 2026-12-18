@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
+import 'package:record/record.dart' show AudioRecorder, InputDevice;
 
 import 'i18n/errors.dart';
 import 'i18n/i18n.dart';
@@ -59,7 +60,9 @@ class AppController extends ChangeNotifier {
     KeepAwake? keepAwake,
     LiveController Function(AppController app)? liveFactory,
     String Function()? systemLocale,
-  })  : env = environment ?? Platform.environment,
+    Future<List<InputDevice>> Function({bool requestAccess})? inputDevices,
+  })  : _inputDevices = inputDevices ?? listMicrophones,
+        env = environment ?? Platform.environment,
         _keepAwake = keepAwake ?? KeepAwake(),
         _systemLocale = systemLocale ?? (() => Platform.localeName) {
     this.settings = settings ??
@@ -229,6 +232,7 @@ class AppController extends ChangeNotifier {
           video: LiveVideoConfig(enabled: s.liveVideoEnabled, fps: s.liveFps),
         ),
         captureAudio: captureAudio,
+        inputDeviceId: s.liveInputDeviceId,
       );
     } finally {
       _liveErrorSink = previousOnError;
@@ -266,6 +270,14 @@ class AppController extends ChangeNotifier {
   Future<void> interruptLive() => live.interrupt();
 
   Future<List<LiveProviderInfo>> listLiveProviders() => requireClient().listLiveProviders();
+
+  final Future<List<InputDevice>> Function({bool requestAccess}) _inputDevices;
+
+  /// The microphones for the Settings picker (`enumerateDevices` in
+  /// SettingsView.tsx). [requestAccess] asks for microphone permission first,
+  /// like the Refresh button upstream.
+  Future<List<InputDevice>> listInputDevices({bool requestAccess = false}) =>
+      _inputDevices(requestAccess: requestAccess);
 
   Future<List<RunMeta>> listRuns({int limit = 100}) => requireClient().listRuns(limit: limit);
 
@@ -482,5 +494,20 @@ class AppController extends ChangeNotifier {
     if (!_disposed) {
       notifyListeners();
     }
+  }
+}
+
+/// Lists the audio input devices through a short-lived recorder; empty when
+/// the platform cannot list them.
+Future<List<InputDevice>> listMicrophones({bool requestAccess = false}) async {
+  final recorder = AudioRecorder();
+  try {
+    if (requestAccess) await recorder.hasPermission();
+    final devices = await recorder.listInputDevices();
+    return [for (final device in devices) if (device.id.trim().isNotEmpty) device];
+  } on Object {
+    return const [];
+  } finally {
+    unawaited(recorder.dispose().catchError((Object _) {}));
   }
 }

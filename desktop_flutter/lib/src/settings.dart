@@ -27,6 +27,7 @@ class AppSettings {
     this.liveModel = '',
     this.liveRegion = 'cn-beijing',
     this.liveWorkspaceId = '',
+    this.liveInputDeviceId = '',
     this.liveVideoEnabled = true,
     this.liveSpeakReplies = true,
     this.liveFps = 1,
@@ -60,6 +61,7 @@ class AppSettings {
       liveModel: str('liveModel', d.liveModel),
       liveRegion: region.isEmpty ? d.liveRegion : region,
       liveWorkspaceId: str('liveWorkspaceId', d.liveWorkspaceId),
+      liveInputDeviceId: str('liveInputDeviceId', d.liveInputDeviceId),
       liveVideoEnabled: flag('liveVideoEnabled', d.liveVideoEnabled),
       liveSpeakReplies: flag('liveSpeakReplies', d.liveSpeakReplies),
       liveFps: fps > 0 ? fps : d.liveFps,
@@ -79,6 +81,10 @@ class AppSettings {
 
   /// Qwen (Bailian) workspace, `ws-…`.
   final String liveWorkspaceId;
+
+  /// Microphone for realtime voice sessions (a `record` input device id);
+  /// empty follows the OS default input device.
+  final String liveInputDeviceId;
 
   /// Shares the active window with the model while a session runs.
   final bool liveVideoEnabled;
@@ -103,6 +109,7 @@ class AppSettings {
         'liveModel': liveModel,
         'liveRegion': liveRegion,
         'liveWorkspaceId': liveWorkspaceId,
+        'liveInputDeviceId': liveInputDeviceId,
         'liveVideoEnabled': liveVideoEnabled,
         'liveSpeakReplies': liveSpeakReplies,
         'liveFps': liveFps,
@@ -117,6 +124,7 @@ class AppSettings {
     String? liveModel,
     String? liveRegion,
     String? liveWorkspaceId,
+    String? liveInputDeviceId,
     bool? liveVideoEnabled,
     bool? liveSpeakReplies,
     int? liveFps,
@@ -130,6 +138,7 @@ class AppSettings {
         liveModel: liveModel ?? this.liveModel,
         liveRegion: liveRegion ?? this.liveRegion,
         liveWorkspaceId: liveWorkspaceId ?? this.liveWorkspaceId,
+        liveInputDeviceId: liveInputDeviceId ?? this.liveInputDeviceId,
         liveVideoEnabled: liveVideoEnabled ?? this.liveVideoEnabled,
         liveSpeakReplies: liveSpeakReplies ?? this.liveSpeakReplies,
         liveFps: liveFps ?? this.liveFps,
@@ -154,6 +163,7 @@ class AppSettings {
     if (liveProvider.length > 64 || liveWorkspaceId.length > 128) {
       return t('settings.error.providerSettingsTooLong');
     }
+    if (liveInputDeviceId.length > 256) return t('settings.error.inputDeviceIdTooLong');
     if (liveFps <= 0 || liveFps > 60) return t('settings.error.liveFpsRange');
     if (liveProvider == 'qwen' && liveWorkspaceId.trim().isEmpty) {
       return t('settings.error.qwenWorkspaceRequired');

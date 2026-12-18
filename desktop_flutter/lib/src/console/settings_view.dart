@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:record/record.dart' show InputDevice;
 
 import '../i18n/errors.dart';
 import '../i18n/i18n.dart';
@@ -23,7 +24,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.3.2';
+const releaseLabel = 'v0.3.6';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',
@@ -61,6 +62,7 @@ class SettingsView extends StatefulWidget {
     required this.openDataFolder,
     this.openOnboarding,
     this.openExternal,
+    this.listInputDevices,
     this.platform = 'win32',
   });
 
@@ -81,6 +83,10 @@ class SettingsView extends StatefulWidget {
   /// Re-runs the setup guide.
   final VoidCallback? openOnboarding;
   final Future<void> Function(String url)? openExternal;
+
+  /// Lists the microphones for the Microphone picker; [requestAccess] asks for
+  /// permission first (the Refresh button). Null shows only System default.
+  final Future<List<InputDevice>> Function({bool requestAccess})? listInputDevices;
 
   /// `process.platform`-style id for the Desktop group.
   final String platform;
@@ -106,6 +112,8 @@ class SettingsViewState extends State<SettingsView> {
   String? _providersError;
   int _providersRequest = 0;
   List<SettingsGroup> _reportedDirty = const [];
+  List<InputDevice> _audioInputs = const [];
+  int _audioInputsRequest = 0;
 
   @override
   void initState() {
@@ -114,6 +122,21 @@ class SettingsViewState extends State<SettingsView> {
     _workspace.addListener(_onWorkspace);
     _reset(widget.snapshot.settings);
     if (widget.sidecarAlive) unawaited(_loadProviders());
+    unawaited(_loadAudioInputs());
+  }
+
+  Future<void> _loadAudioInputs({bool requestAccess = false}) async {
+    final list = widget.listInputDevices;
+    if (list == null) return;
+    final request = ++_audioInputsRequest;
+    List<InputDevice> inputs;
+    try {
+      inputs = await list(requestAccess: requestAccess);
+    } on Object {
+      inputs = const [];
+    }
+    if (!mounted || request != _audioInputsRequest) return;
+    setState(() => _audioInputs = inputs);
   }
 
   @override
@@ -130,6 +153,7 @@ class SettingsViewState extends State<SettingsView> {
   @override
   void dispose() {
     _providersRequest++;
+    _audioInputsRequest++;
     _apiKey.dispose();
     _workspace.dispose();
     super.dispose();
@@ -550,6 +574,7 @@ class SettingsViewState extends State<SettingsView> {
             ),
             hint: t('settings.field.workspaceIdHint'),
           ),
+        _microphoneField(t),
         _Readiness(key: const ValueKey('live-readiness'), tone: tone, text: statusText),
         _advanced(selected, t, isQwen: isQwen),
         Container(
@@ -580,6 +605,37 @@ class SettingsViewState extends State<SettingsView> {
         ),
       ],
     ]);
+  }
+
+  /// The Microphone picker (SettingsView.tsx): System default, the saved
+  /// device when it is no longer plugged in, then every input device.
+  Widget _microphoneField(Translator t) {
+    final current = _form.liveInputDeviceId;
+    final options = <String>[''];
+    final labels = <String, String>{'': t('settings.mic.systemDefault')};
+    if (current.isNotEmpty && !_audioInputs.any((device) => device.id == current)) {
+      options.add(current);
+      labels[current] = t('settings.mic.unavailable', {'id': current});
+    }
+    for (final (index, device) in _audioInputs.indexed) {
+      if (labels.containsKey(device.id)) continue;
+      options.add(device.id);
+      labels[device.id] =
+          device.label.trim().isEmpty ? t('settings.mic.unnamed', {'index': index + 1}) : device.label;
+    }
+    return _select(
+      'liveInputDeviceId',
+      t('settings.field.microphone'),
+      options,
+      labels,
+      (value) => _update(_form.copyWith(liveInputDeviceId: value)),
+      hint: t('settings.field.microphoneHint'),
+      trailing: SmallButton(
+        key: const ValueKey('refresh-microphones'),
+        label: t('settings.mic.refresh'),
+        onPressed: () => unawaited(_loadAudioInputs(requestAccess: true)),
+      ),
+    );
   }
 
   Widget _providerGrid(List<Widget> cards) => LayoutBuilder(builder: (context, constraints) {
@@ -946,11 +1002,10 @@ class SettingsViewState extends State<SettingsView> {
     bool enabled = true,
     String? placeholder,
     String? hint,
+    Widget? trailing,
   }) {
     final value = '${_value(field)}';
-    return _labeled(
-      label,
-      DropdownButtonFormField<String>(
+    final dropdown = DropdownButtonFormField<String>(
         key: ValueKey('setting-$field-$value'),
         initialValue: options.contains(value) ? value : null,
         hint: placeholder == null
@@ -979,7 +1034,12 @@ class SettingsViewState extends State<SettingsView> {
                 if (selected != null) onChanged(selected);
               }
             : null,
-      ),
+    );
+    return _labeled(
+      label,
+      trailing == null
+          ? dropdown
+          : Row(children: [Expanded(child: dropdown), const SizedBox(width: 8), trailing]),
       hint: hint,
     );
   }
