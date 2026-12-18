@@ -1,5 +1,6 @@
 import { ipcRenderer } from 'electron';
 import { IPC } from '../shared/ipc';
+import type { UpdateState, UpdatesApi } from '../shared/updates';
 import {
   RpcMethods,
   type ConfirmResult,
@@ -95,6 +96,23 @@ export function createLiveApi(): LiveApi {
       const handler = (_event: Electron.IpcRendererEvent, event: LiveEvent) => listener(event);
       ipcRenderer.on(IPC.LIVE_EVENT, handler);
       return () => ipcRenderer.removeListener(IPC.LIVE_EVENT, handler);
+    },
+  };
+}
+
+
+export function createUpdatesApi(): UpdatesApi {
+  return {
+    state: () => ipcRenderer.invoke(IPC.UPDATES_STATE) as Promise<UpdateState | null>,
+    check: () => ipcRenderer.invoke(IPC.UPDATES_CHECK) as Promise<UpdateState | null>,
+    download: () => ipcRenderer.invoke(IPC.UPDATES_DOWNLOAD) as Promise<UpdateState | null>,
+    install: () => ipcRenderer.invoke(IPC.UPDATES_INSTALL) as Promise<boolean>,
+    setAutoCheck: (enabled: boolean) =>
+      ipcRenderer.invoke(IPC.UPDATES_SET_AUTO_CHECK, enabled) as Promise<UpdateState | null>,
+    onState: (listener: (state: UpdateState) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: UpdateState) => listener(state);
+      ipcRenderer.on(IPC.UPDATES_STATE_CHANGED, handler);
+      return () => ipcRenderer.removeListener(IPC.UPDATES_STATE_CHANGED, handler);
     },
   };
 }

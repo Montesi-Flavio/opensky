@@ -3119,3 +3119,62 @@ body {
   background: #c42b1c;
   color: #ffffff;
 }
+
+.update-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(45, 212, 191, 0.32);
+  border-radius: 10px;
+  background: rgba(13, 42, 48, 0.72);
+  color: #d7fff9;
+  font-size: 12px;
+}
+
+.update-banner-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.settings-update-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.settings-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.update-status-text {
+  color: #dbe7f8;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.update-progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.update-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2dd4bf, #60a5fa);
+  transition: width 120ms linear;
+}
+
+.updates-toggle {
+  margin-top: 2px;
+}

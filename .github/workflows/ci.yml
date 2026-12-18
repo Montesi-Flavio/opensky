@@ -136,6 +136,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run build
+      - run: npm run test:update-metadata
       - name: Verify build output
         run: |
           for file in \
@@ -263,7 +264,9 @@ jobs:
             'release/win-unpacked/resources/LICENSE',
             'release/win-unpacked/resources/THIRD_PARTY_NOTICES.md',
             'release/win-unpacked/resources/icon.png',
-            'release/smoke-bar.png'
+            'release/win-unpacked/resources/app-update.yml',
+            'release/smoke-bar.png',
+            'release/latest.yml'
           )
           foreach ($file in $required) {
             if (-not (Test-Path -LiteralPath $file) -or (Get-Item -LiteralPath $file).Length -eq 0) {
@@ -273,12 +276,15 @@ jobs:
           if ((Get-ChildItem release -Filter '*setup*.exe').Count -eq 0) {
             throw 'NSIS installer missing'
           }
+          node scripts/verify-release-metadata.cjs --platform win --dir release --arch x64
+          if ($LASTEXITCODE -ne 0) { throw 'update metadata verification failed' }
       - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: |
             desktop/release/*setup*.exe
             desktop/release/*.blockmap
+            desktop/release/latest.yml
             desktop/release/smoke-bar.png
           if-no-files-found: error
           retention-days: 14
@@ -315,13 +321,17 @@ jobs:
         run: |
           test -s release/linux-unpacked/icode-dive
           test -s release/linux-unpacked/resources/sidecar/icode-dive-sidecar
+          test -s release/linux-unpacked/resources/app-update.yml
           test -s release/smoke-bar-linux-x64.png
+          test -s release/latest-linux.yml
           test "$(find release -maxdepth 1 -name '*.AppImage' | wc -l)" -gt 0
+          node scripts/verify-release-metadata.cjs --platform linux --dir release --arch x64
       - uses: actions/upload-artifact@v7
         with:
           name: linux-installer
           path: |
             desktop/release/*.AppImage
+            desktop/release/latest-linux.yml
             desktop/release/smoke-bar-linux-*.png
           if-no-files-found: error
           retention-days: 14
@@ -364,14 +374,22 @@ jobs:
       - name: Verify packaged outputs
         working-directory: desktop
         run: |
-          test -n "$(find release -type d -name 'iCode Dive.app' | head -1)"
+          app="$(find release -type d -name 'iCode Dive.app' | head -1)"
+          test -n "$app"
+          test -s "$app/Contents/Resources/app-update.yml"
           test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
           test "$(find release -maxdepth 1 -name '*.dmg' | wc -l)" -gt 0
+          test "$(find release -maxdepth 1 -name '*.zip' | wc -l)" -gt 0
+          test -s release/latest-mac.yml
+          node scripts/verify-release-metadata.cjs --platform mac --dir release --arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
           name: macos-${{ matrix.arch }}-installer
           path: |
             desktop/release/*.dmg
+            desktop/release/*.zip
+            desktop/release/*.blockmap
+            desktop/release/latest-mac.yml
             desktop/release/smoke-bar-mac-*.png
           if-no-files-found: error
           retention-days: 14

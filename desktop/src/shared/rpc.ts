@@ -1,5 +1,6 @@
 import type { Locale } from './i18n';
 import type { AppSettings, SaveSecretUpdate, SettingsSaveProgress, SettingsSnapshot } from './settings';
+import type { UpdatesApi } from './updates';
 import type * as Gen from './protocol.gen';
 
 export {
@@ -180,4 +181,5 @@ export interface DiveApi {
   liveStop(sessionId: string): Promise<LiveStopResult>;
   onLiveEvent(listener: (event: LiveEvent) => void): () => void;
   onLocaleChange(listener: (locale: Locale) => void): () => void;
+  updates: UpdatesApi;
 }

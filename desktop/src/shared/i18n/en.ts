@@ -442,6 +442,22 @@ export const en = {
   'settings.about.hint':
     'Realtime-only computer-use harness: one realtime model handles audio, screen frames and tools; the sidecar keeps policy, approvals and local history.',
   'settings.about.openOnboarding': 'Open setup guide',
+  'settings.updates.title': 'Auto update',
+  'settings.updates.autoCheck': 'Check for updates automatically',
+  'settings.updates.autoCheckHint':
+    'Checks GitHub Releases in the background every 6 hours and offers a download when a new version is available.',
+  'settings.updates.check': 'Check for updates',
+  'settings.updates.checking': 'Checking for updates…',
+  'settings.updates.download': 'Download update',
+  'settings.updates.downloading': 'Downloading update… {percent}%',
+  'settings.updates.install': 'Restart & install',
+  'settings.updates.progressAria': 'Update download progress',
+  'settings.updates.disabled': 'Auto-update is available in packaged builds only.',
+  'settings.updates.idle': 'Updates are checked automatically.',
+  'settings.updates.notAvailable': 'You are up to date.',
+  'settings.updates.available': 'Version {version} is available.',
+  'settings.updates.downloaded': 'Update {version} is ready. Restart to install.',
+  'settings.updates.error': 'Update failed: {message}',
 
   // Console sidebar
   'sidebar.searchPlaceholder': 'Search sessions…',

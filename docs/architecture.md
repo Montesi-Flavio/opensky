@@ -58,6 +58,12 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - Focus is handed back to the target window before an approval resumes.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
+- Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via
+  `electron-updater` and the embedded `app-update.yml` (GitHub Releases
+  `icodehq/icode-dive`). It checks in the background every 6 hours by default,
+  downloads only on user action, and restarts/installs on request. Release jobs
+  generate and validate `latest.yml`, `latest-linux.yml`, `latest-mac.yml` (and
+  the macOS update zips/blockmaps) before publishing.
 
 ### Go sidecar (`sidecar/`)
 
@@ -147,6 +153,11 @@ remain Linux bridge work.
   renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
   no-change or repeated-click patterns.
+- Updater IPC is accepted only from the main Console window; the UpdaterService
+  keeps auto-check preferences in desktop-updates.json, logs to logs/updater.log,
+  and relies on HTTPS metadata with SHA-512 verification from electron-updater.
+  Release metadata is assembled and verified by desktop/scripts/merge-update-metadata.cjs
+  before upload; no new network listener is opened.
 - Voice approval does not let the model approve itself: the provider response
   for the approval utterance is suppressed/cancelled, only short unambiguous
   transcript phrases bound to the pending request ID match, and confirmation

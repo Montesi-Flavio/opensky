@@ -10,6 +10,7 @@ import type {
 import type { Translate } from '../shared/i18n';
 import { localizeErrorMessage } from '../shared/i18n/errors';
 import { useI18n } from './i18n/I18nProvider';
+import UpdatesCard from './UpdatesCard';
 import {
   computeDirtyGroups,
   SETTINGS_GROUPS,
@@ -942,7 +943,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.3.12</span>
+                  <span>v0.3.13</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>
@@ -971,6 +972,7 @@ export default function SettingsView({
                 </button>
               </div>
             </section>
+            <UpdatesCard />
           </div>
         )}
       </div>

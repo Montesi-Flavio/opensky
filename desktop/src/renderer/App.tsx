@@ -6,6 +6,7 @@ import { localizeErrorMessage, localizeStatusMessage } from '../shared/i18n/erro
 import ConsoleSidebar, { type TaskSelection } from './ConsoleSidebar';
 import SettingsView from './SettingsView';
 import TitleBar from './TitleBar';
+import { UpdatesBanner } from './UpdatesCard';
 import TaskDetail, { type TaskDetailEvent, type TaskDetailHeader } from './TaskDetail';
 import { useI18n } from './i18n/I18nProvider';
 import type { SettingsGroupId } from './settingsMeta';
@@ -384,6 +385,7 @@ export default function App() {
             />
           ) : (
             <div className="tasks-view">
+              <UpdatesBanner />
               {error && (
                 <div className="error-banner">{localizeErrorMessage(error, locale)}</div>
               )}
