@@ -68,8 +68,8 @@ type Analyzer interface {
 type Rules struct{}
 
 var (
-	enGenericButton = regexp.MustCompile(`(?i)\b(?:click|press|tap|hit|choose|select|pick|open)\s+(?:on\s+)?(?:the|that|this|a|an)\s+(?:button|link|tab|field|input|box|item|option|one|thing)\b`)
-	enBareButton    = regexp.MustCompile(`(?i)\b(?:click|press|tap|hit|open)\s+(?:button|link|tab|field|item|option)\b`)
+	enGenericButton = regexp.MustCompile(`(?i)\b(?:click|press|tap|hit|choose|select|pick|open)\s+(?:on\s+)?(?:the|that|this|a|an)\s+(?:button|link|tab|field|input|box|item|option|one|thing)(?:\s+(?:please|now))*\s*[.!?]*$`)
+	enBareButton    = regexp.MustCompile(`(?i)\b(?:click|press|tap|hit|open)\s+(?:button|link|tab|field|item|option)(?:\s+(?:please|now))*\s*[.!?]*$`)
 	enPronounOnly   = regexp.MustCompile(`(?i)\b(?:click|press|tap|hit|choose|select|pick)\s+(?:it|that|this|them)\s*[.!?]*$`)
 	enMoveTo        = regexp.MustCompile(`(?i)^\s*(?:please\s+)?(?:move|moved|go|went|navigate|navigated|switch|switched|transfer|transferred|take|bring|send|put)\s+(?:me\s+)?to\s+(.+?)\s*[.!?]*$`)
 	zhGenericButton = regexp.MustCompile(`(?:请)?(?:点击|点|按|选|打开)\s*(?:一下)?\s*(?:这个|那个)?\s*(?:按钮|链接|标签|输入框|选项)\s*[。.!！?？]*$`)

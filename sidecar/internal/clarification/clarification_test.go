@@ -13,6 +13,8 @@ import (
 func TestRulesDetectAmbiguity(t *testing.T) {
 	cases := []string{
 		"Click the button.",
+		"Click the button please.",
+		"Click the button now",
 		"click button",
 		"Click it.",
 		"Move to Australia.",
@@ -35,6 +37,8 @@ func TestRulesDetectAmbiguity(t *testing.T) {
 
 func TestRulesAllowClearInstructions(t *testing.T) {
 	cases := []string{
+		"Click the button labeled Save",
+		"Click the button in the top-right corner",
 		"Click the Issues button.",
 		"Click the launch button.",
 		"Click that issues button.",
