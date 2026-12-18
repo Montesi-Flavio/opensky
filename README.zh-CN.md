@@ -53,22 +53,22 @@
     <tr>
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">Gemini 4 Live</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
     <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>2/6（33%）</strong></td><td><strong>5/6（83%）</strong></td><td>待测</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td><strong>2/6（33%）</strong></td><td>待测</td></tr>
     <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>待测</td></tr>
     <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
     <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>0/9（0%）</strong></td><td><strong>7/9（78%）</strong>*</td><td>待测</td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td>待测</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>28/48（58%）</strong></td><td><strong>42/48（88%）</strong></td><td>待测</td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>原生文本 turn：支持</td><td>待测</td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td><strong>PASS 2/2</strong></td><td>待测</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td><strong>28/48（58%）</strong></td><td>待测</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>待测</td></tr>
   </tbody>
 </table>
 

@@ -53,22 +53,22 @@
     <tr>
       <th align="left">Capability dimension</th>
       <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">Gemini 4 Live</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
     <tr><td>Visual grounding</td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td><strong>6/9 (67%)</strong></td><td>pending</td></tr>
-    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>2/6 (33%)</strong></td><td><strong>5/6 (83%)</strong></td><td>pending</td></tr>
+    <tr><td>Multi-step tasks</td><td><strong>6/6 (100%)</strong></td><td><strong>5/6 (83%)</strong></td><td><strong>2/6 (33%)</strong></td><td>pending</td></tr>
     <tr><td>Screen reading (voice)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
-    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
+    <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td>pending</td></tr>
     <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
     <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
-    <tr><td>Ambiguous instructions (voice)</td><td><strong>8/9 (89%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>7/9 (78%)</strong>*</td><td>pending</td></tr>
-    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong> (VAD barge-in)</td><td>pending</td></tr>
-    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>44/48 (92%)</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>42/48 (88%)</strong></td><td>pending</td></tr>
-    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>native text turn: supported</td><td>pending</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>8/9 (89%)</strong></td><td><strong>7/9 (78%)</strong>*</td><td><strong>0/9 (0%)</strong></td><td>pending</td></tr>
+    <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong> (VAD barge-in)</td><td><strong>PASS 2/2</strong></td><td>pending</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>44/48 (92%)</strong></td><td><strong>42/48 (88%)</strong></td><td><strong>28/48 (58%)</strong></td><td>pending</td></tr>
+    <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>pending</td></tr>
   </tbody>
 </table>
 
