@@ -214,12 +214,6 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 	if err := decodeInput(call, &in); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
-	resolved, err := resolveToolTarget(ctx, in.Target, in.X, in.Y, env)
-	if err != nil {
-		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
-	}
-	normX, normY := resolved.NormX, resolved.NormY
-
 	button := strings.ToLower(strings.TrimSpace(in.Button))
 	if button == "" {
 		button = "left"
@@ -237,6 +231,12 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 	if count != 1 && count != 2 {
 		return ToolResult{OK: false, Error: "count must be 1 or 2"}
 	}
+
+	resolved, err := resolveToolTarget(ctx, in.Target, in.X, in.Y, env)
+	if err != nil {
+		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+	}
+	normX, normY := resolved.NormX, resolved.NormY
 
 	verb := "Clicked"
 	if count == 2 {
@@ -437,11 +437,6 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 	if err := decodeInput(call, &in); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
-	resolved, err := resolveToolTarget(ctx, in.Target, in.X, in.Y, env)
-	if err != nil {
-		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
-	}
-	normX, normY := resolved.NormX, resolved.NormY
 	direction := strings.ToLower(strings.TrimSpace(in.Direction))
 	switch direction {
 	case "up", "down", "left", "right":
@@ -455,6 +450,11 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 	if amount < 1 || amount > 10 {
 		return ToolResult{OK: false, Error: "amount must be between 1 and 10"}
 	}
+	resolved, err := resolveToolTarget(ctx, in.Target, in.X, in.Y, env)
+	if err != nil {
+		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+	}
+	normX, normY := resolved.NormX, resolved.NormY
 	description := fmt.Sprintf("Scrolled %s by %d at (%d, %d).", direction, amount, normX, normY)
 	result := executeAndObserve(ctx, env, desktop.Action{
 		Type:      "scroll",

@@ -88,6 +88,22 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	if err := decodeInput(call, &in); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
+	button := strings.ToLower(strings.TrimSpace(in.Button))
+	if button == "" {
+		button = "left"
+	}
+	switch button {
+	case "left", "right", "middle":
+	default:
+		return ToolResult{OK: false, Error: fmt.Sprintf("unsupported button %q", in.Button)}
+	}
+	duration := defaultDragDurationMs
+	if in.DurationMs != nil {
+		duration = *in.DurationMs
+	}
+	if duration < minDragDurationMs || duration > maxDragDurationMs {
+		return ToolResult{OK: false, Error: fmt.Sprintf("duration_ms must be between %d and %d", minDragDurationMs, maxDragDurationMs)}
+	}
 	var fromX, fromY, toX, toY int
 	var targetROI *desktop.Rect
 	var outcome *TargetOutcome
@@ -124,22 +140,6 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		if toY, err = normalizedCoordinate(*in.ToY, "to_y"); err != nil {
 			return ToolResult{OK: false, Error: err.Error()}
 		}
-	}
-	button := strings.ToLower(strings.TrimSpace(in.Button))
-	if button == "" {
-		button = "left"
-	}
-	switch button {
-	case "left", "right", "middle":
-	default:
-		return ToolResult{OK: false, Error: fmt.Sprintf("unsupported button %q", in.Button)}
-	}
-	duration := defaultDragDurationMs
-	if in.DurationMs != nil {
-		duration = *in.DurationMs
-	}
-	if duration < minDragDurationMs || duration > maxDragDurationMs {
-		return ToolResult{OK: false, Error: fmt.Sprintf("duration_ms must be between %d and %d", minDragDurationMs, maxDragDurationMs)}
 	}
 	description := fmt.Sprintf("Dragged %s from (%d, %d) to (%d, %d) over %dms.", button, fromX, fromY, toX, toY, duration)
 	result := executeAndObserve(ctx, env, desktop.Action{

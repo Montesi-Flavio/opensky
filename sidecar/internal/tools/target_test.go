@@ -212,14 +212,48 @@ func (f fakeGrounder) Locate(context.Context, grounding.Request) (grounding.Resu
 }
 
 type recordingGrounder struct {
+	calls   int
 	request grounding.Request
 	result  grounding.Result
 	err     error
 }
 
 func (g *recordingGrounder) Locate(_ context.Context, req grounding.Request) (grounding.Result, error) {
+	g.calls++
 	g.request = req
 	return g.result, g.err
+}
+
+func TestInvalidArgumentsDoNotInvokeGrounder(t *testing.T) {
+	env, bridge := observedEnv(t)
+	grounder := &recordingGrounder{result: grounding.Result{NormX: 500, NormY: 500, Confidence: 0.9, Label: "Save button"}}
+	env.Grounder = grounder
+
+	cases := []struct {
+		name    string
+		tool    Tool
+		input   string
+		wantErr string
+	}{
+		{"click bad button", ClickTool{}, `{"target":{"query":"Save button"},"button":"back"}`, "unsupported button"},
+		{"click bad count", ClickTool{}, `{"target":{"query":"Save button"},"count":3}`, "count must be 1 or 2"},
+		{"scroll bad direction", ScrollTool{}, `{"target":{"query":"Save button"},"direction":"diagonal"}`, "unsupported scroll direction"},
+		{"scroll bad amount", ScrollTool{}, `{"target":{"query":"Save button"},"direction":"down","amount":11}`, "amount must be between 1 and 10"},
+		{"drag bad button", DragTool{}, `{"from":{"query":"Save button"},"to":{"query":"Cancel button"},"button":"back"}`, "unsupported button"},
+		{"drag bad duration", DragTool{}, `{"from":{"query":"Save button"},"to":{"query":"Cancel button"},"duration_ms":10}`, "duration_ms must be between 50 and 5000"},
+	}
+	for _, tc := range cases {
+		result := tc.tool.Execute(context.Background(), model.ToolCall{Name: tc.tool.Name(), Input: json.RawMessage(tc.input)}, env)
+		if result.OK || !strings.Contains(result.Error, tc.wantErr) {
+			t.Errorf("%s: expected error containing %q, got %+v", tc.name, tc.wantErr, result)
+		}
+	}
+	if grounder.calls != 0 {
+		t.Fatalf("grounder invoked %d times for invalid arguments, want 0", grounder.calls)
+	}
+	if len(bridge.Actions()) != 0 {
+		t.Fatalf("invalid arguments executed actions: %+v", bridge.Actions())
+	}
 }
 
 func floatPtr(v float64) *float64 { return &v }
