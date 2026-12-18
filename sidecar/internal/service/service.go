@@ -10,8 +10,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
@@ -41,11 +43,12 @@ type RunsClearResult struct {
 }
 
 type Service struct {
-	cfg      config.Config
-	registry *tools.Registry
-	bridge   desktop.Bridge
-	approver *approvalBroker
-	live     *live.Manager
+	cfg                config.Config
+	registry           *tools.Registry
+	bridge             desktop.Bridge
+	approver           *approvalBroker
+	live               *live.Manager
+	grounderConfigured bool
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -80,19 +83,56 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		tools.ObserveRegionTool{},
 		tools.OpenURLTool{},
 		tools.OpenAppTool{},
+		tools.AskClarificationTool{},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
-	svc := &Service{
-		cfg:        cfg,
-		registry:   registry,
-		bridge:     bridge,
-		approver:   newApprovalBroker(cfg.ApprovalTimeout),
-		baseCtx:    baseCtx,
-		baseCancel: baseCancel,
+	var grounder grounding.Grounder
+	grounderConfigured := false
+	if strings.TrimSpace(cfg.GroundingURL) != "" && strings.TrimSpace(cfg.GroundingModel) != "" {
+		if g, err := grounding.NewOpenAI(grounding.OpenAIConfig{
+			BaseURL:       cfg.GroundingURL,
+			Model:         cfg.GroundingModel,
+			APIKey:        os.Getenv(cfg.GroundingAPIKeyEnv),
+			Timeout:       cfg.GroundingTimeout,
+			MinConfidence: cfg.GroundingMinConfidence,
+			MaxWidth:      cfg.GroundingMaxWidth,
+		}); err == nil {
+			grounder = g
+			grounderConfigured = true
+		}
 	}
+	svc := &Service{
+		cfg:                cfg,
+		registry:           registry,
+		bridge:             bridge,
+		approver:           newApprovalBroker(cfg.ApprovalTimeout),
+		baseCtx:            baseCtx,
+		baseCancel:         baseCancel,
+		grounderConfigured: grounderConfigured,
+	}
+	var analyzer clarification.Analyzer = clarification.Rules{}
+	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
+		if modelAnalyzer, err := clarification.NewOpenAI(clarification.OpenAIConfig{
+			BaseURL: cfg.ClarifyURL,
+			Model:   cfg.ClarifyModel,
+			APIKey:  os.Getenv(cfg.ClarifyAPIKeyEnv),
+			Timeout: cfg.ClarifyTimeout,
+		}); err == nil {
+			analyzer = clarification.NewComposite(clarification.Rules{}, modelAnalyzer)
+		}
+	}
+	clarifyMode, err := clarification.ParseMode(cfg.ClarifyGate)
+	if err != nil {
+		clarifyMode = clarification.ModeOff
+	}
+	features := config.DefaultFeatures()
+	if cfg.Features != nil {
+		features = *cfg.Features
+	}
+
 	svc.live = live.NewManager(
 		live.NewRegistry(),
 		baseCtx,
@@ -104,9 +144,16 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 				Mode:              policy.Mode(cfg.Policy),
 				MaxActions:        cfg.MaxActions,
 				MinActionInterval: cfg.MinActionInterval,
+				SkipRiskClass:     !features.RiskGate,
 			},
-			DataDir:     cfg.DataDir,
-			SettleDelay: tools.DefaultActionSettle,
+			DataDir:         cfg.DataDir,
+			SettleDelay:     tools.DefaultActionSettle,
+			Grounder:        grounder,
+			ClarifyMode:     clarifyMode,
+			ClarifyAnalyzer: analyzer,
+			DisableStale:    !features.StaleCheck,
+			DisableVerifier: !features.Verifier,
+			DisableFencing:  !features.Fencing,
 		}),
 	)
 	return svc

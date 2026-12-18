@@ -46,6 +46,7 @@ type fakeApprover struct {
 	requestID  string
 	mu         sync.Mutex
 	prepareErr error
+	onWait     func()
 }
 
 func (f *fakeApprover) Prepare(req approval.Request) (*approval.Pending, error) {
@@ -61,6 +62,9 @@ func (f *fakeApprover) Prepare(req approval.Request) (*approval.Pending, error) 
 	return &approval.Pending{
 		RequestID: f.requestID,
 		Wait: func(ctx context.Context) (approval.Decision, error) {
+			if f.onWait != nil {
+				f.onWait()
+			}
 			if f.block {
 				<-ctx.Done()
 				return approval.Decision{}, ctx.Err()

@@ -14,3 +14,5 @@ desktop/release/
 desktop/build/
 *.exe
 .env.local
+
+eval-results/

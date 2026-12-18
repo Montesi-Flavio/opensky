@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -316,7 +317,8 @@ func (m *Manager) run(sess *session) {
 		m.clearActive(sess)
 	}
 
-	pendingTools := 0
+	pendingCalls := make(map[string]bool)
+	batches := make(map[string][]Event)
 	for {
 		select {
 		case <-sess.ctx.Done():
@@ -332,6 +334,9 @@ func (m *Manager) run(sess *session) {
 		case text := <-sess.textCh:
 			if runtime != nil {
 				runtime.noteUserText(text)
+				if runtime.toolBridge != nil {
+					runtime.toolBridge.RecordUserText(text)
+				}
 				// Attach the latest active-window frame to typed turns when screen
 				// sharing is on. This also gives Qwen manual-mode text turns an
 				// image buffer to commit before the text item is sent.
@@ -348,6 +353,11 @@ func (m *Manager) run(sess *session) {
 				})
 			}
 		case <-sess.interruptCh:
+			if runtime != nil && runtime.toolBridge != nil {
+				runtime.toolBridge.CancelPending("interrupted")
+			}
+			pendingCalls = make(map[string]bool)
+			batches = make(map[string][]Event)
 			if err := providerSession.Interrupt(sess.ctx); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -367,8 +377,50 @@ func (m *Manager) run(sess *session) {
 			}
 			m.emit(ev)
 			switch ev.Type {
+			case EventInputTranscript:
+				if runtime != nil && runtime.toolBridge != nil {
+					if ev.Final {
+						if text := strings.TrimSpace(ev.Text); text != "" {
+							runtime.toolBridge.RecordUserText(text)
+						}
+					} else if ev.Delta != "" {
+						runtime.toolBridge.RecordTranscriptDelta(ev.Delta)
+					}
+				}
 			case EventToolCall:
-				pendingTools++
+				if ev.BatchSize > 1 {
+					batch := append(batches[ev.BatchID], ev)
+					batches[ev.BatchID] = batch
+					if len(batch) < ev.BatchSize {
+						continue
+					}
+					delete(batches, ev.BatchID)
+					sort.SliceStable(batch, func(i, j int) bool { return batch[i].BatchIndex < batch[j].BatchIndex })
+					if runtime == nil || runtime.toolBridge == nil {
+						m.emitSession(sess, Event{
+							Type:      EventError,
+							Code:      ErrorTool,
+							Message:   "tool execution is not configured",
+							Retryable: true,
+						})
+						continue
+					}
+					if err := runtime.toolBridge.EnqueueBatch(batch); err != nil {
+						m.emitSession(sess, Event{
+							Type:      EventError,
+							Code:      ErrorTool,
+							Message:   "rejected tool batch: " + err.Error(),
+							Retryable: true,
+						})
+						continue
+					}
+					for _, call := range batch {
+						pendingCalls[call.CallID] = true
+					}
+					m.emitSession(sess, Event{Type: EventState, State: StateActing})
+					continue
+				}
+				pendingCalls[ev.CallID] = true
 				m.emitSession(sess, Event{Type: EventState, State: StateActing})
 				if runtime == nil || runtime.toolBridge == nil {
 					m.emitSession(sess, Event{
@@ -378,6 +430,7 @@ func (m *Manager) run(sess *session) {
 						Retryable: true,
 					})
 				} else if err := runtime.toolBridge.Enqueue(ev); err != nil {
+					delete(pendingCalls, ev.CallID)
 					m.emitSession(sess, Event{
 						Type:      EventError,
 						Code:      ErrorTool,
@@ -385,19 +438,38 @@ func (m *Manager) run(sess *session) {
 						Retryable: true,
 					})
 				}
-			case EventToolResult:
-				if pendingTools > 0 {
-					pendingTools--
+			case EventToolCancelled:
+				for _, id := range ev.CallIDs {
+					delete(pendingCalls, id)
 				}
-				if pendingTools == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateThinking})
+				if runtime != nil && runtime.toolBridge != nil {
+					runtime.toolBridge.CancelCalls("provider cancelled", ev.CallIDs)
+				}
+				if len(pendingCalls) == 0 {
+					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+				}
+			case EventToolResult:
+				if _, ok := pendingCalls[ev.CallID]; ok {
+					delete(pendingCalls, ev.CallID)
+					if len(pendingCalls) == 0 {
+						m.emitSession(sess, Event{Type: EventState, State: StateThinking})
+					}
 				}
 			case EventOutputText, EventOutputAudio:
-				if pendingTools == 0 {
+				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
+					text := strings.TrimSpace(ev.Text)
+					if text == "" {
+						text = strings.TrimSpace(ev.Delta)
+					}
+					if text != "" {
+						runtime.toolBridge.RecordAssistantText(text)
+					}
+				}
+				if len(pendingCalls) == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateSpeaking})
 				}
 			case EventTurnEnd:
-				if pendingTools == 0 {
+				if len(pendingCalls) == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateListening})
 				}
 			case EventError:

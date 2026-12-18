@@ -65,20 +65,20 @@
     <tr><td>Voice grounding (EN / noise / ZH)</td><td><strong>9/9 (100%)</strong></td><td><strong>5/9 (56%)</strong></td><td><strong>9/9 (100%)</strong></td><td>pending</td></tr>
     <tr><td>Tool calling (voice)</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
     <tr><td>Voice output</td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td><strong>3/3 (100%)</strong></td><td>pending</td></tr>
-    <tr><td>Ambiguous instructions (voice)</td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>0/9 (0%)</strong></td><td>pending</td></tr>
+    <tr><td>Ambiguous instructions (voice)</td><td><strong>8/9 (89%)</strong></td><td><strong>0/9 (0%)</strong></td><td><strong>7/9 (78%)</strong>*</td><td>pending</td></tr>
     <tr><td>Interruption / recovery (probe)</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong> (VAD barge-in)</td><td>pending</td></tr>
-    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>12/16 (75%) × 3</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>35/48 (73%)</strong></td><td>pending</td></tr>
+    <tr><td><strong>Voice-first 16-task suite</strong></td><td><strong>44/48 (92%)</strong></td><td><strong>28/48 (58%)</strong></td><td><strong>42/48 (88%)</strong></td><td>pending</td></tr>
     <tr><td>Text input (not scored)</td><td>native text turn: supported</td><td><strong>NOT SUPPORTED</strong></td><td>native text turn: supported</td><td>pending</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <sub>Gemini 4 Live's 35/48 includes two spoken-form answers (“Four eight two one.”) accepted as <code>4821</code>; the raw strict keyword score was 33/48.</sub><br/>
+  <sub>Qwen and Gemini columns use the 18 Dec 2026 harness update (clarification prompt + pre-action gate); their baseline scores were Qwen 36/48 (75%) and Gemini 35/48 (73%, including two spoken-form <code>4821</code> answers). Doubao was not rerun and remains on baseline. *Ambiguity strict keyword scores: Qwen 8/9, Gemini 7/9; semantic review counts two additional valid Gemini clarifications (9/9) with zero side effects. Clear tasks: 0/39 false blocks for both. Optional Qwen 3.8 Omni grounder reached 2/3 on Qwen scroll-to-Launch. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness update report</a>.</sub><br/>
   <sub>Qualification gate: hosted realtime API with native audio, screen frames and Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash did not qualify (video mode lacks Function Calling) and is kept as a non-qualifying report.</sub>
 </p>
 
 <p align="center">
-  <strong>Verdict:</strong> today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. On this suite all three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
+  <strong>Verdict:</strong> today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. Baseline ambiguity was 0/9 for all three qualified models; the harness clarification gate raised Qwen to 8/9 and Gemini to 7/9 strict (9/9 by semantic review) with no clear-task regression (0/39 false blocks), while scroll-to-Launch remains 0/3 in the full suite (2/3 on Qwen with an optional grounder). Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
 </p>
 
 <p align="center">

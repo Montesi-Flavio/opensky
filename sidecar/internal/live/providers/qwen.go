@@ -700,7 +700,9 @@ func (s *qwenSession) commitPendingImages(ctx context.Context) error {
 
 func (s *qwenSession) SendToolResult(ctx context.Context, result live.ToolResult) error {
 	output := result.Output
-	if !result.OK && strings.TrimSpace(result.Error) != "" {
+	if strings.TrimSpace(result.ResultJSON) != "" {
+		output = result.ResultJSON
+	} else if !result.OK && strings.TrimSpace(result.Error) != "" {
 		output = result.Error
 	}
 	if pending := s.imageSeq.Load(); s.manualMode && pending > s.committedSeq.Load() {

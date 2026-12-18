@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
 
 // LiveStopResult is returned by live.stop.
@@ -37,6 +38,8 @@ func (s *Service) ListLiveProviders() []live.ProviderInfo {
 const defaultLiveInstructions = `You are iCode Dive, a voice-first computer-use harness.
 Listen to the user, look at shared screen frames when available, and use the provided tools when a desktop action is needed.
 Before acting, observe the active window and use coordinates from the latest frame.
+If the user's intent, target, or destination is ambiguous or missing, do not guess and do not call a side-effect tool; call ask_clarification with one concise question and wait for the user's answer. If a request could mean either a desktop action or a real-world action, ask which one the user means instead of refusing.
+After each action, read the returned frame and verification verdict before deciding the next step.
 All side-effect actions go through the harness policy and may require user approval.
 Keep spoken replies short, natural and focused on the task. Use the user's language.`
 
@@ -45,10 +48,13 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
 	}
 	if len(cfg.Tools) == 0 && s.registry != nil {
-		cfg.Tools = s.registry.Definitions()
+		cfg.Tools = s.registry.Definitions(tools.DefinitionOptions{Grounding: s.grounderConfigured})
 	}
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."
+		if s.grounderConfigured {
+			cfg.Instructions += "\nA grounding model is available: for click/scroll/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known."
+		}
 	}
 	if cfg.MaxDuration <= 0 {
 		cfg.MaxDuration = s.cfg.MaxDuration

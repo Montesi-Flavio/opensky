@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 // States reported by the live controller.
@@ -29,6 +31,8 @@ const (
 	EventOutputAudio     = "output_audio"
 	EventToolCall        = "tool_call"
 	EventToolResult      = "tool_result"
+	EventToolCancelled   = "tool_cancelled"
+	EventClarification   = "clarification"
 	EventApprovalRequest = "approval_request"
 	EventTurnEnd         = "turn_end"
 	EventUsage           = "usage"
@@ -70,30 +74,43 @@ type Usage struct {
 
 // Event is the provider-neutral event delivered to clients as live.event.
 type Event struct {
-	Type       string          `json:"type"`
-	SessionID  string          `json:"sessionId,omitempty"`
-	Timestamp  string          `json:"timestamp,omitempty"`
-	State      string          `json:"state,omitempty"`
-	ItemID     string          `json:"itemId,omitempty"`
-	Role       string          `json:"role,omitempty"`
-	Text       string          `json:"text,omitempty"`
-	Delta      string          `json:"delta,omitempty"`
-	Final      bool            `json:"final,omitempty"`
-	CallID     string          `json:"callId,omitempty"`
-	Name       string          `json:"name,omitempty"`
-	Arguments  json.RawMessage `json:"arguments,omitempty"`
-	OK         *bool           `json:"ok,omitempty"`
-	Output     string          `json:"output,omitempty"`
-	Error      string          `json:"error,omitempty"`
-	PCM        []byte          `json:"pcm,omitempty"`
-	SampleRate int             `json:"sampleRate,omitempty"`
-	Usage      *Usage          `json:"usage,omitempty"`
-	Code       string          `json:"code,omitempty"`
-	Message    string          `json:"message,omitempty"`
-	Retryable  bool            `json:"retryable,omitempty"`
-	Reason     string          `json:"reason,omitempty"`
-	RequestID  string          `json:"requestId,omitempty"`
-	Input      json.RawMessage `json:"input,omitempty"`
+	Type          string               `json:"type"`
+	SessionID     string               `json:"sessionId,omitempty"`
+	Timestamp     string               `json:"timestamp,omitempty"`
+	State         string               `json:"state,omitempty"`
+	ItemID        string               `json:"itemId,omitempty"`
+	Role          string               `json:"role,omitempty"`
+	Text          string               `json:"text,omitempty"`
+	Delta         string               `json:"delta,omitempty"`
+	Final         bool                 `json:"final,omitempty"`
+	CallID        string               `json:"callId,omitempty"`
+	CallIDs       []string             `json:"callIds,omitempty"`
+	Name          string               `json:"name,omitempty"`
+	Arguments     json.RawMessage      `json:"arguments,omitempty"`
+	BatchID       string               `json:"batchId,omitempty"`
+	BatchIndex    int                  `json:"batchIndex,omitempty"`
+	BatchSize     int                  `json:"batchSize,omitempty"`
+	OK            *bool                `json:"ok,omitempty"`
+	Output        string               `json:"output,omitempty"`
+	Error         string               `json:"error,omitempty"`
+	Status        string               `json:"status,omitempty"`
+	ObservationID string               `json:"observationId,omitempty"`
+	Verdict       *verify.Verdict      `json:"verdict,omitempty"`
+	Target        *tools.TargetOutcome `json:"target,omitempty"`
+	Question      string               `json:"question,omitempty"`
+	Options       []string             `json:"options,omitempty"`
+	Changed       *bool                `json:"changed,omitempty"`
+	ChangeRatio   float64              `json:"changeRatio,omitempty"`
+	ElapsedMs     int64                `json:"elapsedMs,omitempty"`
+	PCM           []byte               `json:"pcm,omitempty"`
+	SampleRate    int                  `json:"sampleRate,omitempty"`
+	Usage         *Usage               `json:"usage,omitempty"`
+	Code          string               `json:"code,omitempty"`
+	Message       string               `json:"message,omitempty"`
+	Retryable     bool                 `json:"retryable,omitempty"`
+	Reason        string               `json:"reason,omitempty"`
+	RequestID     string               `json:"requestId,omitempty"`
+	Input         json.RawMessage      `json:"input,omitempty"`
 }
 
 // AudioFrame is canonical microphone audio: PCM16 mono 16 kHz, usually 20 ms.
@@ -117,11 +134,21 @@ type ImageFrame struct {
 
 // ToolResult is the provider-neutral tool result matched back by CallID.
 type ToolResult struct {
-	CallID string `json:"callId"`
-	Name   string `json:"name,omitempty"`
-	OK     bool   `json:"ok"`
-	Output string `json:"output,omitempty"`
-	Error  string `json:"error,omitempty"`
+	CallID        string               `json:"callId"`
+	Name          string               `json:"name,omitempty"`
+	OK            bool                 `json:"ok"`
+	Output        string               `json:"output,omitempty"`
+	ResultJSON    string               `json:"resultJson,omitempty"`
+	Error         string               `json:"error,omitempty"`
+	Status        string               `json:"status,omitempty"`
+	ObservationID string               `json:"observationId,omitempty"`
+	Verdict       *verify.Verdict      `json:"verdict,omitempty"`
+	Target        *tools.TargetOutcome `json:"target,omitempty"`
+	Question      string               `json:"question,omitempty"`
+	Options       []string             `json:"options,omitempty"`
+	Changed       *bool                `json:"changed,omitempty"`
+	ChangeRatio   float64              `json:"changeRatio,omitempty"`
+	ElapsedMs     int64                `json:"elapsedMs,omitempty"`
 }
 
 // VideoConfig controls screen frame scheduling for a live session.

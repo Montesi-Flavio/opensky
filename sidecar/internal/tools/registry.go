@@ -30,17 +30,27 @@ func (r *Registry) Get(name string) (Tool, bool) {
 	return tool, ok
 }
 
-func (r *Registry) Definitions() []model.ToolDefinition {
+func (r *Registry) Definitions(opts ...DefinitionOptions) []model.ToolDefinition {
 	if r == nil {
 		return nil
+	}
+	var option DefinitionOptions
+	if len(opts) > 0 {
+		option = opts[0]
 	}
 	defs := make([]model.ToolDefinition, 0, len(r.order))
 	for _, name := range r.order {
 		tool := r.items[name]
+		description := tool.Description()
+		schema := tool.InputSchema()
+		if provider, ok := tool.(ToolOptionsProvider); ok {
+			description = provider.DescriptionWithOptions(option)
+			schema = provider.InputSchemaWithOptions(option)
+		}
 		defs = append(defs, model.ToolDefinition{
 			Name:        tool.Name(),
-			Description: tool.Description(),
-			InputSchema: tool.InputSchema(),
+			Description: description,
+			InputSchema: schema,
 		})
 	}
 	return defs

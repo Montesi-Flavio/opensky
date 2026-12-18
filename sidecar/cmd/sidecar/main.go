@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	linuxbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/linux"
@@ -38,13 +40,26 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	defaults := config.Default()
 	fs := flag.NewFlagSet("sidecar", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, windows, linux, or macos")
+	bridgeName := fs.String("bridge", envOrDefault("ICODE_DIVE_BRIDGE", config.BridgeAuto), "desktop bridge: auto, mock, fixture, windows, linux, or macos")
 	dataDir := fs.String("data-dir", envOrDefault("ICODE_DIVE_DATA_DIR", defaults.DataDir), "data directory for runs and frames")
 	policyFlag := fs.String("policy", envOrDefault("ICODE_DIVE_POLICY", defaults.Policy), "policy mode: dry-run, review, or auto")
 	maxDuration := fs.Duration("max-duration", defaults.MaxDuration, "maximum realtime session duration (0 disables)")
 	maxActions := fs.Int("max-actions", defaults.MaxActions, "maximum side-effect actions per session")
 	minActionInterval := fs.Duration("min-action-interval", defaults.MinActionInterval, "minimum interval between side-effect actions")
 	approvalTimeout := fs.Duration("approval-timeout", defaults.ApprovalTimeout, "time to wait for approval responses")
+	disableFeatures := fs.String("disable-features", envOrDefault("ICODE_DIVE_DISABLE_FEATURES", ""), "comma-separated safety features to disable for ablation: stale, verifier, fencing, risk")
+	groundingURL := fs.String("grounding-url", envOrDefault("ICODE_DIVE_GROUNDING_URL", ""), "OpenAI-compatible vision endpoint for target.query grounding (empty disables)")
+	groundingModel := fs.String("grounding-model", envOrDefault("ICODE_DIVE_GROUNDING_MODEL", ""), "vision model id for target.query grounding")
+	groundingKeyEnv := fs.String("grounding-key-env", envOrDefault("ICODE_DIVE_GROUNDING_KEY_ENV", defaults.GroundingAPIKeyEnv), "environment variable holding the grounding API key")
+	groundingTimeout := fs.Duration("grounding-timeout", defaults.GroundingTimeout, "grounding request timeout")
+	groundingMinConfidence := fs.Float64("grounding-min-confidence", defaults.GroundingMinConfidence, "minimum grounding confidence (0-1)")
+	groundingMaxWidth := fs.Int("grounding-max-width", defaults.GroundingMaxWidth, "maximum screenshot dimension sent to the grounding model")
+	clarifyGate := fs.String("clarify-gate", envOrDefault("ICODE_DIVE_CLARIFY_GATE", defaults.ClarifyGate), "clarification gate mode: off, shadow, or enforce")
+	clarifyURL := fs.String("clarify-url", envOrDefault("ICODE_DIVE_CLARIFY_URL", ""), "OpenAI-compatible text endpoint for model-assisted clarification (empty uses rules only)")
+	clarifyModel := fs.String("clarify-model", envOrDefault("ICODE_DIVE_CLARIFY_MODEL", ""), "text model id for model-assisted clarification")
+	clarifyKeyEnv := fs.String("clarify-key-env", envOrDefault("ICODE_DIVE_CLARIFY_KEY_ENV", defaults.ClarifyAPIKeyEnv), "environment variable holding the clarification API key")
+	clarifyTimeout := fs.Duration("clarify-timeout", defaults.ClarifyTimeout, "clarification analyzer timeout")
+	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (evaluation/conformance only)")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -59,6 +74,36 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "policy limits must not be negative")
 		return 2
 	}
+	features, err := config.ParseDisabledFeatures(*disableFeatures)
+	if err != nil {
+		fmt.Fprintf(stderr, "feature config error: %v\n", err)
+		return 2
+	}
+	clarifyMode, err := clarification.ParseMode(*clarifyGate)
+	if err != nil {
+		fmt.Fprintf(stderr, "clarification config error: %v\n", err)
+		return 2
+	}
+	if *groundingTimeout <= 0 || *clarifyTimeout <= 0 {
+		fmt.Fprintln(stderr, "model request timeouts must be positive")
+		return 2
+	}
+	if *groundingMinConfidence <= 0 || *groundingMinConfidence > 1 {
+		fmt.Fprintln(stderr, "grounding-min-confidence must be between 0 and 1")
+		return 2
+	}
+	if *groundingMaxWidth <= 0 {
+		fmt.Fprintln(stderr, "grounding-max-width must be positive")
+		return 2
+	}
+	if err := validateModelEndpoint("grounding", *groundingURL, *groundingModel); err != nil {
+		fmt.Fprintf(stderr, "grounding config error: %v\n", err)
+		return 2
+	}
+	if err := validateModelEndpoint("clarification", *clarifyURL, *clarifyModel); err != nil {
+		fmt.Fprintf(stderr, "clarification config error: %v\n", err)
+		return 2
+	}
 
 	cfg := defaults
 	cfg.Policy = string(policyMode)
@@ -66,6 +111,18 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.MaxActions = *maxActions
 	cfg.MinActionInterval = *minActionInterval
 	cfg.ApprovalTimeout = *approvalTimeout
+	cfg.Features = features
+	cfg.GroundingURL = strings.TrimSpace(*groundingURL)
+	cfg.GroundingModel = strings.TrimSpace(*groundingModel)
+	cfg.GroundingAPIKeyEnv = strings.TrimSpace(*groundingKeyEnv)
+	cfg.GroundingTimeout = *groundingTimeout
+	cfg.GroundingMinConfidence = *groundingMinConfidence
+	cfg.GroundingMaxWidth = *groundingMaxWidth
+	cfg.ClarifyGate = string(clarifyMode)
+	cfg.ClarifyURL = strings.TrimSpace(*clarifyURL)
+	cfg.ClarifyModel = strings.TrimSpace(*clarifyModel)
+	cfg.ClarifyAPIKeyEnv = strings.TrimSpace(*clarifyKeyEnv)
+	cfg.ClarifyTimeout = *clarifyTimeout
 	if dir := strings.TrimSpace(*dataDir); dir != "" {
 		cfg.DataDir = dir
 	}
@@ -82,8 +139,13 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	svc := service.New(cfg, activeBridge)
+	if *enableMockProvider {
+		svc.RegisterLiveAdapter(live.NewMockAdapter())
+	}
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
+	svc.RegisterLiveAdapter(liveproviders.NewDoubaoAdapter())
+	svc.RegisterLiveAdapter(liveproviders.NewGLMAdapter())
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -120,6 +182,34 @@ func envOrDefault(key, fallback string) string {
 	return fallback
 }
 
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateModelEndpoint(name, rawURL, model string) error {
+	base := strings.TrimSpace(rawURL)
+	model = strings.TrimSpace(model)
+	if base == "" {
+		if model != "" {
+			return fmt.Errorf("%s model requires %s-url", name, name)
+		}
+		return nil
+	}
+	if model == "" {
+		return fmt.Errorf("%s-url requires %s-model", name, name)
+	}
+	parsed, err := url.Parse(base)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return fmt.Errorf("invalid %s-url %q", name, rawURL)
+	}
+	return nil
+}
+
 func resolveBridge(name string) (string, desktop.Bridge, error) {
 	normalized := strings.ToLower(strings.TrimSpace(name))
 	switch normalized {
@@ -136,6 +226,12 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 		}
 	case config.BridgeMock:
 		return config.BridgeMock, desktop.NewMockBridge(), nil
+	case config.BridgeFixture:
+		bridge, err := desktop.NewFixtureBridge()
+		if err != nil {
+			return "", nil, err
+		}
+		return config.BridgeFixture, bridge, nil
 	case config.BridgeWindows:
 		bridge, err := winbridge.New()
 		if err != nil {
@@ -155,7 +251,7 @@ func resolveBridge(name string) (string, desktop.Bridge, error) {
 		}
 		return config.BridgeMacOS, bridge, nil
 	default:
-		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeWindows, config.BridgeLinux, config.BridgeMacOS)
+		return "", nil, fmt.Errorf("unknown bridge %q (want %q, %q, %q, %q, %q, or %q)", name, config.BridgeAuto, config.BridgeMock, config.BridgeFixture, config.BridgeWindows, config.BridgeLinux, config.BridgeMacOS)
 	}
 }
 

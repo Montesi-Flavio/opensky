@@ -169,6 +169,7 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 		WindowID:    capture.Window.ID,
 		Hash:        encoded.Hash,
 	}
+	var sceneSnapshot *desktop.ObservationSnapshot
 	if s.state != nil {
 		window := capture.Window
 		thumbnail := desktop.ThumbnailFromImage(capture.Image)
@@ -180,6 +181,7 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 			Hash:     encoded.Hash,
 		}
 		s.state.RecordObservation(&window, &observation, &thumbnail, nil)
+		sceneSnapshot = s.state.Snapshot()
 	}
 	if !send || !s.enabled() {
 		return frame, nil
@@ -193,6 +195,9 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 	defer s.sending.Store(false)
 	if err := s.send(ctx, frame); err != nil {
 		return frame, err
+	}
+	if sceneSnapshot != nil {
+		s.state.MarkSent(*sceneSnapshot)
 	}
 	s.lastHash = frame.Hash
 	s.lastSent = time.Now()

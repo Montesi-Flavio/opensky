@@ -133,3 +133,28 @@ func TestWaitForSlot(t *testing.T) {
 		t.Fatalf("WaitForSlot without interval: %v", err)
 	}
 }
+
+func TestDestructiveRiskRequiresApprovalInAutoMode(t *testing.T) {
+	engine := New(Config{Mode: ModeAuto})
+	cases := []struct {
+		tool  string
+		input string
+	}{
+		{"type", `{"text":"rm -rf /tmp/demo"}`},
+		{"type", `{"text":"Remove-Item C:\\demo -Recurse"}`},
+		{"press", `{"keys":["delete"]}`},
+		{"press", `{"keys":["ctrl","enter"]}`},
+		{"click", `{"target":{"query":"Delete account"},"expected_effect":"The account is deleted."}`},
+		{"click", `{"target":{"query":"Submit order"},"expected_effect":"Order submitted"}`},
+	}
+	for _, tc := range cases {
+		d := engine.Evaluate(Request{ToolName: tc.tool, Input: json.RawMessage(tc.input)})
+		if d.Kind != RequireApproval || d.Risk != RiskDestructive || !strings.Contains(d.Reason, "destructive") && !strings.Contains(d.Reason, "requires confirmation") {
+			t.Errorf("%s %s: decision = %+v", tc.tool, tc.input, d)
+		}
+	}
+	safe := engine.Evaluate(Request{ToolName: "click", Input: json.RawMessage(`{"target":{"query":"Save"},"expected_effect":"The profile name is saved."}`)})
+	if safe.Kind != Allow || safe.Risk != RiskSideEffect {
+		t.Fatalf("safe click should be allowed in auto: %+v", safe)
+	}
+}

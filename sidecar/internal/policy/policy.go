@@ -31,6 +31,7 @@ type Config struct {
 	Mode              Mode
 	MaxActions        int
 	MinActionInterval time.Duration
+	SkipRiskClass     bool
 }
 
 type Request struct {
@@ -52,15 +53,25 @@ type Decision struct {
 	Kind       DecisionKind
 	Reason     string
 	SideEffect bool
+	Risk       RiskClass
 }
 
+type RiskClass string
+
+const (
+	RiskReadOnly    RiskClass = "read_only"
+	RiskSideEffect  RiskClass = "side_effect"
+	RiskDestructive RiskClass = "destructive"
+)
+
 type Engine struct {
-	mu          sync.Mutex
-	mode        Mode
-	maxActions  int
-	minInterval time.Duration
-	actions     int
-	lastAction  time.Time
+	mu            sync.Mutex
+	mode          Mode
+	maxActions    int
+	minInterval   time.Duration
+	skipRiskClass bool
+	actions       int
+	lastAction    time.Time
 }
 
 func New(cfg Config) *Engine {
@@ -69,9 +80,10 @@ func New(cfg Config) *Engine {
 		mode = ModeReview
 	}
 	return &Engine{
-		mode:        mode,
-		maxActions:  cfg.MaxActions,
-		minInterval: cfg.MinActionInterval,
+		mode:          mode,
+		maxActions:    cfg.MaxActions,
+		minInterval:   cfg.MinActionInterval,
+		skipRiskClass: cfg.SkipRiskClass,
 	}
 }
 
@@ -85,7 +97,7 @@ func (e *Engine) Mode() Mode {
 // return false. Unknown tools default to side-effect so review mode protects them.
 func IsSideEffect(toolName string) bool {
 	switch toolName {
-	case "observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user":
+	case "observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user", "ask_clarification":
 		return false
 	default:
 		return true
@@ -120,23 +132,35 @@ func (e *Engine) Evaluate(req Request) Decision {
 	}
 
 	sensitive := sensitiveReason(req.ToolName, req.Input)
+	risk, destructive := ClassifyRisk(req.ToolName, req.Input)
+	if e.skipRiskClass {
+		risk = RiskSideEffect
+		destructive = ""
+	}
 	switch mode {
 	case ModeAuto:
 		if sensitive != "" {
-			return Decision{Kind: RequireApproval, Reason: sensitive, SideEffect: true}
+			return Decision{Kind: RequireApproval, Reason: sensitive, SideEffect: true, Risk: risk}
 		}
-		return Decision{Kind: Allow, SideEffect: true}
+		if destructive != "" {
+			return Decision{Kind: RequireApproval, Reason: destructive, SideEffect: true, Risk: RiskDestructive}
+		}
+		return Decision{Kind: Allow, SideEffect: true, Risk: risk}
 	case ModeReview:
 		if sensitive != "" {
-			return Decision{Kind: RequireApproval, Reason: sensitive, SideEffect: true}
+			return Decision{Kind: RequireApproval, Reason: sensitive, SideEffect: true, Risk: risk}
+		}
+		if destructive != "" {
+			return Decision{Kind: RequireApproval, Reason: destructive, SideEffect: true, Risk: RiskDestructive}
 		}
 		return Decision{
 			Kind:       RequireApproval,
 			Reason:     "review mode: confirm side-effect action",
 			SideEffect: true,
+			Risk:       risk,
 		}
 	default:
-		return Decision{Kind: Deny, Reason: "unknown policy mode", SideEffect: true}
+		return Decision{Kind: Deny, Reason: "unknown policy mode", SideEffect: true, Risk: risk}
 	}
 }
 
@@ -180,6 +204,110 @@ func (e *Engine) Actions() int {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.actions
+}
+
+// ClassifyRisk distinguishes ordinary side effects from actions that can
+// destroy data, send communications, spend money, or alter permissions.
+func ClassifyRisk(toolName string, input json.RawMessage) (RiskClass, string) {
+	if !IsSideEffect(toolName) {
+		return RiskReadOnly, ""
+	}
+	if reason := destructiveReason(toolName, input); reason != "" {
+		return RiskDestructive, reason
+	}
+	return RiskSideEffect, ""
+}
+
+func destructiveReason(toolName string, input json.RawMessage) string {
+	if len(input) == 0 {
+		return ""
+	}
+	var value any
+	if err := json.Unmarshal(input, &value); err != nil {
+		return ""
+	}
+	fields := make(map[string]string)
+	collectStringFields(value, fields)
+	switch toolName {
+	case "type":
+		if text := fields["text"]; containsDestructiveToken(text, shellDestructiveWords) {
+			return "destructive action: shell command in typed text requires confirmation"
+		}
+		return ""
+	case "press":
+		var parsed struct {
+			Keys []string `json:"keys"`
+		}
+		if json.Unmarshal(input, &parsed) == nil {
+			joined := strings.ToLower(strings.Join(parsed.Keys, "+"))
+			if strings.Contains(joined, "delete") || strings.Contains(joined, "backspace") {
+				return "destructive action: delete/backspace requires confirmation"
+			}
+			if strings.Contains(joined, "ctrl") && strings.Contains(joined, "enter") {
+				return "destructive action: Ctrl+Enter requires confirmation"
+			}
+		}
+		return ""
+	case "click", "scroll", "drag", "move":
+		for _, key := range []string{"query", "expected_effect"} {
+			if containsDestructiveToken(fields[key], destructiveWords) {
+				return "destructive action: target or expected effect requires confirmation"
+			}
+		}
+		return ""
+	}
+	return ""
+}
+
+var destructiveWords = []string{
+	"delete", "remove", "trash", "erase", "send", "submit", "purchase", "buy",
+	"pay", "checkout", "publish", "grant", "revoke", "permission", "permissions",
+	"approve", "allow",
+}
+
+var shellDestructiveWords = []string{
+	"rm", "rmdir", "del", "erase", "shred", "unlink", "mkfs", "dd", "wipefs",
+	"truncate", "chmod", "chown", "chgrp", "setfacl", "remove-item", "diskpart",
+	"icacls",
+}
+
+func containsDestructiveToken(text string, words []string) bool {
+	text = strings.ToLower(text)
+	if strings.TrimSpace(text) == "" {
+		return false
+	}
+	tokens := strings.FieldsFunc(text, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-'
+	})
+	for _, token := range tokens {
+		for _, word := range words {
+			if token == word {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func collectStringFields(value any, out map[string]string) {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			if text, ok := child.(string); ok {
+				if existing, present := out[key]; present {
+					out[key] = existing + " " + text
+				} else {
+					out[key] = text
+				}
+				continue
+			}
+			collectStringFields(child, out)
+		}
+	case []any:
+		for _, child := range typed {
+			collectStringFields(child, out)
+		}
+	}
 }
 
 func sensitiveReason(toolName string, input json.RawMessage) string {

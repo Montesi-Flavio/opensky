@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"time"
 )
 
 var ErrUnsupportedPlatform = errors.New("desktop bridge is not supported on this platform")
@@ -42,6 +43,16 @@ type Frame struct {
 	Height   int     `json:"height"`
 	Scale    float64 `json:"scale,omitempty"`
 	Hash     string  `json:"hash,omitempty"`
+}
+
+// ObservationSnapshot is the immutable screen state a tool call or verifier
+// check refers to. Thumbnail is kept in memory for fast diff checks.
+type ObservationSnapshot struct {
+	Window     WindowInfo `json:"window"`
+	Frame      Frame      `json:"frame"`
+	Thumbnail  Thumbnail  `json:"-"`
+	CapturedAt time.Time  `json:"capturedAt"`
+	Revision   uint64     `json:"revision,omitempty"`
 }
 
 type Action struct {

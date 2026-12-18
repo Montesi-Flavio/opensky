@@ -1,0 +1,193 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
+	"github.com/icodehq/icode-dive/sidecar/internal/model"
+)
+
+func TestClickTargetPointAndBounds(t *testing.T) {
+	env, bridge := observedEnv(t)
+	result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"point":{"x":250,"y":750}}}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("point target click failed: %s", result.Error)
+	}
+	actions := bridge.Actions()
+	if len(actions) != 1 || actions[0].NormX != 250 || actions[0].NormY != 750 {
+		t.Fatalf("unexpected point action: %+v", actions)
+	}
+
+	env2, bridge2 := observedEnv(t)
+	result = (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"bounds":{"x":10,"y":20,"width":100,"height":40}}}`),
+	}, env2)
+	if !result.OK {
+		t.Fatalf("bounds target click failed: %s", result.Error)
+	}
+	actions = bridge2.Actions()
+	if len(actions) != 1 {
+		t.Fatalf("expected one bounds action, got %+v", actions)
+	}
+	action := actions[0]
+	if action.NormX != 187 || action.NormY != 221 {
+		t.Fatalf("unexpected bounds center: %+v", action)
+	}
+	if result.TargetROI == nil || result.TargetROI.Width != 134 || result.TargetROI.Height != 84 {
+		t.Fatalf("unexpected target ROI: %+v", result.TargetROI)
+	}
+}
+
+func TestTargetBoundsValidationAndQueryGrounding(t *testing.T) {
+	env, bridge := observedEnv(t)
+	outside := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"bounds":{"x":300,"y":0,"width":50,"height":20}}}`),
+	}, env)
+	if outside.OK || !strings.Contains(outside.Error, "inside the active window") {
+		t.Fatalf("expected bounds rejection, got %+v", outside)
+	}
+
+	noGrounder := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"Save button"}}`),
+	}, env)
+	if noGrounder.OK || !strings.Contains(noGrounder.Error, "grounding_not_configured") {
+		t.Fatalf("expected grounding error, got %+v", noGrounder)
+	}
+	if len(bridge.Actions()) != 0 {
+		t.Fatalf("validation failures executed actions: %+v", bridge.Actions())
+	}
+
+	grounder := &recordingGrounder{result: grounding.Result{
+		NormX: 750, NormY: 250,
+		Bounds:     &desktop.Rect{X: 200, Y: 40, Width: 80, Height: 30},
+		Confidence: 0.91,
+		Label:      "Issues tab",
+	}}
+	env.Grounder = grounder
+	grounded := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"Issues tab"}}`),
+	}, env)
+	if !grounded.OK {
+		t.Fatalf("grounded click failed: %s", grounded.Error)
+	}
+	if len(bridge.Actions()) != 1 || bridge.Actions()[0].NormX != 750 || bridge.Actions()[0].NormY != 250 {
+		t.Fatalf("unexpected grounded action: %+v", bridge.Actions())
+	}
+	if grounded.TargetROI == nil {
+		t.Fatal("grounded bounds should produce a target ROI")
+	}
+	if grounder.request.Query != "Issues tab" || grounder.request.Image == nil || grounder.request.Window.ID == "" {
+		t.Fatalf("grounder request = %+v", grounder.request)
+	}
+	if grounded.Target == nil || grounded.Target.Source != "query" || grounded.Target.Label != "Issues tab" || grounded.Target.Confidence != 0.91 {
+		t.Fatalf("target outcome = %+v", grounded.Target)
+	}
+
+	env.Grounder = fakeGrounder{err: grounding.ErrNotFound}
+	notFound := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"Missing button"}}`),
+	}, env)
+	if notFound.OK || !strings.Contains(notFound.Error, "target_not_found") {
+		t.Fatalf("expected target_not_found, got %+v", notFound)
+	}
+	env.Grounder = fakeGrounder{err: errors.Join(grounding.ErrLowConfidence)}
+	lowConfidence := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"Ambiguous thing"}}`),
+	}, env)
+	if lowConfidence.OK || !strings.Contains(lowConfidence.Error, "target_low_confidence") {
+		t.Fatalf("expected target_low_confidence, got %+v", lowConfidence)
+	}
+}
+
+func TestGroundingAwareDefinitions(t *testing.T) {
+	registry := NewRegistry(ClickTool{}, ScrollTool{}, ObserveTool{})
+	plain := registry.Definitions()
+	grounded := registry.Definitions(DefinitionOptions{Grounding: true})
+	if len(plain) != len(grounded) {
+		t.Fatalf("definition counts differ")
+	}
+	var plainClick, groundedClick, plainScroll, groundedScroll string
+	for _, def := range plain {
+		if def.Name == "click" {
+			plainClick = def.Description
+		}
+		if def.Name == "scroll" {
+			plainScroll = def.Description
+		}
+	}
+	for _, def := range grounded {
+		if def.Name == "click" {
+			groundedClick = def.Description
+		}
+		if def.Name == "scroll" {
+			groundedScroll = def.Description
+		}
+	}
+	if !strings.Contains(groundedClick, "use target.query") || !strings.Contains(groundedScroll, "use target.query") {
+		t.Fatalf("grounding descriptions missing preference: %q %q", groundedClick, groundedScroll)
+	}
+	if strings.Contains(plainClick, "use target.query") || strings.Contains(plainScroll, "use target.query") {
+		t.Fatalf("plain descriptions should not prefer query: %q %q", plainClick, plainScroll)
+	}
+}
+
+func TestSchemaAcceptsTargetAndLegacyAndScrollDragTargets(t *testing.T) {
+	registry := NewRegistry(ClickTool{}, ScrollTool{}, DragTool{})
+	valid := []model.ToolCall{
+		{Name: "click", Input: json.RawMessage(`{"target":{"point":{"x":100,"y":200}}}`)},
+		{Name: "scroll", Input: json.RawMessage(`{"target":{"bounds":{"x":0,"y":0,"width":100,"height":100}},"direction":"down"}`)},
+		{Name: "drag", Input: json.RawMessage(`{"from":{"point":{"x":100,"y":100}},"to":{"point":{"x":200,"y":200}}}`)},
+	}
+	for _, call := range valid {
+		if err := registry.ValidateCall(call); err != nil {
+			t.Errorf("valid call %s %s rejected: %v", call.Name, call.Input, err)
+		}
+	}
+	invalid := []model.ToolCall{
+		{Name: "click", Input: json.RawMessage(`{}`)},
+		{Name: "click", Input: json.RawMessage(`{"x":100,"y":200}`)},
+		{Name: "click", Input: json.RawMessage(`{"target":{"point":{"x":100}}}`)},
+		{Name: "scroll", Input: json.RawMessage(`{"target":{"point":{"x":100,"y":200}}}`)},
+		{Name: "drag", Input: json.RawMessage(`{"from":{"point":{"x":100,"y":100}}}`)},
+	}
+	for _, call := range invalid {
+		if err := registry.ValidateCall(call); err == nil {
+			t.Errorf("invalid call %s %s was accepted", call.Name, call.Input)
+		}
+	}
+}
+
+type fakeGrounder struct {
+	err error
+}
+
+func (f fakeGrounder) Locate(context.Context, grounding.Request) (grounding.Result, error) {
+	return grounding.Result{}, f.err
+}
+
+type recordingGrounder struct {
+	request grounding.Request
+	result  grounding.Result
+	err     error
+}
+
+func (g *recordingGrounder) Locate(_ context.Context, req grounding.Request) (grounding.Result, error) {
+	g.request = req
+	return g.result, g.err
+}
+
+func floatPtr(v float64) *float64 { return &v }

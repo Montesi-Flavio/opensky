@@ -1,0 +1,367 @@
+package live
+
+import (
+	"context"
+	"encoding/json"
+	"image"
+	"image/color"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/policy"
+	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
+)
+
+type stateActionTool struct {
+	name   string
+	result tools.ToolResult
+	mutate func(*tools.RunState)
+	calls  int
+}
+
+func (t *stateActionTool) Name() string        { return t.name }
+func (t *stateActionTool) Description() string { return "state action test tool" }
+func (t *stateActionTool) InputSchema() map[string]any {
+	return map[string]any{"type": "object", "properties": map[string]any{}}
+}
+func (t *stateActionTool) Idempotent() bool { return false }
+func (t *stateActionTool) Execute(_ context.Context, _ model.ToolCall, env tools.ToolEnv) tools.ToolResult {
+	t.calls++
+	if t.mutate != nil {
+		t.mutate(env.State)
+	}
+	return t.result
+}
+
+func newBridgeTestWithBridge(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool tools.Tool, adapter *fakeLiveSession, bridge desktop.Bridge) (*ToolBridge, chan Event, *tools.RunState) {
+	t.Helper()
+	state := tools.NewRunState()
+	events := make(chan Event, 32)
+	tb := NewToolBridge(
+		context.Background(),
+		"live_test",
+		Dependencies{
+			Bridge:       bridge,
+			Tools:        tools.NewRegistry(tool),
+			Approver:     approver,
+			PolicyConfig: policy.Config{Mode: mode, MaxActions: 10},
+			SettleDelay:  time.Millisecond,
+		},
+		adapter,
+		state,
+		nil,
+		tools.ToolEnv{Desktop: bridge, State: state},
+		func(ev Event) { events <- ev },
+		nil,
+	)
+	t.Cleanup(func() { tb.Close() })
+	return tb, events, state
+}
+
+func TestToolBridgeRejectsStaleObservation(t *testing.T) {
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, state := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	ctx := context.Background()
+	window, err := desktop.NewMockBridge().ActiveWindow(ctx)
+	if err != nil {
+		t.Fatalf("ActiveWindow: %v", err)
+	}
+	state.RecordObservation(&window, &desktop.Frame{WindowID: window.ID, Width: 320, Height: 180}, &desktop.Thumbnail{Width: 2, Height: 2, Gray: []byte{1, 2, 3, 4}}, nil)
+	snap := state.Snapshot()
+	if snap == nil {
+		t.Fatal("missing snapshot")
+	}
+	state.MarkSent(*snap)
+
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_stale", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_stale" })
+	if result.OK == nil || *result.OK {
+		t.Fatalf("stale observation should be rejected: %+v", result)
+	}
+	if result.Status != tools.StatusRejected || !strings.Contains(result.Error, "stale observation") {
+		t.Fatalf("unexpected stale result: %+v", result)
+	}
+	if tool.calls != 0 {
+		t.Fatalf("stale action must not execute, calls=%d", tool.calls)
+	}
+}
+
+func TestToolBridgeVerifiesActionResult(t *testing.T) {
+	tool := &stateActionTool{
+		name:   "click",
+		result: tools.ToolResult{OK: true, Text: "clicked"},
+		mutate: func(state *tools.RunState) {
+			snap := state.Snapshot()
+			if snap == nil {
+				return
+			}
+			thumb := snap.Thumbnail
+			thumb.Gray = append([]byte(nil), thumb.Gray...)
+			for i := range thumb.Gray {
+				thumb.Gray[i] = 255 - thumb.Gray[i]
+			}
+			frame := snap.Frame
+			frame.ID = "after-1"
+			state.RecordObservation(&snap.Window, &frame, &thumb, nil)
+		},
+	}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_ok", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500,"expected_effect":"The Save button was clicked."}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_ok" })
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("action should execute: %+v", result)
+	}
+	if result.Status != tools.StatusVerified || result.Verdict == nil || result.Verdict.Kind != verify.VerdictConfirmed {
+		t.Fatalf("expected confirmed verdict, got %+v", result)
+	}
+	if !strings.Contains(result.Output, "clicked") {
+		t.Fatalf("human output should remain available: %+v", result)
+	}
+	adapter.mu.Lock()
+	got := append([]ToolResult(nil), adapter.toolResults...)
+	adapter.mu.Unlock()
+	if len(got) != 1 {
+		t.Fatalf("adapter results = %d want 1", len(got))
+	}
+	if !strings.Contains(got[0].ResultJSON, `"status":"verified"`) || !strings.Contains(got[0].ResultJSON, `"kind":"confirmed"`) {
+		t.Fatalf("structured result JSON missing verdict: %s", got[0].ResultJSON)
+	}
+}
+
+func TestToolBridgeMarksUnchangedActionResultContradicted(t *testing.T) {
+	tool := &stateActionTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_same", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_same" })
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("action should execute: %+v", result)
+	}
+	if result.Status != tools.StatusVerified || result.Verdict == nil || result.Verdict.Kind != verify.VerdictContradicted {
+		t.Fatalf("expected contradicted verdict, got %+v", result)
+	}
+}
+
+type changingBridge struct {
+	desktop.Bridge
+	mu      sync.Mutex
+	changed bool
+}
+
+func (b *changingBridge) setChanged(value bool) {
+	b.mu.Lock()
+	b.changed = value
+	b.mu.Unlock()
+}
+
+func (b *changingBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	capture, err := b.Bridge.Capture(ctx, req)
+	if err != nil {
+		return capture, err
+	}
+	b.mu.Lock()
+	changed := b.changed
+	b.mu.Unlock()
+	if !changed || capture.Image == nil {
+		return capture, nil
+	}
+	bounds := capture.Image.Bounds()
+	blank := image.NewRGBA(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+	for y := 0; y < bounds.Dy(); y++ {
+		for x := 0; x < bounds.Dx(); x++ {
+			blank.SetRGBA(x, y, color.RGBA{R: 255, G: 255, B: 255, A: 255})
+		}
+	}
+	capture.Image = blank
+	return capture, nil
+}
+
+func TestToolBridgeApprovalDriftCancelsAction(t *testing.T) {
+	bridgeBackend := &changingBridge{Bridge: desktop.NewMockBridge()}
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	approver := &fakeApprover{allow: true, onWait: func() { bridgeBackend.setChanged(true) }}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTestWithBridge(t, policy.ModeReview, approver, tool, adapter, bridgeBackend)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_drift", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventApprovalRequest && ev.CallID == "call_drift" })
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_drift" })
+	if result.OK == nil || *result.OK {
+		t.Fatalf("drifted approval should reject action: %+v", result)
+	}
+	if result.Status != tools.StatusRejected || !strings.Contains(result.Error, "screen changed while waiting for approval") {
+		t.Fatalf("unexpected drift result: %+v", result)
+	}
+	if tool.calls != 0 {
+		t.Fatalf("action must not run after drift, calls=%d", tool.calls)
+	}
+}
+
+func TestFrameSchedulerMarksSentSnapshot(t *testing.T) {
+	state := tools.NewRunState()
+	adapter := &fakeLiveSession{}
+	scheduler := NewFrameScheduler(
+		"live_test",
+		VideoConfig{Enabled: true, FPS: 1},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 1},
+		desktop.NewMockBridge(),
+		state,
+		adapter.SendFrame,
+		nil,
+	)
+	if _, err := scheduler.CaptureNow(context.Background()); err != nil {
+		t.Fatalf("CaptureNow: %v", err)
+	}
+	sent := state.LastSent()
+	if sent == nil || sent.Window.ID == "" || len(sent.Thumbnail.Gray) == 0 {
+		t.Fatalf("scheduler did not mark sent snapshot: %+v", sent)
+	}
+	if len(adapter.frames) != 1 {
+		t.Fatalf("frames sent = %d want 1", len(adapter.frames))
+	}
+}
+
+type blockingTool struct {
+	started chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	calls   int
+}
+
+func (t *blockingTool) Name() string        { return "click" }
+func (t *blockingTool) Description() string { return "blocking click" }
+func (t *blockingTool) InputSchema() map[string]any {
+	return map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": true}
+}
+func (t *blockingTool) Idempotent() bool { return false }
+func (t *blockingTool) Execute(ctx context.Context, _ model.ToolCall, _ tools.ToolEnv) tools.ToolResult {
+	t.mu.Lock()
+	t.calls++
+	call := t.calls
+	t.mu.Unlock()
+	if call == 1 {
+		close(t.started)
+	}
+	select {
+	case <-ctx.Done():
+		return tools.ToolResult{OK: false, Error: ctx.Err().Error()}
+	case <-t.release:
+		return tools.ToolResult{OK: true, Text: "released"}
+	}
+}
+
+func TestToolBridgeCancelPendingStopsQueuedCalls(t *testing.T) {
+	tool := &blockingTool{started: make(chan struct{}), release: make(chan struct{})}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_1", Name: "click", Arguments: json.RawMessage(`{}`)}); err != nil {
+		t.Fatalf("Enqueue call_1: %v", err)
+	}
+	select {
+	case <-tool.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first tool call did not start")
+	}
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_2", Name: "click", Arguments: json.RawMessage(`{}`)}); err != nil {
+		t.Fatalf("Enqueue call_2: %v", err)
+	}
+	bridge.CancelPending("interrupted")
+	seen := make(map[string]Event)
+	deadline := time.After(2 * time.Second)
+	for len(seen) < 2 {
+		select {
+		case ev := <-events:
+			if ev.Type == EventToolResult && (ev.CallID == "call_1" || ev.CallID == "call_2") {
+				seen[ev.CallID] = ev
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for cancelled call results, saw %+v", seen)
+		}
+	}
+	for _, id := range []string{"call_1", "call_2"} {
+		if seen[id].Status != tools.StatusCancelled {
+			t.Fatalf("%s should be cancelled: %+v", id, seen[id])
+		}
+	}
+	tool.mu.Lock()
+	calls := tool.calls
+	tool.mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("queued call must not execute after cancellation, calls=%d", calls)
+	}
+}
+
+func TestToolBridgeRejectsInvalidBatchAtomically(t *testing.T) {
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	err := bridge.EnqueueBatch([]Event{
+		{Type: EventToolCall, CallID: "call_ok", Name: "click", Arguments: json.RawMessage(`{}`)},
+		{Type: EventToolCall, CallID: "call_bad", Name: "click", Arguments: json.RawMessage(`not-json`)},
+	})
+	if err == nil || !strings.Contains(err.Error(), "invalid tool batch") {
+		t.Fatalf("expected batch validation error, got %v", err)
+	}
+	select {
+	case ev := <-events:
+		t.Fatalf("invalid batch must not emit/execute any call: %+v", ev)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if tool.calls != 0 {
+		t.Fatalf("invalid batch executed %d calls", tool.calls)
+	}
+}
+
+func TestToolBridgeRejectsDuplicateCallID(t *testing.T) {
+	tool := &blockingTool{started: make(chan struct{}), release: make(chan struct{})}
+	adapter := &fakeLiveSession{}
+	bridge, _, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "dup", Name: "click", Arguments: json.RawMessage(`{}`)}); err != nil {
+		t.Fatalf("first Enqueue: %v", err)
+	}
+	select {
+	case <-tool.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tool did not start")
+	}
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "dup", Name: "click", Arguments: json.RawMessage(`{}`)}); err == nil || !strings.Contains(err.Error(), "duplicate tool call id") {
+		t.Fatalf("expected duplicate id error, got %v", err)
+	}
+	bridge.CancelPending("cleanup")
+}
+
+func TestToolBridgeMalformedCallLimit(t *testing.T) {
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	for i := 1; i <= 3; i++ {
+		id := "bad_" + string(rune('0'+i))
+		if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: id, Name: "click", Arguments: json.RawMessage(`not-json`)}); err != nil {
+			t.Fatalf("Enqueue bad %d: %v", i, err)
+		}
+		res := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == id })
+		if res.Status != tools.StatusRejected {
+			t.Fatalf("bad call %d result = %+v", i, res)
+		}
+		if i == 3 && !strings.Contains(res.Error, "malformed tool-call limit") {
+			t.Fatalf("third malformed call should report limit: %+v", res)
+		}
+	}
+	if tool.calls != 0 {
+		t.Fatalf("malformed calls executed %d tools", tool.calls)
+	}
+}

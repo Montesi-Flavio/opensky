@@ -7,20 +7,25 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/approval"
+	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 const (
 	defaultLiveApprovalTimeout = 60 * time.Second
 	toolQueueSize              = 64
 	loopGuardNoChangeLimit     = 2
+	sceneDriftThreshold        = 0.01
+	malformedCallLimit         = 3
 )
 
 var screenDependentTools = map[string]bool{
@@ -33,8 +38,14 @@ var screenDependentTools = map[string]bool{
 	"drag":            true,
 }
 
+type queuedToolCall struct {
+	event      Event
+	scene      *desktop.ObservationSnapshot
+	generation uint64
+}
+
 // ToolBridge executes provider-neutral tool calls with the same policy,
-// approval, observation and audit model as the text agent loop.
+// approval, observation, verification and audit model as the agent loop.
 type ToolBridge struct {
 	sessionID string
 	deps      Dependencies
@@ -42,17 +53,39 @@ type ToolBridge struct {
 	state     *tools.RunState
 	scheduler *FrameScheduler
 	policy    *policy.Engine
+	verifier  verify.Verifier
 	env       tools.ToolEnv
 	emit      func(Event)
 	journal   store.Journal
 
 	approvalTimeout time.Duration
-	queue           chan Event
+	queue           chan queuedToolCall
+	generation      atomic.Uint64
 
-	// Loop guard state is only accessed by the single run goroutine.
+	disableStale    bool
+	disableVerifier bool
+	disableFencing  bool
+	clarifyMode     clarification.Mode
+	clarifyAnalyzer clarification.Analyzer
+
+	callIDsMu sync.Mutex
+	callIDs   map[string]bool
+
+	activeMu     sync.Mutex
+	activeCallID string
+	activeCancel context.CancelFunc
+
+	turnMu                sync.Mutex
+	recentTurns           []clarification.Turn
+	pendingUserText       string
+	clarifyBlocks         int
+	clarificationPrompted bool
+
+	// Loop guard/malformed state is only accessed by the single run goroutine.
 	lastActionSig  string
 	noChangeStreak int
 	lastNoChange   bool
+	malformedCalls int
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -73,21 +106,33 @@ func NewToolBridge(
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	deps = deps.withDefaults()
 	runCtx, cancel := context.WithCancel(ctx)
 	bridge := &ToolBridge{
 		sessionID:       sessionID,
-		deps:            deps.withDefaults(),
+		deps:            deps,
 		adapter:         adapter,
 		state:           state,
 		scheduler:       scheduler,
+		verifier:        deps.Verifier,
 		env:             env,
 		emit:            emit,
 		journal:         journal,
 		approvalTimeout: defaultLiveApprovalTimeout,
-		queue:           make(chan Event, toolQueueSize),
+		queue:           make(chan queuedToolCall, toolQueueSize),
+		callIDs:         make(map[string]bool),
+		disableStale:    deps.DisableStale,
+		disableVerifier: deps.DisableVerifier,
+		disableFencing:  deps.DisableFencing,
+		clarifyMode:     deps.ClarifyMode,
+		clarifyAnalyzer: deps.ClarifyAnalyzer,
 		ctx:             runCtx,
 		cancel:          cancel,
 	}
+	if bridge.clarifyMode == "" {
+		bridge.clarifyMode = clarification.ModeOff
+	}
+	bridge.generation.Store(1)
 	if deps.Tools != nil {
 		cfg := deps.PolicyConfig
 		if cfg.Mode == "" {
@@ -100,19 +145,239 @@ func NewToolBridge(
 	return bridge
 }
 
-// Enqueue schedules one normalized tool_call event for serial execution.
+// Enqueue schedules one normalized tool_call event for serial execution. The
+// scene snapshot is captured at enqueue time so a delayed queue item cannot
+// silently retarget a newer screen state.
 func (b *ToolBridge) Enqueue(ev Event) error {
 	if b == nil {
 		return errors.New("live: tool bridge is not configured")
 	}
+	if strings.TrimSpace(ev.CallID) == "" {
+		return errors.New("live: tool call id is required")
+	}
+	if err := b.reserveCallID(ev.CallID); err != nil {
+		return err
+	}
+	item := queuedToolCall{
+		event:      ev,
+		scene:      b.sceneSnapshot(),
+		generation: b.generation.Load(),
+	}
 	select {
 	case <-b.ctx.Done():
+		b.releaseCallID(ev.CallID)
 		return b.ctx.Err()
-	case b.queue <- ev:
+	case b.queue <- item:
 		return nil
 	default:
+		b.releaseCallID(ev.CallID)
 		return errors.New("live: tool queue is full")
 	}
+}
+
+// EnqueueBatch validates every call in a batch before queueing any of them.
+// If one call is malformed, duplicate or invalid, the whole batch is rejected.
+func (b *ToolBridge) EnqueueBatch(events []Event) error {
+	if b == nil {
+		return errors.New("live: tool bridge is not configured")
+	}
+	if len(events) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(events))
+	for _, ev := range events {
+		if strings.TrimSpace(ev.CallID) == "" {
+			return errors.New("live: tool call id is required")
+		}
+		if seen[ev.CallID] {
+			return fmt.Errorf("live: duplicate tool call id %q in batch", ev.CallID)
+		}
+		seen[ev.CallID] = true
+		call := model.ToolCall{ID: ev.CallID, Name: ev.Name, Input: normalizeToolInput(ev.Arguments)}
+		if err := b.validateCall(call); err != nil {
+			return fmt.Errorf("live: invalid tool batch: %w", err)
+		}
+	}
+	// Check all ids against pending calls and reserve them atomically.
+	b.callIDsMu.Lock()
+	for id := range seen {
+		if b.callIDs[id] {
+			b.callIDsMu.Unlock()
+			return fmt.Errorf("live: duplicate tool call id %q", id)
+		}
+	}
+	for id := range seen {
+		b.callIDs[id] = true
+	}
+	b.callIDsMu.Unlock()
+	scene := b.sceneSnapshot()
+	generation := b.generation.Load()
+	queued := 0
+	for _, ev := range events {
+		item := queuedToolCall{event: ev, scene: scene, generation: generation}
+		select {
+		case <-b.ctx.Done():
+			for _, e := range events[queued:] {
+				b.releaseCallID(e.CallID)
+			}
+			return b.ctx.Err()
+		case b.queue <- item:
+			queued++
+		default:
+			for _, e := range events[queued:] {
+				b.releaseCallID(e.CallID)
+			}
+			return errors.New("live: tool queue is full")
+		}
+	}
+	return nil
+}
+
+func (b *ToolBridge) sceneSnapshot() *desktop.ObservationSnapshot {
+	if b == nil || b.state == nil {
+		return nil
+	}
+	return b.state.LastSent()
+}
+
+// RecordTranscriptDelta accumulates partial user transcript text so a tool
+// call that arrives before the provider's final transcript can still be gated.
+func (b *ToolBridge) RecordTranscriptDelta(delta string) {
+	if b == nil || strings.TrimSpace(delta) == "" {
+		return
+	}
+	b.turnMu.Lock()
+	b.pendingUserText += delta
+	if len(b.pendingUserText) > 2000 {
+		b.pendingUserText = b.pendingUserText[len(b.pendingUserText)-2000:]
+	}
+	b.turnMu.Unlock()
+}
+
+// RecordUserText appends a final user transcript for clarification context.
+func (b *ToolBridge) RecordUserText(text string) {
+	if b == nil {
+		return
+	}
+	b.turnMu.Lock()
+	if strings.TrimSpace(text) == "" {
+		text = b.pendingUserText
+	}
+	b.pendingUserText = ""
+	b.turnMu.Unlock()
+	b.recordTurn("user", text, true)
+}
+
+// RecordAssistantText appends a final assistant reply for clarification context.
+func (b *ToolBridge) RecordAssistantText(text string) {
+	b.recordTurn("assistant", text, false)
+}
+
+func (b *ToolBridge) recordTurn(role, text string, resetBlocks bool) {
+	if b == nil {
+		return
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	b.turnMu.Lock()
+	defer b.turnMu.Unlock()
+	b.recentTurns = append(b.recentTurns, clarification.Turn{Role: role, Text: text})
+	if len(b.recentTurns) > 8 {
+		b.recentTurns = append([]clarification.Turn(nil), b.recentTurns[len(b.recentTurns)-8:]...)
+	}
+	if resetBlocks {
+		b.clarifyBlocks = 0
+		b.clarificationPrompted = false
+	}
+}
+
+func (b *ToolBridge) assessClarification(ctx context.Context, call model.ToolCall) (clarification.Decision, bool) {
+	if b == nil || b.clarifyAnalyzer == nil {
+		return clarification.Decision{}, false
+	}
+	b.turnMu.Lock()
+	turns := append([]clarification.Turn(nil), b.recentTurns...)
+	pending := strings.TrimSpace(b.pendingUserText)
+	b.turnMu.Unlock()
+	userText := ""
+	for i := len(turns) - 1; i >= 0; i-- {
+		if turns[i].Role == "user" {
+			userText = turns[i].Text
+			break
+		}
+	}
+	if pending != "" {
+		userText = pending
+		turns = append(turns, clarification.Turn{Role: "user", Text: pending})
+	}
+	if userText == "" {
+		return clarification.Decision{}, false
+	}
+	input := clarification.Input{
+		UserText:       userText,
+		RecentTurns:    turns,
+		ToolName:       call.Name,
+		Arguments:      append(json.RawMessage(nil), call.Input...),
+		ExpectedEffect: expectedEffectFor(call),
+	}
+	if b.state != nil {
+		if window, _ := b.state.Observation(); window != nil {
+			input.Window = *window
+		}
+	}
+	decision, err := b.clarifyAnalyzer.Assess(ctx, input)
+	if err != nil {
+		// Fail open: an analyzer outage must not block every desktop action.
+		return clarification.Decision{}, false
+	}
+	return decision, true
+}
+
+func (b *ToolBridge) markClarificationPrompted() {
+	if b == nil {
+		return
+	}
+	b.turnMu.Lock()
+	b.clarificationPrompted = true
+	b.turnMu.Unlock()
+}
+
+func (b *ToolBridge) clarificationWasPrompted() bool {
+	if b == nil {
+		return false
+	}
+	b.turnMu.Lock()
+	defer b.turnMu.Unlock()
+	return b.clarificationPrompted
+}
+
+func (b *ToolBridge) emitClarification(call model.ToolCall, status string, decision clarification.Decision) {
+	b.emitEvent(Event{
+		Type:     EventClarification,
+		CallID:   call.ID,
+		Name:     call.Name,
+		Status:   status,
+		Question: decision.Question,
+		Reason:   decision.Reason,
+	})
+}
+
+func (b *ToolBridge) reserveCallID(id string) error {
+	b.callIDsMu.Lock()
+	defer b.callIDsMu.Unlock()
+	if b.callIDs[id] {
+		return fmt.Errorf("duplicate tool call id %q", id)
+	}
+	b.callIDs[id] = true
+	return nil
+}
+
+func (b *ToolBridge) releaseCallID(id string) {
+	b.callIDsMu.Lock()
+	delete(b.callIDs, id)
+	b.callIDsMu.Unlock()
 }
 
 func (b *ToolBridge) Close() {
@@ -129,57 +394,144 @@ func (b *ToolBridge) run() {
 		select {
 		case <-b.ctx.Done():
 			return
-		case ev := <-b.queue:
-			b.handle(b.ctx, ev)
+		case item := <-b.queue:
+			b.handle(b.ctx, item)
 		}
 	}
 }
 
-func (b *ToolBridge) handle(ctx context.Context, ev Event) {
+func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
+	ev := item.event
+	started := time.Now()
 	call := model.ToolCall{
 		ID:    ev.CallID,
 		Name:  ev.Name,
 		Input: normalizeToolInput(ev.Arguments),
 	}
+	defer b.releaseCallID(call.ID)
+
+	if !b.disableFencing && item.generation != b.generation.Load() {
+		result := cancelledResult("interrupted")
+		b.publishToolResult(context.Background(), call, result)
+		return
+	}
+	callCtx, cancelCall := context.WithCancel(ctx)
+	b.setActiveCall(call.ID, cancelCall)
+	defer func() {
+		b.clearActiveCall(call.ID)
+		cancelCall()
+	}()
+
 	var result tools.ToolResult
-	if reason := b.loopGuardReason(call); reason != "" {
-		result = tools.ToolResult{OK: false, Error: reason}
-	} else {
-		result = b.runCall(ctx, call)
-		if ctx.Err() != nil {
-			return
+	if err := b.validateCall(call); err != nil {
+		b.malformedCalls++
+		reason := "invalid tool call: " + err.Error()
+		if b.malformedCalls >= malformedCallLimit {
+			reason += " (malformed tool-call limit reached)"
 		}
-		b.recordActionResult(call, result)
+		result = rejectedResult(reason)
+	} else if reason := b.loopGuardReason(call); reason != "" {
+		result = rejectedResult(reason)
+	} else {
+		b.malformedCalls = 0
+		result = b.runCall(callCtx, call, item.scene, item.generation)
+		if (!b.disableFencing && item.generation != b.generation.Load()) || callCtx.Err() != nil {
+			result = cancelledResult("interrupted")
+		} else {
+			b.recordActionResult(call, result)
+		}
+	}
+
+	if result.OK && call.Name == "ask_clarification" && result.Question != "" {
+		b.markClarificationPrompted()
+		b.emitEvent(Event{
+			Type:     EventClarification,
+			CallID:   call.ID,
+			Name:     call.Name,
+			Status:   "asked",
+			Question: result.Question,
+			Options:  append([]string(nil), result.Options...),
+		})
 	}
 	if result.OK && b.scheduler != nil {
-		sendFrame := result.Frame != nil || (b.policy != nil && policy.IsSideEffect(call.Name))
+		sendFrame := result.Frame != nil || policy.IsSideEffect(call.Name)
 		if sendFrame {
-			_, _ = b.scheduler.CaptureNow(ctx)
+			_, _ = b.scheduler.CaptureNow(callCtx)
 		}
 	}
+	result.ElapsedMs = time.Since(started).Milliseconds()
+	b.publishToolResult(ctxWithResult(ctx, callCtx), call, result)
+}
+
+func ctxWithResult(parent, callCtx context.Context) context.Context {
+	if callCtx != nil && callCtx.Err() == nil {
+		return parent
+	}
+	return context.Background()
+}
+
+func (b *ToolBridge) validateCall(call model.ToolCall) error {
+	if b.deps.Tools == nil {
+		return errors.New("tools are not configured")
+	}
+	return b.deps.Tools.ValidateCall(call)
+}
+
+func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolCall, result tools.ToolResult) {
+	if result.Status == "" {
+		if result.OK {
+			result.Status = tools.StatusExecuted
+		} else {
+			result.Status = tools.StatusFailed
+		}
+	}
+	if result.ObservationID == "" && result.Frame != nil {
+		result.ObservationID = result.Frame.ID
+	}
+	resultJSON := encodeToolResultJSON(result)
 	ok := result.OK
-	output := result.Text
-	errText := result.Error
 	resultEvent := Event{
-		Type:   EventToolResult,
-		CallID: call.ID,
-		Name:   call.Name,
-		OK:     &ok,
-		Output: output,
-		Error:  errText,
+		Type:          EventToolResult,
+		CallID:        call.ID,
+		Name:          call.Name,
+		OK:            &ok,
+		Output:        result.Text,
+		Error:         result.Error,
+		Status:        result.Status,
+		ObservationID: result.ObservationID,
+		Verdict:       result.Verdict,
+		Target:        result.Target,
+		Question:      result.Question,
+		Options:       result.Options,
+		Changed:       result.Changed,
+		ChangeRatio:   result.ChangeRatio,
+		ElapsedMs:     result.ElapsedMs,
 	}
 	b.emitEvent(resultEvent)
 	if b.journal != nil {
 		_ = b.journal.Append(resultEvent)
 	}
 	if b.adapter != nil {
-		if err := b.adapter.SendToolResult(ctx, ToolResult{
-			CallID: call.ID,
-			Name:   call.Name,
-			OK:     ok,
-			Output: output,
-			Error:  errText,
-		}); err != nil && ctx.Err() == nil {
+		if sendCtx == nil {
+			sendCtx = context.Background()
+		}
+		if err := b.adapter.SendToolResult(sendCtx, ToolResult{
+			CallID:        call.ID,
+			Name:          call.Name,
+			OK:            ok,
+			Output:        result.Text,
+			ResultJSON:    resultJSON,
+			Error:         result.Error,
+			Status:        result.Status,
+			ObservationID: result.ObservationID,
+			Verdict:       result.Verdict,
+			Target:        result.Target,
+			Question:      result.Question,
+			Options:       result.Options,
+			Changed:       result.Changed,
+			ChangeRatio:   result.ChangeRatio,
+			ElapsedMs:     result.ElapsedMs,
+		}); err != nil && sendCtx.Err() == nil {
 			b.emitEvent(Event{
 				Type:      EventError,
 				Code:      ErrorTool,
@@ -190,20 +542,52 @@ func (b *ToolBridge) handle(ctx context.Context, ev Event) {
 	}
 }
 
-func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall) tools.ToolResult {
+func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, generation uint64) tools.ToolResult {
+	if !b.disableFencing && generation != b.generation.Load() {
+		return cancelledResult("interrupted")
+	}
 	if b.deps.Tools == nil {
-		return tools.ToolResult{OK: false, Error: "tools are not configured"}
+		return rejectedResult("tools are not configured")
 	}
 	if b.scheduler != nil && !b.scheduler.ScreenSharingEnabled() && screenDependentTools[call.Name] {
-		return tools.ToolResult{
-			OK:    false,
-			Error: `screen sharing is disabled; enable "Let the model see my screen" in Settings → Model before using ` + call.Name,
-		}
+		return rejectedResult(`screen sharing is disabled; enable "Let the model see my screen" in Settings → Model before using ` + call.Name)
 	}
 	tool, ok := b.deps.Tools.Get(call.Name)
 	if !ok {
-		return tools.ToolResult{OK: false, Error: fmt.Sprintf("unknown tool %q", call.Name)}
+		return rejectedResult(fmt.Sprintf("unknown tool %q", call.Name))
 	}
+	sideEffect := policy.IsSideEffect(call.Name)
+
+	terminalTool := call.Name == "done" || call.Name == "fail"
+	if (sideEffect || terminalTool) && b.clarifyMode != clarification.ModeOff && b.clarifyAnalyzer != nil {
+		if terminalTool && b.clarificationWasPrompted() {
+			// Clarification was already requested/asked in this user turn.
+		} else if clarifyDecision, evaluated := b.assessClarification(ctx, call); evaluated && clarifyDecision.NeedsClarification {
+			question := strings.TrimSpace(clarifyDecision.Question)
+			if question == "" {
+				question = "Could you clarify what you want me to do?"
+			}
+			if b.clarifyMode == clarification.ModeEnforce {
+				b.markClarificationPrompted()
+				b.turnMu.Lock()
+				b.clarifyBlocks++
+				blocks := b.clarifyBlocks
+				b.turnMu.Unlock()
+				message := "clarification_required: " + question + "; ask the user a concise question and wait for the answer"
+				if blocks > 2 {
+					message = "clarification_required: clarification was already requested; wait for the user's answer before acting"
+				}
+				b.emitClarification(call, "required", clarification.Decision{Question: question, Reason: clarifyDecision.Reason})
+				result := rejectedResult(message)
+				result.Question = question
+				return result
+			}
+			if sideEffect {
+				b.emitClarification(call, "shadow", clarifyDecision)
+			}
+		}
+	}
+
 	decision := policy.Decision{Kind: policy.Allow}
 	if b.policy != nil {
 		decision = b.policy.Evaluate(policy.Request{
@@ -218,34 +602,349 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall) tools.Too
 			if reason == "" {
 				reason = "action denied"
 			}
-			return tools.ToolResult{OK: false, Error: "policy denied: " + reason}
+			return rejectedResult("policy denied: " + reason)
 		case policy.RequireApproval:
-			allowed, denyReason, err := b.awaitApproval(ctx, call, call.Input, decision.Reason)
+			// The preflight capture and approval wait happen below in order.
+		}
+	}
+
+	var preflight *desktop.ObservationSnapshot
+	if sideEffect {
+		fresh, err := b.captureFresh(ctx)
+		if err != nil {
+			return failedResult("observe active window: " + err.Error())
+		}
+		if !b.disableStale && scene != nil && !sceneFresh(*scene, fresh) {
+			b.refreshModelFrame(ctx)
+			return rejectedResult("stale observation: the screen changed since you last observed it; call observe again before acting")
+		}
+		preflight = &fresh
+	}
+
+	if decision.Kind == policy.RequireApproval {
+		allowed, denyReason, err := b.awaitApproval(ctx, call, call.Input, decision.Reason)
+		if err != nil {
+			return rejectedResult("approval error: " + err.Error())
+		}
+		if !allowed {
+			reason := denyReason
+			if reason == "" {
+				reason = "user denied the action"
+			}
+			return rejectedResult("approval denied: " + reason)
+		}
+		if sideEffect {
+			fresh, err := b.captureFresh(ctx)
 			if err != nil {
-				return tools.ToolResult{OK: false, Error: "approval error: " + err.Error()}
+				return failedResult("re-observe after approval: " + err.Error())
 			}
-			if !allowed {
-				reason := denyReason
-				if reason == "" {
-					reason = "user denied the action"
-				}
-				return tools.ToolResult{OK: false, Error: "approval denied: " + reason}
+			if !b.disableStale && preflight != nil && !sceneFresh(*preflight, fresh) {
+				b.refreshModelFrame(ctx)
+				return rejectedResult("screen changed while waiting for approval; action cancelled; call observe again")
 			}
+			preflight = &fresh
 		}
 	}
-	if err := b.ensureObservation(ctx); err != nil && decision.SideEffect {
-		return tools.ToolResult{OK: false, Error: "observe active window: " + err.Error()}
+
+	if !b.disableFencing && generation != b.generation.Load() {
+		return cancelledResult("interrupted")
 	}
-	if decision.SideEffect && b.policy != nil {
+	if sideEffect && b.policy != nil {
 		if err := b.policy.WaitForSlot(ctx); err != nil {
-			return tools.ToolResult{OK: false, Error: "policy wait error: " + err.Error()}
+			return failedResult("policy wait error: " + err.Error())
 		}
+	}
+	if !b.disableFencing && generation != b.generation.Load() {
+		return cancelledResult("interrupted")
 	}
 	result := tool.Execute(ctx, call, b.env)
-	if decision.SideEffect && b.policy != nil {
+	if sideEffect && b.policy != nil {
 		b.policy.RecordAction()
 	}
+	if !result.OK {
+		if result.Status == "" {
+			result.Status = tools.StatusFailed
+		}
+		return result
+	}
+	if result.ObservationID == "" && result.Frame != nil {
+		result.ObservationID = result.Frame.ID
+	}
+	if sideEffect && !b.disableVerifier && b.verifier != nil && preflight != nil {
+		after := b.state.Snapshot()
+		if after == nil {
+			after = preflight
+		}
+		effect := expectedEffectFor(call)
+		verdict := b.verifier.Assess(ctx, verify.Check{
+			ToolName:       call.Name,
+			Before:         *preflight,
+			After:          *after,
+			ExpectedEffect: effect,
+			TargetROI:      result.TargetROI,
+		})
+		result.Verdict = &verdict
+		result.ExpectedEffect = effect
+		result.Status = tools.StatusVerified
+		if result.ObservationID == "" && after.Frame.ID != "" {
+			result.ObservationID = after.Frame.ID
+		}
+	} else if result.Status == "" {
+		result.Status = tools.StatusExecuted
+	}
 	return result
+}
+
+func cancelledResult(reason string) tools.ToolResult {
+	return tools.ToolResult{OK: false, Status: tools.StatusCancelled, Error: "cancelled: " + reason}
+}
+
+func (b *ToolBridge) setActiveCall(id string, cancel context.CancelFunc) {
+	b.activeMu.Lock()
+	b.activeCallID = id
+	b.activeCancel = cancel
+	b.activeMu.Unlock()
+}
+
+func (b *ToolBridge) clearActiveCall(id string) {
+	b.activeMu.Lock()
+	if b.activeCallID == id {
+		b.activeCallID = ""
+		b.activeCancel = nil
+	}
+	b.activeMu.Unlock()
+}
+
+func (b *ToolBridge) cancelActive() {
+	b.activeMu.Lock()
+	cancel := b.activeCancel
+	b.activeMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+// CancelPending invalidates all queued and in-flight calls for this bridge.
+func (b *ToolBridge) CancelPending(reason string) {
+	if b == nil {
+		return
+	}
+	b.generation.Add(1)
+	b.cancelActive()
+	var drained []queuedToolCall
+	for {
+		select {
+		case item := <-b.queue:
+			drained = append(drained, item)
+		default:
+			goto done
+		}
+	}
+done:
+	if len(drained) > 0 {
+		go b.publishCancelled(drained, reason)
+	}
+}
+
+// CancelCalls invalidates only the specified tool call ids while preserving
+// unrelated queued calls.
+func (b *ToolBridge) CancelCalls(reason string, ids []string) {
+	if b == nil || len(ids) == 0 {
+		return
+	}
+	wanted := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			wanted[id] = true
+		}
+	}
+	b.activeMu.Lock()
+	activeID := b.activeCallID
+	cancel := b.activeCancel
+	b.activeMu.Unlock()
+	if wanted[activeID] && cancel != nil {
+		cancel()
+	}
+	var cancelled, kept []queuedToolCall
+	for {
+		select {
+		case item := <-b.queue:
+			if wanted[item.event.CallID] {
+				cancelled = append(cancelled, item)
+			} else {
+				kept = append(kept, item)
+			}
+		default:
+			goto drained
+		}
+	}
+drained:
+	for _, item := range kept {
+		select {
+		case b.queue <- item:
+		default:
+			cancelled = append(cancelled, item)
+		}
+	}
+	if len(cancelled) > 0 {
+		go b.publishCancelled(cancelled, reason)
+	}
+}
+
+func (b *ToolBridge) publishCancelled(items []queuedToolCall, reason string) {
+	for _, item := range items {
+		call := model.ToolCall{
+			ID:    item.event.CallID,
+			Name:  item.event.Name,
+			Input: normalizeToolInput(item.event.Arguments),
+		}
+		b.releaseCallID(call.ID)
+		result := cancelledResult(reason)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		b.publishToolResult(ctx, call, result)
+		cancel()
+	}
+}
+
+func rejectedResult(reason string) tools.ToolResult {
+	return tools.ToolResult{OK: false, Status: tools.StatusRejected, Error: reason}
+}
+
+func failedResult(reason string) tools.ToolResult {
+	return tools.ToolResult{OK: false, Status: tools.StatusFailed, Error: reason}
+}
+
+func (b *ToolBridge) captureFresh(ctx context.Context) (desktop.ObservationSnapshot, error) {
+	if b.deps.Bridge == nil {
+		return desktop.ObservationSnapshot{}, errors.New("desktop bridge is not configured")
+	}
+	capture, err := b.deps.Bridge.Capture(ctx, desktop.CaptureRequest{})
+	if err != nil {
+		return desktop.ObservationSnapshot{}, err
+	}
+	if capture.Image == nil {
+		return desktop.ObservationSnapshot{}, errors.New("capture returned no image")
+	}
+	window := capture.Window
+	bounds := capture.Image.Bounds()
+	frame := desktop.Frame{
+		WindowID: window.ID,
+		MimeType: "image/jpeg",
+		Width:    bounds.Dx(),
+		Height:   bounds.Dy(),
+	}
+	thumbnail := desktop.ThumbnailFromImage(capture.Image)
+	if b.state != nil {
+		b.state.RecordObservation(&window, &frame, &thumbnail, nil)
+		if snapshot := b.state.Snapshot(); snapshot != nil {
+			return *snapshot, nil
+		}
+	}
+	return desktop.ObservationSnapshot{
+		Window:     window,
+		Frame:      frame,
+		Thumbnail:  thumbnail,
+		CapturedAt: time.Now().UTC(),
+	}, nil
+}
+
+func (b *ToolBridge) refreshModelFrame(ctx context.Context) {
+	if b.scheduler != nil {
+		_, _ = b.scheduler.CaptureNow(ctx)
+	}
+}
+
+// sceneFresh reports whether current still matches the snapshot the model was
+// given. Window geometry changes are always stale; screen edits use a small
+// thumbnail threshold to ignore capture noise.
+func sceneFresh(before, current desktop.ObservationSnapshot) bool {
+	if before.Window.ID != current.Window.ID ||
+		before.Window.Rect != current.Window.Rect ||
+		before.Window.DPIScale != current.Window.DPIScale {
+		return false
+	}
+	if before.Frame.Width != 0 && current.Frame.Width != 0 &&
+		(before.Frame.Width != current.Frame.Width || before.Frame.Height != current.Frame.Height) {
+		return false
+	}
+	if len(before.Thumbnail.Gray) == 0 || len(current.Thumbnail.Gray) == 0 {
+		return true
+	}
+	opts := desktop.DefaultDiffOptions()
+	opts.ChangeThreshold = sceneDriftThreshold
+	diff := desktop.CompareThumbnails(before.Thumbnail, current.Thumbnail, opts)
+	return !diff.Changed
+}
+
+func expectedEffectFor(call model.ToolCall) string {
+	var payload struct {
+		ExpectedEffect string `json:"expected_effect"`
+	}
+	if len(call.Input) > 0 {
+		_ = json.Unmarshal(call.Input, &payload)
+	}
+	if effect := strings.TrimSpace(payload.ExpectedEffect); effect != "" {
+		return effect
+	}
+	switch call.Name {
+	case "click":
+		return "The target was clicked."
+	case "scroll":
+		return "The page content scrolled."
+	case "drag":
+		return "The dragged item moved to its destination."
+	case "type":
+		return "The typed text appeared in the focused field."
+	case "press":
+		return "The key press changed the screen."
+	case "open_url":
+		return "The URL opened."
+	case "open_app":
+		return "The application opened."
+	default:
+		return "The action produced a visible result."
+	}
+}
+
+func encodeToolResultJSON(result tools.ToolResult) string {
+	payload := map[string]any{
+		"status":     result.Status,
+		"ok":         result.OK,
+		"elapsed_ms": result.ElapsedMs,
+	}
+	if result.ObservationID != "" {
+		payload["observation_id"] = result.ObservationID
+	}
+	if result.ExpectedEffect != "" {
+		payload["expected_effect"] = result.ExpectedEffect
+	}
+	if result.Verdict != nil {
+		payload["verdict"] = result.Verdict
+	}
+	if result.Target != nil {
+		payload["target"] = result.Target
+	}
+	if result.Question != "" {
+		payload["question"] = result.Question
+	}
+	if len(result.Options) > 0 {
+		payload["options"] = result.Options
+	}
+	if result.Changed != nil {
+		payload["changed"] = *result.Changed
+		payload["change_ratio"] = result.ChangeRatio
+	}
+	if result.Error != "" {
+		payload["error"] = result.Error
+	}
+	if result.Text != "" {
+		payload["message"] = result.Text
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }
 
 func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, input json.RawMessage, reason string) (bool, string, error) {
@@ -296,33 +995,6 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 		return false, decision.Reason, nil
 	}
 	return true, "", nil
-}
-
-func (b *ToolBridge) ensureObservation(ctx context.Context) error {
-	if b.deps.Bridge == nil {
-		return errors.New("desktop bridge is not configured")
-	}
-	if b.state == nil {
-		return errors.New("run state is not configured")
-	}
-	capture, err := b.deps.Bridge.Capture(ctx, desktop.CaptureRequest{})
-	if err != nil {
-		return err
-	}
-	if capture.Image == nil {
-		return errors.New("capture returned no image")
-	}
-	window := capture.Window
-	bounds := capture.Image.Bounds()
-	frame := desktop.Frame{
-		WindowID: window.ID,
-		MimeType: "image/jpeg",
-		Width:    bounds.Dx(),
-		Height:   bounds.Dy(),
-	}
-	thumbnail := desktop.ThumbnailFromImage(capture.Image)
-	b.state.RecordObservation(&window, &frame, &thumbnail, nil)
-	return nil
 }
 
 func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {

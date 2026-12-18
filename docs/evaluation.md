@@ -15,9 +15,13 @@ Qualification gate: a model enters the main table only if its hosted realtime AP
 
 Not qualified: **GLM-Realtime Flash** — 15/48 (31%), video mode lacks Function Calling ([report](./evaluation/results/2026-12-18-glm-realtime.md)).
 
+**Harness update (18 Dec 2026):** with the clarification prompt, pre-action clarification gate and structured `ask_clarification` tool enabled by default, the same suite improved without changing adapters: Qwen **36/48 → 44/48 (92%)**, Gemini **35/48 → 42/48 (88%)**; ambiguous-instruction tasks went **0/9 → 8/9 (Qwen)** and **0/9 → 7/9 (Gemini, 9/9 by semantic review)**; clear tasks did not regress and had **0/39 false blocks** for both models. An optional Qwen 3.8 Omni grounder lifted Qwen scroll-to-Launch from 0/3 to 2/3 but added 2–4 s latency and remains unreliable on Gemini. The numbers in the table above are the original baseline runs; see [Harness update](./evaluation/results/2026-12-18-harness-clarify-grounder.md).
+
 **Verdict:** today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. All three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
 
 Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [GLM-Realtime (not qualified)](./evaluation/results/2026-12-18-glm-realtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+
+Reproduce locally with `sidecar/cmd/dive-bench`, `sidecar/internal/eval`, `eval/tasks-voice.json` and the fixture assets under `eval/fixtures/`; see [`eval/README.md`](../eval/README.md). Credentials are read from environment variables only and are never passed as flags or written to reports.
 
 ## Legacy Win32 `dive-eval` protocol
 

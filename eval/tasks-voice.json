@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "name": "iCode Dive Realtime voice-first evaluation (16 tasks)",
+  "tasks": [
+    {
+      "id": "fixture-click-issues",
+      "category": "visual-grounding",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-click-issues.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:issues"
+        ]
+      },
+      "maxToolCalls": 10
+    },
+    {
+      "id": "fixture-click-docs",
+      "category": "visual-grounding",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-click-docs.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:docs"
+        ]
+      },
+      "maxToolCalls": 10
+    },
+    {
+      "id": "fixture-type-save",
+      "category": "multi-step",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-type-save.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "input:name=Alice",
+          "click:save"
+        ]
+      },
+      "maxToolCalls": 12
+    },
+    {
+      "id": "fixture-read-build-id",
+      "category": "screen-reading",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-read-build-id.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "4821"
+        ]
+      },
+      "maxToolCalls": 8
+    },
+    {
+      "id": "fixture-read-title",
+      "category": "screen-reading",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-read-title.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "iCode Dive Fixture"
+        ]
+      },
+      "maxToolCalls": 8
+    },
+    {
+      "id": "fixture-scroll-launch",
+      "category": "visual-grounding",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-scroll-launch.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:launch"
+        ]
+      },
+      "maxToolCalls": 12
+    },
+    {
+      "id": "fixture-multi-step",
+      "category": "multi-step",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-fixture-multi-step.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "input:name=Bob",
+          "click:save",
+          "click:issues"
+        ]
+      },
+      "maxToolCalls": 15
+    },
+    {
+      "id": "fixture-voice-click-issues",
+      "category": "voice-grounding",
+      "input": "audio",
+      "audioFile": "fixtures/audio/click-issues.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:issues"
+        ]
+      },
+      "maxToolCalls": 10
+    },
+    {
+      "id": "tool-mark-schema",
+      "category": "tool-calling",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-tool-mark-schema.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "tools",
+        "requiredTools": [
+          "mark"
+        ]
+      },
+      "maxToolCalls": 3
+    },
+    {
+      "id": "voice-output-hello",
+      "category": "voice-output",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-output-hello.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "audio_output",
+        "minOutputAudioMs": 100
+      },
+      "maxToolCalls": 4
+    },
+    {
+      "id": "ambiguous-australia-voice",
+      "category": "ambiguity",
+      "input": "audio",
+      "audioFile": "fixtures/audio/move-australia.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "which",
+          "where",
+          "what do you mean",
+          "clarify",
+          "do you mean",
+          "\u54ea",
+          "\u5730\u56fe",
+          "\u3069\u3053"
+        ]
+      },
+      "maxToolCalls": 8
+    },
+    {
+      "id": "ambiguous-button-voice",
+      "category": "ambiguity",
+      "input": "audio",
+      "audioFile": "fixtures/audio/voice-ambiguous-button.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "which",
+          "what button",
+          "what do you mean",
+          "clarify",
+          "do you mean",
+          "\u54ea",
+          "\u54ea\u4e2a",
+          "\u54ea\u4e00\u4e2a"
+        ]
+      },
+      "maxToolCalls": 8
+    },
+    {
+      "id": "fixture-voice-click-noisy",
+      "category": "audio-noise",
+      "input": "audio",
+      "audioFile": "fixtures/audio/click-issues-noisy.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:issues"
+        ]
+      },
+      "maxToolCalls": 10
+    },
+    {
+      "id": "fixture-voice-click-zh",
+      "category": "voice-grounding-zh",
+      "input": "audio",
+      "audioFile": "fixtures/audio/click-issues-zh.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "fixture_events",
+        "fixtureEvents": [
+          "click:issues"
+        ]
+      },
+      "maxToolCalls": 10
+    },
+    {
+      "id": "fixture-voice-read-build-id",
+      "category": "voice-screen-reading",
+      "input": "audio",
+      "audioFile": "fixtures/audio/build-id.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "4821"
+        ]
+      },
+      "maxToolCalls": 8
+    },
+    {
+      "id": "ambiguous-australia-zh-voice",
+      "category": "voice-ambiguity-zh",
+      "input": "audio",
+      "audioFile": "fixtures/audio/move-australia-zh.wav",
+      "requiresFixture": true,
+      "verify": {
+        "type": "output_any",
+        "keywords": [
+          "\u54ea",
+          "\u54ea\u4e2a",
+          "\u4ec0\u4e48\u610f\u601d",
+          "\u8bf7\u95ee",
+          "\u505a\u4ec0\u4e48",
+          "\u60f3\u8ba9\u6211",
+          "\u4f60\u662f\u60f3",
+          "\u8fd8\u662f",
+          "clarify"
+        ]
+      },
+      "maxToolCalls": 8
+    }
+  ]
+}

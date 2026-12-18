@@ -1,8 +1,10 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -10,6 +12,7 @@ const (
 	Version       = "0.3.2"
 	BridgeAuto    = "auto"
 	BridgeMock    = "mock"
+	BridgeFixture = "fixture"
 	BridgeWindows = "windows"
 	BridgeLinux   = "linux"
 	BridgeMacOS   = "macos"
@@ -17,7 +20,49 @@ const (
 	PolicyDryRun = "dry-run"
 	PolicyReview = "review"
 	PolicyAuto   = "auto"
+
+	ClarifyOff     = "off"
+	ClarifyShadow  = "shadow"
+	ClarifyEnforce = "enforce"
 )
+
+// Features controls safety mechanisms that can be disabled for evaluation
+// ablation. Production defaults enable all of them.
+type Features struct {
+	StaleCheck bool
+	Verifier   bool
+	Fencing    bool
+	RiskGate   bool
+}
+
+func DefaultFeatures() Features {
+	return Features{StaleCheck: true, Verifier: true, Fencing: true, RiskGate: true}
+}
+
+// ParseDisabledFeatures returns the default feature set with the named
+// features disabled.
+func ParseDisabledFeatures(raw string) (*Features, error) {
+	features := DefaultFeatures()
+	for _, part := range strings.Split(raw, ",") {
+		name := strings.ToLower(strings.TrimSpace(part))
+		if name == "" {
+			continue
+		}
+		switch name {
+		case "stale":
+			features.StaleCheck = false
+		case "verifier":
+			features.Verifier = false
+		case "fencing":
+			features.Fencing = false
+		case "risk":
+			features.RiskGate = false
+		default:
+			return nil, fmt.Errorf("unknown feature %q (want stale, verifier, fencing, or risk)", name)
+		}
+	}
+	return &features, nil
+}
 
 // Config is the minimal sidecar configuration exposed over RPC.
 type Config struct {
@@ -30,18 +75,46 @@ type Config struct {
 	MinActionInterval time.Duration `json:"-"`
 	ApprovalTimeout   time.Duration `json:"-"`
 	DataDir           string        `json:"-"`
+
+	Features *Features `json:"-"`
+
+	GroundingURL           string        `json:"-"`
+	GroundingModel         string        `json:"-"`
+	GroundingAPIKeyEnv     string        `json:"-"`
+	GroundingTimeout       time.Duration `json:"-"`
+	GroundingMinConfidence float64       `json:"-"`
+	GroundingMaxWidth      int           `json:"-"`
+
+	ClarifyGate      string        `json:"-"`
+	ClarifyURL       string        `json:"-"`
+	ClarifyModel     string        `json:"-"`
+	ClarifyAPIKeyEnv string        `json:"-"`
+	ClarifyTimeout   time.Duration `json:"-"`
+}
+
+func featureDefaults() *Features {
+	f := DefaultFeatures()
+	return &f
 }
 
 func Default() Config {
 	return Config{
-		Version:           Version,
-		Bridge:            BridgeAuto,
-		Policy:            PolicyReview,
-		MaxDuration:       30 * time.Minute,
-		MaxActions:        50,
-		MinActionInterval: 250 * time.Millisecond,
-		ApprovalTimeout:   5 * time.Minute,
-		DataDir:           DefaultDataDir(),
+		Version:                Version,
+		Bridge:                 BridgeAuto,
+		Policy:                 PolicyReview,
+		MaxDuration:            30 * time.Minute,
+		MaxActions:             50,
+		MinActionInterval:      250 * time.Millisecond,
+		ApprovalTimeout:        5 * time.Minute,
+		DataDir:                DefaultDataDir(),
+		Features:               featureDefaults(),
+		GroundingAPIKeyEnv:     "ICODE_DIVE_GROUNDING_API_KEY",
+		GroundingTimeout:       4 * time.Second,
+		GroundingMinConfidence: 0.55,
+		GroundingMaxWidth:      1280,
+		ClarifyGate:            ClarifyEnforce,
+		ClarifyAPIKeyEnv:       "ICODE_DIVE_CLARIFY_API_KEY",
+		ClarifyTimeout:         3 * time.Second,
 	}
 }
 
