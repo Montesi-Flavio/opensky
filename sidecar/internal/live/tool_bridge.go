@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -863,9 +864,17 @@ func sceneFresh(before, current desktop.ObservationSnapshot) bool {
 		before.Window.DPIScale != current.Window.DPIScale {
 		return false
 	}
-	if before.Frame.Width != 0 && current.Frame.Width != 0 &&
-		(before.Frame.Width != current.Frame.Width || before.Frame.Height != current.Frame.Height) {
-		return false
+	// Observe/frame-scheduler snapshots store the downscaled frame dimensions,
+	// while preflight captures use raw capture bounds. Compare aspect ratio
+	// instead of absolute pixel size so a max-dimension rescale does not look
+	// like a screen change. Window geometry is already checked above.
+	if before.Frame.Width > 0 && before.Frame.Height > 0 &&
+		current.Frame.Width > 0 && current.Frame.Height > 0 {
+		beforeRatio := float64(before.Frame.Width) / float64(before.Frame.Height)
+		currentRatio := float64(current.Frame.Width) / float64(current.Frame.Height)
+		if math.Abs(beforeRatio-currentRatio) > 0.02 {
+			return false
+		}
 	}
 	if len(before.Thumbnail.Gray) == 0 || len(current.Thumbnail.Gray) == 0 {
 		return true
