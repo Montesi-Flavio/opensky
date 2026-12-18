@@ -365,3 +365,33 @@ func TestToolBridgeMalformedCallLimit(t *testing.T) {
 		t.Fatalf("malformed calls executed %d tools", tool.calls)
 	}
 }
+
+func TestSceneFreshAllowsDifferentCaptureScales(t *testing.T) {
+	window, err := desktop.NewMockBridge().ActiveWindow(context.Background())
+	if err != nil {
+		t.Fatalf("ActiveWindow: %v", err)
+	}
+	thumb := desktop.Thumbnail{Width: 2, Height: 2, Gray: []byte{10, 20, 30, 40}}
+	before := desktop.ObservationSnapshot{
+		Window:    window,
+		Frame:     desktop.Frame{WindowID: window.ID, Width: 1280, Height: 758},
+		Thumbnail: thumb,
+	}
+	current := before
+	current.Frame = desktop.Frame{WindowID: window.ID, Width: 1536, Height: 910}
+	if !sceneFresh(before, current) {
+		t.Fatal("same screen at a different capture scale should be fresh")
+	}
+
+	changed := current
+	changed.Thumbnail = desktop.Thumbnail{Width: 2, Height: 2, Gray: []byte{200, 200, 200, 200}}
+	if sceneFresh(before, changed) {
+		t.Fatal("changed screen content should be stale")
+	}
+
+	moved := before
+	moved.Window.Rect.X++
+	if sceneFresh(before, moved) {
+		t.Fatal("moved window should be stale")
+	}
+}
