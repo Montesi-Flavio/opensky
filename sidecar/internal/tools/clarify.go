@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
@@ -59,7 +60,7 @@ func (AskClarificationTool) Execute(_ context.Context, call model.ToolCall, _ To
 	if question == "" {
 		return ToolResult{OK: false, Status: StatusRejected, Error: "question is required"}
 	}
-	if len(question) > 300 {
+	if utf8.RuneCountInString(question) > 300 {
 		return ToolResult{OK: false, Status: StatusRejected, Error: "question is too long"}
 	}
 	if len(in.Options) > 5 {
@@ -71,7 +72,7 @@ func (AskClarificationTool) Execute(_ context.Context, call model.ToolCall, _ To
 		if option == "" {
 			continue
 		}
-		if len(option) > 80 {
+		if utf8.RuneCountInString(option) > 80 {
 			return ToolResult{OK: false, Status: StatusRejected, Error: "option is too long"}
 		}
 		options = append(options, option)
