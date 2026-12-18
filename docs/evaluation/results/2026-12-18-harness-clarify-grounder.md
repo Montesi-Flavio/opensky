@@ -31,7 +31,7 @@ Grounding used an OpenAI-compatible vision model (`qwen3.8-omni-flash`) through 
 | Qwen-Omni-Realtime | `require` | **2/3** | Query-only click/scroll schema; one wrong grounded point missed Launch |
 | Gemini 4 Live | `prefer` / `require` | **1/3** | Model still loops or ignores the updated frame; not solved |
 
-Grounding was hardened after the first experiment: point-first acceptance (invalid optional bounds no longer reject a valid point), actionable `target_not_found` errors, a 20 s screenshot/query cache with singleflight, 6 s timeout, and `--grounding-mode=prefer|require` (require exposes only `target.query` for click/scroll/drag and shares the same schema with pre-execution validation). The grounding-aware tool definitions describe the grounding model as available only when one is configured.
+Grounding was hardened after the first experiment: point-first acceptance (invalid optional bounds no longer reject a valid point), actionable `target_not_found` errors, a 20 s screenshot/query cache with singleflight, 6 s timeout, and `--grounding-mode=off|prefer|require` (require exposes only `target.query` for click/scroll/drag and shares the same schema with pre-execution validation). Qwen sessions now auto-enable a Qwen 3.8 Omni grounder from workspace + live API key in `prefer` mode with no extra grounding env; a one-task auto-grounder smoke passed scroll-to-Launch with 2 grounding calls and 0 failures. The grounding-aware tool definitions describe the grounding model as available only when one is configured.
 
 ## Harness changes behind these numbers
 

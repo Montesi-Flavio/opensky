@@ -15,6 +15,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
@@ -43,12 +44,12 @@ type RunsClearResult struct {
 }
 
 type Service struct {
-	cfg                config.Config
-	registry           *tools.Registry
-	bridge             desktop.Bridge
-	approver           *approvalBroker
-	live               *live.Manager
-	grounderConfigured bool
+	cfg      config.Config
+	registry *tools.Registry
+	bridge   desktop.Bridge
+	approver *approvalBroker
+	live     *live.Manager
+	grounder grounding.Grounder
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -70,6 +71,9 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	if strings.TrimSpace(cfg.DataDir) == "" {
 		cfg.DataDir = config.DefaultDataDir()
 	}
+	if strings.TrimSpace(cfg.GroundingMode) == "" {
+		cfg.GroundingMode = config.GroundingPrefer
+	}
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
@@ -90,7 +94,6 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 
 	var grounder grounding.Grounder
-	grounderConfigured := false
 	if strings.TrimSpace(cfg.GroundingURL) != "" && strings.TrimSpace(cfg.GroundingModel) != "" {
 		if g, err := grounding.NewOpenAI(grounding.OpenAIConfig{
 			BaseURL:       cfg.GroundingURL,
@@ -101,21 +104,16 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			MaxWidth:      cfg.GroundingMaxWidth,
 		}); err == nil {
 			grounder = g
-			grounderConfigured = true
 		}
 	}
-	registry.SetDefinitionOptions(tools.DefinitionOptions{
-		Grounding:             grounderConfigured,
-		GroundingRequireQuery: grounderConfigured && cfg.GroundingMode == config.GroundingRequire,
-	})
 	svc := &Service{
-		cfg:                cfg,
-		registry:           registry,
-		bridge:             bridge,
-		approver:           newApprovalBroker(cfg.ApprovalTimeout),
-		baseCtx:            baseCtx,
-		baseCancel:         baseCancel,
-		grounderConfigured: grounderConfigured,
+		cfg:        cfg,
+		registry:   registry,
+		bridge:     bridge,
+		approver:   newApprovalBroker(cfg.ApprovalTimeout),
+		baseCtx:    baseCtx,
+		baseCancel: baseCancel,
+		grounder:   grounder,
 	}
 	var analyzer clarification.Analyzer = clarification.Rules{}
 	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
@@ -161,6 +159,47 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		}),
 	)
 	return svc
+}
+
+// groundingForSession returns the grounder and model-facing tool options for a
+// session. A static grounding endpoint wins; otherwise Qwen sessions with a
+// workspace and API key automatically use the compatible vision endpoint so
+// grounding is available without extra configuration.
+func (s *Service) groundingForSession(cfg live.Config) (grounding.Grounder, tools.DefinitionOptions) {
+	mode := strings.ToLower(strings.TrimSpace(s.cfg.GroundingMode))
+	if mode == "" {
+		mode = config.GroundingPrefer
+	}
+	if mode == config.GroundingOff {
+		return nil, tools.DefinitionOptions{}
+	}
+	g := s.grounder
+	if g == nil && strings.EqualFold(strings.TrimSpace(cfg.Provider), "qwen") &&
+		strings.TrimSpace(cfg.APIKey) != "" && strings.TrimSpace(cfg.WorkspaceID) != "" {
+		if baseURL, err := liveproviders.QwenCompatibleBaseURL(cfg.Region, cfg.WorkspaceID); err == nil {
+			model := strings.TrimSpace(s.cfg.GroundingModel)
+			if model == "" {
+				model = "qwen3.8-omni-flash"
+			}
+			if made, err := grounding.NewOpenAI(grounding.OpenAIConfig{
+				BaseURL:       baseURL,
+				Model:         model,
+				APIKey:        cfg.APIKey,
+				Timeout:       s.cfg.GroundingTimeout,
+				MinConfidence: s.cfg.GroundingMinConfidence,
+				MaxWidth:      s.cfg.GroundingMaxWidth,
+			}); err == nil {
+				g = made
+			}
+		}
+	}
+	if g == nil {
+		return nil, tools.DefinitionOptions{}
+	}
+	return g, tools.DefinitionOptions{
+		Grounding:             true,
+		GroundingRequireQuery: mode == config.GroundingRequire,
+	}
 }
 
 func (s *Service) Ping() PingResult {

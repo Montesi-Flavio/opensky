@@ -73,12 +73,12 @@
 </table>
 
 <p align="center">
-  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。可选 Qwen 3.8 Omni Grounder 在 prefer 模式下使 Qwen scroll-to-Launch 达到 2–3/3（query-only require 模式 2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
+  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
   <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。GLM-Realtime Flash 未通过门槛（视频模式没有 Function Calling），仅保留为未入围报告。</sub>
 </p>
 
 <p align="center">
-  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 加可选 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
+  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
 </p>
 
 <p align="center">

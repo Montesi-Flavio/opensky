@@ -51,11 +51,16 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 	runtime := &sessionRuntime{}
 	deps := m.deps.withDefaults()
 	state := tools.NewRunState()
+	grounder := deps.Grounder
+	if sess.cfg.Grounder != nil {
+		grounder = sess.cfg.Grounder
+	}
 	env := tools.ToolEnv{
-		Desktop:     deps.Bridge,
-		State:       state,
-		SettleDelay: deps.SettleDelay,
-		Grounder:    deps.Grounder,
+		Desktop:           deps.Bridge,
+		State:             state,
+		SettleDelay:       deps.SettleDelay,
+		Grounder:          grounder,
+		DefinitionOptions: sess.cfg.DefinitionOptions,
 	}
 	if deps.DataDir != "" {
 		runtime.runID = fmt.Sprintf("live-%s-%d", sess.id, time.Now().UnixMilli())

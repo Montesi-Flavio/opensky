@@ -17,6 +17,15 @@ func (r *Registry) ValidateCall(call model.ToolCall) error {
 	if r == nil {
 		return fmt.Errorf("tools are not configured")
 	}
+	return r.ValidateCallWithOptions(call, r.options)
+}
+
+// ValidateCallWithOptions validates against the same schema wording/options
+// that were advertised to the model for this session.
+func (r *Registry) ValidateCallWithOptions(call model.ToolCall, opts DefinitionOptions) error {
+	if r == nil {
+		return fmt.Errorf("tools are not configured")
+	}
 	tool, ok := r.Get(call.Name)
 	if !ok {
 		return fmt.Errorf("unknown tool %q", call.Name)
@@ -32,10 +41,8 @@ func (r *Registry) ValidateCall(call model.ToolCall) error {
 		return fmt.Errorf("invalid input JSON: %v", err)
 	}
 	schema := tool.InputSchema()
-	if r.options != (DefinitionOptions{}) {
-		if provider, ok := tool.(ToolOptionsProvider); ok && r.options.Grounding {
-			schema = provider.InputSchemaWithOptions(r.options)
-		}
+	if provider, ok := tool.(ToolOptionsProvider); ok && opts != (DefinitionOptions{}) {
+		schema = provider.InputSchemaWithOptions(opts)
 	}
 	if err := validateValue(value, schema, ""); err != nil {
 		return err

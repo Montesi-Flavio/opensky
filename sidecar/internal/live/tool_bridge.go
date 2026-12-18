@@ -474,7 +474,7 @@ func (b *ToolBridge) validateCall(call model.ToolCall) error {
 	if b.deps.Tools == nil {
 		return errors.New("tools are not configured")
 	}
-	return b.deps.Tools.ValidateCall(call)
+	return b.deps.Tools.ValidateCallWithOptions(call, b.env.DefinitionOptions)
 }
 
 func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolCall, result tools.ToolResult) {

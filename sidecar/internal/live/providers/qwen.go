@@ -181,6 +181,23 @@ func qwenEndpoint(cfg live.Config) (string, error) {
 	return base + sep + "model=" + url.QueryEscape(model), nil
 }
 
+// QwenCompatibleBaseURL returns the OpenAI-compatible base URL for a
+// DashScope workspace and region.
+func QwenCompatibleBaseURL(region, workspace string) (string, error) {
+	workspace = strings.TrimSpace(workspace)
+	if workspace == "" {
+		return "", fmt.Errorf("%w: qwen workspaceId is required", live.ErrInvalid)
+	}
+	if !qwenWorkspacePattern.MatchString(workspace) {
+		return "", fmt.Errorf("%w: invalid qwen workspaceId", live.ErrInvalid)
+	}
+	host, err := qwenHost(region)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("https://%s.%s/compatible-mode/v1", workspace, host), nil
+}
+
 func qwenHost(region string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(region)) {
 	case "", "cn", "cn-beijing", "beijing", "china":

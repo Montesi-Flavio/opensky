@@ -67,7 +67,7 @@ Useful evaluation flags:
 - `--only id1,id2` — run only the selected task ids from the canonical task file (for focused experiments).
 - `--repeat N` — repeat the selected tasks N times in one run; the denominator is `tasks × N` (e.g. 16×3 = 48).
 - `--disable-features stale,verifier,fencing,risk` — ablate harness safety mechanisms (defaults all enabled).
-- `--sidecar-arg=--grounding-mode=prefer|require` — with a grounder configured, `prefer` keeps point/bounds/query available while encouraging `target.query`; `require` exposes only `query` + `roi` for click/scroll/drag. Default is `prefer`.
+- `--sidecar-arg=--grounding-mode=off|prefer|require` — with a grounder configured, `prefer` keeps point/bounds/query available while encouraging `target.query`; `require` exposes only `query` + `roi` for click/scroll/drag; `off` disables grounding. Default is `prefer`. Qwen sessions auto-enable a Qwen 3.8 Omni grounder when workspaceId and the live API key are present; use `off` to run an ungrounded control.
 - `--clarify-gate off|shadow|enforce` — clarification gate mode for the sidecar.
 - `--sidecar-arg=--grounding-url=...` / `--sidecar-arg=--grounding-model=...` — pass optional grounding configuration to the sidecar. Credentials stay in environment variables.
 - `--sidecar-arg=--clarify-url=...` / `--sidecar-arg=--clarify-model=...` — enable model-assisted clarification analysis.

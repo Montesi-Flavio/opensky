@@ -12,11 +12,12 @@ import (
 )
 
 type ToolEnv struct {
-	Desktop     desktop.Bridge
-	Frames      store.FrameStore
-	State       *RunState
-	SettleDelay time.Duration
-	Grounder    grounding.Grounder
+	Desktop           desktop.Bridge
+	Frames            store.FrameStore
+	State             *RunState
+	SettleDelay       time.Duration
+	Grounder          grounding.Grounder
+	DefinitionOptions DefinitionOptions
 }
 
 // TargetOutcome records how a click/scroll/drag target was resolved.

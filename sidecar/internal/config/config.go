@@ -25,6 +25,7 @@ const (
 	ClarifyShadow  = "shadow"
 	ClarifyEnforce = "enforce"
 
+	GroundingOff     = "off"
 	GroundingPrefer  = "prefer"
 	GroundingRequire = "require"
 )
@@ -50,8 +51,10 @@ func ParseGroundingMode(raw string) (string, error) {
 		return GroundingPrefer, nil
 	case GroundingRequire:
 		return GroundingRequire, nil
+	case GroundingOff:
+		return GroundingOff, nil
 	default:
-		return "", fmt.Errorf("unknown grounding mode %q (want prefer or require)", raw)
+		return "", fmt.Errorf("unknown grounding mode %q (want off, prefer, or require)", raw)
 	}
 }
 

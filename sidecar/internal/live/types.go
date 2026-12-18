@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 	"github.com/icodehq/icode-dive/sidecar/internal/verify"
@@ -161,18 +162,20 @@ type VideoConfig struct {
 
 // Config is the provider-neutral live session configuration.
 type Config struct {
-	Provider     string                 `json:"provider"`
-	Model        string                 `json:"model,omitempty"`
-	Region       string                 `json:"region,omitempty"`
-	WorkspaceID  string                 `json:"workspaceId,omitempty"`
-	BaseURL      string                 `json:"-"`
-	APIKey       string                 `json:"-"`
-	Instructions string                 `json:"instructions,omitempty"`
-	Tools        []model.ToolDefinition `json:"-"`
-	VADMode      string                 `json:"vadMode,omitempty"`
-	OutputAudio  bool                   `json:"outputAudio,omitempty"`
-	Video        VideoConfig            `json:"video,omitempty"`
-	MaxDuration  time.Duration          `json:"-"`
+	Provider          string                  `json:"provider"`
+	Model             string                  `json:"model,omitempty"`
+	Region            string                  `json:"region,omitempty"`
+	WorkspaceID       string                  `json:"workspaceId,omitempty"`
+	BaseURL           string                  `json:"-"`
+	APIKey            string                  `json:"-"`
+	Instructions      string                  `json:"instructions,omitempty"`
+	Tools             []model.ToolDefinition  `json:"-"`
+	Grounder          grounding.Grounder      `json:"-"`
+	DefinitionOptions tools.DefinitionOptions `json:"-"`
+	VADMode           string                  `json:"vadMode,omitempty"`
+	OutputAudio       bool                    `json:"outputAudio,omitempty"`
+	Video             VideoConfig             `json:"video,omitempty"`
+	MaxDuration       time.Duration           `json:"-"`
 }
 
 // ModelInfo describes one model exposed by a provider.

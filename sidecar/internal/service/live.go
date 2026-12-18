@@ -46,12 +46,15 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if s.live == nil {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
 	}
+	grounder, definitionOptions := s.groundingForSession(cfg)
+	cfg.Grounder = grounder
+	cfg.DefinitionOptions = definitionOptions
 	if len(cfg.Tools) == 0 && s.registry != nil {
-		cfg.Tools = s.registry.Definitions()
+		cfg.Tools = s.registry.Definitions(definitionOptions)
 	}
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."
-		if s.grounderConfigured {
+		if grounder != nil {
 			cfg.Instructions += "\nA grounding model is available: for click/scroll/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known."
 		}
 	}

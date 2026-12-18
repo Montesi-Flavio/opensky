@@ -37,6 +37,13 @@ func (r *Registry) SetDefinitionOptions(opts DefinitionOptions) {
 	}
 }
 
+func (r *Registry) DefinitionOptions() DefinitionOptions {
+	if r == nil {
+		return DefinitionOptions{}
+	}
+	return r.options
+}
+
 func (r *Registry) Definitions(opts ...DefinitionOptions) []model.ToolDefinition {
 	if r == nil {
 		return nil
