@@ -24,6 +24,9 @@ const (
 	ClarifyOff     = "off"
 	ClarifyShadow  = "shadow"
 	ClarifyEnforce = "enforce"
+
+	GroundingPrefer  = "prefer"
+	GroundingRequire = "require"
 )
 
 // Features controls safety mechanisms that can be disabled for evaluation
@@ -41,6 +44,17 @@ func DefaultFeatures() Features {
 
 // ParseDisabledFeatures returns the default feature set with the named
 // features disabled.
+func ParseGroundingMode(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", GroundingPrefer:
+		return GroundingPrefer, nil
+	case GroundingRequire:
+		return GroundingRequire, nil
+	default:
+		return "", fmt.Errorf("unknown grounding mode %q (want prefer or require)", raw)
+	}
+}
+
 func ParseDisabledFeatures(raw string) (*Features, error) {
 	features := DefaultFeatures()
 	for _, part := range strings.Split(raw, ",") {
@@ -84,6 +98,7 @@ type Config struct {
 	GroundingTimeout       time.Duration `json:"-"`
 	GroundingMinConfidence float64       `json:"-"`
 	GroundingMaxWidth      int           `json:"-"`
+	GroundingMode          string        `json:"-"`
 
 	ClarifyGate      string        `json:"-"`
 	ClarifyURL       string        `json:"-"`
@@ -109,9 +124,10 @@ func Default() Config {
 		DataDir:                DefaultDataDir(),
 		Features:               featureDefaults(),
 		GroundingAPIKeyEnv:     "ICODE_DIVE_GROUNDING_API_KEY",
-		GroundingTimeout:       4 * time.Second,
+		GroundingTimeout:       6 * time.Second,
 		GroundingMinConfidence: 0.55,
 		GroundingMaxWidth:      1280,
+		GroundingMode:          GroundingPrefer,
 		ClarifyGate:            ClarifyEnforce,
 		ClarifyAPIKeyEnv:       "ICODE_DIVE_CLARIFY_API_KEY",
 		ClarifyTimeout:         3 * time.Second,

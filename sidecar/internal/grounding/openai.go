@@ -3,6 +3,7 @@ package grounding
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -22,9 +24,11 @@ import (
 )
 
 const (
-	defaultGroundingTimeout       = 4 * time.Second
+	defaultGroundingTimeout       = 6 * time.Second
 	defaultGroundingMinConfidence = 0.55
 	defaultGroundingMaxWidth      = 1280
+	groundingCacheTTL             = 20 * time.Second
+	groundingCacheMaxEntries      = 32
 )
 
 // OpenAIConfig configures an OpenAI-compatible vision chat-completions
@@ -47,6 +51,22 @@ type OpenAI struct {
 	minConfidence float64
 	maxWidth      int
 	client        *http.Client
+
+	mu       sync.Mutex
+	cache    map[string]groundingCacheEntry
+	inflight map[string]*groundingInflight
+}
+
+type groundingCacheEntry struct {
+	result  Result
+	err     error
+	expires time.Time
+}
+
+type groundingInflight struct {
+	done   chan struct{}
+	result Result
+	err    error
 }
 
 func NewOpenAI(cfg OpenAIConfig) (*OpenAI, error) {
@@ -88,6 +108,8 @@ func NewOpenAI(cfg OpenAIConfig) (*OpenAI, error) {
 		minConfidence: minConfidence,
 		maxWidth:      maxWidth,
 		client:        &http.Client{Timeout: timeout},
+		cache:         make(map[string]groundingCacheEntry),
+		inflight:      make(map[string]*groundingInflight),
 	}, nil
 }
 
@@ -107,6 +129,9 @@ func (g *OpenAI) Locate(ctx context.Context, req Request) (Result, error) {
 	window := req.Window
 	if window.Rect.Width <= 0 || window.Rect.Height <= 0 {
 		return Result{}, errors.New("grounding: active window has no geometry")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
 	img := zeroBased(req.Image)
@@ -139,18 +164,83 @@ func (g *OpenAI) Locate(ctx context.Context, req Request) (Result, error) {
 	if err := jpeg.Encode(&encoded, scaled, &jpeg.Options{Quality: 80}); err != nil {
 		return Result{}, fmt.Errorf("grounding: encode screenshot: %w", err)
 	}
+	imageBytes := encoded.Bytes()
 
-	prompt := groundingPrompt(query, scaledW, scaledH, req.ROI != nil)
+	roiKey := ""
+	if req.ROI != nil {
+		roiKey = fmt.Sprintf("%d,%d,%d,%d", req.ROI.X, req.ROI.Y, req.ROI.Width, req.ROI.Height)
+	}
+	sum := sha256.Sum256(imageBytes)
+	key := fmt.Sprintf("%x|%s|%s", sum[:16], query, roiKey)
+
+	g.mu.Lock()
+	if entry, ok := g.cache[key]; ok {
+		if time.Now().Before(entry.expires) {
+			g.mu.Unlock()
+			return entry.result, entry.err
+		}
+		delete(g.cache, key)
+	}
+	if call, ok := g.inflight[key]; ok {
+		g.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		case <-call.done:
+			return call.result, call.err
+		}
+	}
+	call := &groundingInflight{done: make(chan struct{})}
+	g.inflight[key] = call
+	g.mu.Unlock()
+
+	result, err := g.fetchAndConvert(ctx, query, imageBytes, scaledW, scaledH, cropRect, imgW, imgH, window)
+
+	g.mu.Lock()
+	if shouldCacheGrounding(err) {
+		if len(g.cache) >= groundingCacheMaxEntries {
+			for staleKey := range g.cache {
+				delete(g.cache, staleKey)
+				break
+			}
+		}
+		g.cache[key] = groundingCacheEntry{result: result, err: err, expires: time.Now().Add(groundingCacheTTL)}
+	}
+	call.result = result
+	call.err = err
+	delete(g.inflight, key)
+	close(call.done)
+	g.mu.Unlock()
+	return result, err
+}
+
+func shouldCacheGrounding(err error) bool {
+	if err == nil {
+		return true
+	}
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrLowConfidence) || errors.Is(err, ErrInvalidResponse)
+}
+
+func (g *OpenAI) fetchAndConvert(
+	ctx context.Context,
+	query string,
+	imageBytes []byte,
+	scaledW, scaledH int,
+	cropRect image.Rectangle,
+	imgW, imgH int,
+	window desktop.WindowInfo,
+) (Result, error) {
+	prompt := groundingPrompt(query, scaledW, scaledH, cropRect.Min.X != 0 || cropRect.Min.Y != 0 || cropRect.Dx() != imgW || cropRect.Dy() != imgH)
 	content := []map[string]any{
 		{"type": "text", "text": prompt},
 		{"type": "image_url", "image_url": map[string]any{
-			"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes()),
+			"url": "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(imageBytes),
 		}},
 	}
 	body := map[string]any{
 		"model":       g.model,
 		"temperature": 0,
-		"max_tokens":  300,
+		"max_tokens":  160,
 		"messages": []map[string]any{
 			{"role": "system", "content": "You are a precise GUI grounding model. Return strict JSON only."},
 			{"role": "user", "content": content},
@@ -159,9 +249,6 @@ func (g *OpenAI) Locate(ctx context.Context, req Request) (Result, error) {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return Result{}, err
-	}
-	if ctx == nil {
-		ctx = context.Background()
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint, bytes.NewReader(payload))
 	if err != nil {
@@ -204,10 +291,11 @@ func groundingPrompt(query string, width, height int, cropped bool) string {
 		scope = "the cropped region of the active window"
 	}
 	return fmt.Sprintf(`Locate the UI target from this voice instruction: %q.
-The screenshot shows %s and is %dx%d pixels. Coordinates are image pixels with origin at the top-left.
+The screenshot shows %s and is %dx%d pixels. Coordinates are image pixels with origin at the top-left, strictly inside 0..width and 0..height.
 If the target is not clearly visible, return found=false. Never invent a target.
 If several targets could match, choose the best one and lower confidence.
-Return strict JSON only, with exactly this shape:
+point is required. Bounds are optional; include bounds only when they lie fully inside the image.
+Return strict JSON only, with this shape:
 {"found":true,"point":{"x":0,"y":0},"bounds":{"x":0,"y":0,"width":0,"height":0},"confidence":0.0,"label":"short target label"}`,
 		query, scope, width, height)
 }
@@ -254,26 +342,50 @@ func (g *OpenAI) convert(
 	if confidence < g.minConfidence {
 		return Result{}, fmt.Errorf("%w: confidence %.2f below %.2f", ErrLowConfidence, confidence, g.minConfidence)
 	}
-	if wire.Point == nil || wire.Point.X == nil || wire.Point.Y == nil {
-		return Result{}, fmt.Errorf("%w: missing point", ErrInvalidResponse)
-	}
-	if wire.Bounds == nil || wire.Bounds.X == nil || wire.Bounds.Y == nil ||
-		wire.Bounds.Width == nil || wire.Bounds.Height == nil {
-		return Result{}, fmt.Errorf("%w: missing bounds", ErrInvalidResponse)
-	}
 
-	pointX, pointY := *wire.Point.X, *wire.Point.Y
-	bx, by, bw, bh := *wire.Bounds.X, *wire.Bounds.Y, *wire.Bounds.Width, *wire.Bounds.Height
-	for _, v := range []float64{pointX, pointY, bx, by, bw, bh} {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return Result{}, fmt.Errorf("%w: non-finite coordinate", ErrInvalidResponse)
+	pointValid := false
+	var pointX, pointY float64
+	if wire.Point != nil && wire.Point.X != nil && wire.Point.Y != nil {
+		x, y := *wire.Point.X, *wire.Point.Y
+		if !math.IsNaN(x) && !math.IsInf(x, 0) && !math.IsNaN(y) && !math.IsInf(y, 0) &&
+			x >= 0 && x <= float64(scaledW) && y >= 0 && y <= float64(scaledH) {
+			pointValid = true
+			pointX, pointY = x, y
 		}
 	}
-	if pointX < 0 || pointX > float64(scaledW) || pointY < 0 || pointY > float64(scaledH) {
-		return Result{}, fmt.Errorf("%w: point outside image", ErrInvalidResponse)
+
+	boundsValid := false
+	var bx, by, bw, bh float64
+	if wire.Bounds != nil && wire.Bounds.X != nil && wire.Bounds.Y != nil &&
+		wire.Bounds.Width != nil && wire.Bounds.Height != nil {
+		x, y, w, h := *wire.Bounds.X, *wire.Bounds.Y, *wire.Bounds.Width, *wire.Bounds.Height
+		finite := true
+		for _, v := range []float64{x, y, w, h} {
+			if math.IsNaN(v) || math.IsInf(v, 0) {
+				finite = false
+				break
+			}
+		}
+		if finite && w > 0 && h > 0 && x >= 0 && y >= 0 &&
+			x+w <= float64(scaledW)+0.5 && y+h <= float64(scaledH)+0.5 {
+			boundsValid = true
+			bx, by, bw, bh = x, y, w, h
+		}
 	}
-	if bw <= 0 || bh <= 0 || bx < 0 || by < 0 || bx+bw > float64(scaledW)+0.5 || by+bh > float64(scaledH)+0.5 {
-		return Result{}, fmt.Errorf("%w: bounds outside image", ErrInvalidResponse)
+
+	if !pointValid && !boundsValid {
+		return Result{}, fmt.Errorf("%w: missing valid point or bounds", ErrInvalidResponse)
+	}
+	if pointValid && boundsValid {
+		// Point is the primary answer. If bounds do not contain it, keep the
+		// point and drop the untrusted bounds instead of rejecting the call.
+		if pointX < bx-0.5 || pointX > bx+bw+0.5 || pointY < by-0.5 || pointY > by+bh+0.5 {
+			boundsValid = false
+		}
+	}
+	if !pointValid {
+		pointX = bx + bw/2
+		pointY = by + bh/2
 	}
 
 	scaleX := float64(cropRect.Dx()) / float64(scaledW)
@@ -291,24 +403,27 @@ func (g *OpenAI) convert(
 
 	x := desktopX(pointX)
 	y := desktopY(pointY)
-	x0 := desktopX(bx)
-	y0 := desktopY(by)
-	x1 := desktopX(bx + bw)
-	y1 := desktopY(by + bh)
-	if x1 <= x0 {
-		x1 = x0 + 1
-	}
-	if y1 <= y0 {
-		y1 = y0 + 1
-	}
-	bounds := desktop.Rect{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
-	if x < x0 || x > x1 || y < y0 || y > y1 {
-		return Result{}, fmt.Errorf("%w: point is outside returned bounds", ErrInvalidResponse)
+	var outBounds *desktop.Rect
+	if boundsValid {
+		x0 := desktopX(bx)
+		y0 := desktopY(by)
+		x1 := desktopX(bx + bw)
+		y1 := desktopY(by + bh)
+		if x1 <= x0 {
+			x1 = x0 + 1
+		}
+		if y1 <= y0 {
+			y1 = y0 + 1
+		}
+		if x >= x0-1 && x <= x1+1 && y >= y0-1 && y <= y1+1 {
+			rect := desktop.Rect{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
+			outBounds = &rect
+		}
 	}
 	return Result{
 		NormX:      ClampNorm(x, window.Rect.X, window.Rect.Width),
 		NormY:      ClampNorm(y, window.Rect.Y, window.Rect.Height),
-		Bounds:     &bounds,
+		Bounds:     outBounds,
 		Confidence: confidence,
 		Label:      strings.TrimSpace(wire.Label),
 	}, nil

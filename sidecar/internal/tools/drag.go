@@ -38,6 +38,9 @@ func (DragTool) Description() string {
 }
 
 func (DragTool) DescriptionWithOptions(opts DefinitionOptions) string {
+	if opts.Grounding && opts.GroundingRequireQuery {
+		return "Drag with a mouse button between two targets. A grounding model is active and target.query is required: provide short 2-4 word visible labels for from/to; point/bounds are not available in this mode. Inspect the returned frame and verification verdict before repeating."
+	}
 	if opts.Grounding {
 		return "Drag with a mouse button between two targets. Prefer from/to targets with query and a short 2-4 word visible label so the grounding model locates them; use point (normalized 0-1000) or bounds (desktop pixels) for known coordinates. Inspect the returned frame and verification verdict before repeating."
 	}
@@ -52,8 +55,8 @@ func (DragTool) InputSchemaWithOptions(opts DefinitionOptions) map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"from": targetSchema(opts.Grounding),
-			"to":   targetSchema(opts.Grounding),
+			"from": targetSchema(opts),
+			"to":   targetSchema(opts),
 			"button": map[string]any{
 				"type":    "string",
 				"enum":    []string{"left", "right", "middle"},

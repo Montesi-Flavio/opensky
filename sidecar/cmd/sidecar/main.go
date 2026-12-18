@@ -54,6 +54,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	groundingTimeout := fs.Duration("grounding-timeout", defaults.GroundingTimeout, "grounding request timeout")
 	groundingMinConfidence := fs.Float64("grounding-min-confidence", defaults.GroundingMinConfidence, "minimum grounding confidence (0-1)")
 	groundingMaxWidth := fs.Int("grounding-max-width", defaults.GroundingMaxWidth, "maximum screenshot dimension sent to the grounding model")
+	groundingMode := fs.String("grounding-mode", envOrDefault("ICODE_DIVE_GROUNDING_MODE", defaults.GroundingMode), "grounding target mode: prefer or require (query-only tool schema)")
 	clarifyGate := fs.String("clarify-gate", envOrDefault("ICODE_DIVE_CLARIFY_GATE", defaults.ClarifyGate), "clarification gate mode: off, shadow, or enforce")
 	clarifyURL := fs.String("clarify-url", envOrDefault("ICODE_DIVE_CLARIFY_URL", ""), "OpenAI-compatible text endpoint for model-assisted clarification (empty uses rules only)")
 	clarifyModel := fs.String("clarify-model", envOrDefault("ICODE_DIVE_CLARIFY_MODEL", ""), "text model id for model-assisted clarification")
@@ -96,6 +97,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "grounding-max-width must be positive")
 		return 2
 	}
+	parsedGroundingMode, err := config.ParseGroundingMode(*groundingMode)
+	if err != nil {
+		fmt.Fprintf(stderr, "grounding config error: %v\n", err)
+		return 2
+	}
 	if err := validateModelEndpoint("grounding", *groundingURL, *groundingModel); err != nil {
 		fmt.Fprintf(stderr, "grounding config error: %v\n", err)
 		return 2
@@ -118,6 +124,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.GroundingTimeout = *groundingTimeout
 	cfg.GroundingMinConfidence = *groundingMinConfidence
 	cfg.GroundingMaxWidth = *groundingMaxWidth
+	cfg.GroundingMode = parsedGroundingMode
 	cfg.ClarifyGate = string(clarifyMode)
 	cfg.ClarifyURL = strings.TrimSpace(*clarifyURL)
 	cfg.ClarifyModel = strings.TrimSpace(*clarifyModel)

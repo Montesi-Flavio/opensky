@@ -124,9 +124,7 @@ func TestOpenAIGrounderFailClosed(t *testing.T) {
 	}{
 		{name: "not found", content: `{"found":false,"confidence":0.99}`, wantErr: ErrNotFound},
 		{name: "low confidence", content: `{"found":true,"point":{"x":10,"y":10},"bounds":{"x":5,"y":5,"width":10,"height":10},"confidence":0.2}`, wantErr: ErrLowConfidence},
-		{name: "point outside image", content: `{"found":true,"point":{"x":500,"y":10},"bounds":{"x":5,"y":5,"width":10,"height":10},"confidence":0.9}`, wantErr: ErrInvalidResponse},
-		{name: "point outside bounds", content: `{"found":true,"point":{"x":10,"y":10},"bounds":{"x":50,"y":50,"width":10,"height":10},"confidence":0.9}`, wantErr: ErrInvalidResponse},
-		{name: "missing bounds", content: `{"found":true,"point":{"x":10,"y":10},"confidence":0.9}`, wantErr: ErrInvalidResponse},
+		{name: "no point or bounds", content: `{"found":true,"confidence":0.9}`, wantErr: ErrInvalidResponse},
 		{name: "bad json", content: "not json", wantErr: ErrInvalidResponse},
 		{name: "http error", status: http.StatusUnauthorized, content: "{}", wantErr: nil},
 	}
@@ -155,6 +153,70 @@ func TestOpenAIGrounderFailClosed(t *testing.T) {
 				t.Fatalf("credential leaked in error: %v", err)
 			}
 		})
+	}
+}
+
+func TestOpenAIGrounderPointFirstFallback(t *testing.T) {
+	cases := []struct {
+		name       string
+		content    string
+		wantBounds bool
+	}{
+		{name: "missing bounds uses point", content: `{"found":true,"point":{"x":50,"y":40},"confidence":0.9,"label":"Launch"}`, wantBounds: false},
+		{name: "bounds outside image dropped", content: `{"found":true,"point":{"x":50,"y":40},"bounds":{"x":0,"y":0,"width":500,"height":500},"confidence":0.9}`, wantBounds: false},
+		{name: "point outside bounds drops bounds", content: `{"found":true,"point":{"x":50,"y":40},"bounds":{"x":5,"y":5,"width":10,"height":10},"confidence":0.9}`, wantBounds: false},
+		{name: "invalid point uses bounds center", content: `{"found":true,"point":{"x":500,"y":40},"bounds":{"x":40,"y":30,"width":20,"height":20},"confidence":0.9}`, wantBounds: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = w.Write([]byte(chatResponse(tc.content)))
+			}))
+			defer server.Close()
+			g, err := NewOpenAI(OpenAIConfig{BaseURL: server.URL, Model: "vision-test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			window := desktop.WindowInfo{Rect: desktop.Rect{Width: 1000, Height: 800}}
+			result, err := g.Locate(context.Background(), Request{Query: "button", Image: testImage(100, 80), Window: window})
+			if err != nil {
+				t.Fatalf("Locate: %v", err)
+			}
+			if (result.Bounds != nil) != tc.wantBounds {
+				t.Fatalf("bounds = %+v, wantBounds=%v", result.Bounds, tc.wantBounds)
+			}
+		})
+	}
+}
+
+func TestOpenAIGrounderCachesSameFrameAndQuery(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		content := `{"found":true,"point":{"x":50,"y":40},"bounds":{"x":45,"y":35,"width":10,"height":10},"confidence":0.9}`
+		_, _ = w.Write([]byte(chatResponse(content)))
+	}))
+	defer server.Close()
+	g, err := NewOpenAI(OpenAIConfig{BaseURL: server.URL, Model: "vision-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := desktop.WindowInfo{Rect: desktop.Rect{Width: 1000, Height: 800}}
+	img := testImage(100, 80)
+	if _, err := g.Locate(context.Background(), Request{Query: "Launch button", Image: img, Window: window}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.Locate(context.Background(), Request{Query: "Launch button", Image: img, Window: window}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("cache calls = %d want 1", calls)
+	}
+	if _, err := g.Locate(context.Background(), Request{Query: "Issues button", Image: img, Window: window}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("different query calls = %d want 2", calls)
 	}
 }
 

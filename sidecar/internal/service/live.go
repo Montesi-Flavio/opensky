@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
-	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
 
 // LiveStopResult is returned by live.stop.
@@ -48,7 +47,7 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
 	}
 	if len(cfg.Tools) == 0 && s.registry != nil {
-		cfg.Tools = s.registry.Definitions(tools.DefinitionOptions{Grounding: s.grounderConfigured})
+		cfg.Tools = s.registry.Definitions()
 	}
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."

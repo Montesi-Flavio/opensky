@@ -165,6 +165,9 @@ func (ClickTool) Description() string {
 }
 
 func (ClickTool) DescriptionWithOptions(opts DefinitionOptions) string {
+	if opts.Grounding && opts.GroundingRequireQuery {
+		return "Click a visible target. A grounding model is active and target.query is required: provide a short 2-4 word visible label and let the grounding model locate it; point/bounds are not available in this mode. If the target is absent or ambiguous, call ask_clarification or explain without acting. After clicking, inspect the returned frame and verification verdict before deciding the next step."
+	}
 	if opts.Grounding {
 		return "Click a visible target. A grounding model is configured: use target.query with a short 2-4 word visible label for any labeled control and let the grounding model locate it; do not estimate target.point coordinates for a labeled target. Use target.point with normalized 0-1000 coordinates or target.bounds with desktop pixels only when the target is unlabeled or you already know the exact position. If the target is absent, obscured or ambiguous, call ask_clarification or explain without acting; never guess its position. After clicking, inspect the returned frame and verification verdict before deciding the next step."
 	}
@@ -179,7 +182,7 @@ func (ClickTool) InputSchemaWithOptions(opts DefinitionOptions) map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"target": targetSchema(opts.Grounding),
+			"target": targetSchema(opts),
 			"button": map[string]any{
 				"type":    "string",
 				"enum":    []string{"left", "right", "middle"},
@@ -386,6 +389,9 @@ func (ScrollTool) Description() string {
 }
 
 func (ScrollTool) DescriptionWithOptions(opts DefinitionOptions) string {
+	if opts.Grounding && opts.GroundingRequireQuery {
+		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+	}
 	if opts.Grounding {
 		return "Scroll a target in the active window. A grounding model is configured: use target.query with a short 2-4 word visible label (for example, \"scroll area\" or \"Launch button\") and let the grounding model locate it; use target.point (normalized 0-1000) or target.bounds (desktop pixels) only when the position is unlabeled or already known. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
@@ -400,7 +406,7 @@ func (ScrollTool) InputSchemaWithOptions(opts DefinitionOptions) map[string]any 
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"target": targetSchema(opts.Grounding),
+			"target": targetSchema(opts),
 			"direction": map[string]any{
 				"type": "string",
 				"enum": []string{"up", "down", "left", "right"},

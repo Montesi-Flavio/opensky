@@ -31,7 +31,13 @@ func (r *Registry) ValidateCall(call model.ToolCall) error {
 	if err := decoder.Decode(&value); err != nil {
 		return fmt.Errorf("invalid input JSON: %v", err)
 	}
-	if err := validateValue(value, tool.InputSchema(), ""); err != nil {
+	schema := tool.InputSchema()
+	if r.options != (DefinitionOptions{}) {
+		if provider, ok := tool.(ToolOptionsProvider); ok && r.options.Grounding {
+			schema = provider.InputSchemaWithOptions(r.options)
+		}
+	}
+	if err := validateValue(value, schema, ""); err != nil {
 		return err
 	}
 	return nil

@@ -145,6 +145,38 @@ func TestGroundingAwareDefinitions(t *testing.T) {
 	}
 }
 
+func TestRequireQueryDefinitionsAndValidation(t *testing.T) {
+	registry := NewRegistry(ClickTool{}, ScrollTool{}, DragTool{})
+	registry.SetDefinitionOptions(DefinitionOptions{Grounding: true, GroundingRequireQuery: true})
+	for _, def := range registry.Definitions() {
+		if def.Name != "click" && def.Name != "scroll" && def.Name != "drag" {
+			continue
+		}
+		var target map[string]any
+		if def.Name == "drag" {
+			target, _ = def.InputSchema["properties"].(map[string]any)["from"].(map[string]any)
+		} else {
+			target, _ = def.InputSchema["properties"].(map[string]any)["target"].(map[string]any)
+		}
+		props, _ := target["properties"].(map[string]any)
+		if _, ok := props["query"]; !ok {
+			t.Fatalf("%s require mode missing query property", def.Name)
+		}
+		if _, ok := props["point"]; ok {
+			t.Fatalf("%s require mode must not expose point", def.Name)
+		}
+		if _, ok := props["bounds"]; ok {
+			t.Fatalf("%s require mode must not expose bounds", def.Name)
+		}
+	}
+	if err := registry.ValidateCall(model.ToolCall{Name: "click", Input: json.RawMessage(`{"target":{"query":"Launch button"}}`)}); err != nil {
+		t.Fatalf("query target rejected: %v", err)
+	}
+	if err := registry.ValidateCall(model.ToolCall{Name: "click", Input: json.RawMessage(`{"target":{"point":{"x":100,"y":200}}}`)}); err == nil {
+		t.Fatal("point target should be rejected in require mode")
+	}
+}
+
 func TestSchemaAcceptsTargetAndLegacyAndScrollDragTargets(t *testing.T) {
 	registry := NewRegistry(ClickTool{}, ScrollTool{}, DragTool{})
 	valid := []model.ToolCall{

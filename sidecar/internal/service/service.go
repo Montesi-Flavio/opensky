@@ -104,6 +104,10 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			grounderConfigured = true
 		}
 	}
+	registry.SetDefinitionOptions(tools.DefinitionOptions{
+		Grounding:             grounderConfigured,
+		GroundingRequireQuery: grounderConfigured && cfg.GroundingMode == config.GroundingRequire,
+	})
 	svc := &Service{
 		cfg:                cfg,
 		registry:           registry,

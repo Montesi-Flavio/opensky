@@ -25,12 +25,13 @@ Status: **measured harness improvement on the existing Gemini 4 Live and Qwen-Om
 
 Grounding used an OpenAI-compatible vision model (`qwen3.8-omni-flash`) through Qwen's compatible endpoint. The `qwen3-vl-plus` model was rejected by the fail-closed parser because it returned malformed JSON (missing `y`/`width`/`height` keys).
 
-| Live model | Grounder | scroll-to-Launch (3 repeats) | Notes |
+| Live model | Grounder mode | scroll-to-Launch (3 repeats) | Notes |
 |---|---|---|---|
-| Qwen-Omni-Realtime | `qwen3.8-omni-flash` | **2/3** (baseline 0/3) | Model emitted `target.query` for scroll/click; `click:launch` fixture event fired in 2 runs; 9 grounding calls, 1 timeout failure; grounder tool latency p50 ≈ 2.9 s / p95 ≈ 4.0 s |
-| Gemini 4 Live | `qwen3.8-omni-flash` | **0–1/3** | Model used `target.query` inconsistently and often kept estimating points; not solved |
+| Qwen-Omni-Realtime | `prefer` | **2–3/3** (baseline 0/3) | Model emitted `target.query` for scroll/click; `click:launch` fixture event fired; final run had 0 grounding failures; grounder latency p95 ≈ 3.8–6.0 s; one run looped to 13 tool calls |
+| Qwen-Omni-Realtime | `require` | **2/3** | Query-only click/scroll schema; one wrong grounded point missed Launch |
+| Gemini 4 Live | `prefer` / `require` | **1/3** | Model still loops or ignores the updated frame; not solved |
 
-The grounding-aware tool definitions now describe the grounding model as available only when one is actually configured, and explicitly prefer `target.query` for visible labeled controls in that case.
+Grounding was hardened after the first experiment: point-first acceptance (invalid optional bounds no longer reject a valid point), actionable `target_not_found` errors, a 20 s screenshot/query cache with singleflight, 6 s timeout, and `--grounding-mode=prefer|require` (require exposes only `target.query` for click/scroll/drag and shares the same schema with pre-execution validation). The grounding-aware tool definitions describe the grounding model as available only when one is configured.
 
 ## Harness changes behind these numbers
 

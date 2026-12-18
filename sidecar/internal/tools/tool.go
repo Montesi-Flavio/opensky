@@ -69,7 +69,8 @@ type Tool interface {
 // DefinitionOptions lets the registry tailor model-facing guidance to the
 // configured harness capabilities without changing input validation.
 type DefinitionOptions struct {
-	Grounding bool
+	Grounding             bool
+	GroundingRequireQuery bool
 }
 
 // ToolOptionsProvider is implemented by tools whose description/schema wording

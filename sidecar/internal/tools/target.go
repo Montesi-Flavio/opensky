@@ -35,10 +35,26 @@ type ResolvedTarget struct {
 	Confidence float64
 }
 
-func targetSchema(grounding bool) map[string]any {
+func targetSchema(opts DefinitionOptions) map[string]any {
+	if opts.Grounding && opts.GroundingRequireQuery {
+		return map[string]any{
+			"type":        "object",
+			"description": "A grounding model is required for target selection. Provide query with a short 2-4 word visible control label; the grounding model locates it. ROI optionally restricts verification to a desktop-pixel region.",
+			"properties": map[string]any{
+				"roi": rectSchema(),
+				"query": map[string]any{
+					"type":        "string",
+					"maxLength":   200,
+					"description": "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it.",
+				},
+			},
+			"required":             []string{"query"},
+			"additionalProperties": false,
+		}
+	}
 	description := "Choose exactly one of point, bounds, or query. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle; query requires a configured grounding model (unavailable in this session). ROI optionally restricts verification to a desktop-pixel region."
 	queryDescription := "Natural-language target query; requires a configured grounding model."
-	if grounding {
+	if opts.Grounding {
 		description = "Choose exactly one of point, bounds, or query. Prefer query with a short 2-4 word visible label when the target is visible but you are not certain of exact pixels; a grounding model locates it. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
 		queryDescription = "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it."
 	}
@@ -175,7 +191,7 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		})
 		if err != nil {
 			if errors.Is(err, grounding.ErrNotFound) {
-				return ResolvedTarget{}, fmt.Errorf("target_not_found: %v", err)
+				return ResolvedTarget{}, fmt.Errorf("target_not_found: %q is not visible in the current frame; scroll or observe, then retry", strings.TrimSpace(target.Query))
 			}
 			if errors.Is(err, grounding.ErrLowConfidence) {
 				return ResolvedTarget{}, fmt.Errorf("target_low_confidence: %v", err)
