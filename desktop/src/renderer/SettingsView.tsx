@@ -825,7 +825,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.3.2</span>
+                  <span>v0.3.3</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>
