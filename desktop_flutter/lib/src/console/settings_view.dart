@@ -23,7 +23,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.3.1';
+const releaseLabel = 'v0.3.2';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',

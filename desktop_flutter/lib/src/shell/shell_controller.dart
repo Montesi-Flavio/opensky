@@ -118,6 +118,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   ScreenRect? barBounds;
   bool barClickThrough = false;
   Timer? _pollTimer;
+  Timer? _hotkeyRetry;
   bool _pollInFlight = false;
   String? previousWindowId;
   WindowInfo? activeWindowInfo;
@@ -182,7 +183,20 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     startActiveWindowPolling();
     if (_desktopUiStarted) return;
     _desktopUiStarted = true;
-    await shell.registerHotkey(showBarHotkeyId, modifiers: _modControl | _modAlt, key: _vkSpace);
+    await _registerShowBarHotkey();
+  }
+
+  /// Registers Ctrl+Alt+Space. Windows refuses it while another program (or a
+  /// second copy of iCode Dive) holds it, and upstream then leaves the shortcut
+  /// dead for the whole session: keep retrying until it is free.
+  Future<void> _registerShowBarHotkey() async {
+    _hotkeyRetry?.cancel();
+    _hotkeyRetry = null;
+    if (quitting) return;
+    final ok =
+        await shell.registerHotkey(showBarHotkeyId, modifiers: _modControl | _modAlt, key: _vkSpace);
+    if (ok || quitting) return;
+    _hotkeyRetry = Timer(const Duration(seconds: 5), () => unawaited(_registerShowBarHotkey()));
   }
 
   Future<void> _layoutConsole() => shell.layoutMain(
@@ -341,6 +355,8 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     quitting = true;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _hotkeyRetry?.cancel();
+    _hotkeyRetry = null;
     app.removeListener(sendBarState);
     await app.shutdown();
     clearOverlayMarks(immediate: true);
@@ -753,6 +769,15 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       case 'menu':
         switch (event['item']) {
           case 'bar':
+            // Upstream ignores this item while the Console is open (the Bar
+            // and the Console are never shown together), which looks like a
+            // dead menu entry: hide the Console first, then show the Bar.
+            if (consoleVisible) {
+              consoleVisible = false;
+              unawaited(shell.flashMain(false));
+              unawaited(shell.hideMain());
+              overlays.resume();
+            }
             showBarFocus();
           case 'console':
             showMainWindow(ConsoleSection.history);
