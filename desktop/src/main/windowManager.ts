@@ -17,6 +17,7 @@ import { IPC } from '../shared/ipc';
 import type { UpdateState } from '../shared/updates';
 import { localeArgValue } from '../shared/i18n';
 import { LISTEN_TOGGLE_ACCELERATOR, SHOW_BAR_ACCELERATOR } from '../shared/shortcuts';
+import { trayMenuAnchor } from '../shared/trayMenu';
 import { resolveIconPath } from './appPaths';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
@@ -58,6 +59,7 @@ export class WindowManager {
   private onboardingFirstRun = false;
   private onboardingCompleted = false;
   private tray: Tray | null = null;
+  private trayMenu: Menu | null = null;
   private trayHintShown = false;
   private barClickThrough = false;
   private activeWindowInfo: WindowInfo | null = null;
@@ -217,28 +219,59 @@ export class WindowManager {
     this.barWindow.webContents.send(IPC.BAR_STATE, state);
   }
 
+  private buildTrayMenu(): Menu {
+    const locale = this.appliedLocale;
+    return Menu.buildFromTemplate([
+      {
+        label: translate(locale, 'main.tray.showBar'),
+        click: () => this.showBarFocus(),
+      },
+      {
+        label: translate(locale, 'main.tray.openConsole'),
+        click: () => this.showMainWindow('history'),
+      },
+      { type: 'separator' },
+      {
+        label: translate(locale, 'main.tray.quit'),
+        click: () => this.options.onQuit(),
+      },
+    ]);
+  }
+
   updateTrayMenu(): void {
-    if (!this.tray) {
+    if (!this.tray || this.tray.isDestroyed()) {
       return;
     }
-    const locale = this.appliedLocale;
-    this.tray.setContextMenu(
-      Menu.buildFromTemplate([
-        {
-          label: translate(locale, 'main.tray.showBar'),
-          click: () => this.showBarFocus(),
-        },
-        {
-          label: translate(locale, 'main.tray.openConsole'),
-          click: () => this.showMainWindow('history'),
-        },
-        { type: 'separator' },
-        {
-          label: translate(locale, 'main.tray.quit'),
-          click: () => this.options.onQuit(),
-        },
-      ]),
-    );
+    const menu = this.buildTrayMenu();
+    if (process.platform === 'win32') {
+      // Windows pops the menu manually from the right-click handler so it can
+      // be anchored inside the monitor work area instead of overlapping the
+      // taskbar.
+      this.trayMenu = menu;
+      return;
+    }
+    this.trayMenu = null;
+    this.tray.setContextMenu(menu);
+  }
+
+  private showTrayMenu(bounds?: Electron.Rectangle): void {
+    if (!this.tray || this.tray.isDestroyed()) {
+      return;
+    }
+    const menu = this.trayMenu ?? this.buildTrayMenu();
+    this.trayMenu = menu;
+    let trayBounds = bounds && bounds.width > 0 && bounds.height > 0 ? bounds : this.tray.getBounds();
+    if (!trayBounds || trayBounds.width <= 0 || trayBounds.height <= 0) {
+      const fallback = screen.getPrimaryDisplay().workArea;
+      trayBounds = {
+        x: fallback.x + fallback.width - 24,
+        y: fallback.y + fallback.height - 24,
+        width: 24,
+        height: 24,
+      };
+    }
+    const workArea = screen.getDisplayMatching(trayBounds).workArea;
+    this.tray.popUpContextMenu(menu, trayMenuAnchor(trayBounds, workArea));
   }
 
   private barBoundsForAnchor(
@@ -787,6 +820,11 @@ export class WindowManager {
         }
       });
       this.tray.on('double-click', () => this.showMainWindow('history'));
+      this.tray.on('right-click', (_event, bounds) => {
+        if (process.platform === 'win32') {
+          this.showTrayMenu(bounds);
+        }
+      });
       this.updateTrayMenu();
     } catch {
       this.tray = null;
@@ -974,6 +1012,7 @@ export class WindowManager {
       this.tray.destroy();
       this.tray = null;
     }
+    this.trayMenu = null;
     this.onboardingCompleted = true;
     if (this.onboardingWindow && !this.onboardingWindow.isDestroyed()) {
       this.onboardingWindow.destroy();
