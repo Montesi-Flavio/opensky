@@ -56,6 +56,14 @@ is JSON-RPC 2.0 over NDJSON stdio.
   `live.audio`) or text-only sessions, plays model audio with WebAudio, and shows
   live transcripts, tool status and inline approvals.
 - Focus is handed back to the target window before an approval resumes.
+- Voice barge-in: while assistant TTS audio is playing, the renderer keeps the
+  microphone upload gated for echo protection but watches the gated signal with
+  an echo-aware detector (`desktop/src/renderer/live/bargeIn.ts`) against the
+  playback envelope. Sustained speech above the estimated self-echo stops local
+  playback, awaits `live.interrupt`, then flushes the buffered speech frames.
+  While the mic is open during thinking/acting, the same detector cancels
+  in-flight response/tool work. Barge-in is disabled while an approval is
+  pending so spoken approvals still reach the approval parser.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
 - Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via

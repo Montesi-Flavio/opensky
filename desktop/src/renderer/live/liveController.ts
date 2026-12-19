@@ -1,5 +1,12 @@
 import type { LiveEvent, LiveStartParams, LiveState } from '../../shared/rpc';
 import type { MessageKey, MessageParams } from '../../shared/i18n';
+import {
+  BargeInDetector,
+  buildPlaybackEnvelope,
+  pcm16Rms,
+  recentPlaybackRms,
+  type PlaybackEnvelopeSample,
+} from './bargeIn';
 
 export interface LiveControllerCallbacks {
   onState(state: LiveState): void;
@@ -22,6 +29,17 @@ interface PlaybackResources {
   context: AudioContext;
   sources: Set<AudioBufferSourceNode>;
   nextStartTime: number;
+  envelope: PlaybackEnvelopeSample[];
+}
+
+interface BufferedAudioFrame {
+  bytes: Uint8Array;
+  timestampMs: number;
+}
+
+function isInterruptedTurnReason(reason: string | undefined): boolean {
+  const normalized = (reason ?? '').trim().toLowerCase();
+  return normalized === 'cancelled' || normalized === 'canceled' || normalized === 'interrupted';
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -75,6 +93,13 @@ export class LiveController {
   private pendingFrames = new Set<Promise<unknown>>();
   private earlyEvents: LiveEvent[] = [];
   private disposed = false;
+  private readonly bargeIn = new BargeInDetector();
+  private candidateFrames: BufferedAudioFrame[] = [];
+  private bargeInQueue: BufferedAudioFrame[] = [];
+  private bargeInBusy = false;
+  private openMicInterruptInFlight = false;
+  private bargeInCooldownUntil = 0;
+  private approvalPending = false;
 
   constructor(private readonly callbacks: LiveControllerCallbacks) {}
 
@@ -100,6 +125,7 @@ export class LiveController {
     this.starting = true;
     this.seq = 0;
     this.earlyEvents = [];
+    this.resetVoiceBargeIn();
     this.stopPlayback();
     this.setState('connecting');
 
@@ -143,6 +169,7 @@ export class LiveController {
     this.starting = false;
     this.earlyEvents = [];
     this.stopPlayback();
+    this.resetVoiceBargeIn();
     await this.cleanupLocalCapture();
     if (sessionId) {
       try {
@@ -159,6 +186,8 @@ export class LiveController {
 
   async interrupt(): Promise<void> {
     this.stopPlayback();
+    this.bargeIn.resetCandidate();
+    this.bargeInCooldownUntil = Date.now() + 600;
     const sessionId = this.sessionId;
     if (!sessionId) {
       return;
@@ -192,6 +221,7 @@ export class LiveController {
     this.sessionId = null;
     this.acceptingFrames = false;
     this.stopPlayback();
+    this.resetVoiceBargeIn();
     void this.cleanupLocalCapture().then(() => {
       if (sessionId) {
         return window.dive.liveStop(sessionId).catch(() => undefined);
@@ -216,8 +246,17 @@ export class LiveController {
       return;
     }
 
-    if (event.type === 'output_audio' && event.pcm) {
+    if (event.type === 'output_audio' && event.pcm && !this.bargeInBusy) {
       this.playAudio(event.pcm, event.sampleRate ?? 24000);
+    }
+    if (event.type === 'approval_request') {
+      this.approvalPending = true;
+    } else if (event.type === 'tool_result') {
+      this.approvalPending = false;
+    } else if (event.type === 'turn_end' && isInterruptedTurnReason(event.reason)) {
+      // Provider-side barge-in or a superseded turn: drop any locally buffered
+      // TTS audio so it cannot keep playing over the user's new turn.
+      this.stopPlayback();
     }
     if (event.type === 'state' && event.state) {
       this.setState(event.state);
@@ -228,6 +267,7 @@ export class LiveController {
     } else if (event.type === 'closed') {
       this.sessionId = null;
       this.stopPlayback();
+      this.resetVoiceBargeIn();
       void this.cleanupLocalCapture();
       this.setState('idle');
     }
@@ -345,15 +385,65 @@ export class LiveController {
     if (bytes.byteLength === 0) {
       return;
     }
-    // Half-duplex guard: do not upload microphone audio while the assistant's
-    // TTS reply is playing, otherwise the mic can hear the speakers and the
-    // provider treats its own speech as new user input (barge-in loops).
-    if (Date.now() < this.micGateUntil) {
+    const nowMs = Date.now();
+    if (this.bargeInBusy) {
+      // Hold frames captured while the interrupt RPC is in flight so they are
+      // flushed after response.cancel without racing the provider.
+      this.bargeInQueue.push({ bytes: bytes.slice(), timestampMs: nowMs });
+      if (this.bargeInQueue.length > 100) {
+        this.bargeInQueue.shift();
+      }
       return;
     }
+    const gateActive = nowMs < this.micGateUntil;
+    if (gateActive && this.approvalPending) {
+      this.candidateFrames = [];
+      this.bargeIn.resetCandidate();
+      return;
+    }
+    const busyState =
+      this.state === 'speaking' || this.state === 'acting' || this.state === 'thinking';
+    const monitorActive = gateActive || (busyState && !this.approvalPending);
+    if (!monitorActive) {
+      this.bargeIn.process({ nowMs, micRms: 0, referenceRms: 0, active: false });
+      this.uploadFrame(sessionId, bytes, nowMs);
+      return;
+    }
+    const micRms = pcm16Rms(bytes);
+    const referenceRms = gateActive ? this.currentPlaybackReferenceRms() : 0;
+    const decision = this.bargeIn.process({
+      nowMs,
+      micRms,
+      referenceRms,
+      active: true,
+    });
+    if (gateActive) {
+      // Half-duplex guard: keep TTS echo out of the provider stream, but watch
+      // the gated microphone for sustained user speech that should barge in.
+      if (!decision.speech) {
+        this.candidateFrames = [];
+        return;
+      }
+      this.candidateFrames.push({ bytes: bytes.slice(), timestampMs: nowMs });
+      if (this.candidateFrames.length > 100) {
+        this.candidateFrames.shift();
+      }
+      if (decision.triggered) {
+        this.triggerGateBargeIn(sessionId);
+      }
+      return;
+    }
+    // While the mic is open, keep streaming normally. A sustained voice
+    // interrupt cancels any in-flight response/tool work via live.interrupt.
+    this.uploadFrame(sessionId, bytes, nowMs);
+    if (decision.triggered && !this.openMicInterruptInFlight && nowMs >= this.bargeInCooldownUntil) {
+      this.triggerOpenMicInterrupt();
+    }
+  }
+
+  private uploadFrame(sessionId: string, bytes: Uint8Array, timestampMs: number): void {
     const seq = this.seq++;
     const pcmBase64 = encodeBase64(bytes);
-    const timestampMs = Date.now();
     const pending = window.dive
       .liveAudio(sessionId, seq, pcmBase64, 16000, timestampMs)
       .catch((error) => {
@@ -370,6 +460,72 @@ export class LiveController {
         this.pendingFrames.delete(pending);
       });
     this.pendingFrames.add(pending);
+  }
+
+  private triggerGateBargeIn(sessionId: string): void {
+    if (this.bargeInBusy || this.disposed) {
+      return;
+    }
+    this.bargeInBusy = true;
+    const buffered = this.candidateFrames;
+    this.candidateFrames = [];
+    this.stopPlayback();
+    this.bargeInCooldownUntil = Date.now() + 600;
+    void this.finishGateBargeIn(sessionId, buffered);
+  }
+
+  private async finishGateBargeIn(
+    sessionId: string,
+    buffered: BufferedAudioFrame[],
+  ): Promise<void> {
+    try {
+      await this.interrupt();
+    } finally {
+      if (!this.disposed && this.sessionId === sessionId) {
+        const queued = this.bargeInQueue;
+        this.bargeInQueue = [];
+        for (const frame of [...buffered, ...queued]) {
+          if (this.disposed || this.sessionId !== sessionId) {
+            break;
+          }
+          this.uploadFrame(sessionId, frame.bytes, frame.timestampMs);
+        }
+      } else {
+        this.bargeInQueue = [];
+      }
+      this.bargeInBusy = false;
+      this.bargeIn.resetCandidate();
+    }
+  }
+
+  private triggerOpenMicInterrupt(): void {
+    if (this.openMicInterruptInFlight || this.disposed) {
+      return;
+    }
+    this.openMicInterruptInFlight = true;
+    this.bargeIn.resetCandidate();
+    this.bargeInCooldownUntil = Date.now() + 600;
+    void this.interrupt().finally(() => {
+      this.openMicInterruptInFlight = false;
+    });
+  }
+
+  private currentPlaybackReferenceRms(): number {
+    const playback = this.playback;
+    if (!playback || playback.context.state === 'closed') {
+      return 0;
+    }
+    return recentPlaybackRms(playback.envelope, playback.context.currentTime);
+  }
+
+  private resetVoiceBargeIn(): void {
+    this.candidateFrames = [];
+    this.bargeInQueue = [];
+    this.bargeInBusy = false;
+    this.openMicInterruptInFlight = false;
+    this.bargeInCooldownUntil = 0;
+    this.approvalPending = false;
+    this.bargeIn.reset();
   }
 
   private async cleanupLocalCapture(): Promise<void> {
@@ -406,6 +562,7 @@ export class LiveController {
         context,
         sources: new Set<AudioBufferSourceNode>(),
         nextStartTime: 0,
+        envelope: [],
       };
       this.playback = playback;
       return playback;
@@ -440,6 +597,11 @@ export class LiveController {
       const startAt = playback.nextStartTime;
       source.start(startAt);
       playback.nextStartTime = startAt + buffer.duration;
+      playback.envelope.push(...buildPlaybackEnvelope(samples, rate, startAt));
+      const cutoff = playback.context.currentTime - 1;
+      while (playback.envelope.length > 0 && playback.envelope[0].endSec < cutoff) {
+        playback.envelope.shift();
+      }
       const remainingMs = Math.max(0, playback.nextStartTime - playback.context.currentTime) * 1000;
       this.micGateUntil = Math.max(this.micGateUntil, Date.now() + remainingMs + 250);
       playback.sources.add(source);
@@ -453,6 +615,8 @@ export class LiveController {
 
   private stopPlayback(): void {
     this.micGateUntil = 0;
+    this.candidateFrames = [];
+    this.bargeIn.endPlayback();
     const playback = this.playback;
     this.playback = null;
     if (!playback) {
@@ -479,6 +643,12 @@ export class LiveController {
       return;
     }
     this.state = state;
+    if (state === 'listening' || state === 'ready') {
+      this.approvalPending = false;
+      this.bargeIn.resetCandidate();
+    } else if (state === 'idle' || state === 'closed') {
+      this.resetVoiceBargeIn();
+    }
     this.callbacks.onState(state);
   }
 }

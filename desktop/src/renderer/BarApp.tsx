@@ -482,6 +482,7 @@ export default function BarApp() {
                 type="button"
                 className="bar-link"
                 data-bar-control="true"
+                title={t('bar.link.interruptHint')}
                 disabled={!barState?.sidecarAlive}
                 onClick={() => void interruptLive()}
               >
