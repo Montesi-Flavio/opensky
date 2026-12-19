@@ -182,6 +182,9 @@ renderer --live.start--> sidecar service.liveManager
 3. Frame path: controller captures active window via `desktop.Bridge.Capture` at the
    provider profile's max FPS (default 1, Seed ≤2, OpenAI image-items ≤0.5), encodes JPEG
    (≤1280 long edge, quality ~70), skips duplicate hashes, and calls `SendFrame`.
+   Providers with per-image payload limits re-encode oversized frames smaller instead
+   of rejecting them, so a detailed screen never leaves the model blind or stalls the
+   stale-observation guard.
 4. Events: adapter emits raw events; adapter translates to canonical events; controller
    forwards to renderer and updates state.
 5. Tool calls: controller serializes tool execution; see ToolBridge below.
@@ -191,7 +194,11 @@ renderer --live.start--> sidecar service.liveManager
    renderer's voice barge-in detector stops TTS locally, awaits `live.interrupt`,
    and then uploads the buffered utterance so `response.cancel` is ordered before
    the new user audio. Qwen drops any late audio/text/tool calls from the
-   interrupted response after an explicit interrupt.
+   interrupted response after an explicit interrupt, defers `response.cancel`
+   until `response.created` when a response is still being created, and skips
+   the cancel when no response is active. Open-mic barge-in during tool work
+   uses a rolling ambient-noise floor and longer sustain window so background
+   noise does not cancel actions.
 
 ## ToolBridge
 

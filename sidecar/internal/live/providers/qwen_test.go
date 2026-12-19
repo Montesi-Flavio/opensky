@@ -1,9 +1,13 @@
 package providers
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -263,8 +267,10 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 	if err := session.Interrupt(ctx); err != nil {
 		t.Fatalf("Interrupt: %v", err)
 	}
-	if cancelMsg := <-clientMsgs; cancelMsg["type"] != "response.cancel" {
-		t.Fatalf("unexpected interrupt message: %#v", cancelMsg)
+	select {
+	case msg := <-clientMsgs:
+		t.Fatalf("interrupt before response.created must not send response.cancel: %#v", msg)
+	case <-time.After(100 * time.Millisecond):
 	}
 	frameJPEG := []byte{0xff, 0xd8, 0xff, 0xd9}
 	// Every image is preceded by a silent audio frame so VAD commits and
@@ -1412,5 +1418,335 @@ func TestQwenSuppressesModelResponseDuringApproval(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for normal tool call")
+	}
+}
+
+func TestQwenCancelBeforeResponseCreatedIsNonFatal(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "error",
+			"error": map[string]any{
+				"type":    "invalid_request_error",
+				"message": "Cannot cancel response before response.created",
+			},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_after_cancel", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.done",
+			"response": map[string]any{"id": "resp_after_cancel", "status": "completed"},
+		})
+		time.Sleep(200 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type == live.EventError {
+			t.Fatalf("cancel-before-created must not emit an error event: %+v", ev)
+		}
+		if ev.Type != live.EventTurnEnd || ev.Reason != "completed" {
+			t.Fatalf("expected completed turn_end, got %+v", ev)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for turn_end")
+	}
+}
+
+func TestQwenInterruptWithoutActiveResponseSkipsCancel(t *testing.T) {
+	clientMsgs := make(chan map[string]any, 8)
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			clientMsgs <- msg
+		}
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	if err := session.Interrupt(context.Background()); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	select {
+	case msg := <-clientMsgs:
+		t.Fatalf("interrupt without active response must not send a message: %#v", msg)
+	case <-time.After(100 * time.Millisecond):
+	}
+	select {
+	case ev := <-events:
+		t.Fatalf("interrupt without active response emitted event: %+v", ev)
+	default:
+	}
+}
+
+func TestQwenInterruptDefersCancelUntilResponseCreated(t *testing.T) {
+	created := make(chan struct{})
+	allowCreated := make(chan struct{})
+	cancelSeen := make(chan struct{})
+	var closeCreated, closeCancel sync.Once
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if err := json.Unmarshal(data, &msg); err != nil {
+				continue
+			}
+			switch msg["type"] {
+			case "response.create":
+				closeCreated.Do(func() { close(created) })
+				<-allowCreated
+				_ = conn.WriteJSON(map[string]any{
+					"type":     "response.created",
+					"response": map[string]any{"id": "resp_deferred", "status": "in_progress"},
+				})
+			case "response.cancel":
+				closeCancel.Do(func() { close(cancelSeen) })
+				_ = conn.WriteJSON(map[string]any{
+					"type":        "response.audio.delta",
+					"response_id": "resp_deferred",
+					"item_id":     "item_audio",
+					"delta":       "AAAA",
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type":        "response.function_call_arguments.done",
+					"response_id": "resp_deferred",
+					"item_id":     "item_call",
+					"call_id":     "call_stale",
+					"name":        "click",
+					"arguments":   `{}`,
+				})
+				_ = conn.WriteJSON(map[string]any{
+					"type": "response.done",
+					"response": map[string]any{
+						"id":     "resp_deferred",
+						"status": "completed",
+						"output": []any{map[string]any{
+							"id":        "item_call",
+							"type":      "function_call",
+							"status":    "completed",
+							"call_id":   "call_stale",
+							"name":      "click",
+							"arguments": `{}`,
+						}},
+					},
+				})
+			}
+		}
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 16)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL, OutputAudio: true,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	if err := session.SendText(context.Background(), "hello"); err != nil {
+		t.Fatalf("SendText: %v", err)
+	}
+	select {
+	case <-created:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive response.create")
+	}
+	if err := session.Interrupt(context.Background()); err != nil {
+		t.Fatalf("Interrupt: %v", err)
+	}
+	select {
+	case <-cancelSeen:
+		t.Fatal("response.cancel sent before response.created")
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(allowCreated)
+	select {
+	case <-cancelSeen:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for deferred response.cancel")
+	}
+	deadline := time.After(time.Second)
+	for {
+		select {
+		case ev := <-events:
+			if ev.Type == live.EventOutputAudio || ev.Type == live.EventToolCall {
+				t.Fatalf("interrupted deferred response leaked event: %+v", ev)
+			}
+			if ev.Type == live.EventTurnEnd && ev.Reason == "cancelled" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for cancelled turn_end")
+		}
+	}
+}
+
+func TestQwenRepairsTruncatedArgumentsMissingClosers(t *testing.T) {
+	validCases := []struct {
+		name       string
+		content    string
+		wantQuery  string
+		wantFields int
+	}{
+		{
+			name:       "missing outer brace after string field",
+			content:    `{"expected_effect": "The recommended settings dialog will close."`,
+			wantFields: 1,
+		},
+		{
+			name:       "missing outer brace after nested target",
+			content:    `{"expected_effect": "The map will zoom in and center on Manhattan.", "target": {"query": "Manhattan"}`,
+			wantQuery:  "Manhattan",
+			wantFields: 2,
+		},
+		{
+			name:       "missing array and outer closers",
+			content:    `{"expected_effect": "items", "items": ["a", "b"`,
+			wantFields: 2,
+		},
+	}
+	for _, tc := range validCases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := json.Marshal(tc.content)
+			if err != nil {
+				t.Fatal(err)
+			}
+			args, valid, fields := parseQwenArgumentObject(json.RawMessage(raw))
+			if !valid {
+				t.Fatalf("truncated arguments were not repaired: %s", args)
+			}
+			if fields != tc.wantFields {
+				t.Fatalf("fields = %d, want %d (%s)", fields, tc.wantFields, args)
+			}
+			var decoded map[string]any
+			if err := json.Unmarshal(args, &decoded); err != nil {
+				t.Fatalf("repaired arguments invalid: %s (%v)", args, err)
+			}
+			if tc.wantQuery != "" {
+				target, _ := decoded["target"].(map[string]any)
+				if target["query"] != tc.wantQuery {
+					t.Fatalf("target = %#v, want query %q", target, tc.wantQuery)
+				}
+			}
+		})
+	}
+
+	malformed := []string{
+		`{"expected_effect": "The browser window will close.", "target": {"query": "Close`,
+		`{"amount": 3, "target": {"point": {"x": 50`,
+		`{"amount": 3, "target": `,
+	}
+	for _, content := range malformed {
+		raw, err := json.Marshal(content)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if args, valid, _ := parseQwenArgumentObject(json.RawMessage(raw)); valid {
+			t.Fatalf("truncated mid-value arguments must stay invalid, got %s from %q", args, content)
+		}
+	}
+}
+
+func TestQwenImagePayloadFitsBase64Limit(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 640, 480))
+	for y := 0; y < 480; y++ {
+		for x := 0; x < 640; x++ {
+			v := uint32(x*374761393 + y*668265263)
+			v = (v ^ (v >> 13)) * 1274126177
+			img.SetRGBA(x, y, color.RGBA{
+				R: uint8(v >> 24),
+				G: uint8(v >> 16),
+				B: uint8(v >> 8),
+				A: 255,
+			})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 95}); err != nil {
+		t.Fatalf("encode fixture: %v", err)
+	}
+	if buf.Len() <= 196608 {
+		t.Fatalf("fixture too small to exceed the base64 limit: %d bytes", buf.Len())
+	}
+	encoded, err := qwenImagePayload(buf.Bytes())
+	if err != nil {
+		t.Fatalf("qwenImagePayload: %v", err)
+	}
+	if len(encoded) > qwenMaxImageBase64 {
+		t.Fatalf("payload = %d base64 bytes, limit %d", len(encoded), qwenMaxImageBase64)
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		t.Fatalf("decode payload: %v", err)
+	}
+	fit, err := jpeg.Decode(bytes.NewReader(decoded))
+	if err != nil {
+		t.Fatalf("fitted payload is not a decodable jpeg: %v", err)
+	}
+	if fit.Bounds().Dx() <= 0 || fit.Bounds().Dy() <= 0 {
+		t.Fatalf("fitted image is empty: %v", fit.Bounds())
+	}
+
+	small := []byte{0xff, 0xd8, 0xff, 0xd9}
+	smallEncoded, err := qwenImagePayload(small)
+	if err != nil {
+		t.Fatalf("small payload: %v", err)
+	}
+	if smallEncoded != base64.StdEncoding.EncodeToString(small) {
+		t.Fatal("small frame must be forwarded unchanged")
 	}
 }

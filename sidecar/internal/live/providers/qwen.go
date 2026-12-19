@@ -22,6 +22,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
+	"github.com/icodehq/icode-dive/sidecar/internal/live/media"
 )
 
 const (
@@ -36,6 +37,7 @@ const (
 	qwenSilenceFrameSize = 640 // 20 ms of 16 kHz mono PCM16
 	qwenCommitTimeout    = 3 * time.Second
 	qwenOutputAckTimeout = 10 * time.Second
+	qwenMaxImageBase64   = 256 * 1024
 )
 
 var qwenWorkspacePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
@@ -248,6 +250,7 @@ type qwenSession struct {
 	toolMu               sync.Mutex
 	activeResponseID     string
 	creatingResponse     bool
+	interruptPending     bool
 	continuationPending  bool
 	responseCalls        map[string]map[string]struct{}
 	responseHandled      map[string]map[string]struct{}
@@ -599,15 +602,23 @@ func (s *qwenSession) handleEventData(data []byte) {
 	case "response.created":
 		responseID := qwenResponseID(env)
 		suppress := s.approvalPending.Load()
+		s.toolMu.Lock()
+		interrupted := s.interruptPending
+		if interrupted {
+			s.interruptPending = false
+			s.markInterruptedResponseLocked(responseID)
+		}
+		s.activeResponseID = responseID
+		s.creatingResponse = false
+		s.toolMu.Unlock()
 		newlySuppressed := false
 		if suppress {
 			newlySuppressed = s.markResponseSuppressed(responseID)
 		}
-		s.toolMu.Lock()
-		s.activeResponseID = responseID
-		s.creatingResponse = false
-		s.toolMu.Unlock()
 		if suppress && (responseID == "" || newlySuppressed) {
+			s.cancelResponse(responseID)
+		} else if interrupted {
+			log.Printf("qwen cancelling response created after interrupt: response_id=%s", responseID)
 			s.cancelResponse(responseID)
 		}
 	case "conversation.item.created":
@@ -1145,6 +1156,8 @@ func (s *qwenSession) handleErrorEvent(env qwenEnvelope) {
 		lowerCode = strings.ToLower(env.Error.Code)
 	}
 	if strings.Contains(lowerCode, "response_cancel_not_active") ||
+		strings.Contains(lowerMessage, "cannot cancel response") ||
+		strings.Contains(lowerMessage, "before response.created") ||
 		(strings.Contains(lowerMessage, "cancel") &&
 			(strings.Contains(lowerMessage, "not active") ||
 				strings.Contains(lowerMessage, "no active") ||
@@ -1197,6 +1210,7 @@ func (s *qwenSession) handleErrorEvent(env qwenEnvelope) {
 		s.toolMu.Lock()
 		s.creatingResponse = false
 		s.continuationPending = false
+		s.interruptPending = false
 		s.toolMu.Unlock()
 		log.Printf("qwen response request superseded by new input; awaiting the new input response")
 		return
@@ -1455,9 +1469,9 @@ func (s *qwenSession) SendFrame(_ context.Context, frame live.ImageFrame) error 
 	if len(frame.JPEG) == 0 {
 		return fmt.Errorf("%w: empty image frame", live.ErrInvalid)
 	}
-	encoded := base64.StdEncoding.EncodeToString(frame.JPEG)
-	if len(encoded) > 256*1024 {
-		return fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit", live.ErrInvalid)
+	encoded, err := qwenImagePayload(frame.JPEG)
+	if err != nil {
+		return err
 	}
 	// Qwen anchors images to the audio timeline and requires an audio append
 	// in the current input buffer before each image. Server VAD can commit and
@@ -1474,6 +1488,27 @@ func (s *qwenSession) SendFrame(_ context.Context, frame live.ImageFrame) error 
 	}
 	s.imageSeq.Add(1)
 	return nil
+}
+
+// qwenImagePayload returns a base64 image that fits Qwen's per-image limit.
+// Detailed screenshots that exceed the limit are re-encoded smaller instead of
+// being rejected: a rejected frame would leave the model blind and block the
+// stale-observation guard indefinitely.
+func qwenImagePayload(jpegBytes []byte) (string, error) {
+	encoded := base64.StdEncoding.EncodeToString(jpegBytes)
+	if len(encoded) <= qwenMaxImageBase64 {
+		return encoded, nil
+	}
+	fitted, err := media.FitJPEGToBase64Limit(jpegBytes, qwenMaxImageBase64)
+	if err != nil {
+		return "", fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit: %v", live.ErrInvalid, err)
+	}
+	encoded = base64.StdEncoding.EncodeToString(fitted)
+	if len(encoded) > qwenMaxImageBase64 {
+		return "", fmt.Errorf("%w: qwen image frame exceeds the 256KB base64 limit", live.ErrInvalid)
+	}
+	log.Printf("qwen shrank oversized image frame: original_bytes=%d fitted_bytes=%d", len(jpegBytes), len(fitted))
+	return encoded, nil
 }
 
 func (s *qwenSession) SendText(ctx context.Context, text string) error {
@@ -1499,7 +1534,17 @@ func (s *qwenSession) SendText(ctx context.Context, text string) error {
 	}); err != nil {
 		return err
 	}
-	return s.sendJSON(map[string]any{"type": "response.create"})
+	s.toolMu.Lock()
+	s.interruptPending = false
+	s.creatingResponse = true
+	s.toolMu.Unlock()
+	if err := s.sendJSON(map[string]any{"type": "response.create"}); err != nil {
+		s.toolMu.Lock()
+		s.creatingResponse = false
+		s.toolMu.Unlock()
+		return err
+	}
+	return nil
 }
 
 // commitPendingImages flushes frames appended by the scheduler into a user
@@ -1625,7 +1670,15 @@ func (s *qwenSession) markInterruptedResponseLocked(responseID string) {
 func (s *qwenSession) Interrupt(_ context.Context) error {
 	s.toolMu.Lock()
 	s.continuationPending = false
-	s.markInterruptedResponseLocked(s.activeResponseID)
+	activeID := s.activeResponseID
+	if activeID == "" && s.creatingResponse {
+		// A response.create is in flight before response.created. Cancelling
+		// now is rejected by Qwen ("Cannot cancel response before
+		// response.created"), so remember the interrupt and cancel as soon as
+		// the response is created.
+		s.interruptPending = true
+	}
+	s.markInterruptedResponseLocked(activeID)
 	for responseID := range s.responseCalls {
 		s.markInterruptedResponseLocked(responseID)
 	}
@@ -1633,6 +1686,10 @@ func (s *qwenSession) Interrupt(_ context.Context) error {
 		s.markInterruptedResponseLocked(pending.responseID)
 	}
 	s.toolMu.Unlock()
+	if activeID == "" {
+		log.Printf("qwen interrupt without active response; skipping response.cancel")
+		return nil
+	}
 	return s.sendJSON(map[string]any{"type": "response.cancel"})
 }
 
@@ -1750,7 +1807,7 @@ func (s *qwenSession) responseIsSuppressed(responseID string) bool {
 }
 
 func (s *qwenSession) cancelResponse(responseID string) {
-	log.Printf("qwen cancelling response while approval is pending: response_id=%s", responseID)
+	log.Printf("qwen cancelling response: response_id=%s", responseID)
 	if err := s.sendJSON(map[string]any{"type": "response.cancel", "event_id": qwenEventID()}); err != nil {
 		log.Printf("qwen response.cancel failed: response_id=%s err=%v", responseID, err)
 	}
@@ -1767,7 +1824,12 @@ func parseQwenArgumentObject(raw json.RawMessage) (args json.RawMessage, valid b
 	args = qwenToolArguments(raw)
 	trimmed := bytes.TrimSpace(args)
 	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
-		return args, false, 0
+		repaired, ok := qwenRepairTruncatedArguments(raw)
+		if !ok {
+			return args, false, 0
+		}
+		args = repaired
+		trimmed = bytes.TrimSpace(args)
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &obj); err != nil {
@@ -1831,6 +1893,106 @@ func qwenToolArguments(raw json.RawMessage) json.RawMessage {
 		return json.RawMessage(`{}`)
 	}
 	return json.RawMessage(append([]byte(nil), trimmed...))
+}
+
+// qwenDecodedArgumentText unwraps JSON string layers and returns the raw
+// argument text even when the inner JSON is truncated. Used only to recover
+// truncated tool arguments.
+func qwenDecodedArgumentText(raw json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return "", false
+	}
+	for i := 0; i < 3 && len(trimmed) > 0 && trimmed[0] == '"'; i++ {
+		var decoded string
+		if err := json.Unmarshal(trimmed, &decoded); err != nil {
+			break
+		}
+		trimmed = bytes.TrimSpace([]byte(decoded))
+	}
+	if len(trimmed) == 0 {
+		return "", false
+	}
+	return string(trimmed), true
+}
+
+// qwenRepairTruncatedArguments recovers Qwen tool-call arguments that were
+// cut off after a complete JSON value and only lost trailing closing braces or
+// brackets. Truncation inside a string or number is left invalid so a partial
+// target/coordinate is never guessed.
+func qwenRepairTruncatedArguments(raw json.RawMessage) (json.RawMessage, bool) {
+	text, ok := qwenDecodedArgumentText(raw)
+	if !ok {
+		return nil, false
+	}
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" || trimmed[0] != '{' {
+		return nil, false
+	}
+	repaired, ok := qwenCloseTruncatedObject(trimmed)
+	if !ok {
+		return nil, false
+	}
+	if !json.Valid([]byte(repaired)) {
+		return nil, false
+	}
+	return json.RawMessage(repaired), true
+}
+
+func qwenCloseTruncatedObject(text string) (string, bool) {
+	var stack []byte
+	inString := false
+	escaped := false
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if c == '\\' {
+				escaped = true
+				continue
+			}
+			if c == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			inString = true
+		case '{', '[':
+			stack = append(stack, c)
+		case '}':
+			if len(stack) == 0 || stack[len(stack)-1] != '{' {
+				return "", false
+			}
+			stack = stack[:len(stack)-1]
+		case ']':
+			if len(stack) == 0 || stack[len(stack)-1] != '[' {
+				return "", false
+			}
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if inString || escaped || len(stack) == 0 {
+		return "", false
+	}
+	last := text[len(text)-1]
+	if (last >= '0' && last <= '9') || last == '-' || last == '.' {
+		return "", false
+	}
+	var b strings.Builder
+	b.WriteString(text)
+	for i := len(stack) - 1; i >= 0; i-- {
+		if stack[i] == '{' {
+			b.WriteByte('}')
+		} else {
+			b.WriteByte(']')
+		}
+	}
+	return b.String(), true
 }
 
 func truncateForLog(value string, max int) string {

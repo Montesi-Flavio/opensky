@@ -99,6 +99,7 @@ export class LiveController {
   private bargeInBusy = false;
   private openMicInterruptInFlight = false;
   private bargeInCooldownUntil = 0;
+  private ambientRms = 0;
   private approvalPending = false;
 
   constructor(private readonly callbacks: LiveControllerCallbacks) {}
@@ -404,18 +405,21 @@ export class LiveController {
     const busyState =
       this.state === 'speaking' || this.state === 'acting' || this.state === 'thinking';
     const monitorActive = gateActive || (busyState && !this.approvalPending);
+    const micRms = pcm16Rms(bytes);
     if (!monitorActive) {
+      this.updateAmbientNoise(micRms);
       this.bargeIn.process({ nowMs, micRms: 0, referenceRms: 0, active: false });
       this.uploadFrame(sessionId, bytes, nowMs);
       return;
     }
-    const micRms = pcm16Rms(bytes);
     const referenceRms = gateActive ? this.currentPlaybackReferenceRms() : 0;
     const decision = this.bargeIn.process({
       nowMs,
       micRms,
       referenceRms,
       active: true,
+      ambientRms: this.ambientRms,
+      openMic: !gateActive,
     });
     if (gateActive) {
       // Half-duplex guard: keep TTS echo out of the provider stream, but watch
@@ -518,12 +522,28 @@ export class LiveController {
     return recentPlaybackRms(playback.envelope, playback.context.currentTime);
   }
 
+  // Track background mic noise while frames are streamed normally. Drops
+  // quickly so the tail of a user utterance does not leave the floor high;
+  // rises very slowly so short speech or keyboard bursts do not inflate it.
+  private updateAmbientNoise(micRms: number): void {
+    if (!Number.isFinite(micRms) || micRms <= 0) {
+      return;
+    }
+    if (this.ambientRms <= 0) {
+      this.ambientRms = micRms;
+      return;
+    }
+    const alpha = micRms < this.ambientRms ? 0.25 : 0.002;
+    this.ambientRms += (micRms - this.ambientRms) * alpha;
+  }
+
   private resetVoiceBargeIn(): void {
     this.candidateFrames = [];
     this.bargeInQueue = [];
     this.bargeInBusy = false;
     this.openMicInterruptInFlight = false;
     this.bargeInCooldownUntil = 0;
+    this.ambientRms = 0;
     this.approvalPending = false;
     this.bargeIn.reset();
   }
