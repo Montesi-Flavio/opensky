@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent, KeyboardEvent as ReactKeyboardEvent } from 'react';
-import type { BarState, ConsoleSection } from '../shared/bar';
+import type {
+  FormEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  PointerEvent as ReactPointerEvent,
+} from 'react';
+import type { BarAnchor, BarState, ConsoleSection } from '../shared/bar';
 import type { LiveEvent, LiveState } from '../shared/rpc';
 import type { Translate } from '../shared/i18n';
 import {
@@ -12,6 +16,18 @@ import {
 import { isListeningToggleKey, listeningToggleLabel } from '../shared/shortcuts';
 import { useI18n } from './i18n/I18nProvider';
 import { LiveController } from './live/liveController';
+
+type OrbVisualState =
+  | 'idle'
+  | 'listening'
+  | 'thinking'
+  | 'acting'
+  | 'speaking'
+  | 'approval'
+  | 'error'
+  | 'offline';
+
+type PanelPhase = 'closed' | 'open' | 'closing';
 
 function MicIcon() {
   return (
@@ -57,6 +73,63 @@ function StopIcon() {
   );
 }
 
+function OrbArrowIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M7.5 16.5 16.5 7.5M9.5 7.5h7v7" />
+    </svg>
+  );
+}
+
+function OrbActingIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M6.2 4.6 18.6 10.8l-5.3 1.6-2.2 5.2z" />
+      <path d="M15.5 15.5c1.3.4 2.2 1.3 2.6 2.6" opacity="0.55" />
+    </svg>
+  );
+}
+
+function OrbAlertIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 7.2v6" />
+      <circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function OrbEqualizer({ speaking = false }: { speaking?: boolean }) {
+  return (
+    <span className={`orb-eq${speaking ? ' orb-eq-speaking' : ''}`} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+function OrbGlyph({ state }: { state: OrbVisualState }) {
+  switch (state) {
+    case 'listening':
+      return <OrbEqualizer />;
+    case 'speaking':
+      return <OrbEqualizer speaking />;
+    case 'thinking':
+      return <span className="orb-spinner" aria-hidden="true" />;
+    case 'acting':
+      return <OrbActingIcon />;
+    case 'approval':
+    case 'error':
+    case 'offline':
+      return <OrbAlertIcon />;
+    default:
+      return <OrbArrowIcon />;
+  }
+}
+
 function liveStateLabel(state: LiveState, t: Translate): string {
   switch (state) {
     case 'connecting':
@@ -94,15 +167,27 @@ export default function BarApp() {
   const [input, setInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [panelPhase, setPanelPhase] = useState<PanelPhase>('closed');
 
   const liveRef = useRef<LiveController | null>(null);
   const liveStateRef = useRef<LiveState>('idle');
+  const panelPhaseRef = useRef<PanelPhase>('closed');
+  const focusInputPendingRef = useRef(false);
+  const approvalAutoOpenRef = useRef(false);
   const toggleListeningRef = useRef<() => void>(() => undefined);
   const lastToggleAtRef = useRef(0);
   const toggleInFlightRef = useRef(false);
   const liveInputRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const shellRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    id: number;
+    startX: number;
+    startY: number;
+    started: boolean;
+    dragging: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
   const tRef = useRef(t);
   const localeRef = useRef(locale);
   tRef.current = t;
@@ -110,11 +195,35 @@ export default function BarApp() {
 
   const liveActive = liveState !== 'idle' && liveState !== 'closed';
   liveStateRef.current = liveState;
+  panelPhaseRef.current = panelPhase;
 
-  function focusInput(): void {
+  function focusInputNow(): void {
     requestAnimationFrame(() => {
       inputRef.current?.focus();
     });
+  }
+
+  function openPanel(focus = false): void {
+    if (panelPhaseRef.current === 'open') {
+      if (focus) {
+        focusInputNow();
+      }
+      return;
+    }
+    focusInputPendingRef.current = focus;
+    approvalAutoOpenRef.current = false;
+    setPanelPhase('open');
+  }
+
+  function closePanel(): void {
+    approvalAutoOpenRef.current = false;
+    if (panelPhaseRef.current === 'open') {
+      setPanelPhase('closing');
+    }
+  }
+
+  function focusInput(): void {
+    openPanel(true);
   }
 
   useEffect(() => {
@@ -159,26 +268,63 @@ export default function BarApp() {
     };
   }, []);
 
+  useEffect(() => {
+    if (panelPhase === 'open' && focusInputPendingRef.current) {
+      focusInputPendingRef.current = false;
+      focusInputNow();
+    }
+  }, [panelPhase]);
+
+  useEffect(() => {
+    if (panelPhase !== 'closing') {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPanelPhase((phase) => (phase === 'closing' ? 'closed' : phase));
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [panelPhase]);
+
+  useEffect(() => {
+    if (panelPhase !== 'open') {
+      return;
+    }
+    const onBlur = () => {
+      setPanelPhase((phase) => (phase === 'open' ? 'closing' : phase));
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [panelPhase]);
+
   useLayoutEffect(() => {
-    const element = shellRef.current;
+    const element = stageRef.current;
     if (!element) {
       return;
     }
     const report = () => {
-      const height = Math.ceil(element.getBoundingClientRect().height);
-      if (height > 0) {
-        window.diveBar.resize(height);
+      const width = Math.ceil(element.offsetWidth);
+      const height = Math.ceil(element.offsetHeight);
+      if (width > 0 && height > 0) {
+        window.diveBar.resize(width, height);
       }
     };
     report();
     const observer = new ResizeObserver(report);
     observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-    };
+    return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    const element = stageRef.current;
+    if (!element) {
+      return;
+    }
+    const width = Math.ceil(element.offsetWidth);
+    const height = Math.ceil(element.offsetHeight);
+    if (width > 0 && height > 0) {
+      window.diveBar.resize(width, height);
+    }
+  }, [panelPhase, barState?.anchor]);
 
   async function ensureSession(captureAudio = true): Promise<boolean> {
     if (!barState?.sidecarAlive) {
@@ -343,6 +489,10 @@ export default function BarApp() {
           : undefined,
       });
       setLiveToolStatus(translate('bar.tool.approvalNeeded', { name }));
+      if (panelPhaseRef.current === 'closed') {
+        approvalAutoOpenRef.current = true;
+      }
+      setPanelPhase('open');
       return;
     }
     if (event.type === 'tool_call') {
@@ -362,6 +512,10 @@ export default function BarApp() {
           name: event.name || translate('bar.tool.fallbackTitle'),
         }),
       );
+      if (approvalAutoOpenRef.current) {
+        approvalAutoOpenRef.current = false;
+        setPanelPhase('closing');
+      }
       return;
     }
     if (event.type === 'turn_end') {
@@ -371,6 +525,7 @@ export default function BarApp() {
     if (event.type === 'closed') {
       setLiveApproval(null);
       setLiveToolStatus(null);
+      approvalAutoOpenRef.current = false;
       return;
     }
     if (event.type === 'error') {
@@ -394,212 +549,393 @@ export default function BarApp() {
     if (event.key !== 'Escape') {
       return;
     }
+    if (panelPhaseRef.current !== 'closed') {
+      event.preventDefault();
+      closePanel();
+      return;
+    }
     if (liveActive) {
       event.preventDefault();
       void stopLive();
     }
   }
 
-  const phase = !barState?.sidecarAlive
-    ? 'offline'
-    : liveApproval
-      ? 'reviewing'
-      : liveActive
-        ? liveState === 'listening' || liveState === 'ready'
-          ? 'listening'
-          : 'working'
-        : 'idle';
+  function handleOrbPointerDown(event: ReactPointerEvent<HTMLButtonElement>) {
+    if (event.button !== 0) {
+      return;
+    }
+    dragRef.current = {
+      id: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      started: false,
+      dragging: false,
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function handleOrbPointerMove(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId || drag.started) {
+      return;
+    }
+    if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) <= 4) {
+      return;
+    }
+    drag.started = true;
+    if (panelPhaseRef.current !== 'closed') {
+      // Close the panel first; dragging resumes on the next gesture once the
+      // window has shrunk back to the orb so the drag offset stays aligned.
+      setPanelPhase('closed');
+      suppressClickRef.current = true;
+      return;
+    }
+    drag.dragging = true;
+    window.diveBar.dragStart(drag.startX, drag.startY);
+  }
+
+  function finishOrbPointer(event: ReactPointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== event.pointerId) {
+      return;
+    }
+    dragRef.current = null;
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // capture may already be released
+    }
+    if (drag.dragging) {
+      window.diveBar.dragEnd();
+    }
+    if (drag.started || drag.dragging) {
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 80);
+    }
+  }
+
+  function handleOrbClick() {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return;
+    }
+    if (panelPhaseRef.current === 'open') {
+      closePanel();
+    } else {
+      openPanel(true);
+    }
+  }
+
+  const anchor: BarAnchor = barState?.anchor ?? 'bottom-right';
+  const toggleShortcut = listeningToggleLabel(window.dive.platform);
   const identityBits = [barState?.identity.model, barState?.identity.policy].filter(
     (value): value is string => Boolean(value),
   );
   const identityText = identityBits.length > 0 ? identityBits.join(' · ') : t('bar.identity.fallback');
-  const placeholder = !barState?.sidecarAlive
+  const offline = !barState?.sidecarAlive;
+  const placeholder = offline
     ? barState?.sidecarMessage
       ? localizeStatusMessage(barState.sidecarMessage, locale)
       : t('bar.placeholder.starting')
     : liveActive
       ? t('bar.placeholder.live')
       : t('bar.placeholder.idle');
-  const toggleShortcut = listeningToggleLabel(window.dive.platform);
-  const actionLabel = input.trim()
-    ? t('bar.button.send')
-    : liveActive
+
+  let visualState: OrbVisualState = 'idle';
+  if (offline) {
+    visualState = 'offline';
+  } else if (liveApproval) {
+    visualState = 'approval';
+  } else if (liveActive) {
+    if (liveState === 'listening' || liveState === 'ready') {
+      visualState = 'listening';
+    } else if (liveState === 'speaking') {
+      visualState = 'speaking';
+    } else if (liveState === 'acting') {
+      visualState = 'acting';
+    } else {
+      visualState = 'thinking';
+    }
+  } else if (localError) {
+    visualState = 'error';
+  }
+
+  let chipStateText: string;
+  if (offline) {
+    chipStateText = !barState ? t('live.state.connecting') : t('bar.orb.state.offline');
+  } else if (liveApproval) {
+    chipStateText = t('bar.orb.state.approval');
+  } else if (liveActive) {
+    chipStateText = liveStateLabel(liveState, t);
+  } else if (localError) {
+    chipStateText = t('bar.orb.state.error');
+  } else {
+    chipStateText = t('bar.orb.state.idle');
+  }
+
+  let chipSub = '';
+  if (offline) {
+    chipSub = barState?.sidecarMessage
+      ? localizeStatusMessage(barState.sidecarMessage, locale)
+      : '';
+  } else if (liveApproval) {
+    chipSub = liveToolStatus || t('bar.approval.title', { name: liveApproval.name });
+  } else if (liveActive) {
+    if (liveState === 'speaking') {
+      chipSub = liveReply || t('bar.orb.hint.speaking');
+    } else if (liveState === 'acting') {
+      chipSub = liveToolStatus || t('bar.orb.hint.acting');
+    } else if (liveState === 'listening' || liveState === 'ready') {
+      chipSub = liveTranscript || t('bar.orb.hint.listening');
+    } else if (liveState === 'thinking') {
+      chipSub = liveTranscript || liveToolStatus || t('bar.orb.hint.thinking');
+    } else {
+      chipSub = liveToolStatus || '';
+    }
+  } else if (localError) {
+    chipSub = localError;
+  }
+
+  let panelStateText: string;
+  if (offline) {
+    panelStateText = barState?.sidecarMessage
+      ? localizeStatusMessage(barState.sidecarMessage, locale)
+      : !barState
+        ? t('bar.placeholder.starting')
+        : t('bar.orb.state.offline');
+  } else if (liveApproval) {
+    panelStateText = t('bar.orb.state.approval');
+  } else if (liveActive) {
+    panelStateText = liveStateLabel(liveState, t);
+  } else if (localError) {
+    panelStateText = t('bar.orb.state.error');
+  } else {
+    panelStateText = t('bar.orb.panel.idle');
+  }
+
+  const panelVisible = panelPhase !== 'closed';
+  const emptyInput = !input.trim();
+  const primaryLabel = emptyInput
+    ? liveActive
       ? t('bar.button.interrupt')
-      : t('bar.button.startSession', { shortcut: toggleShortcut });
+      : t('bar.button.startSession', { shortcut: toggleShortcut })
+    : t('bar.button.send');
+  const showLiveBlock =
+    liveActive && Boolean(liveTranscript || liveReply || liveToolStatus || liveApproval);
 
   return (
-    <div className="bar-stage" ref={shellRef}>
-      <div className={`bar-card phase-${phase}`} onKeyDown={handleKeyDown}>
-        <form className="bar-composer" onSubmit={(event) => void handleSubmit(event)}>
-          <div className="bar-mark" aria-hidden="true">
-            ↗
+    <div
+      ref={stageRef}
+      className={`orb-stage anchor-${anchor}`}
+      data-state={visualState}
+      onKeyDown={handleKeyDown}
+    >
+      {panelVisible && (
+        <section
+          className={`orb-panel${panelPhase === 'closing' ? ' closing' : ''}`}
+          aria-label={t('bar.aria.ask')}
+        >
+          <div className="orb-panel-head">
+            <span className="orb-panel-dot" />
+            <span className="orb-panel-state">{panelStateText}</span>
+            <span className="orb-panel-meta">{identityText}</span>
           </div>
-          <input
-            ref={inputRef}
-            className="bar-input"
-            value={input}
-            onChange={(event) => {
-              setInput(event.target.value);
-              setLocalError(null);
-            }}
-            placeholder={placeholder}
-            autoFocus
-            spellCheck={false}
-            autoComplete="off"
-            aria-label={t('bar.aria.ask')}
-            disabled={!barState?.sidecarAlive || submitting}
-          />
-          <button
-            type="button"
-            className="bar-icon-button"
-            title={t('bar.button.history')}
-            aria-label={t('bar.button.history')}
-            disabled={!barState?.sidecarAlive || submitting}
-            onClick={() => openConsole('history')}
-          >
-            <HistoryIcon />
-          </button>
-          <button
-            type="button"
-            className="bar-icon-button"
-            title={t('bar.button.settings')}
-            aria-label={t('bar.button.settings')}
-            disabled={!barState?.sidecarAlive || submitting}
-            onClick={() => openConsole('settings')}
-          >
-            <SettingsIcon />
-          </button>
-          <button
-            type={input.trim() ? 'submit' : 'button'}
-            className={`bar-go ${liveState === 'listening' ? 'is-listening' : ''}`}
-            title={actionLabel}
-            aria-label={actionLabel}
-            disabled={!barState?.sidecarAlive || submitting || (liveState === 'connecting' && !input.trim())}
-            onClick={input.trim() ? undefined : () => void startVoice()}
-          >
-            {input.trim() ? (
-              <ArrowUpIcon />
-            ) : liveState === 'listening' ? (
-              <span className="bar-wave" aria-hidden="true">
-                <i />
-                <i />
-                <i />
-                <i />
-                <i />
-              </span>
-            ) : (
-              <MicIcon />
-            )}
-          </button>
-        </form>
 
-        <div className="bar-identity">
-          <span className="bar-identity-left">
-            <span className={`bar-dot dot-${phase}`} />
-            <span className="bar-identity-text">{identityText}</span>
-          </span>
-          <span className="bar-identity-right">
-            {liveActive ? (
-              <span className="bar-live-state">{liveStateLabel(liveState, t)}</span>
-            ) : (
-              <span className="bar-live-state">{t('bar.identity.realtime')}</span>
-            )}
-          </span>
-        </div>
+          <form className="orb-input-row" onSubmit={(event) => void handleSubmit(event)}>
+            <input
+              ref={inputRef}
+              className="orb-input"
+              value={input}
+              onChange={(event) => {
+                setInput(event.target.value);
+                setLocalError(null);
+              }}
+              placeholder={placeholder}
+              spellCheck={false}
+              autoComplete="off"
+              aria-label={t('bar.aria.ask')}
+              disabled={offline || submitting}
+            />
+            <button
+              type={emptyInput ? 'button' : 'submit'}
+              className="orb-send"
+              title={primaryLabel}
+              aria-label={primaryLabel}
+              disabled={offline || submitting}
+              onClick={emptyInput ? () => void startVoice() : undefined}
+            >
+              {!emptyInput ? (
+                <ArrowUpIcon />
+              ) : liveState === 'listening' || liveState === 'ready' ? (
+                <span className="orb-wave-mini" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              ) : (
+                <MicIcon />
+              )}
+            </button>
+          </form>
 
-        {liveActive && (
-          <div className="bar-live-panel">
-            <div className="bar-status-row">
-              <span
-                className={`bar-dot dot-${
-                  liveState === 'listening' || liveState === 'ready' ? 'listening' : 'working'
-                }`}
-              />
-              <span className="bar-status-text">{liveStateLabel(liveState, t)}</span>
-              <button
-                type="button"
-                className="bar-link"
-                data-bar-control="true"
-                title={t('bar.link.interruptHint')}
-                disabled={!barState?.sidecarAlive}
-                onClick={() => void interruptLive()}
-              >
-                {t('bar.link.interrupt')}
-              </button>
-              <button
-                type="button"
-                className="bar-stop bar-stop-pill"
-                data-bar-control="true"
-                title={t('bar.button.stopSession', { shortcut: toggleShortcut })}
-                aria-label={t('bar.button.stopSession', { shortcut: toggleShortcut })}
-                onClick={() => void stopLive()}
-              >
-                <StopIcon />
-                <span>{t('bar.button.stop')}</span>
-              </button>
+          {showLiveBlock && (
+            <div className="orb-live">
+              {liveTranscript && (
+                <div className="orb-live-row">
+                  <span className="orb-live-role">{t('bar.role.you')}</span>
+                  <span className="orb-live-text">{liveTranscript}</span>
+                </div>
+              )}
+              {liveReply && (
+                <div className="orb-live-row">
+                  <span className="orb-live-role">{t('bar.role.dive')}</span>
+                  <span className="orb-live-text">{liveReply}</span>
+                </div>
+              )}
+              {liveToolStatus && !liveApproval && (
+                <div className="orb-live-row">
+                  <span className="orb-live-role">{t('bar.role.tool')}</span>
+                  <span className="orb-live-text">{liveToolStatus}</span>
+                </div>
+              )}
+              {liveApproval && (
+                <div className="orb-approval">
+                  <div className="orb-approval-head">
+                    <span className="orb-panel-dot" />
+                    <span className="orb-approval-title">
+                      {t('bar.approval.title', { name: liveApproval.name })}
+                    </span>
+                  </div>
+                  {liveApproval.reason && (
+                    <div className="orb-approval-reason">{liveApproval.reason}</div>
+                  )}
+                  <div className="orb-approval-voice">{t('bar.approval.voiceHint')}</div>
+                  <div className="orb-approval-actions">
+                    <button
+                      type="button"
+                      className="orb-deny"
+                      disabled={confirmingLiveApproval}
+                      onClick={() => void handleLiveApproval(false)}
+                    >
+                      {t('bar.approval.deny')}
+                    </button>
+                    <button
+                      type="button"
+                      className="orb-allow"
+                      disabled={confirmingLiveApproval}
+                      onClick={() => void handleLiveApproval(true)}
+                    >
+                      {confirmingLiveApproval
+                        ? t('bar.approval.confirming')
+                        : t('bar.approval.allow')}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-            {liveTranscript && (
-              <div className="bar-live-line">
-                <span className="bar-live-role">{t('bar.role.you')}</span>
-                <span>{liveTranscript}</span>
-              </div>
-            )}
-            {liveReply && (
-              <div className="bar-live-line">
-                <span className="bar-live-role">{t('bar.role.dive')}</span>
-                <span>{liveReply}</span>
-              </div>
-            )}
-            {liveToolStatus && (
-              <div className="bar-live-line">
-                <span className="bar-live-role">{t('bar.role.tool')}</span>
-                <span>{liveToolStatus}</span>
-              </div>
-            )}
-            {liveApproval && (
-              <div className="bar-review bar-live-approval">
-                <div className="bar-review-head">
-                  <span className="bar-dot dot-reviewing" />
-                  <span className="bar-review-title">
-                    {t('bar.approval.title', { name: liveApproval.name })}
-                  </span>
-                </div>
-                {liveApproval.reason && (
-                  <div className="bar-review-reason">{liveApproval.reason}</div>
-                )}
-                <div className="bar-review-voice">{t('bar.approval.voiceHint')}</div>
-                <div className="bar-review-actions">
-                  <button
-                    type="button"
-                    className="bar-review-deny"
-                    data-bar-control="true"
-                    disabled={confirmingLiveApproval}
-                    onClick={() => void handleLiveApproval(false)}
-                  >
-                    {t('bar.approval.deny')}
-                  </button>
-                  <button
-                    type="button"
-                    className="bar-review-allow"
-                    data-bar-control="true"
-                    disabled={confirmingLiveApproval}
-                    onClick={() => void handleLiveApproval(true)}
-                  >
-                    {confirmingLiveApproval
-                      ? t('bar.approval.confirming')
-                      : t('bar.approval.allow')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
+          )}
 
-        {localError && (
-          <div className="bar-error" role="alert">
-            {localError}
+          {localError && (
+            <div className="orb-error" role="alert">
+              {localError}
+            </div>
+          )}
+
+          <div className="orb-panel-foot">
+            <button
+              type="button"
+              className="orb-tool-btn"
+              title={t('bar.button.history')}
+              aria-label={t('bar.button.history')}
+              disabled={offline || submitting}
+              onClick={() => openConsole('history')}
+            >
+              <HistoryIcon />
+            </button>
+            <button
+              type="button"
+              className="orb-tool-btn"
+              title={t('bar.button.settings')}
+              aria-label={t('bar.button.settings')}
+              disabled={offline || submitting}
+              onClick={() => openConsole('settings')}
+            >
+              <SettingsIcon />
+            </button>
+            <span className="orb-foot-spacer" />
+            {liveActive && (
+              <>
+                <button
+                  type="button"
+                  className="orb-link-btn"
+                  data-bar-control="true"
+                  title={t('bar.link.interruptHint')}
+                  disabled={offline}
+                  onClick={() => void interruptLive()}
+                >
+                  {t('bar.link.interrupt')}
+                </button>
+                <button
+                  type="button"
+                  className="orb-stop-pill"
+                  data-bar-control="true"
+                  title={t('bar.button.stopSession', { shortcut: toggleShortcut })}
+                  aria-label={t('bar.button.stopSession', { shortcut: toggleShortcut })}
+                  onClick={() => void stopLive()}
+                >
+                  <StopIcon />
+                  <span>{t('bar.button.stop')}</span>
+                </button>
+              </>
+            )}
+          </div>
+
+          <div className="orb-panel-hint">
+            <kbd>{toggleShortcut}</kbd> {t('bar.orb.shortcutHint')}
+          </div>
+        </section>
+      )}
+
+      <div className="orb-dock">
+        {!panelVisible && (
+          <div className={`orb-chip${chipSub ? ' has-sub' : ''}`}>
+            <span className="chip-dot" />
+            <span className="chip-main">
+              <span className="chip-title">
+                <b>Dive</b>
+                <span>{chipStateText}</span>
+              </span>
+              {chipSub && <span className="chip-sub">{chipSub}</span>}
+            </span>
           </div>
         )}
+        <button
+          type="button"
+          className="orb"
+          title={t('bar.orb.title')}
+          aria-label={t('bar.orb.aria')}
+          onPointerDown={handleOrbPointerDown}
+          onPointerMove={handleOrbPointerMove}
+          onPointerUp={finishOrbPointer}
+          onPointerCancel={finishOrbPointer}
+          onLostPointerCapture={finishOrbPointer}
+          onClick={handleOrbClick}
+        >
+          <span className="orb-body">
+            <span className="orb-mark">
+              <OrbGlyph state={visualState} />
+            </span>
+          </span>
+          {visualState === 'approval' && (
+            <span className="orb-badge" aria-hidden="true">
+              !
+            </span>
+          )}
+        </button>
       </div>
     </div>
   );

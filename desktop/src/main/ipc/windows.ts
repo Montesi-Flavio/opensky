@@ -40,7 +40,21 @@ export function registerWindowsIpc(options: WindowsIpcOptions): void {
   });
 
   ipcMain.handle(IPC.BAR_STATE_GET, () => windows.buildBarState());
-  ipcMain.on(IPC.BAR_RESIZE, (_event, height: number) => windows.resizeBar(height));
+  ipcMain.on(IPC.BAR_RESIZE, (event, width: number, height: number) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.resizeBar(width, height);
+    }
+  });
+  ipcMain.on(IPC.BAR_DRAG_START, (event, offsetX: number, offsetY: number) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.startBarDrag(offsetX, offsetY);
+    }
+  });
+  ipcMain.on(IPC.BAR_DRAG_END, (event) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.endBarDrag();
+    }
+  });
   ipcMain.on(IPC.PILL_RESIZE, (_event, height: number) => {
     if (typeof height === 'number') {
       options.setPillHeight(height);

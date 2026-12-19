@@ -26,7 +26,11 @@ const diveApi = {
 const barApi: BarWindowApi = {
   locale: readBootLocale(),
   getState: () => ipcRenderer.invoke(IPC.BAR_STATE_GET) as Promise<BarState>,
-  resize: (height: number) => ipcRenderer.send(IPC.BAR_RESIZE, height),
+  resize: (width: number, height: number) =>
+    ipcRenderer.send(IPC.BAR_RESIZE, width, height),
+  dragStart: (offsetX: number, offsetY: number) =>
+    ipcRenderer.send(IPC.BAR_DRAG_START, offsetX, offsetY),
+  dragEnd: () => ipcRenderer.send(IPC.BAR_DRAG_END),
   hide: () => ipcRenderer.send(IPC.BAR_HIDE),
   focus: () => ipcRenderer.send(IPC.BAR_FOCUS),
   openConsole: (section: ConsoleSection) => ipcRenderer.send(IPC.BAR_OPEN_CONSOLE, section),

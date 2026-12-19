@@ -19,6 +19,8 @@ export const IPC = {
   BAR_FOCUS_INPUT: 'dive:bar-focus-input',
   BAR_TOGGLE_LISTENING: 'dive:bar-toggle-listening',
   BAR_RESIZE: 'dive:bar-resize',
+  BAR_DRAG_START: 'dive:bar-drag-start',
+  BAR_DRAG_END: 'dive:bar-drag-end',
   BAR_OPEN_CONSOLE: 'dive:bar-open-console',
   BAR_SET_CLICK_THROUGH: 'dive:bar-set-click-through',
   BAR_FOCUS: 'dive:bar-focus',

@@ -11,7 +11,7 @@ import {
 import path from 'node:path';
 import { translate, type Locale } from '../shared/i18n';
 import type { AppSettings } from '../shared/settings';
-import type { BarState, ConsoleSection } from '../shared/bar';
+import type { BarAnchor, BarState, ConsoleSection } from '../shared/bar';
 import type { ConfigView, LiveEvent, SidecarStatus, WindowInfo } from '../shared/rpc';
 import { IPC } from '../shared/ipc';
 import type { UpdateState } from '../shared/updates';
@@ -36,10 +36,12 @@ export interface WindowManagerOptions {
   onQuit(): void;
 }
 
-const BAR_WIDTH = 560;
-const BAR_INITIAL_HEIGHT = 132;
+const BAR_INITIAL_WIDTH = 320;
+const BAR_INITIAL_HEIGHT = 122;
+const BAR_MIN_WIDTH = 120;
 const BAR_MIN_HEIGHT = 64;
-const BAR_MAX_HEIGHT = 360;
+const BAR_MAX_WIDTH = 560;
+const BAR_MAX_HEIGHT = 760;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -63,6 +65,10 @@ export class WindowManager {
   private activeWindowPollTimer: NodeJS.Timeout | null = null;
   private activeWindowPollInFlight = false;
   private pendingListeningToggle = false;
+  private barAnchor: BarAnchor = 'bottom-right';
+  private barDragTimer: NodeJS.Timeout | null = null;
+  private barDragOffset: { x: number; y: number } | null = null;
+  private pendingBarSize: { width: number; height: number } | null = null;
   private appliedLocale: Locale;
 
   constructor(private readonly options: WindowManagerOptions) {
@@ -195,6 +201,7 @@ export class WindowManager {
       sidecarAlive: status.alive,
       sidecarMessage: status.message,
       identity: { model, policy },
+      anchor: this.barAnchor,
       updatedAt: Date.now(),
     };
   }
@@ -234,39 +241,142 @@ export class WindowManager {
     );
   }
 
+  private barBoundsForAnchor(
+    area: Electron.Rectangle,
+    width: number,
+    height: number,
+  ): Electron.Rectangle {
+    const right = this.barAnchor === 'bottom-right' || this.barAnchor === 'top-right';
+    const bottom = this.barAnchor === 'bottom-right' || this.barAnchor === 'bottom-left';
+    return {
+      x: right ? area.x + area.width - width : area.x,
+      y: bottom ? area.y + area.height - height : area.y,
+      width,
+      height,
+    };
+  }
+
   clampBarToDisplays(): void {
     if (!this.barWindow || this.barWindow.isDestroyed()) {
       return;
     }
     const bounds = this.barWindow.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
-    const maxX = Math.max(area.x, area.x + area.width - bounds.width);
-    const maxY = Math.max(area.y, area.y + area.height - bounds.height);
-    const x = Math.min(Math.max(bounds.x, area.x), maxX);
-    const y = Math.min(Math.max(bounds.y, area.y), maxY);
-    if (x !== bounds.x || y !== bounds.y) {
-      this.barWindow.setBounds({ ...bounds, x, y });
+    const width = Math.min(bounds.width, area.width);
+    const height = Math.min(bounds.height, area.height);
+    const next = this.barBoundsForAnchor(area, width, height);
+    if (
+      bounds.x !== next.x ||
+      bounds.y !== next.y ||
+      bounds.width !== next.width ||
+      bounds.height !== next.height
+    ) {
+      this.barWindow.setBounds(next);
     }
   }
 
-  resizeBar(heightRaw: number): void {
-    if (!this.barWindow || this.barWindow.isDestroyed() || !Number.isFinite(heightRaw)) {
+  resizeBar(widthRaw: number, heightRaw: number): void {
+    if (
+      !this.barWindow ||
+      this.barWindow.isDestroyed() ||
+      !Number.isFinite(widthRaw) ||
+      !Number.isFinite(heightRaw)
+    ) {
       return;
     }
+    const width = Math.max(BAR_MIN_WIDTH, Math.min(BAR_MAX_WIDTH, Math.ceil(widthRaw)));
     const height = Math.max(BAR_MIN_HEIGHT, Math.min(BAR_MAX_HEIGHT, Math.ceil(heightRaw)));
     const bounds = this.barWindow.getBounds();
-    if (bounds.height === height) {
+    if (this.barDragTimer) {
+      this.pendingBarSize = { width, height };
+      return;
+    }
+    if (bounds.width === width && bounds.height === height) {
       return;
     }
     const area = screen.getDisplayMatching(bounds).workArea;
-    const maxX = Math.max(area.x, area.x + area.width - bounds.width);
-    const maxY = Math.max(area.y, area.y + area.height - height);
-    this.barWindow.setBounds({
-      x: Math.min(Math.max(bounds.x, area.x), maxX),
-      y: Math.min(Math.max(bounds.y, area.y), maxY),
-      width: bounds.width,
-      height,
-    });
+    const next = this.barBoundsForAnchor(
+      area,
+      Math.min(width, area.width),
+      Math.min(height, area.height),
+    );
+    if (
+      bounds.x === next.x &&
+      bounds.y === next.y &&
+      bounds.width === next.width &&
+      bounds.height === next.height
+    ) {
+      return;
+    }
+    this.barWindow.setBounds(next);
+  }
+
+  startBarDrag(offsetX: number, offsetY: number): void {
+    const bar = this.barWindow;
+    if (
+      !bar ||
+      bar.isDestroyed() ||
+      !Number.isFinite(offsetX) ||
+      !Number.isFinite(offsetY)
+    ) {
+      return;
+    }
+    this.endBarDrag(false);
+    this.barDragOffset = { x: offsetX, y: offsetY };
+    const tick = () => {
+      const win = this.barWindow;
+      const offset = this.barDragOffset;
+      if (!win || win.isDestroyed() || !offset) {
+        this.endBarDrag(false);
+        return;
+      }
+      const cursor = screen.getCursorScreenPoint();
+      const area = screen.getDisplayNearestPoint(cursor).workArea;
+      const bounds = win.getBounds();
+      const x = Math.round(
+        Math.max(area.x, Math.min(area.x + area.width - bounds.width, cursor.x - offset.x)),
+      );
+      const y = Math.round(
+        Math.max(area.y, Math.min(area.y + area.height - bounds.height, cursor.y - offset.y)),
+      );
+      if (bounds.x !== x || bounds.y !== y) {
+        win.setPosition(x, y, false);
+      }
+    };
+    this.barDragTimer = setInterval(tick, 16);
+    tick();
+  }
+
+  endBarDrag(snap = true): void {
+    if (this.barDragTimer) {
+      clearInterval(this.barDragTimer);
+      this.barDragTimer = null;
+    }
+    this.barDragOffset = null;
+    const pending = this.pendingBarSize;
+    this.pendingBarSize = null;
+    const bar = this.barWindow;
+    if (!snap || !bar || bar.isDestroyed()) {
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const area = screen.getDisplayNearestPoint(cursor).workArea;
+    const bounds = bar.getBounds();
+    const width = Math.min(pending?.width ?? bounds.width, area.width);
+    const height = Math.min(pending?.height ?? bounds.height, area.height);
+    const right = cursor.x >= area.x + area.width / 2;
+    const bottom = cursor.y >= area.y + area.height / 2;
+    this.barAnchor = `${bottom ? 'bottom' : 'top'}-${right ? 'right' : 'left'}` as BarAnchor;
+    const next = this.barBoundsForAnchor(area, width, height);
+    if (
+      bounds.x !== next.x ||
+      bounds.y !== next.y ||
+      bounds.width !== next.width ||
+      bounds.height !== next.height
+    ) {
+      bar.setBounds(next);
+    }
+    this.sendBarState();
   }
 
   setBarClickThrough(enabled: boolean): void {
@@ -493,11 +603,16 @@ export class WindowManager {
     }
     const area = screen.getPrimaryDisplay().workArea;
     const locale = this.options.locale();
+    const initialBounds = this.barBoundsForAnchor(
+      area,
+      Math.min(BAR_INITIAL_WIDTH, area.width),
+      Math.min(BAR_INITIAL_HEIGHT, area.height),
+    );
     const bar = new BrowserWindow({
-      x: Math.round(area.x + (area.width - BAR_WIDTH) / 2),
-      y: area.y + 12,
-      width: BAR_WIDTH,
-      height: BAR_INITIAL_HEIGHT,
+      x: initialBounds.x,
+      y: initialBounds.y,
+      width: initialBounds.width,
+      height: initialBounds.height,
       frame: false,
       transparent: true,
       resizable: false,
@@ -506,6 +621,7 @@ export class WindowManager {
       alwaysOnTop: true,
       show: false,
       hasShadow: false,
+      acceptFirstMouse: true,
       backgroundColor: '#00000000',
       webPreferences: {
         preload: path.join(__dirname, '../preload/bar-preload.js'),
@@ -530,6 +646,11 @@ export class WindowManager {
       bar.setAlwaysOnTop(true);
     }
     bar.on('closed', () => {
+      if (this.barDragTimer) {
+        clearInterval(this.barDragTimer);
+        this.barDragTimer = null;
+      }
+      this.barDragOffset = null;
       if (this.barWindow === bar) {
         this.barWindow = null;
       }
@@ -674,7 +795,11 @@ export class WindowManager {
 
   startDesktopUi(): void {
     this.createTray();
-    this.showBarFocus();
+    if (!this.barWindow || this.barWindow.isDestroyed()) {
+      void this.createBarWindow().then(() => this.showBarInactive());
+    } else {
+      this.showBarInactive();
+    }
     this.startActiveWindowPolling();
     try {
       if (!globalShortcut.isRegistered(LISTEN_TOGGLE_ACCELERATOR)) {
@@ -840,6 +965,11 @@ export class WindowManager {
 
   shutdownCleanup(): void {
     this.stopActiveWindowPolling();
+    if (this.barDragTimer) {
+      clearInterval(this.barDragTimer);
+      this.barDragTimer = null;
+    }
+    this.barDragOffset = null;
     if (this.tray) {
       this.tray.destroy();
       this.tray = null;

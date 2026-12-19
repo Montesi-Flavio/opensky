@@ -52,9 +52,15 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `desktop/src/shared/protocol.gen.ts` is generated from the Go protocol contract;
   `desktop/src/main/rpcBridge.ts` exposes the sidecar RPC surface to renderer
   windows through one `dive:rpc` channel with a per-window allowlist.
-- The Dive Bar starts voice sessions (AudioWorklet capture of 16 kHz PCM16 via
-  `live.audio`) or text-only sessions, plays model audio with WebAudio, and shows
-  live transcripts, tool status and inline approvals.
+- The Dive Bar is a compact bottom-right floating orb with a slim status chip
+  (state color, icon, one-line transcript/tool context) and an on-demand compact
+  panel (`356px`). It starts voice sessions (AudioWorklet capture of 16 kHz PCM16
+  via `live.audio`) or text-only sessions, plays model audio with WebAudio, and
+  shows live transcripts, tool status and inline approvals. The transparent
+  window is resized to its content and anchored to a screen corner; dragging the
+  orb snaps it to the nearest corner and panel/menu layout opens inward. The
+  panel opens on orb click (or `Ctrl+Alt+Space`), closes on blur/Esc, and
+  auto-opens for approvals that need a button.
 - Focus is handed back to the target window before an approval resumes.
 - Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
   that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a

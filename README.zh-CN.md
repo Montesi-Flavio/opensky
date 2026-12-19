@@ -109,7 +109,7 @@
 
 说出或输入一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.13。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.3.17。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -157,10 +157,10 @@
 
 - **一个实时模型，端到端。** Qwen-Omni-Realtime 和 Gemini Live 适配器在单个实时会话中流式传输麦克风音频、可选的活动窗口画面和工具定义。没有 whisper 流水线，也没有独立的文本规划端点。确定性的 mock provider 让开发、测试和打包 smoke 可以完全离线运行。
 - **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。运行历史以 JSONL 和画面帧形式保存在本地。
-- **在你视线所在之处审批。** 坐标操作会在目标旁边弹出 Confirm Pill，带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。没有锚点的操作留在 Dive Bar 中审批。逐显示器 Overlay 会圈出目标并绘制拖拽线。
+- **在你视线所在之处审批。** 坐标操作会在目标旁边弹出 Confirm Pill，带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。没有锚点的操作会在 Dive 悬浮球的紧凑面板中展开审批。逐显示器 Overlay 会圈出目标并绘制拖拽线。
 - **可读、可审计的运行记录。** 结构化事件会聚合成人类可读步骤（`已查看屏幕`、`已点击`、`已输入 "..."`、`已完成 — ...`），包含耗时、输入、结果、原始事件、帧条、Copy log 和 Copy JSONL。历史回放只在渲染层进行，永不执行任何操作。
 - **历史回放。** 已保存的实时会话可以逐步回放，带帧内目标高亮；回放只在渲染层运行，永不执行工具。
-- **实时语音 + 视觉。** 在 Dive Bar 按下麦克风或直接输入即可开始会话。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Interrupt` 停止播放，`Stop` 或 `Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
+- **实时语音 + 视觉。** 用 `Ctrl+Shift+Space` 开关右下角 Dive 悬浮球（或展开紧凑面板输入文字）即可开始会话。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Interrupt` 停止播放，`Stop` 或 `Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
 - **Agent voice。** 一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi——沿用与桌面操作相同的策略引擎、审批、journal 和 replay。
 - **跨平台设计。** 原生桌面 bridge 负责活动窗口捕获、窗口边界、输入和 Per-Monitor DPI 映射。harness、工具、策略、实时会话和 RPC 层与平台无关，并在 CI 中于 Linux、Windows 和 macOS 上测试。
 - **Agent-native。** Electron 是纯 UI 壳。所有运行时逻辑都在 NDJSON stdio 之上的 JSON-RPC 2.0 sidecar 后面，因此同一个核心可以被 CLI、测试 harness 或其他客户端驱动。
@@ -199,18 +199,18 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/dive-bar.png" alt="悬浮 Dive Bar，包含输入框、历史和设置按钮、麦克风按钮以及按住说话快捷键提示" width="560" />
+  <img src="assets/screenshots/dive-bar.png" alt="右下角紧凑 Dive 悬浮球，包含状态胶囊和按需展开的输入面板" width="560" />
 </p>
 
 <p align="center">
-  <sub>Dive Bar 平时不挡路，支持输入或麦克风，随后实时显示状态、审批和结果。</sub>
+  <sub>右下角 Dive 悬浮球平时只占一个小圆球和状态胶囊，点开才是紧凑输入面板，随后实时显示状态、审批和结果。</sub>
 </p>
 
 ## 功能
 
 ### 安全审批与视觉反馈
 
-- **Confirm Pill** — 带坐标的操作会在目标旁边弹出审批（默认在下方，空间不足时在上方），带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。没有锚点的操作留在 Dive Bar 审批卡片中。
+- **Confirm Pill** — 带坐标的操作会在目标旁边弹出审批（默认在下方，空间不足时在上方），带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。没有锚点的操作会在 Dive 悬浮球的紧凑面板中展开审批。
 - **Dive Overlay** — 逐显示器的透明点击穿透浮层，绘制目标圈、拖拽线和模型 `mark` 标签。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。
 - **内联审批** — 支持语音或点击：实时会话中说“批准”/“拒绝”（或英文 approve/deny），或点击允许/拒绝；附带可读的操作摘要和输入预览，不会强制弹出 Console。审批等待期间会抑制并取消该语音触发的模型响应，只匹配与当前请求绑定的简短明确短语。任务恢复前，目标窗口会重新获得前台焦点。
 - **Dry-run 策略** — `dry-run`、`review` 和 `auto` 模式，支持单次操作限制、频率限制、一次性请求 ID 和循环保护。dry-run 模式保持只读观察可用，同时阻止副作用执行。
