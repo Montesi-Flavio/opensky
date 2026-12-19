@@ -121,24 +121,25 @@ func (a *QwenAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink)
 
 	sessCtx, cancel := context.WithCancel(ctx)
 	session := &qwenSession{
-		cfg:                 cfg,
-		ctx:                 sessCtx,
-		cancel:              cancel,
-		conn:                conn,
-		sink:                sink,
-		toolNames:           make(map[string]string),
-		pendingToolCalls:    make(map[string][]live.Event),
-		callArgDeltas:       make(map[string]string),
-		outputItemArgs:      make(map[string]json.RawMessage),
-		manualMode:          isQwenManualVAD(cfg.VADMode),
-		commitAck:           make(chan struct{}, 1),
-		done:                make(chan struct{}),
-		responseCalls:       make(map[string]map[string]struct{}),
-		responseHandled:     make(map[string]map[string]struct{}),
-		callResponse:        make(map[string]string),
-		pendingOutputs:      make(map[string]*qwenPendingOutput),
-		retiredOutputs:      make(map[string]struct{}),
-		suppressedResponses: make(map[string]struct{}),
+		cfg:                  cfg,
+		ctx:                  sessCtx,
+		cancel:               cancel,
+		conn:                 conn,
+		sink:                 sink,
+		toolNames:            make(map[string]string),
+		pendingToolCalls:     make(map[string][]live.Event),
+		callArgDeltas:        make(map[string]string),
+		outputItemArgs:       make(map[string]json.RawMessage),
+		manualMode:           isQwenManualVAD(cfg.VADMode),
+		commitAck:            make(chan struct{}, 1),
+		done:                 make(chan struct{}),
+		responseCalls:        make(map[string]map[string]struct{}),
+		responseHandled:      make(map[string]map[string]struct{}),
+		callResponse:         make(map[string]string),
+		pendingOutputs:       make(map[string]*qwenPendingOutput),
+		retiredOutputs:       make(map[string]struct{}),
+		suppressedResponses:  make(map[string]struct{}),
+		interruptedResponses: make(map[string]struct{}),
 	}
 
 	watchStop := context.AfterFunc(sessCtx, func() {
@@ -244,17 +245,18 @@ type qwenSession struct {
 	once    sync.Once
 	done    chan struct{}
 
-	toolMu              sync.Mutex
-	activeResponseID    string
-	creatingResponse    bool
-	continuationPending bool
-	responseCalls       map[string]map[string]struct{}
-	responseHandled     map[string]map[string]struct{}
-	callResponse        map[string]string
-	pendingOutputs      map[string]*qwenPendingOutput
-	retiredOutputs      map[string]struct{}
-	suppressedResponses map[string]struct{}
-	approvalPending     atomic.Bool
+	toolMu               sync.Mutex
+	activeResponseID     string
+	creatingResponse     bool
+	continuationPending  bool
+	responseCalls        map[string]map[string]struct{}
+	responseHandled      map[string]map[string]struct{}
+	callResponse         map[string]string
+	pendingOutputs       map[string]*qwenPendingOutput
+	retiredOutputs       map[string]struct{}
+	suppressedResponses  map[string]struct{}
+	interruptedResponses map[string]struct{}
+	approvalPending      atomic.Bool
 }
 
 type qwenPendingOutput struct {
@@ -682,7 +684,7 @@ func (s *qwenSession) shouldDropSuppressedEvent(env qwenEnvelope) bool {
 		"response.audio.delta", "response.output_audio.delta", "response.audio.done", "response.output_audio.done",
 		"response.output_item.added", "response.output_item.done",
 		"response.function_call_arguments.delta", "response.function_call_arguments.done":
-		return s.responseIsSuppressed(env.ResponseID)
+		return s.responseIsSuppressed(env.ResponseID) || s.responseIsInterrupted(env.ResponseID)
 	default:
 		return false
 	}
@@ -791,6 +793,28 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 		}
 		s.toolMu.Unlock()
 		log.Printf("qwen suppressed model response during approval wait: response_id=%s status=%s", responseID, status)
+		s.maybeSendContinuation()
+		return
+	}
+	if s.responseIsInterrupted(responseID) {
+		pending := s.takePendingToolCalls(responseID)
+		delete(s.pendingToolCalls, responseID)
+		if responseID != "" {
+			delete(s.pendingToolCalls, "")
+		}
+		s.clearQwenCallArgumentScratch(responseID, pending)
+		s.toolMu.Lock()
+		if responseID == "" || s.activeResponseID == responseID {
+			s.activeResponseID = ""
+		}
+		s.creatingResponse = false
+		s.continuationPending = false
+		if responseID != "" {
+			delete(s.interruptedResponses, responseID)
+		}
+		s.toolMu.Unlock()
+		log.Printf("qwen dropped interrupted model response: response_id=%s status=%s pending_calls=%d", responseID, status, len(pending))
+		s.emit(live.Event{Type: live.EventTurnEnd, Reason: "cancelled"})
 		s.maybeSendContinuation()
 		return
 	}
@@ -1261,6 +1285,7 @@ func (s *qwenSession) ackPendingOutput(callID, itemID string) {
 }
 
 func (s *qwenSession) markOutputHandledLocked(pending *qwenPendingOutput) {
+	_, interrupted := s.interruptedResponses[pending.responseID]
 	if calls, ok := s.responseCalls[pending.responseID]; ok {
 		handled := s.responseHandled[pending.responseID]
 		if handled == nil {
@@ -1271,8 +1296,15 @@ func (s *qwenSession) markOutputHandledLocked(pending *qwenPendingOutput) {
 		if len(handled) >= len(calls) {
 			delete(s.responseCalls, pending.responseID)
 			delete(s.responseHandled, pending.responseID)
-			s.continuationPending = true
+			if interrupted {
+				delete(s.interruptedResponses, pending.responseID)
+			} else {
+				s.continuationPending = true
+			}
 		}
+		return
+	}
+	if interrupted {
 		return
 	}
 	s.continuationPending = true
@@ -1571,7 +1603,36 @@ func (s *qwenSession) SendToolResult(ctx context.Context, result live.ToolResult
 	return nil
 }
 
+func (s *qwenSession) markInterruptedResponseLocked(responseID string) {
+	responseID = strings.TrimSpace(responseID)
+	if responseID == "" {
+		return
+	}
+	if s.interruptedResponses == nil {
+		s.interruptedResponses = make(map[string]struct{})
+	}
+	s.interruptedResponses[responseID] = struct{}{}
+	for len(s.interruptedResponses) > 32 {
+		for id := range s.interruptedResponses {
+			if id != responseID {
+				delete(s.interruptedResponses, id)
+				break
+			}
+		}
+	}
+}
+
 func (s *qwenSession) Interrupt(_ context.Context) error {
+	s.toolMu.Lock()
+	s.continuationPending = false
+	s.markInterruptedResponseLocked(s.activeResponseID)
+	for responseID := range s.responseCalls {
+		s.markInterruptedResponseLocked(responseID)
+	}
+	for _, pending := range s.pendingOutputs {
+		s.markInterruptedResponseLocked(pending.responseID)
+	}
+	s.toolMu.Unlock()
 	return s.sendJSON(map[string]any{"type": "response.cancel"})
 }
 
@@ -1655,6 +1716,20 @@ func (s *qwenSession) markResponseSuppressed(responseID string) bool {
 		}
 	}
 	return true
+}
+
+func (s *qwenSession) responseIsInterrupted(responseID string) bool {
+	s.toolMu.Lock()
+	defer s.toolMu.Unlock()
+	if responseID != "" {
+		_, ok := s.interruptedResponses[responseID]
+		return ok
+	}
+	if s.activeResponseID != "" {
+		_, ok := s.interruptedResponses[s.activeResponseID]
+		return ok
+	}
+	return false
 }
 
 func (s *qwenSession) responseIsSuppressed(responseID string) bool {

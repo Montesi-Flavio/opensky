@@ -150,7 +150,7 @@ Client → sidecar:
   Returns `{sessionId, capabilities}`. Reject if another task/live session is active.
 - `live.audio` notification → `{sessionId, seq, pcm(base64), sampleRate, timestampMs}`.
 - `live.text` notification → optional typed input in the active session.
-- `live.interrupt` → cancel current response / barge-in.
+- `live.interrupt` → cancel current response / barge-in; waits for the provider cancel acknowledgement before returning.
 - `live.stop` → graceful close (provider close + flush events + emit `closed`).
 - `live.test` → provider handshake/key check, no media (optional, P1).
 
@@ -186,7 +186,12 @@ renderer --live.start--> sidecar service.liveManager
    forwards to renderer and updates state.
 5. Tool calls: controller serializes tool execution; see ToolBridge below.
 6. Stop/interrupt: `live.stop` closes provider, frame loop, mic routing and meter;
-   `live.interrupt` sends provider-specific cancel and emits `state: listening`.
+   `live.interrupt` cancels pending tool work, sends the provider-specific cancel,
+   waits for the provider write to complete, and emits `state: listening`. The
+   renderer's voice barge-in detector stops TTS locally, awaits `live.interrupt`,
+   and then uploads the buffered utterance so `response.cancel` is ordered before
+   the new user audio. Qwen drops any late audio/text/tool calls from the
+   interrupted response after an explicit interrupt.
 
 ## ToolBridge
 

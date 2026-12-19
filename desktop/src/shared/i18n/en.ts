@@ -104,6 +104,7 @@ export const en = {
   'bar.button.stopSession': 'Stop session',
   'bar.button.stop': 'Stop',
   'bar.link.interrupt': 'Interrupt',
+  'bar.link.interruptHint': 'Interrupt the assistant (you can also just start speaking)',
   'bar.identity.fallback': 'Realtime harness',
   'bar.identity.realtime': 'Realtime',
   'bar.role.you': 'You',

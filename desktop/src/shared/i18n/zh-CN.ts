@@ -101,6 +101,7 @@ export const zhCN: Record<MessageKey, string> = {
   'bar.button.stopSession': '停止会话',
   'bar.button.stop': '停止',
   'bar.link.interrupt': '打断',
+  'bar.link.interruptHint': '打断当前回复（也可以直接开口说话）',
   'bar.identity.fallback': '实时 harness',
   'bar.identity.realtime': '实时',
   'bar.role.you': '你',
