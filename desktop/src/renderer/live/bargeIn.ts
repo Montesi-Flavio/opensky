@@ -16,6 +16,10 @@ export interface BargeInFrame {
   micRms: number;
   referenceRms: number;
   active: boolean;
+  /** Rolling background-noise RMS used to ignore ambient sound. */
+  ambientRms?: number;
+  /** True while monitoring the open mic during thinking/acting (no TTS). */
+  openMic?: boolean;
 }
 
 export interface BargeInDecision {
@@ -42,6 +46,14 @@ export interface BargeInOptions {
   echoGainMax: number;
   /** Reference RMS below this is treated as silence. */
   referenceFloor: number;
+  /** Minimum level for open-mic barge-in when no ambient floor is known. */
+  openMicSpeechFloor: number;
+  /** Required duration for open-mic barge-in during thinking/acting. */
+  openMicMinSpeechMs: number;
+  /** Ambient-noise multiplier added to the open-mic speech threshold. */
+  ambientMultiplier: number;
+  /** Additive margin above ambient noise. */
+  ambientMargin: number;
 }
 
 export const DEFAULT_BARGE_IN_OPTIONS: BargeInOptions = {
@@ -53,6 +65,10 @@ export const DEFAULT_BARGE_IN_OPTIONS: BargeInOptions = {
   calibrationMs: 400,
   echoGainMax: 2,
   referenceFloor: 0.008,
+  openMicSpeechFloor: 0.04,
+  openMicMinSpeechMs: 320,
+  ambientMultiplier: 2.2,
+  ambientMargin: 0.008,
 };
 
 export interface PlaybackEnvelopeSample {
@@ -259,9 +275,17 @@ export class BargeInDetector {
 
     const predictedEcho =
       referenceActive && this.calibrated ? this.echoGain * referenceRms : 0;
+    const ambientRms =
+      Number.isFinite(frame.ambientRms) && (frame.ambientRms ?? 0) > 0
+        ? frame.ambientRms!
+        : 0;
+    const ambientThreshold =
+      ambientRms > 0 ? ambientRms * this.options.ambientMultiplier + this.options.ambientMargin : 0;
+    const openMic = frame.openMic === true;
     const threshold = Math.max(
-      this.options.speechFloor,
+      openMic ? this.options.openMicSpeechFloor : this.options.speechFloor,
       predictedEcho * this.options.speechOverEcho + this.options.speechMargin,
+      ambientThreshold,
     );
     const speechLike = micRms >= threshold;
 
@@ -284,7 +308,8 @@ export class BargeInDetector {
       this.candidateSpeechMs += dtMs;
     }
     this.candidateLastSpeechMs = nowMs;
-    if (this.candidateSpeechMs >= this.options.minSpeechMs) {
+    const requiredMs = openMic ? this.options.openMicMinSpeechMs : this.options.minSpeechMs;
+    if (this.candidateSpeechMs >= requiredMs) {
       this.resetCandidate();
       return { speech: true, triggered: true };
     }

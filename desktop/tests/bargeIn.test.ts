@@ -171,3 +171,70 @@ test('barge-in ignores delayed simulated speaker echo and triggers on speech ove
   }
   assert.equal(triggered, true, 'speech over echo should barge in');
 });
+
+test('open-mic barge-in ignores ambient noise and requires sustained louder speech', () => {
+  const detector = new BargeInDetector();
+  let nowMs = 0;
+  const ambient = 0.03;
+  for (let i = 0; i < 30; i++) {
+    nowMs += 20;
+    const decision = detector.process({
+      nowMs,
+      micRms: 0.03,
+      referenceRms: 0,
+      active: true,
+      ambientRms: ambient,
+      openMic: true,
+    });
+    assert.equal(decision.triggered, false, `ambient noise triggered at frame ${i}`);
+  }
+  let triggeredAt = -1;
+  for (let i = 1; i <= 20; i++) {
+    nowMs += 20;
+    const decision = detector.process({
+      nowMs,
+      micRms: 0.12,
+      referenceRms: 0,
+      active: true,
+      ambientRms: ambient,
+      openMic: true,
+    });
+    if (decision.triggered) {
+      triggeredAt = i;
+      break;
+    }
+  }
+  assert.ok(triggeredAt >= 16, `open-mic speech should require sustained frames, got ${triggeredAt}`);
+});
+
+test('open-mic barge-in uses a higher floor when ambient noise is unknown', () => {
+  const detector = new BargeInDetector();
+  let nowMs = 0;
+  for (let i = 0; i < 20; i++) {
+    nowMs += 20;
+    const decision = detector.process({
+      nowMs,
+      micRms: 0.03,
+      referenceRms: 0,
+      active: true,
+      openMic: true,
+    });
+    assert.equal(decision.triggered, false, `quiet noise triggered without ambient baseline at ${i}`);
+  }
+  let triggered = false;
+  for (let i = 0; i < 20; i++) {
+    nowMs += 20;
+    const decision = detector.process({
+      nowMs,
+      micRms: 0.08,
+      referenceRms: 0,
+      active: true,
+      openMic: true,
+    });
+    if (decision.triggered) {
+      triggered = true;
+      break;
+    }
+  }
+  assert.equal(triggered, true, 'clear speech should still barge in during acting/thinking');
+});

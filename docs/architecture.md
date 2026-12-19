@@ -73,8 +73,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
   playback envelope. Sustained speech above the estimated self-echo stops local
   playback, awaits `live.interrupt`, then flushes the buffered speech frames.
   While the mic is open during thinking/acting, the same detector cancels
-  in-flight response/tool work. Barge-in is disabled while an approval is
-  pending so spoken approvals still reach the approval parser.
+  in-flight response/tool work; open-mic barge-in uses a rolling ambient-noise
+  floor (measured while frames stream normally) and a longer sustain window so
+  background noise and TTS tails do not interrupt tool work. Barge-in is
+  disabled while an approval is pending so spoken approvals still reach the
+  approval parser.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
 - Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via
@@ -92,10 +95,17 @@ is JSON-RPC 2.0 over NDJSON stdio.
   Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
   Qwen adapter prepends a short silent PCM frame before images when no recent
-  audio was appended, and reconciles `response.output` tool arguments with
+  audio was appended, reconciles `response.output` tool arguments with
   `arguments.done`, `output_item.done` and streamed argument deltas so a
-  truncated snapshot does not discard a complete call.
-- `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers.
+  truncated snapshot does not discard a complete call, and closes missing
+  trailing braces only when a truncated argument value is complete and the
+  repaired object validates. Interrupts are only sent as `response.cancel` for
+  an active response; a cancel that would land before `response.created` is
+  deferred until the response is created, and the provider's harmless
+  `Cannot cancel response before response.created` error is ignored.
+- `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers,
+  including re-encoding frames that exceed a provider's base64 image limit instead
+  of dropping them.
 - `sidecar/internal/tools` — observation, coordinate actions, target resolution
   and terminal tools.
 - `sidecar/internal/grounding` — optional OpenAI-compatible vision adapter that
