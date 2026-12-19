@@ -100,8 +100,8 @@ export const en = {
   'bar.button.settings': 'Settings',
   'bar.button.send': 'Send to iCode Dive',
   'bar.button.interrupt': 'Interrupt response',
-  'bar.button.startSession': 'Start realtime session',
-  'bar.button.stopSession': 'Stop session',
+  'bar.button.startSession': 'Start realtime session ({shortcut})',
+  'bar.button.stopSession': 'Stop session ({shortcut})',
   'bar.button.stop': 'Stop',
   'bar.link.interrupt': 'Interrupt',
   'bar.link.interruptHint': 'Interrupt the assistant (you can also just start speaking)',
@@ -491,6 +491,7 @@ export const en = {
   'tasks.empty.title': 'No sessions yet',
   'tasks.empty.bodyPrefix':
     'Press the mic in the Dive Bar or type there to start a realtime session. Press ',
+  'tasks.empty.bodyMiddle': ' to start or stop listening, or press ',
   'tasks.empty.bodySuffix': ' to show the Dive Bar.',
   'task.emptySteps.history': 'No readable steps in this session.',
   'task.emptySteps.default': 'Submit a task to see readable steps.',

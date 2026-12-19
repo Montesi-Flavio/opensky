@@ -42,6 +42,11 @@ const barApi: BarWindowApi = {
     ipcRenderer.on(IPC.BAR_FOCUS_INPUT, handler);
     return () => ipcRenderer.removeListener(IPC.BAR_FOCUS_INPUT, handler);
   },
+  onToggleListening: (listener: () => void) => {
+    const handler = () => listener();
+    ipcRenderer.on(IPC.BAR_TOGGLE_LISTENING, handler);
+    return () => ipcRenderer.removeListener(IPC.BAR_TOGGLE_LISTENING, handler);
+  },
   onLocaleChange: subscribeLocale,
 };
 

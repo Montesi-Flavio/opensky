@@ -322,6 +322,9 @@ export default function App() {
         <h2>{t('tasks.empty.title')}</h2>
         <p>
           {t('tasks.empty.bodyPrefix')}
+          <kbd>{window.dive.platform === 'darwin' ? '⌘' : 'Ctrl'}</kbd> <kbd>Shift</kbd>{' '}
+          <kbd>Space</kbd>
+          {t('tasks.empty.bodyMiddle')}
           <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>
           {t('tasks.empty.bodySuffix')}
         </p>
