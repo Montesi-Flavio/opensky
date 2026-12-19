@@ -219,7 +219,7 @@ async function runSmokeTest(): Promise<void> {
     while (Date.now() < deadline) {
       try {
         rendered = await barWindow.webContents.executeJavaScript(
-          "Boolean(document.querySelector('.bar-card'))",
+          "Boolean(document.querySelector('.orb-stage'))",
         );
       } catch {
         rendered = false;

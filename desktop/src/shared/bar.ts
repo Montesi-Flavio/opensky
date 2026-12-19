@@ -2,6 +2,8 @@ import type { Locale } from './i18n';
 
 export type ConsoleSection = 'task' | 'history' | 'settings';
 
+export type BarAnchor = 'bottom-right' | 'bottom-left' | 'top-right' | 'top-left';
+
 export interface BarState {
   sidecarAlive: boolean;
   sidecarMessage?: string;
@@ -9,13 +11,16 @@ export interface BarState {
     model?: string;
     policy?: string;
   };
+  anchor: BarAnchor;
   updatedAt: number;
 }
 
 export interface BarWindowApi {
   readonly locale: Locale;
   getState(): Promise<BarState>;
-  resize(height: number): void;
+  resize(width: number, height: number): void;
+  dragStart(offsetX: number, offsetY: number): void;
+  dragEnd(): void;
   hide(): void;
   focus(): void;
   openConsole(section: ConsoleSection): void;
