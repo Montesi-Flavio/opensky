@@ -248,6 +248,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 ### Realtime session
 
 - **One audio source, no whisper** — microphone audio is streamed as 16 kHz mono PCM16 frames via AudioWorklet and straight to the realtime model. Spoken replies are decoded from PCM and played through WebAudio; `Interrupt` and `Stop` cut playback immediately.
+- **Keyboard listening toggle** — press `Ctrl+Shift+Space` (`⌘+Shift+Space` on macOS) from any app to start or stop the realtime listening session without stealing focus from the target window; `Ctrl+Alt+Space` still reveals and focuses the Dive Bar.
 - **Input flexibility** — press the mic to talk or type in the Dive Bar; typed text is sent to the same realtime session. Pick a specific microphone in Settings → Model, or keep the system default. Sessions can start without microphone access for text-only use.
 - **Session recording** — transcripts, tool calls, approval events and errors are written to local run history; raw audio is not saved by default.
 

@@ -97,8 +97,8 @@ export const zhCN: Record<MessageKey, string> = {
   'bar.button.settings': '设置',
   'bar.button.send': '发送给 iCode Dive',
   'bar.button.interrupt': '打断回复',
-  'bar.button.startSession': '开始实时会话',
-  'bar.button.stopSession': '停止会话',
+  'bar.button.startSession': '开始实时会话（{shortcut}）',
+  'bar.button.stopSession': '停止会话（{shortcut}）',
   'bar.button.stop': '停止',
   'bar.link.interrupt': '打断',
   'bar.link.interruptHint': '打断当前回复（也可以直接开口说话）',
@@ -465,6 +465,7 @@ export const zhCN: Record<MessageKey, string> = {
   // Console tasks empty state
   'tasks.empty.title': '还没有会话',
   'tasks.empty.bodyPrefix': '在 Dive Bar 中按下麦克风或直接输入，即可开始实时会话。按 ',
+  'tasks.empty.bodyMiddle': ' 开启或关闭聆听，或按 ',
   'tasks.empty.bodySuffix': ' 可以显示 Dive Bar。',
   'task.emptySteps.history': '此会话中没有可读取的步骤。',
   'task.emptySteps.default': '提交任务后可查看可读步骤。',

@@ -56,6 +56,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
   `live.audio`) or text-only sessions, plays model audio with WebAudio, and shows
   live transcripts, tool status and inline approvals.
 - Focus is handed back to the target window before an approval resumes.
+- Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
+  that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a
+  live session when idle and stopping it when active without stealing focus
+  from the target window (`Ctrl+Alt+Space` still reveals/focuses the Bar). The
+  renderer also handles the same chord locally if global registration fails.
 - Voice barge-in: while assistant TTS audio is playing, the renderer keeps the
   microphone upload gated for echo protection but watches the gated signal with
   an echo-aware detector (`desktop/src/renderer/live/bargeIn.ts`) against the

@@ -22,5 +22,6 @@ export interface BarWindowApi {
   setClickThrough(enabled: boolean): void;
   onState(listener: (state: BarState) => void): () => void;
   onFocusInput(listener: () => void): () => void;
+  onToggleListening(listener: () => void): () => void;
   onLocaleChange(listener: (locale: Locale) => void): () => void;
 }

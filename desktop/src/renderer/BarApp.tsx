@@ -9,6 +9,7 @@ import {
   localizeSidecarMessage,
   localizeStatusMessage,
 } from '../shared/i18n/errors';
+import { isListeningToggleKey, listeningToggleLabel } from '../shared/shortcuts';
 import { useI18n } from './i18n/I18nProvider';
 import { LiveController } from './live/liveController';
 
@@ -96,6 +97,9 @@ export default function BarApp() {
 
   const liveRef = useRef<LiveController | null>(null);
   const liveStateRef = useRef<LiveState>('idle');
+  const toggleListeningRef = useRef<() => void>(() => undefined);
+  const lastToggleAtRef = useRef(0);
+  const toggleInFlightRef = useRef(false);
   const liveInputRef = useRef('');
   const inputRef = useRef<HTMLInputElement | null>(null);
   const shellRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +140,7 @@ export default function BarApp() {
 
     const offState = window.diveBar.onState((next) => setBarState(next));
     const offFocus = window.diveBar.onFocusInput(() => focusInput());
+    const offToggle = window.diveBar.onToggleListening(() => toggleListeningRef.current());
     const offLive = window.dive.onLiveEvent((event) => controller.handleEvent(event));
     void window.diveBar
       .getState()
@@ -145,6 +150,7 @@ export default function BarApp() {
     return () => {
       offState();
       offFocus();
+      offToggle();
       offLive();
       controller.dispose();
       if (liveRef.current === controller) {
@@ -236,6 +242,31 @@ export default function BarApp() {
   async function interruptLive(): Promise<void> {
     await liveRef.current?.interrupt();
   }
+
+  async function toggleListening(): Promise<void> {
+    const now = Date.now();
+    if (now - lastToggleAtRef.current < 250) {
+      return;
+    }
+    lastToggleAtRef.current = now;
+    if (toggleInFlightRef.current) {
+      return;
+    }
+    toggleInFlightRef.current = true;
+    try {
+      if (liveStateRef.current !== 'idle' && liveStateRef.current !== 'closed') {
+        await stopLive();
+      } else {
+        await ensureSession();
+      }
+    } finally {
+      toggleInFlightRef.current = false;
+    }
+  }
+
+  toggleListeningRef.current = () => {
+    void toggleListening();
+  };
 
   async function handleSubmit(event: FormEvent): Promise<void> {
     event.preventDefault();
@@ -354,6 +385,12 @@ export default function BarApp() {
   }
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (isListeningToggleKey(event)) {
+      event.preventDefault();
+      event.stopPropagation();
+      void toggleListening();
+      return;
+    }
     if (event.key !== 'Escape') {
       return;
     }
@@ -383,11 +420,12 @@ export default function BarApp() {
     : liveActive
       ? t('bar.placeholder.live')
       : t('bar.placeholder.idle');
+  const toggleShortcut = listeningToggleLabel(window.dive.platform);
   const actionLabel = input.trim()
     ? t('bar.button.send')
     : liveActive
       ? t('bar.button.interrupt')
-      : t('bar.button.startSession');
+      : t('bar.button.startSession', { shortcut: toggleShortcut });
 
   return (
     <div className="bar-stage" ref={shellRef}>
@@ -492,8 +530,8 @@ export default function BarApp() {
                 type="button"
                 className="bar-stop bar-stop-pill"
                 data-bar-control="true"
-                title={t('bar.button.stopSession')}
-                aria-label={t('bar.button.stopSession')}
+                title={t('bar.button.stopSession', { shortcut: toggleShortcut })}
+                aria-label={t('bar.button.stopSession', { shortcut: toggleShortcut })}
                 onClick={() => void stopLive()}
               >
                 <StopIcon />

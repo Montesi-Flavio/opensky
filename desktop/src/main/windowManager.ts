@@ -16,6 +16,7 @@ import type { ConfigView, LiveEvent, SidecarStatus, WindowInfo } from '../shared
 import { IPC } from '../shared/ipc';
 import type { UpdateState } from '../shared/updates';
 import { localeArgValue } from '../shared/i18n';
+import { LISTEN_TOGGLE_ACCELERATOR, SHOW_BAR_ACCELERATOR } from '../shared/shortcuts';
 import { resolveIconPath } from './appPaths';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
@@ -61,6 +62,7 @@ export class WindowManager {
   private previousWindowId: string | null = null;
   private activeWindowPollTimer: NodeJS.Timeout | null = null;
   private activeWindowPollInFlight = false;
+  private pendingListeningToggle = false;
   private appliedLocale: Locale;
 
   constructor(private readonly options: WindowManagerOptions) {
@@ -539,6 +541,7 @@ export class WindowManager {
     });
     bar.webContents.on('did-finish-load', () => {
       this.sendBarState();
+      this.flushPendingListeningToggle();
     });
     await bar.loadFile(path.join(__dirname, '../renderer/bar.html'));
   }
@@ -674,16 +677,64 @@ export class WindowManager {
     this.showBarFocus();
     this.startActiveWindowPolling();
     try {
-      if (!globalShortcut.isRegistered('Control+Alt+Space')) {
-        globalShortcut.register('Control+Alt+Space', () => {
+      if (!globalShortcut.isRegistered(LISTEN_TOGGLE_ACCELERATOR)) {
+        globalShortcut.register(LISTEN_TOGGLE_ACCELERATOR, () => {
+          this.toggleListeningFromShortcut();
+        });
+      }
+      if (!globalShortcut.isRegistered(SHOW_BAR_ACCELERATOR)) {
+        globalShortcut.register(SHOW_BAR_ACCELERATOR, () => {
           if (!this.isConsoleVisible()) {
             this.showBarFocus();
           }
         });
       }
     } catch {
-      // Global shortcut is optional; tray remains available.
+      // Global shortcuts are optional; local Bar keydown and tray remain available.
     }
+  }
+
+  /**
+   * Global Ctrl/⌘+Shift+Space handler: toggle the realtime listening session
+   * without stealing focus from the target window.
+   */
+  toggleListeningFromShortcut(): void {
+    if (!this.barWindow || this.barWindow.isDestroyed()) {
+      this.pendingListeningToggle = true;
+      void this.createBarWindow()
+        .then(() => this.flushPendingListeningToggle())
+        .catch(() => {
+          this.pendingListeningToggle = false;
+        });
+      return;
+    }
+    if (this.barWindow.webContents.isLoading()) {
+      this.pendingListeningToggle = true;
+      return;
+    }
+    this.sendListeningToggle();
+  }
+
+  private flushPendingListeningToggle(): void {
+    if (!this.pendingListeningToggle) {
+      return;
+    }
+    if (!this.barWindow || this.barWindow.isDestroyed() || this.barWindow.webContents.isLoading()) {
+      return;
+    }
+    this.pendingListeningToggle = false;
+    this.sendListeningToggle();
+  }
+
+  private sendListeningToggle(): void {
+    const bar = this.barWindow;
+    if (!bar || bar.isDestroyed()) {
+      return;
+    }
+    if (!bar.isVisible()) {
+      bar.showInactive();
+    }
+    bar.webContents.send(IPC.BAR_TOGGLE_LISTENING);
   }
 
   startActiveWindowPolling(): void {
@@ -805,6 +856,7 @@ export class WindowManager {
     this.mainWindow = null;
     this.activeWindowInfo = null;
     this.previousWindowId = null;
+    this.pendingListeningToggle = false;
   }
 
   private async queryActiveWindow(): Promise<WindowInfo | null> {
