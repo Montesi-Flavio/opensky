@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version       = "0.3.13"
+	Version       = "0.3.14"
 	BridgeAuto    = "auto"
 	BridgeMock    = "mock"
 	BridgeFixture = "fixture"
@@ -127,7 +127,7 @@ func Default() Config {
 		DataDir:                DefaultDataDir(),
 		Features:               featureDefaults(),
 		GroundingAPIKeyEnv:     "ICODE_DIVE_GROUNDING_API_KEY",
-		GroundingTimeout:       10 * time.Second,
+		GroundingTimeout:       20 * time.Second,
 		GroundingMinConfidence: 0.55,
 		GroundingMaxWidth:      1280,
 		GroundingMode:          GroundingPrefer,

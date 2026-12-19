@@ -429,6 +429,9 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 	if err := b.validateCall(call); err != nil {
 		b.malformedCalls++
 		reason := "invalid tool call: " + err.Error()
+		if hint := malformedToolInputHint(call.Input); hint != "" {
+			reason = "invalid tool call: " + hint
+		}
 		if preview := toolInputPreview(call.Input); preview != "" {
 			reason += " (input: " + preview + ")"
 		}
@@ -1085,6 +1088,22 @@ func truncateForLog(value string, max int) string {
 		return value
 	}
 	return string(runes[:max]) + "…"
+}
+
+func malformedToolInputHint(input json.RawMessage) string {
+	trimmed := bytes.TrimSpace(input)
+	if len(trimmed) == 0 || trimmed[0] != '"' {
+		return ""
+	}
+	var text string
+	if err := json.Unmarshal(trimmed, &text); err != nil {
+		return ""
+	}
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "{") {
+		return "arguments were not a complete JSON object (truncated or malformed); retry the tool call with complete JSON arguments"
+	}
+	return ""
 }
 
 func toolInputPreview(input json.RawMessage) string {

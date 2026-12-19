@@ -366,6 +366,30 @@ func TestToolBridgeMalformedCallLimit(t *testing.T) {
 	}
 }
 
+func TestToolBridgeTruncatedStringArgumentsReturnRetryHint(t *testing.T) {
+	tool := &testTool{name: "scroll", result: tools.ToolResult{OK: true, Text: "scrolled"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	truncated := `{"amount": 3, "direction": "down", "target": {"point": {"x": 50`
+	raw, err := json.Marshal(truncated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_truncated", Name: "scroll", Arguments: raw}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_truncated" })
+	if result.Status != tools.StatusRejected {
+		t.Fatalf("truncated arguments should be rejected: %+v", result)
+	}
+	if !strings.Contains(result.Error, "truncated or malformed") || !strings.Contains(result.Error, "retry") {
+		t.Fatalf("error should give a clear retry hint: %q", result.Error)
+	}
+	if tool.calls != 0 {
+		t.Fatalf("truncated call must not execute, calls=%d", tool.calls)
+	}
+}
+
 func TestSceneFreshAllowsDifferentCaptureScales(t *testing.T) {
 	window, err := desktop.NewMockBridge().ActiveWindow(context.Background())
 	if err != nil {
