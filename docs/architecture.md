@@ -73,14 +73,17 @@ is JSON-RPC 2.0 over NDJSON stdio.
   Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
   Qwen adapter prepends a short silent PCM frame before images when no recent
-  audio was appended.
+  audio was appended, and reconciles `response.output` tool arguments with
+  `arguments.done`, `output_item.done` and streamed argument deltas so a
+  truncated snapshot does not discard a complete call.
 - `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers.
 - `sidecar/internal/tools` — observation, coordinate actions, target resolution
   and terminal tools.
 - `sidecar/internal/grounding` — optional OpenAI-compatible vision adapter that
   resolves `target.query` to viewport coordinates; it requests normalized
-  0–1000 coordinates from the grounder and accepts 0–1 or legacy pixel
-  fallbacks while rejecting malformed answers (which are not cached).
+  0–1000 coordinates from the grounder with a 20 s request timeout and accepts
+  0–1 or legacy pixel fallbacks while rejecting malformed answers (which are
+  not cached).
 - `sidecar/internal/clarification` — deterministic and optional model-assisted
   ambiguity detection for the pre-action clarification gate.
 - `sidecar/internal/verify` — post-action screen diff verdicts

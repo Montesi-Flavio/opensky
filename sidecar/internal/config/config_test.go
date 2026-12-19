@@ -30,7 +30,7 @@ func TestDefaultConfigIncludesReliabilitySettings(t *testing.T) {
 	if cfg.GroundingAPIKeyEnv != "ICODE_DIVE_GROUNDING_API_KEY" || cfg.ClarifyAPIKeyEnv != "ICODE_DIVE_CLARIFY_API_KEY" {
 		t.Fatalf("unexpected key env names: %+v", cfg)
 	}
-	if cfg.GroundingMode != GroundingPrefer || cfg.GroundingTimeout != 10*time.Second || cfg.GroundingMaxWidth != 1280 {
+	if cfg.GroundingMode != GroundingPrefer || cfg.GroundingTimeout != 20*time.Second || cfg.GroundingMaxWidth != 1280 {
 		t.Fatalf("unexpected grounding defaults: %+v", cfg)
 	}
 	if mode, err := ParseGroundingMode("require"); err != nil || mode != GroundingRequire {

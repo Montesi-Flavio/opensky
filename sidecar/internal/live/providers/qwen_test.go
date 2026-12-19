@@ -359,6 +359,161 @@ func TestQwenToolEventNameMapping(t *testing.T) {
 	}
 }
 
+func TestQwenRecoversCompleteArgumentsFromArgumentsDone(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	full := `{"amount":3,"direction":"down","expected_effect":"scroll down","target":{"point":{"x":500,"y":500}}}`
+	truncated := `{"amount": 3, "direction": "down", "expected_effect": "scroll down", "target": {"point": {"x": 50`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_1", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_1",
+			"item_id":     "item_1",
+			"call_id":     "call_1",
+			"name":        "scroll",
+			"arguments":   full,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_1",
+				"status": "completed",
+				"output": []any{map[string]any{
+					"id":        "item_1",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_1",
+					"name":      "scroll",
+					"arguments": truncated,
+				}},
+			},
+		})
+		time.Sleep(150 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventToolCall || ev.CallID != "call_1" || ev.Name != "scroll" {
+			t.Fatalf("unexpected tool call event: %+v", ev)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(ev.Arguments, &decoded); err != nil {
+			t.Fatalf("recovered arguments are not an object: %s (%v)", ev.Arguments, err)
+		}
+		target, _ := decoded["target"].(map[string]any)
+		point, _ := target["point"].(map[string]any)
+		if point["y"] != float64(500) {
+			t.Fatalf("recovered arguments = %s", ev.Arguments)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tool call event")
+	}
+}
+
+func TestQwenRecoversArgumentsFromDeltasWhenFinalTruncated(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	truncated := `{"amount": 3, "direction": "down", "target": {"point": {"x": 50`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteJSON(map[string]any{"type": "session.created"})
+		_, _, _ = conn.ReadMessage()
+		_ = conn.WriteJSON(map[string]any{"type": "session.updated"})
+		_ = conn.WriteJSON(map[string]any{
+			"type":     "response.created",
+			"response": map[string]any{"id": "resp_2", "status": "in_progress"},
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.delta",
+			"response_id": "resp_2",
+			"item_id":     "item_2",
+			"call_id":     "call_2",
+			"delta":       `{"amount":3,"direction":"down",`,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.delta",
+			"response_id": "resp_2",
+			"item_id":     "item_2",
+			"call_id":     "call_2",
+			"delta":       `"target":{"point":{"x":500,"y":500}}}`,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type":        "response.function_call_arguments.done",
+			"response_id": "resp_2",
+			"item_id":     "item_2",
+			"call_id":     "call_2",
+			"name":        "scroll",
+			"arguments":   truncated,
+		})
+		_ = conn.WriteJSON(map[string]any{
+			"type": "response.done",
+			"response": map[string]any{
+				"id":     "resp_2",
+				"status": "completed",
+				"output": []any{map[string]any{
+					"id":        "item_2",
+					"type":      "function_call",
+					"status":    "completed",
+					"call_id":   "call_2",
+					"name":      "scroll",
+					"arguments": truncated,
+				}},
+			},
+		})
+		time.Sleep(150 * time.Millisecond)
+	}))
+	defer server.Close()
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/api-ws/v1/realtime"
+	events := make(chan live.Event, 8)
+	session, err := NewQwenAdapter().Open(context.Background(), live.Config{
+		Provider: "qwen", APIKey: "k", WorkspaceID: "ws", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventToolCall || ev.CallID != "call_2" || ev.Name != "scroll" {
+			t.Fatalf("unexpected tool call event: %+v", ev)
+		}
+		var decoded map[string]any
+		if err := json.Unmarshal(ev.Arguments, &decoded); err != nil {
+			t.Fatalf("recovered arguments are not an object: %s (%v)", ev.Arguments, err)
+		}
+		target, _ := decoded["target"].(map[string]any)
+		point, _ := target["point"].(map[string]any)
+		if point["x"] != float64(500) || point["y"] != float64(500) {
+			t.Fatalf("recovered arguments = %s", ev.Arguments)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tool call event")
+	}
+}
+
 func TestQwenHandshakeErrorEvent(t *testing.T) {
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

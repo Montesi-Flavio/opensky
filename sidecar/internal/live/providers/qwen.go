@@ -128,6 +128,8 @@ func (a *QwenAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink)
 		sink:                sink,
 		toolNames:           make(map[string]string),
 		pendingToolCalls:    make(map[string][]live.Event),
+		callArgDeltas:       make(map[string]string),
+		outputItemArgs:      make(map[string]json.RawMessage),
 		manualMode:          isQwenManualVAD(cfg.VADMode),
 		commitAck:           make(chan struct{}, 1),
 		done:                make(chan struct{}),
@@ -230,6 +232,8 @@ type qwenSession struct {
 
 	toolNames        map[string]string
 	pendingToolCalls map[string][]live.Event
+	callArgDeltas    map[string]string
+	outputItemArgs   map[string]json.RawMessage
 	manualMode       bool
 	imageSeq         atomic.Uint64
 	committedSeq     atomic.Uint64
@@ -295,12 +299,13 @@ type qwenOutputItem struct {
 }
 
 type qwenItem struct {
-	ID     string `json:"id"`
-	Type   string `json:"type"`
-	Status string `json:"status,omitempty"`
-	Role   string `json:"role,omitempty"`
-	Name   string `json:"name,omitempty"`
-	CallID string `json:"call_id,omitempty"`
+	ID        string          `json:"id"`
+	Type      string          `json:"type"`
+	Status    string          `json:"status,omitempty"`
+	Role      string          `json:"role,omitempty"`
+	Name      string          `json:"name,omitempty"`
+	CallID    string          `json:"call_id,omitempty"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
 }
 
 type qwenError struct {
@@ -619,6 +624,13 @@ func (s *qwenSession) handleEventData(data []byte) {
 					s.toolNames[env.Item.ID] = name
 				}
 			}
+			if env.Item.Type == "function_call" && len(bytes.TrimSpace(env.Item.Arguments)) > 0 {
+				s.rememberQwenItemArguments(env.ResponseID, env.Item.CallID, env.Item.ID, env.Item.Arguments)
+			}
+		}
+	case "response.function_call_arguments.delta":
+		if env.Delta != "" {
+			s.recordQwenArgumentDelta(env)
 		}
 	case "response.function_call_arguments.done":
 		name := env.Name
@@ -668,7 +680,8 @@ func (s *qwenSession) shouldDropSuppressedEvent(env qwenEnvelope) bool {
 	case "response.text.delta", "response.output_text.delta", "response.text.done", "response.output_text.done",
 		"response.audio_transcript.delta", "response.audio_transcript.done",
 		"response.audio.delta", "response.output_audio.delta", "response.audio.done", "response.output_audio.done",
-		"response.output_item.added", "response.output_item.done", "response.function_call_arguments.done":
+		"response.output_item.added", "response.output_item.done",
+		"response.function_call_arguments.delta", "response.function_call_arguments.done":
 		return s.responseIsSuppressed(env.ResponseID)
 	default:
 		return false
@@ -762,10 +775,12 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 	}
 	responseID := qwenResponseID(env)
 	if s.responseIsSuppressed(responseID) {
+		pending := s.takePendingToolCalls(responseID)
 		delete(s.pendingToolCalls, responseID)
 		if responseID != "" {
 			delete(s.pendingToolCalls, "")
 		}
+		s.clearQwenCallArgumentScratch(responseID, pending)
 		s.toolMu.Lock()
 		if responseID == "" || s.activeResponseID == responseID {
 			s.activeResponseID = ""
@@ -780,9 +795,10 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 		return
 	}
 
+	pending := s.takePendingToolCalls(responseID)
 	var calls []live.Event
-	if env.Response != nil && env.Response.Output != nil {
-		seen := make(map[string]bool)
+	seen := make(map[string]bool)
+	if env.Response != nil && len(env.Response.Output) > 0 {
 		for _, item := range env.Response.Output {
 			if item.Type != "function_call" {
 				continue
@@ -801,6 +817,9 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 				continue
 			}
 			seen[callID] = true
+			if item.ID != "" {
+				seen[item.ID] = true
+			}
 			name := strings.TrimSpace(item.Name)
 			if name == "" {
 				name = s.toolNames[callID]
@@ -808,17 +827,11 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 			if name == "" && item.ID != "" {
 				name = s.toolNames[item.ID]
 			}
-			args := qwenToolArguments(item.Arguments)
-			if len(args) == 0 || args[0] != '{' {
-				log.Printf(
-					"qwen final tool arguments are not an object: response_id=%s call_id=%s name=%s raw=%q normalized=%q",
-					responseID,
-					callID,
-					name,
-					truncateForLog(string(item.Arguments), 600),
-					truncateForLog(string(args), 600),
-				)
+			var pendingCall *live.Event
+			if match, ok := findQwenPendingCall(pending, callID, item.ID); ok {
+				pendingCall = &match
 			}
+			args := s.resolveQwenToolArguments(responseID, callID, item.ID, name, item.Arguments, pendingCall)
 			calls = append(calls, live.Event{
 				Type:      live.EventToolCall,
 				ItemID:    item.ID,
@@ -827,13 +840,42 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 				Arguments: args,
 			})
 		}
-	} else {
-		calls = s.takePendingToolCalls(responseID)
+	}
+	// Some Qwen responses omit function_call entries from the final
+	// response.output snapshot even though arguments.done was delivered. Keep
+	// those pending calls instead of silently dropping the model's action.
+	for _, pendingCall := range pending {
+		callID := strings.TrimSpace(pendingCall.CallID)
+		itemID := strings.TrimSpace(pendingCall.ItemID)
+		if callID == "" && itemID == "" {
+			continue
+		}
+		if (callID != "" && seen[callID]) || (itemID != "" && seen[itemID]) {
+			continue
+		}
+		if callID != "" {
+			seen[callID] = true
+		}
+		if itemID != "" {
+			seen[itemID] = true
+		}
+		args := s.resolveQwenToolArguments(responseID, callID, itemID, pendingCall.Name, nil, &pendingCall)
+		calls = append(calls, live.Event{
+			Type:      live.EventToolCall,
+			ItemID:    pendingCall.ItemID,
+			CallID:    pendingCall.CallID,
+			Name:      pendingCall.Name,
+			Arguments: args,
+		})
 	}
 	delete(s.pendingToolCalls, responseID)
 	if responseID != "" {
 		delete(s.pendingToolCalls, "")
 	}
+	scratchEvents := make([]live.Event, 0, len(calls)+len(pending))
+	scratchEvents = append(scratchEvents, calls...)
+	scratchEvents = append(scratchEvents, pending...)
+	s.clearQwenCallArgumentScratch(responseID, scratchEvents)
 
 	if status != "completed" && status != "" {
 		if len(calls) > 0 {
@@ -861,6 +903,171 @@ func (s *qwenSession) handleResponseDone(env qwenEnvelope) {
 	}
 	s.emit(live.Event{Type: live.EventTurnEnd, Reason: status})
 	s.maybeSendContinuation()
+}
+
+func findQwenPendingCall(pending []live.Event, callID, itemID string) (live.Event, bool) {
+	callID = strings.TrimSpace(callID)
+	itemID = strings.TrimSpace(itemID)
+	if callID != "" {
+		for _, call := range pending {
+			if strings.TrimSpace(call.CallID) == callID {
+				return call, true
+			}
+		}
+	}
+	if itemID != "" {
+		for _, call := range pending {
+			if strings.TrimSpace(call.ItemID) == itemID {
+				return call, true
+			}
+		}
+	}
+	return live.Event{}, false
+}
+
+func qwenScratchKey(responseID, kind, id string) string {
+	return strings.TrimSpace(responseID) + "\x00" + kind + "\x00" + strings.TrimSpace(id)
+}
+
+func (s *qwenSession) rememberQwenItemArguments(responseID, callID, itemID string, raw json.RawMessage) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || string(trimmed) == "null" {
+		return
+	}
+	stored := append(json.RawMessage(nil), trimmed...)
+	responseID = strings.TrimSpace(responseID)
+	store := func(kind, id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		s.outputItemArgs[qwenScratchKey(responseID, kind, id)] = stored
+	}
+	store("call", callID)
+	store("item", itemID)
+}
+
+func (s *qwenSession) recordQwenArgumentDelta(env qwenEnvelope) {
+	if env.Delta == "" {
+		return
+	}
+	responseID := strings.TrimSpace(env.ResponseID)
+	if responseID == "" && env.Response != nil {
+		responseID = strings.TrimSpace(env.Response.ID)
+	}
+	appendDelta := func(kind, id string) {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return
+		}
+		key := qwenScratchKey(responseID, kind, id)
+		s.callArgDeltas[key] += env.Delta
+	}
+	appendDelta("call", env.CallID)
+	appendDelta("item", env.ItemID)
+}
+
+func (s *qwenSession) qwenOutputItemArguments(responseID, callID, itemID string) json.RawMessage {
+	ids := []struct{ kind, id string }{{"call", callID}, {"item", itemID}}
+	for _, candidate := range ids {
+		if strings.TrimSpace(candidate.id) == "" {
+			continue
+		}
+		if raw, ok := s.outputItemArgs[qwenScratchKey(responseID, candidate.kind, candidate.id)]; ok {
+			return raw
+		}
+		if responseID != "" {
+			if raw, ok := s.outputItemArgs[qwenScratchKey("", candidate.kind, candidate.id)]; ok {
+				return raw
+			}
+		}
+	}
+	return nil
+}
+
+func (s *qwenSession) qwenArgumentDeltas(responseID, callID, itemID string) string {
+	ids := []struct{ kind, id string }{{"call", callID}, {"item", itemID}}
+	for _, candidate := range ids {
+		if strings.TrimSpace(candidate.id) == "" {
+			continue
+		}
+		if delta := s.callArgDeltas[qwenScratchKey(responseID, candidate.kind, candidate.id)]; delta != "" {
+			return delta
+		}
+		if responseID != "" {
+			if delta := s.callArgDeltas[qwenScratchKey("", candidate.kind, candidate.id)]; delta != "" {
+				return delta
+			}
+		}
+	}
+	return ""
+}
+
+func (s *qwenSession) clearQwenCallArgumentScratch(responseID string, events []live.Event) {
+	responseID = strings.TrimSpace(responseID)
+	if responseID != "" {
+		prefix := responseID + "\x00"
+		for key := range s.callArgDeltas {
+			if strings.HasPrefix(key, prefix) {
+				delete(s.callArgDeltas, key)
+			}
+		}
+		for key := range s.outputItemArgs {
+			if strings.HasPrefix(key, prefix) {
+				delete(s.outputItemArgs, key)
+			}
+		}
+	}
+	for _, event := range events {
+		for _, kind := range []string{"call", "item"} {
+			id := event.CallID
+			if kind == "item" {
+				id = event.ItemID
+			}
+			if strings.TrimSpace(id) == "" {
+				continue
+			}
+			delete(s.callArgDeltas, qwenScratchKey("", kind, id))
+			delete(s.outputItemArgs, qwenScratchKey("", kind, id))
+		}
+	}
+}
+
+func (s *qwenSession) resolveQwenToolArguments(responseID, callID, itemID, name string, snapshot json.RawMessage, pending *live.Event) json.RawMessage {
+	var pendingRaw json.RawMessage
+	if pending != nil {
+		pendingRaw = pending.Arguments
+	}
+	itemRaw := s.qwenOutputItemArguments(responseID, callID, itemID)
+	deltaRaw := json.RawMessage(s.qwenArgumentDeltas(responseID, callID, itemID))
+	selected, valid := qwenSelectToolArguments(snapshot, pendingRaw, itemRaw, deltaRaw)
+	snapshotArgs, snapshotValid, snapshotFields := parseQwenArgumentObject(snapshot)
+	snapshotPresent := len(bytes.TrimSpace(snapshot)) > 0 && string(bytes.TrimSpace(snapshot)) != "null"
+	if !valid {
+		log.Printf(
+			"qwen final tool arguments invalid: response_id=%s call_id=%s item_id=%s name=%s snapshot=%q done=%q item=%q delta=%q selected=%q",
+			responseID,
+			callID,
+			itemID,
+			name,
+			truncateForLog(string(snapshot), 600),
+			truncateForLog(string(pendingRaw), 600),
+			truncateForLog(string(itemRaw), 600),
+			truncateForLog(string(deltaRaw), 600),
+			truncateForLog(string(selected), 600),
+		)
+	} else if snapshotPresent && (!snapshotValid || snapshotFields == 0) &&
+		!bytes.Equal(bytes.TrimSpace(selected), bytes.TrimSpace(snapshotArgs)) {
+		log.Printf(
+			"qwen recovered incomplete response.output tool arguments: response_id=%s call_id=%s name=%s snapshot=%q selected=%q",
+			responseID,
+			callID,
+			name,
+			truncateForLog(string(snapshot), 600),
+			truncateForLog(string(selected), 600),
+		)
+	}
+	return selected
 }
 
 func (s *qwenSession) takePendingToolCalls(responseID string) []live.Event {
@@ -1472,6 +1679,57 @@ func (s *qwenSession) cancelResponse(responseID string) {
 	if err := s.sendJSON(map[string]any{"type": "response.cancel", "event_id": qwenEventID()}); err != nil {
 		log.Printf("qwen response.cancel failed: response_id=%s err=%v", responseID, err)
 	}
+}
+
+// parseQwenArgumentObject normalizes a candidate arguments payload and
+// reports whether it is a complete JSON object plus how many fields it has.
+// Empty or null payloads are treated as an empty object.
+func parseQwenArgumentObject(raw json.RawMessage) (args json.RawMessage, valid bool, fields int) {
+	trimmedRaw := bytes.TrimSpace(raw)
+	if len(trimmedRaw) == 0 || string(trimmedRaw) == "null" {
+		return json.RawMessage(`{}`), true, 0
+	}
+	args = qwenToolArguments(raw)
+	trimmed := bytes.TrimSpace(args)
+	if len(trimmed) == 0 || trimmed[0] != '{' || !json.Valid(trimmed) {
+		return args, false, 0
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &obj); err != nil {
+		return args, false, 0
+	}
+	return args, true, len(obj)
+}
+
+// qwenSelectToolArguments chooses the first complete, non-empty JSON object
+// among the response.output snapshot, arguments.done event, output_item
+// payload, and streamed argument deltas. Malformed/truncated candidates are
+// ignored when any complete object is available.
+func qwenSelectToolArguments(candidates ...json.RawMessage) (json.RawMessage, bool) {
+	var emptyObject json.RawMessage
+	var invalid json.RawMessage
+	for _, raw := range candidates {
+		args, valid, fields := parseQwenArgumentObject(raw)
+		if valid {
+			if fields > 0 {
+				return args, true
+			}
+			if len(emptyObject) == 0 {
+				emptyObject = args
+			}
+			continue
+		}
+		if len(args) > len(invalid) {
+			invalid = args
+		}
+	}
+	if len(invalid) > 0 {
+		return invalid, false
+	}
+	if len(emptyObject) > 0 {
+		return emptyObject, true
+	}
+	return json.RawMessage(`{}`), true
 }
 
 func qwenToolArguments(raw json.RawMessage) json.RawMessage {
