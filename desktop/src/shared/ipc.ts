@@ -24,6 +24,7 @@ export const IPC = {
   BAR_OPEN_CONSOLE: 'dive:bar-open-console',
   BAR_QUIT: 'dive:bar-quit',
   BAR_SET_CLICK_THROUGH: 'dive:bar-set-click-through',
+  BAR_TOOLTIP: 'dive:bar-tooltip',
   BAR_FOCUS: 'dive:bar-focus',
   BAR_HIDE: 'dive:bar-hide',
   CONSOLE_NAVIGATE: 'dive:console-navigate',

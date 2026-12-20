@@ -106,3 +106,32 @@ export function resizeBoundsKeepingAnchor(
   const y = bottom ? current.y + current.height - h : current.y;
   return clampBarBounds(area, { x, y, width: w, height: h });
 }
+
+export const BAR_TOOLTIP_GAP = 12;
+export const BAR_TOOLTIP_PAD = 16;
+
+// Computes the tooltip window bounds around the orb. The tooltip has its own
+// click-through window so showing it never resizes the bar window (which would
+// regenerate pointerenter/pointerleave events and make the hint flicker).
+export function tooltipBounds(
+  workArea: LayoutRect,
+  barBounds: LayoutRect,
+  anchor: BarAnchor,
+  tipWidth: number,
+  tipHeight: number,
+): LayoutRect {
+  const center = orbCenterForBounds(barBounds, anchor);
+  const orbLeft = center.x - BAR_ORB_RADIUS;
+  const orbRight = center.x + BAR_ORB_RADIUS;
+  const orbTop = center.y - BAR_ORB_RADIUS;
+  const orbBottom = center.y + BAR_ORB_RADIUS;
+  const width = Math.ceil(tipWidth) + BAR_TOOLTIP_PAD * 2;
+  const height = Math.ceil(tipHeight) + BAR_TOOLTIP_PAD * 2;
+  const x = anchor.endsWith('right')
+    ? orbRight - Math.ceil(tipWidth) - BAR_TOOLTIP_PAD
+    : orbLeft - BAR_TOOLTIP_PAD;
+  const y = anchor.startsWith('top')
+    ? orbBottom + BAR_TOOLTIP_GAP - BAR_TOOLTIP_PAD
+    : orbTop - BAR_TOOLTIP_GAP - Math.ceil(tipHeight) - BAR_TOOLTIP_PAD;
+  return clampBarBounds(workArea, { x, y, width, height });
+}

@@ -37,6 +37,8 @@ const barApi: BarWindowApi = {
   quit: () => ipcRenderer.send(IPC.BAR_QUIT),
   setClickThrough: (enabled: boolean) =>
     ipcRenderer.send(IPC.BAR_SET_CLICK_THROUGH, enabled),
+  setTooltipVisible: (visible: boolean) =>
+    ipcRenderer.send(IPC.BAR_TOOLTIP, visible),
   onState: (listener: (state: BarState) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, state: BarState) => listener(state);
     ipcRenderer.on(IPC.BAR_STATE, handler);
