@@ -660,6 +660,7 @@ export class WindowManager {
       hasShadow: false,
       acceptFirstMouse: true,
       backgroundColor: '#00000000',
+      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
       webPreferences: {
         preload: path.join(__dirname, '../preload/bar-preload.js'),
         additionalArguments: [localeArgValue(locale)],

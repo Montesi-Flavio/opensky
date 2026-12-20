@@ -141,36 +141,40 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 	}
 	ownPID := uint32(os.Getppid())
 	foreground, _, _ := procGetForegroundWindow.Call()
-	var foregroundErr error
-	if foreground != 0 {
-		info, err := windowInfoFromHandle(foreground)
-		if err == nil && !isWindowCloaked(foreground) && !isShellWindowClass(windowClassName(foreground)) &&
-			(ownPID == 0 || info.ProcessID != ownPID) {
-			return foreground, info, nil
-		}
-		if err != nil {
-			foregroundErr = err
-		} else {
-			foregroundErr = errors.New("desktop: foreground window is not a usable application window")
-		}
+	if foreground == 0 {
+		return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
 	}
-	if fallback, info, ok := findFallbackWindow(ownPID); ok {
+	if isShellWindowClass(windowClassName(foreground)) {
+		return 0, desktop.WindowInfo{}, errors.New("desktop: foreground window is a shell window")
+	}
+	info, err := windowInfoFromHandle(foreground)
+	if err == nil && !isWindowCloaked(foreground) && (ownPID == 0 || info.ProcessID != ownPID) {
+		return foreground, info, nil
+	}
+	foregroundErr := err
+	if foregroundErr == nil {
+		foregroundErr = errors.New("desktop: foreground window is not a usable application window")
+	}
+	// Recover focus only from a real hidden, cloaked or own-process window
+	// (for example after the Dive Bar took focus). Never call
+	// SetForegroundWindow for shell surfaces such as the Alt+Tab switcher,
+	// Start menu, taskbar or Task View: polling must stay read-only there or
+	// it cancels the user's window switch.
+	if fallback, fallbackInfo, ok := findFallbackWindow(ownPID); ok {
 		if err := focusWindowHandle(fallback); err != nil {
 			return 0, desktop.WindowInfo{}, err
 		}
-		return fallback, info, nil
+		return fallback, fallbackInfo, nil
 	}
-	if foregroundErr != nil {
-		return 0, desktop.WindowInfo{}, foregroundErr
-	}
-	return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
+	return 0, desktop.WindowInfo{}, foregroundErr
 }
 
 func isShellWindowClass(className string) bool {
 	switch strings.ToLower(strings.TrimSpace(className)) {
 	case "shell_traywnd", "shell_secondarytraywnd", "progman", "workerw",
-		"tasklistthumbnailwnd", "foregroundstaging", "multitaskingviewframe",
-		"xamlexplorerhostislandwindow":
+		"tasklistthumbnailwnd", "tasklistoverlaywnd", "foregroundstaging",
+		"taskswitcherwnd", "taskswitcheroverlaywnd", "multitaskingviewframe",
+		"xamlexplorerhostislandwindow", "#32771":
 		return true
 	default:
 		return false
