@@ -101,10 +101,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
   text when `tool_result` arrives. Action visuals start only after validation,
   stale checks, approvals and target grounding, and rejected or stale calls
   emit no `action` event. If the user moves the pointer during an AI glide or
-  drag, the platform bridge stops the action (releasing any held button), the
-  tool bridge returns a cancelled `tool_result` telling the model to stop and
-  wait, and the overlay hides active visuals and shows an amber “You took over”
-  pause mark. Drags that cross monitor boundaries are routed to every
+  drag, or types on the keyboard while an AI keyboard action is about to start
+  or between typing chunks, the bridge stops the action (releasing any held
+  button), the tool bridge returns a cancelled `tool_result` telling the model
+  to stop and wait, and the overlay hides active visuals and shows an amber
+  “You took over” pause mark. Drags that cross monitor boundaries are routed to every
   intersecting per-display overlay window with the same timeline; only the
   destination display shows the label, drop ripple and result mark, while other
   displays show only the clipped path and moving halo. Native Wayland cannot
@@ -193,7 +194,12 @@ window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
 application never appear in model screenshots or affect action verification.
 The shared pointer motion core in `internal/desktop` implements eased
 click/scroll glide, drag pre-glide, drag paths and the 12 px user-takeover
-verification for all native bridges. Windows reads the cursor with
+verification for all native bridges. On Windows, keyboard takeover uses a
+lazy low-level keyboard hook (`WH_KEYBOARD_LL`) that ignores injected events
+and records only the timestamp of physical keydowns; `type` checks it before
+starting and between input chunks, and `press` checks it before sending. If
+the hook cannot be installed it degrades gracefully, and non-Windows platforms
+keep pointer-only takeover for now. Windows reads the cursor with
 `GetCursorPos` and injects `SendInput` in virtual-desktop coordinates; macOS
 reads `CGEventGetLocation` and posts CoreGraphics mouse events in Quartz global
 points; Linux X11/XWayland uses `QueryPointer` and XTEST in root pixels. The
@@ -280,7 +286,10 @@ artifacts in CI.
   pointer action is in flight (Windows `GetCursorPos`, macOS
   `CGEventGetLocation`, Linux `XQueryPointer`); the cursor position itself is
   not stored or sent anywhere, and only the standard cancelled `tool_result` is
-  journaled.
+  journaled. Windows keyboard takeover uses a local `WH_KEYBOARD_LL` hook while
+  the sidecar runs, filters injected events and stores only the latest physical
+  keydown timestamp—never key codes, text or window content; if the hook is
+  blocked the feature is disabled without affecting pointer takeover.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

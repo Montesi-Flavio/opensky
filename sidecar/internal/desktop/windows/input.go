@@ -303,15 +303,30 @@ func typeText(ctx context.Context, text string) error {
 	if text == "" {
 		return nil
 	}
+	started := time.Now()
+	monitorActive := keyboardMonitor.active()
+	if monitorActive && keyboardMonitor.interruptedSince(started) {
+		return fmt.Errorf("%w: physical keyboard activity before typing", desktop.ErrUserTakeover)
+	}
 	var batch []input
 	flush := func() error {
 		if len(batch) == 0 {
 			return nil
 		}
+		if monitorActive && keyboardMonitor.interruptedSince(started) {
+			return fmt.Errorf("%w: physical keyboard activity during typing", desktop.ErrUserTakeover)
+		}
 		if err := sendInputs(batch); err != nil {
 			return err
 		}
 		batch = batch[:0]
+		if monitorActive {
+			// Give the hook thread a brief window to observe physical input
+			// between chunks without noticeably slowing normal typing.
+			if err := sleepInputContext(ctx, 4*time.Millisecond); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 
@@ -332,7 +347,7 @@ func typeText(ctx context.Context, text string) error {
 				)
 			}
 		}
-		if len(batch) >= 128 {
+		if len(batch) >= 64 {
 			if err := flush(); err != nil {
 				return err
 			}
@@ -355,6 +370,9 @@ func pressKeys(ctx context.Context, keys []string) error {
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if keyboardMonitor.interruptedSince(time.Now()) {
+		return fmt.Errorf("%w: physical keyboard activity before pressing keys", desktop.ErrUserTakeover)
 	}
 
 	inputs := make([]input, 0, len(parsed)*2)
