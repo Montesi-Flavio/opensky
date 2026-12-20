@@ -554,7 +554,7 @@ export default function BarApp() {
 
   const anchor: BarAnchor = barState?.anchor ?? 'bottom-right';
   const toggleShortcut = listeningToggleLabel(window.dive.platform);
-  const offline = !barState?.sidecarAlive;
+  const offline = barState !== null && !barState.sidecarAlive;
 
   let visualState: OrbVisualState = 'idle';
   if (offline) {
@@ -585,7 +585,7 @@ export default function BarApp() {
 
   if (offline) {
     showCaption = true;
-    captionTitle = barState ? t('bar.orb.state.offline') : t('live.state.connecting');
+    captionTitle = t('bar.orb.state.offline');
     captionText = barState?.sidecarMessage
       ? localizeStatusMessage(barState.sidecarMessage, locale)
       : '';
