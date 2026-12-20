@@ -400,7 +400,7 @@ func (ScrollTool) DescriptionWithOptions(opts DefinitionOptions) string {
 		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	if opts.Grounding {
-		return "Scroll a target in the active window. For scrolling the main page or a whole window, prefer target.point with normalized 0-1000 coordinates near the center (for example {\"x\":500,\"y\":500}); no grounding round-trip is needed. A grounding model is configured: use target.query with a short 2-4 word visible label (for example, \"scroll area\" or \"Launch button\") when you need to scroll a specific labeled pane; use target.bounds (desktop pixels) only when the position is unlabeled or already known. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. For scrolling a whole page or a main pane, ALWAYS use target.point with normalized 0-1000 coordinates near its center (for example {\"x\":500,\"y\":500}, or {\"x\":250,\"y\":500} for the left half of a split window); this is immediate and avoids a slow grounding call. A grounding model is configured: use target.query only for a specific small labeled scrollable control or pane when you are unsure where it is. Use target.bounds (desktop pixels) only when the position is already known. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	return "Scroll a target in the active window. Use target.point (normalized 0-1000) or target.bounds (desktop pixels); target.query requires a configured grounding model. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 }
@@ -462,6 +462,11 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
 	normX, normY := resolved.NormX, resolved.NormY
+	if resolved.Bounds != nil && env.State != nil {
+		if window, _ := env.State.Observation(); window != nil {
+			normX, normY = boundsCenterNormalized(*resolved.Bounds, window.Rect)
+		}
+	}
 	description := fmt.Sprintf("Scrolled %s by %d at (%d, %d).", direction, amount, normX, normY)
 	result := executeAndObserve(ctx, env, desktop.Action{
 		Type:      "scroll",
