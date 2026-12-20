@@ -128,11 +128,18 @@ func executeAndObserveWithDelay(
 			Window: &window,
 		}
 	}
+	snapshot := desktop.ObservationSnapshot{
+		Window:     outcome.Window,
+		Frame:      outcome.Frame,
+		Thumbnail:  outcome.Thumb,
+		CapturedAt: time.Now().UTC(),
+	}
 	toolResult := ToolResult{
-		OK:     true,
-		Text:   fmt.Sprintf("%s Observed frame %s.", actionDescription, outcome.Frame.ID),
-		Frame:  &outcome.Frame,
-		Window: &outcome.Window,
+		OK:       true,
+		Text:     fmt.Sprintf("%s Observed frame %s.", actionDescription, outcome.Frame.ID),
+		Frame:    &outcome.Frame,
+		Window:   &outcome.Window,
+		Snapshot: &snapshot,
 	}
 	if outcome.Diff != nil {
 		changed := outcome.Diff.Changed

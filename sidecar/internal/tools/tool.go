@@ -42,6 +42,7 @@ type ToolResult struct {
 	Error          string
 	Frame          *desktop.Frame
 	Window         *desktop.WindowInfo
+	Snapshot       *desktop.ObservationSnapshot
 	ObservationID  string
 	ExpectedEffect string
 	Verdict        *verify.Verdict

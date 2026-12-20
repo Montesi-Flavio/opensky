@@ -151,9 +151,12 @@ targets. Native bridges live in `internal/desktop/windows` (Win32),
 (CoreGraphics/ApplicationServices). On Windows, active-window observation is
 read-only while a shell surface is foreground (Alt+Tab/Task View, Start, taskbar)
 and only recovers focus from a hidden, cloaked or own-process window, so
-background polling never cancels the system window switcher. Packaging builds
-Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in CI;
-native Wayland capture and input remain Linux bridge work.
+background polling never cancels the system window switcher. Window frames are
+captured with `PrintWindow` (with a screen `BitBlt` fallback) so only the target
+window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
+application never appear in model screenshots or affect action verification.
+Packaging builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64)
+artifacts in CI; native Wayland capture and input remain Linux bridge work.
 
 ## How a session runs
 
@@ -193,7 +196,9 @@ native Wayland capture and input remain Linux bridge work.
 - The sidecar owns tools, policy, provider sessions, storage and approvals; the
   renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
-  no-change or repeated-click patterns.
+  no-change or repeated-click patterns. A contradicted verification verdict
+  counts as no visible change, and `expected_effect` wording is ignored when
+  comparing repeated actions.
 - Updater IPC is accepted only from the main Console window; the UpdaterService
   keeps auto-check preferences in desktop-updates.json, logs to logs/updater.log,
   and relies on HTTPS metadata with SHA-512 verification from electron-updater.
