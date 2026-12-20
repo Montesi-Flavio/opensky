@@ -142,7 +142,7 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		}
 	}
 	description := fmt.Sprintf("Dragged %s from (%d, %d) to (%d, %d) over %dms.", button, fromX, fromY, toX, toY, duration)
-	result := executeAndObserve(ctx, env, desktop.Action{
+	result := executeAndObserveReported(ctx, env, desktop.Action{
 		Type:       "drag",
 		NormX:      fromX,
 		NormY:      fromY,
@@ -150,7 +150,12 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		ToNormY:    toY,
 		Button:     button,
 		DurationMs: duration,
-	}, description)
+	}, description, ActionReport{
+		Target:     &ActionPoint{X: fromX, Y: fromY},
+		To:         &ActionPoint{X: toX, Y: toY},
+		Button:     button,
+		DurationMs: duration,
+	})
 	if result.OK {
 		result.TargetROI = targetROI
 		result.Target = outcome

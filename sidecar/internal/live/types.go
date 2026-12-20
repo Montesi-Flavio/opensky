@@ -31,6 +31,7 @@ const (
 	EventOutputText      = "output_text"
 	EventOutputAudio     = "output_audio"
 	EventToolCall        = "tool_call"
+	EventAction          = "action"
 	EventToolResult      = "tool_result"
 	EventToolCancelled   = "tool_cancelled"
 	EventClarification   = "clarification"
@@ -98,6 +99,7 @@ type Event struct {
 	ObservationID string               `json:"observationId,omitempty"`
 	Verdict       *verify.Verdict      `json:"verdict,omitempty"`
 	Target        *tools.TargetOutcome `json:"target,omitempty"`
+	Action        *tools.ActionReport  `json:"action,omitempty"`
 	Question      string               `json:"question,omitempty"`
 	Options       []string             `json:"options,omitempty"`
 	Changed       *bool                `json:"changed,omitempty"`

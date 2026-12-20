@@ -18,6 +18,40 @@ type ToolEnv struct {
 	SettleDelay       time.Duration
 	Grounder          grounding.Grounder
 	DefinitionOptions DefinitionOptions
+	ReportAction      ActionReporter
+}
+
+// ActionPoint is a window-normalized 0..1000 point used by the UI action layer.
+type ActionPoint struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// ActionReport describes a side effect right before it executes so the desktop
+// overlay can show the AI cursor, keyboard HUD and action outcome in sync.
+type ActionReport struct {
+	Name        string        `json:"name,omitempty"`
+	WindowID    string        `json:"windowId,omitempty"`
+	WindowRect  *desktop.Rect `json:"windowRect,omitempty"`
+	Target      *ActionPoint  `json:"target,omitempty"`
+	To          *ActionPoint  `json:"to,omitempty"`
+	CursorStart *ActionPoint  `json:"cursorStart,omitempty"`
+	Bounds      *desktop.Rect `json:"bounds,omitempty"`
+	Button      string        `json:"button,omitempty"`
+	Count       int           `json:"count,omitempty"`
+	Direction   string        `json:"direction,omitempty"`
+	Amount      int           `json:"amount,omitempty"`
+	Keys        []string      `json:"keys,omitempty"`
+	Text        string        `json:"text,omitempty"`
+	DurationMs  int           `json:"durationMs,omitempty"`
+}
+
+type ActionReporter func(ActionReport)
+
+func (e ToolEnv) reportAction(report ActionReport) {
+	if e.ReportAction != nil {
+		e.ReportAction(report)
+	}
 }
 
 // TargetOutcome records how a click/scroll/drag target was resolved.

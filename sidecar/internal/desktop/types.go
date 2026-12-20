@@ -87,6 +87,12 @@ type ChangeResult struct {
 	Frame   *Frame `json:"frame,omitempty"`
 }
 
+// CursorLocator is optionally implemented by platform bridges that can
+// report the current system cursor position in physical screen pixels.
+type CursorLocator interface {
+	CursorPosition(ctx context.Context) (x int, y int, ok bool)
+}
+
 // Bridge is the boundary between the harness and the real desktop.
 // Capture returns pixels plus the captured window metadata; FrameStore owns
 // frame IDs, scaling, hashing, and file persistence.

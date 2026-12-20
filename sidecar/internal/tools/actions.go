@@ -14,7 +14,12 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
 
-const DefaultActionSettle = 150 * time.Millisecond
+const (
+	DefaultActionSettle = 150 * time.Millisecond
+	// PointerGlideDurationMs is shared by the desktop cursor animation and the
+	// overlay AI cursor animation so both finish together.
+	PointerGlideDurationMs = 180
+)
 
 func decodeInput(call model.ToolCall, dst any) error {
 	if len(call.Input) == 0 {
@@ -79,7 +84,17 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 }
 
 func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, actionDescription string) ToolResult {
-	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay)
+	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay, nil)
+}
+
+func executeAndObserveReported(
+	ctx context.Context,
+	env ToolEnv,
+	action desktop.Action,
+	actionDescription string,
+	report ActionReport,
+) ToolResult {
+	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay, &report)
 }
 
 func executeAndObserveWithDelay(
@@ -88,6 +103,7 @@ func executeAndObserveWithDelay(
 	action desktop.Action,
 	actionDescription string,
 	settle time.Duration,
+	report *ActionReport,
 ) ToolResult {
 	if err := ctx.Err(); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
@@ -95,6 +111,20 @@ func executeAndObserveWithDelay(
 	window, err := validateActiveObservation(ctx, env)
 	if err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
+	}
+
+	if report != nil {
+		rect := window.Rect
+		report.WindowID = window.ID
+		report.WindowRect = &rect
+		if locator, ok := env.Desktop.(desktop.CursorLocator); ok {
+			if cx, cy, ok := locator.CursorPosition(ctx); ok && window.Rect.Width > 1 && window.Rect.Height > 1 {
+				normX := int(math.Round(float64(cx-window.Rect.X) * float64(desktop.MaxNormalizedCoordinate) / float64(window.Rect.Width-1)))
+				normY := int(math.Round(float64(cy-window.Rect.Y) * float64(desktop.MaxNormalizedCoordinate) / float64(window.Rect.Height-1)))
+				report.CursorStart = &ActionPoint{X: normX, Y: normY}
+			}
+		}
+		env.reportAction(*report)
 	}
 
 	action.WindowID = window.ID
@@ -250,13 +280,21 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		verb = "Double-clicked"
 	}
 	description := fmt.Sprintf("%s %s at (%d, %d).", verb, button, normX, normY)
-	result := executeAndObserve(ctx, env, desktop.Action{
-		Type:   "click",
-		NormX:  normX,
-		NormY:  normY,
-		Button: button,
-		Count:  count,
-	}, description)
+	action := desktop.Action{
+		Type:       "click",
+		NormX:      normX,
+		NormY:      normY,
+		Button:     button,
+		Count:      count,
+		DurationMs: PointerGlideDurationMs,
+	}
+	result := executeAndObserveReported(ctx, env, action, description, ActionReport{
+		Target:     &ActionPoint{X: normX, Y: normY},
+		Bounds:     resolved.Bounds,
+		Button:     button,
+		Count:      count,
+		DurationMs: PointerGlideDurationMs,
+	})
 	if result.OK {
 		result.TargetROI = resolved.ROI
 		result.Target = targetOutcome(resolved)
@@ -308,10 +346,10 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	}
 	text := *in.Text
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
-	return executeAndObserve(ctx, env, desktop.Action{
+	return executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "type",
 		Text: text,
-	}, description)
+	}, description, ActionReport{Text: text})
 }
 
 type PressTool struct{}
@@ -370,10 +408,10 @@ func (PressTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		keys = append(keys, normalized)
 	}
 	description := fmt.Sprintf("Pressed %s.", strings.Join(keys, "+"))
-	return executeAndObserve(ctx, env, desktop.Action{
+	return executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "press",
 		Keys: keys,
-	}, description)
+	}, description, ActionReport{Keys: append([]string(nil), keys...)})
 }
 
 type ScrollTool struct{}
@@ -468,13 +506,21 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 		}
 	}
 	description := fmt.Sprintf("Scrolled %s by %d at (%d, %d).", direction, amount, normX, normY)
-	result := executeAndObserve(ctx, env, desktop.Action{
-		Type:      "scroll",
-		NormX:     normX,
-		NormY:     normY,
-		Direction: direction,
-		Amount:    amount,
-	}, description)
+	action := desktop.Action{
+		Type:       "scroll",
+		NormX:      normX,
+		NormY:      normY,
+		Direction:  direction,
+		Amount:     amount,
+		DurationMs: PointerGlideDurationMs,
+	}
+	result := executeAndObserveReported(ctx, env, action, description, ActionReport{
+		Target:     &ActionPoint{X: normX, Y: normY},
+		Bounds:     resolved.Bounds,
+		Direction:  direction,
+		Amount:     amount,
+		DurationMs: PointerGlideDurationMs,
+	})
 	if result.OK {
 		result.TargetROI = resolved.ROI
 		result.Target = targetOutcome(resolved)

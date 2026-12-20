@@ -645,6 +645,18 @@ export const zhCN: Record<MessageKey, string> = {
   'approvalAction.fail': '报告问题',
   'approvalAction.default': '运行 {name}',
   'approvalAction.toolFallback': '工具',
+  'overlay.action.scrollDetail': '{action} · {amount} 格',
+  'overlay.action.waiting': '等待批准 · {action}',
+  'overlay.action.hold': '按住',
+  'overlay.action.badge.right': '右键',
+  'overlay.action.badge.middle': '中键',
+  'overlay.result.success': '已完成',
+  'overlay.result.warning': '未确认 · 画面未变化',
+  'overlay.result.cancelled': '已取消',
+  'overlay.result.denied': '未批准',
+  'overlay.result.stale': '未执行 · 画面已变化',
+  'overlay.result.rejected': '未执行',
+  'overlay.result.failed': '执行失败',
 
   // Copied task log
   'taskLog.title': 'iCode Dive 任务',

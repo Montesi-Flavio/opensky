@@ -93,6 +93,8 @@ export type LiveProvidersResult = Gen.LiveProvidersListResult;
 export type LiveUsage = Gen.Usage;
 export type Verdict = Gen.Verdict;
 export type TargetOutcome = Gen.TargetOutcome;
+export type ActionReport = Gen.ActionReport;
+export type ActionPoint = Gen.ActionPoint;
 
 export type LiveState =
   | 'connecting'

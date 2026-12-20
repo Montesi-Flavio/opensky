@@ -64,10 +64,11 @@ func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		return ToolResult{OK: false, Error: "only http and https URLs are allowed"}
 	}
 	description := fmt.Sprintf("Opened URL %s.", rawURL)
+	report := ActionReport{Text: rawURL}
 	return executeAndObserveWithDelay(ctx, env, desktop.Action{
 		Type: "open_url",
 		Text: rawURL,
-	}, description, openActionSettle(env))
+	}, description, openActionSettle(env), &report)
 }
 
 type OpenAppTool struct{}
@@ -129,11 +130,12 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	}
 	args := append([]string(nil), in.Args...)
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
+	report := ActionReport{Text: filepath.Base(rawPath)}
 	return executeAndObserveWithDelay(ctx, env, desktop.Action{
 		Type: "open_app",
 		Text: rawPath,
 		Args: args,
-	}, description, openActionSettle(env))
+	}, description, openActionSettle(env), &report)
 }
 
 func openActionSettle(env ToolEnv) time.Duration {

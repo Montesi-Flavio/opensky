@@ -671,6 +671,18 @@ export const en = {
   'approvalAction.fail': 'Report a problem',
   'approvalAction.default': 'Run {name}',
   'approvalAction.toolFallback': 'tool',
+  'overlay.action.scrollDetail': '{action} · {amount} notches',
+  'overlay.action.waiting': 'Waiting for approval · {action}',
+  'overlay.action.hold': 'Hold',
+  'overlay.action.badge.right': 'Right-click',
+  'overlay.action.badge.middle': 'Middle-click',
+  'overlay.result.success': 'Done',
+  'overlay.result.warning': 'Unconfirmed · screen did not change',
+  'overlay.result.cancelled': 'Cancelled',
+  'overlay.result.denied': 'Not approved',
+  'overlay.result.stale': 'Not executed · screen changed',
+  'overlay.result.rejected': 'Not executed',
+  'overlay.result.failed': 'Failed',
 
   // Copied task log
   'taskLog.title': 'iCode Dive task',

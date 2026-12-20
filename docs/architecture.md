@@ -89,6 +89,17 @@ is JSON-RPC 2.0 over NDJSON stdio.
   background noise and TTS tails do not interrupt tool work. Barge-in is
   disabled while an approval is pending so spoken approvals still reach the
   approval parser.
+- Dive Overlay draws an AI action layer from `live.event` `action` reports: a
+  cursor halo with fading trail, click/double/right ripples, drag path, scroll
+  widget, keyboard keycaps and typing stream HUD, amber approval box, and
+  success/warning/error result marks. It does not draw a second cursor arrow:
+  the Windows bridge glides the real system cursor with eased `SendInput`
+  moves (180 ms for click/scroll, eased drag path), so the overlay halo tracks
+  the visible OS pointer. Action visuals start only after validation, stale
+  checks, approvals and target grounding, and rejected or stale calls emit no
+  `action` event. Reduced-motion removes repeated/decorative animation while
+  keeping labels, halo, HUD and result marks. Overlay windows remain
+  click-through, non-focusable and content-protected.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
 - Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via
@@ -163,8 +174,12 @@ background polling never cancels the system window switcher. Window frames are
 captured with `PrintWindow` (with a screen `BitBlt` fallback) so only the target
 window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
 application never appear in model screenshots or affect action verification.
-Packaging builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64)
-artifacts in CI; native Wayland capture and input remain Linux bridge work.
+On Windows, the input bridge reads the current cursor with `GetCursorPos` and
+moves the pointer to click/scroll targets along an eased virtual-desktop path
+before sending input, and eases drag paths; the sidecar reports the cursor start
+point so the overlay halo stays in sync with the real OS cursor. Packaging
+builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in
+CI; native Wayland capture and input remain Linux bridge work.
 
 ## How a session runs
 
@@ -187,11 +202,14 @@ artifacts in CI; native Wayland capture and input remain Linux bridge work.
    Electron main from a final live input transcript while the provider suppresses
    model responses) or with the Allow/Deny controls; either path returns a
    single-use `confirm.response`.
-5. **Act** — the tool bridge executes approved tools through the desktop bridge
-   and returns a `tool_result` to the model, which continues the same turn.
-   Terminal `done` / `fail` tools end the live session instead of continuing:
-   the run is finalized with `finishReason: done` / `failed` and the tool's
-   summary or failure reason.
+5. **Act** — once validation, stale checks, approval and target grounding have
+   passed, the tool reports an `action` live event (normalized target/from/to,
+   cursor start, button/count/direction/keys/text) immediately before the
+   desktop bridge executes it, then returns a `tool_result` that updates the
+   overlay result mark with the execution status and verification verdict. The
+   model continues the same turn. Terminal `done` / `fail` tools end the live
+   session instead of continuing: the run is finalized with
+   `finishReason: done` / `failed` and the tool's summary or failure reason.
 6. **Record** — the runtime writes run metadata, transcripts, tool events,
    approval events and errors to `runs/<id>/run.json` and `journal.jsonl`; Console
    history and renderer-only replay read from local data. Raw audio is not saved
@@ -221,6 +239,13 @@ artifacts in CI; native Wayland capture and input remain Linux bridge work.
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen
   capture.
+- The `action` live event carries the coordinates, button/direction/keys and
+  text needed for the overlay HUD, reusing arguments already present in the
+  `tool_call`. It is emitted only on local stdio/IPC after validation,
+  stale checks, approvals and grounding, is not written to `run.json` or
+  `journal.jsonl`, and is rendered in click-through, non-focusable,
+  content-protected overlay windows. It never feeds policy or approval
+  decisions.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

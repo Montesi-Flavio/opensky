@@ -82,6 +82,7 @@ plus application errors:
 | `output_text` | `text`/`delta`, `final` |
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
+| `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs` |
 | `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
@@ -95,6 +96,17 @@ For a `tool_result`, the sidecar returns the execution result to the provider
 itself and the model continues the turn; clients receive the event for UI and
 journal purposes. The `confirm.response` RPC resolves an `approval_request` from
 the UI before the tool bridge runs the action.
+
+`action` is emitted for click, scroll, drag, type, press, open_url and open_app
+immediately before the desktop bridge executes them, only after policy checks,
+stale-observation checks, approval and target grounding have passed. It is a
+display-only notification for the Overlay AI action layer and is not persisted
+to the run journal. It does not change the JSON-RPC method set or approval flow:
+rejected, denied, stale or ungrounded calls emit no `action` event, and the
+following `tool_result` (including its `verdict`) supplies the final ok/warning/
+error state. Keys and typed text in `action` duplicate the tool arguments already
+delivered on `tool_call`; overlay windows are click-through, non-focusable and
+content-protected.
 
 ## Approvals
 
