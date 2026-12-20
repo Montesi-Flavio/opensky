@@ -68,7 +68,7 @@ function normalizedPointToDip(
   const rectHeight = rect.height ?? 0;
   const physicalX = rectX + (normX / 1000) * rectWidth;
   const physicalY = rectY + (normY / 1000) * rectHeight;
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     try {
       const point = screen.screenToDipPoint({
         x: Math.round(physicalX),
@@ -94,7 +94,7 @@ function physicalRectToDip(rect: unknown): OverlayRect | null {
   if (x === null || y === null || width === null || height === null || width <= 0 || height <= 0) {
     return null;
   }
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     try {
       const topLeft = screen.screenToDipPoint({ x: Math.round(x), y: Math.round(y) });
       const bottomRight = screen.screenToDipPoint({

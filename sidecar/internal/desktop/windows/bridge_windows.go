@@ -139,6 +139,15 @@ type screenPoint struct {
 	Y int32
 }
 
+func rawCursorPosition() (int, int, bool) {
+	var point screenPoint
+	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
+	if ok == 0 {
+		return 0, 0, false
+	}
+	return int(point.X), int(point.Y), true
+}
+
 // CursorPosition reports the current system cursor position in physical
 // screen pixels. It is optional (desktop.CursorLocator) and used only to give
 // the overlay a matching cursor start point for its glide animation.
@@ -146,12 +155,7 @@ func (b *Bridge) CursorPosition(ctx context.Context) (int, int, bool) {
 	if ctx != nil && ctx.Err() != nil {
 		return 0, 0, false
 	}
-	var point screenPoint
-	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
-	if ok == 0 {
-		return 0, 0, false
-	}
-	return int(point.X), int(point.Y), true
+	return rawCursorPosition()
 }
 
 // activeWindow returns the foreground window, or recovers to the topmost

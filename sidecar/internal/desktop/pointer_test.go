@@ -3,24 +3,19 @@ package desktop
 import "testing"
 
 func TestPointerDeviationAndTakeover(t *testing.T) {
-	const width, height = 1920, 1080
-	if got := PointerDeviationPx(1000, 2000, 1000, 2000, width, height); got != 0 {
+	if got := PointerDeviationPx(100, 200, 100, 200); got != 0 {
 		t.Fatalf("identical positions deviation = %v, want 0", got)
 	}
-	if PointerTakeover(1000, 2000, 1000, 2000, width, height) {
+	if PointerTakeover(100, 200, 100, 200) {
 		t.Fatal("identical positions must not trigger takeover")
 	}
-	// 5 pixels on the virtual desktop width stays below the 12px threshold.
-	small := int(5 * virtualDesktopMax / (width - 1))
-	if PointerTakeover(1000+small, 2000, 1000, 2000, width, height) {
-		t.Fatalf("5px deviation should not trigger takeover (deviation=%v)", PointerDeviationPx(1000+small, 2000, 1000, 2000, width, height))
+	if got := PointerDeviationPx(103, 204, 100, 200); got != 5 {
+		t.Fatalf("3-4-5 deviation = %v, want 5", got)
 	}
-	// 20 pixels on the vertical axis triggers takeover.
-	large := int(20 * virtualDesktopMax / (height - 1))
-	if !PointerTakeover(1000, 2000+large, 1000, 2000, width, height) {
-		t.Fatalf("20px deviation should trigger takeover (deviation=%v)", PointerDeviationPx(1000, 2000+large, 1000, 2000, width, height))
+	if PointerTakeover(103, 204, 100, 200) {
+		t.Fatalf("5px deviation should not trigger takeover")
 	}
-	if got := PointerDeviationPx(0, 0, 100, 100, 0, 0); got != 0 {
-		t.Fatalf("invalid virtual size deviation = %v, want 0", got)
+	if !PointerTakeover(120, 200, 100, 200) {
+		t.Fatalf("20px deviation should trigger takeover (deviation=%v)", PointerDeviationPx(120, 200, 100, 200))
 	}
 }

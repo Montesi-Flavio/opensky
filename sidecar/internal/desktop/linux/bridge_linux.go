@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -523,7 +522,7 @@ func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.Ac
 		}
 		return desktop.ActionResult{OK: true, Message: "keys pressed"}, nil
 	case "scroll":
-		if err := b.scrollLocked(info, action); err != nil {
+		if err := b.scrollLocked(ctx, info, action); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "scroll executed"}, nil
@@ -581,6 +580,62 @@ func (b *Bridge) mouseButton(button string) (byte, error) {
 	}
 }
 
+func (b *Bridge) cursorPositionLocked() (int, int, bool) {
+	reply, err := xproto.QueryPointer(b.conn, b.root).Reply()
+	if err != nil || reply == nil {
+		return 0, 0, false
+	}
+	return int(reply.RootX), int(reply.RootY), true
+}
+
+// CursorPosition reports the current cursor in X11 root pixel coordinates.
+func (b *Bridge) CursorPosition(ctx context.Context) (int, int, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return 0, 0, false
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.cursorPositionLocked()
+}
+
+type linuxPointerDriver struct {
+	b *Bridge
+}
+
+func (d linuxPointerDriver) Position() (int, int, bool) {
+	return d.b.cursorPositionLocked()
+}
+
+func (d linuxPointerDriver) MoveTo(x, y int) error {
+	d.b.fakeInput(xproto.MotionNotify, 0, x, y)
+	d.b.conn.Sync()
+	return nil
+}
+
+func (d linuxPointerDriver) DragTo(_ string, x, y int) error {
+	return d.MoveTo(x, y)
+}
+
+func (d linuxPointerDriver) ButtonDown(button string, x, y int) error {
+	code, err := d.b.mouseButton(button)
+	if err != nil {
+		return err
+	}
+	d.b.fakeInput(xproto.ButtonPress, code, x, y)
+	d.b.conn.Sync()
+	return nil
+}
+
+func (d linuxPointerDriver) ButtonUp(button string, x, y int) error {
+	code, err := d.b.mouseButton(button)
+	if err != nil {
+		return err
+	}
+	d.b.fakeInput(xproto.ButtonRelease, code, x, y)
+	d.b.conn.Sync()
+	return nil
+}
+
 func (b *Bridge) clickLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
 	button, err := b.mouseButton(action.Button)
 	if err != nil {
@@ -594,13 +649,16 @@ func (b *Bridge) clickLocked(ctx context.Context, info desktop.WindowInfo, actio
 		return fmt.Errorf("desktop: unsupported click count %d", count)
 	}
 	x, y := b.screenPoint(info, action.NormX, action.NormY)
-	b.fakeInput(xproto.MotionNotify, 0, x, y)
+	driver := linuxPointerDriver{b}
+	if err := desktop.GlidePointer(ctx, driver, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+		return err
+	}
 	for i := 0; i < count; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		if i > 0 {
 			if err := sleepContext(ctx, 40*time.Millisecond); err != nil {
+				return err
+			}
+			if err := desktop.VerifyPointer(ctx, driver, x, y); err != nil {
 				return err
 			}
 		}
@@ -611,7 +669,7 @@ func (b *Bridge) clickLocked(ctx context.Context, info desktop.WindowInfo, actio
 	return nil
 }
 
-func (b *Bridge) scrollLocked(info desktop.WindowInfo, action desktop.Action) error {
+func (b *Bridge) scrollLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
 	amount := action.Amount
 	if amount == 0 {
 		amount = 3
@@ -633,7 +691,9 @@ func (b *Bridge) scrollLocked(info desktop.WindowInfo, action desktop.Action) er
 		return fmt.Errorf("desktop: unsupported scroll direction %q", action.Direction)
 	}
 	x, y := b.screenPoint(info, action.NormX, action.NormY)
-	b.fakeInput(xproto.MotionNotify, 0, x, y)
+	if err := desktop.GlidePointer(ctx, linuxPointerDriver{b}, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+		return err
+	}
 	for i := 0; i < amount; i++ {
 		b.fakeInput(xproto.ButtonPress, button, x, y)
 		b.fakeInput(xproto.ButtonRelease, button, x, y)
@@ -643,54 +703,16 @@ func (b *Bridge) scrollLocked(info desktop.WindowInfo, action desktop.Action) er
 }
 
 func (b *Bridge) dragLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
-	button, err := b.mouseButton(action.Button)
-	if err != nil {
+	button := strings.ToLower(strings.TrimSpace(action.Button))
+	if button == "" {
+		button = "left"
+	}
+	if _, err := b.mouseButton(button); err != nil {
 		return err
 	}
 	startX, startY := b.screenPoint(info, action.NormX, action.NormY)
 	endX, endY := b.screenPoint(info, action.ToNormX, action.ToNormY)
-	duration := action.DurationMs
-	if duration == 0 {
-		duration = 400
-	}
-	if duration < 50 || duration > 5000 {
-		return fmt.Errorf("desktop: invalid drag duration %d", action.DurationMs)
-	}
-	steps := duration / 30
-	if steps < 8 {
-		steps = 8
-	}
-	if steps > 40 {
-		steps = 40
-	}
-	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(steps)
-	b.fakeInput(xproto.MotionNotify, 0, startX, startY)
-	b.fakeInput(xproto.ButtonPress, button, startX, startY)
-	released := false
-	defer func() {
-		if !released {
-			b.fakeInput(xproto.ButtonRelease, button, endX, endY)
-			b.conn.Sync()
-		}
-	}()
-	for i := 1; i <= steps; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		fraction := float64(i) / float64(steps)
-		x := startX + int(math.Round(float64(endX-startX)*fraction))
-		y := startY + int(math.Round(float64(endY-startY)*fraction))
-		b.fakeInput(xproto.MotionNotify, 0, x, y)
-		if i < steps && stepDelay > 0 {
-			if err := sleepContext(ctx, stepDelay); err != nil {
-				return err
-			}
-		}
-	}
-	b.fakeInput(xproto.ButtonRelease, button, endX, endY)
-	b.conn.Sync()
-	released = true
-	return nil
+	return desktop.DragPointer(ctx, linuxPointerDriver{b}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
 }
 
 func sleepContext(ctx context.Context, delay time.Duration) error {
