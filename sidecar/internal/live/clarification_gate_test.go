@@ -225,9 +225,7 @@ done:
 	if result.OK == nil || !*result.OK || result.Question != "Which button do you mean?" || len(result.Options) != 2 {
 		t.Fatalf("unexpected ask_clarification result: %+v", result)
 	}
-	adapter.mu.Lock()
-	results := append([]ToolResult(nil), adapter.toolResults...)
-	adapter.mu.Unlock()
+	results := waitAdapterToolResults(t, adapter, 1)
 	if len(results) != 1 || !strings.Contains(results[0].ResultJSON, `"question":"Which button do you mean?"`) {
 		t.Fatalf("structured result missing question: %+v", results)
 	}

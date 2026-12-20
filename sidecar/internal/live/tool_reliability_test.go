@@ -128,9 +128,7 @@ func TestToolBridgeVerifiesActionResult(t *testing.T) {
 	if !strings.Contains(result.Output, "clicked") {
 		t.Fatalf("human output should remain available: %+v", result)
 	}
-	adapter.mu.Lock()
-	got := append([]ToolResult(nil), adapter.toolResults...)
-	adapter.mu.Unlock()
+	got := waitAdapterToolResults(t, adapter, 1)
 	if len(got) != 1 {
 		t.Fatalf("adapter results = %d want 1", len(got))
 	}
