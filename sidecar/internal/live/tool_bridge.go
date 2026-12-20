@@ -685,7 +685,10 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		result.ObservationID = result.Frame.ID
 	}
 	if sideEffect && !b.disableVerifier && b.verifier != nil && preflight != nil {
-		after := b.state.Snapshot()
+		after := result.Snapshot
+		if after == nil {
+			after = b.state.Snapshot()
+		}
 		if after == nil {
 			after = preflight
 		}
@@ -1047,7 +1050,7 @@ func (b *ToolBridge) recordActionResult(call model.ToolCall, result tools.ToolRe
 		return
 	}
 	signature := actionSignature(call)
-	noChange := result.OK && result.Changed != nil && !*result.Changed
+	noChange := actionHadNoVisibleChange(result)
 	switch {
 	case noChange && b.lastNoChange && signature == b.lastActionSig:
 		b.noChangeStreak++
@@ -1060,6 +1063,16 @@ func (b *ToolBridge) recordActionResult(call model.ToolCall, result tools.ToolRe
 	b.lastNoChange = noChange
 }
 
+func actionHadNoVisibleChange(result tools.ToolResult) bool {
+	if !result.OK {
+		return false
+	}
+	if result.Changed != nil && !*result.Changed {
+		return true
+	}
+	return result.Verdict != nil && result.Verdict.Kind == verify.VerdictContradicted
+}
+
 func actionSignature(call model.ToolCall) string {
 	raw := strings.TrimSpace(string(call.Input))
 	if raw == "" || raw == "null" {
@@ -1068,6 +1081,10 @@ func actionSignature(call model.ToolCall) string {
 	var decoded any
 	if err := json.Unmarshal([]byte(raw), &decoded); err != nil {
 		return call.Name + ":" + raw
+	}
+	if fields, ok := decoded.(map[string]any); ok {
+		// expected_effect is verifier guidance, not part of the action.
+		delete(fields, "expected_effect")
 	}
 	canonical, err := json.Marshal(decoded)
 	if err != nil {

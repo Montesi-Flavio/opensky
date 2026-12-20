@@ -21,3 +21,15 @@ func TestIsShellWindowClass(t *testing.T) {
 		}
 	}
 }
+
+func TestHasCaptureContent(t *testing.T) {
+	if hasCaptureContent(nil) {
+		t.Error("nil buffer has content")
+	}
+	if hasCaptureContent([]byte{0, 0, 0, 0, 0, 0, 0, 0}) {
+		t.Error("all-black buffer has content")
+	}
+	if !hasCaptureContent([]byte{0, 0, 0, 0, 0, 0, 1, 0}) {
+		t.Error("non-black pixel was not detected")
+	}
+}

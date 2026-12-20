@@ -15,6 +15,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 type testTool struct {
@@ -396,12 +397,12 @@ func TestToolBridgeLoopGuardBlocksRepeatedNoChangeActions(t *testing.T) {
 		return waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == callID })
 	}
 
-	first := enqueueAndWait("call_1", `{"x":569,"y":128}`)
-	second := enqueueAndWait("call_2", `{"y":128,"x":569}`)
+	first := enqueueAndWait("call_1", `{"x":569,"y":128,"expected_effect":"Save is clicked"}`)
+	second := enqueueAndWait("call_2", `{"y":128,"x":569,"expected_effect":"The dialog opened"}`)
 	if first.OK == nil || !*first.OK || second.OK == nil || !*second.OK {
 		t.Fatalf("first two attempts should execute: %+v %+v", first, second)
 	}
-	third := enqueueAndWait("call_3", `{"x":569,"y":128}`)
+	third := enqueueAndWait("call_3", `{"x":569,"y":128,"expected_effect":"Something else"}`)
 	if third.OK == nil || *third.OK || !strings.Contains(third.Error, "loop guard") {
 		t.Fatalf("third identical no-change click should be blocked: %+v", third)
 	}
@@ -415,5 +416,26 @@ func TestToolBridgeLoopGuardBlocksRepeatedNoChangeActions(t *testing.T) {
 	}
 	if tool.calls != 3 {
 		t.Fatalf("different target calls=%d, want 3", tool.calls)
+	}
+}
+
+func TestActionHadNoVisibleChange(t *testing.T) {
+	unchanged := false
+	changed := true
+	cases := []struct {
+		name   string
+		result tools.ToolResult
+		want   bool
+	}{
+		{"unchanged", tools.ToolResult{OK: true, Changed: &unchanged}, true},
+		{"changed", tools.ToolResult{OK: true, Changed: &changed}, false},
+		{"contradicted", tools.ToolResult{OK: true, Changed: &changed, Verdict: &verify.Verdict{Kind: verify.VerdictContradicted}}, true},
+		{"confirmed", tools.ToolResult{OK: true, Changed: &changed, Verdict: &verify.Verdict{Kind: verify.VerdictConfirmed}}, false},
+		{"failed", tools.ToolResult{OK: false, Changed: &unchanged}, false},
+	}
+	for _, tc := range cases {
+		if got := actionHadNoVisibleChange(tc.result); got != tc.want {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
