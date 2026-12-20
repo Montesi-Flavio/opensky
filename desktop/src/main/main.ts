@@ -101,6 +101,7 @@ function createServices(): AppServices {
     isQuitting: () => quitting,
     overlayManager,
     confirmPillManager,
+    uiStateFile: path.join(userDataDir, 'ui-state.json'),
     onQuit: () => {
       void shutdownAndQuit();
     },

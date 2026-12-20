@@ -63,7 +63,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
   (start/stop listening, history, settings, quit). The transparent window
   resizes to its content; dragging the orb moves it anywhere inside the work
   area (no corner snap), and captions/menus open inward based on the nearest
-  screen half. Approvals use the
+  screen half. The orb's placement (anchor + screen center) is persisted in
+  `userData/ui-state.json` and restored on the next launch (clamped to the
+  current monitor work area). Approvals use the
   Confirm Pill with voice or Allow/Deny; while one is pending the orb turns amber
   with a count badge. On Windows the Bar window is a tool window, so it is
   excluded from the Alt+Tab switcher.

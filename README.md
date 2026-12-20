@@ -109,7 +109,7 @@
 
 Say a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.3.26.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
+**Status: v0.3.27.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
@@ -389,7 +389,7 @@ Configure the model in **Onboarding** or **Settings → Model**:
 - **Model / Region** — defaults are preselected; adjust under Advanced.
 - **Options** — `Speak replies aloud` (default on) plays PCM audio replies; `Let the model see my screen` streams the active window at about 1 FPS (off by default for privacy).
 - First-run Onboarding appears for fresh profiles until completed; Settings → About reopens the guide.
-- **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage, and restarts the sidecar on save.
+- **Settings** persists non-secret settings to `userData/settings.json`, stores the API key only in encrypted OS-backed storage, and restarts the sidecar on save. The orb's last dragged position is kept separately in `userData/ui-state.json`.
 
 ### CI and releases
 

@@ -14,6 +14,7 @@
     "tests/**/*.test.ts",
     "src/shared/**/*.ts",
     "src/main/settings.ts",
+    "src/main/uiState.ts",
     "src/shared/shortcuts.ts",
     "src/renderer/live/bargeIn.ts"
   ]
