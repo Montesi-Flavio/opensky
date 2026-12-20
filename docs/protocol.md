@@ -107,7 +107,8 @@ pointer animation ignore it and the overlay omits the pre-glide phase when
 optional cursor locator (Windows, macOS, Linux X11/XWayland); native Wayland
 omits it and falls back to a static target halo.
 
-If physical user input interrupts a pointer glide or drag, the existing
+If physical user input interrupts a pointer glide or drag, or physical
+keyboard activity interrupts a `type`/`press` action on Windows, the existing
 `tool_result` is returned with `ok: false`, `status: "cancelled"` and an error
 starting `"cancelled: user took over input"`; the model is instructed to stop
 and wait for the user's next instruction. This reuses the existing

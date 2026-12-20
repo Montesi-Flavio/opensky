@@ -63,7 +63,11 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   `CGEventGetLocation`, Linux `XQueryPointer`) to detect physical pointer movement
   and cancel the action; the cursor position itself is not stored or transmitted
   beyond the standard cancelled `tool_result`. Native Wayland cannot query the
-  global pointer and uses the static overlay fallback.
+  global pointer and uses the static overlay fallback. On Windows, keyboard
+  takeover uses a local `WH_KEYBOARD_LL` hook that ignores injected events and
+  records only the latest physical keydown timestamp—never key codes, text or
+  window content; if the hook is blocked, keyboard takeover is disabled and
+  pointer takeover still works.
 
 ## Out of scope
 
