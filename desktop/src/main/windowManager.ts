@@ -22,6 +22,7 @@ import {
   anchorForPoint,
   boundsForOrbCenter,
   cornerBounds,
+  dragWindowPosition,
   orbCenterForBounds,
   resizeBoundsKeepingAnchor,
 } from '../shared/barLayout';
@@ -80,6 +81,7 @@ export class WindowManager {
   private barAnchor: BarAnchor = 'bottom-right';
   private barDragTimer: NodeJS.Timeout | null = null;
   private barDragOffset: { x: number; y: number } | null = null;
+  private barDragWindow: { x: number; y: number; width: number; height: number } | null = null;
   private pendingBarSize: { width: number; height: number } | null = null;
   private appliedLocale: Locale;
   private readonly barTooltip: BarTooltipManager;
@@ -380,37 +382,45 @@ export class WindowManager {
       return;
     }
     this.endBarDrag(false);
+    const bounds = bar.getBounds();
     this.barDragOffset = { x: offsetX, y: offsetY };
+    this.barDragWindow = { ...bounds };
+    let lastCursor = { x: Number.NaN, y: Number.NaN };
     const tick = () => {
+      this.barDragTimer = null;
       const win = this.barWindow;
       const offset = this.barDragOffset;
-      if (!win || win.isDestroyed() || !offset) {
+      const current = this.barDragWindow;
+      if (!win || win.isDestroyed() || !offset || !current) {
         this.endBarDrag(false);
         return;
       }
       const cursor = screen.getCursorScreenPoint();
-      const area = screen.getDisplayNearestPoint(cursor).workArea;
-      const bounds = win.getBounds();
-      const x = Math.round(
-        Math.max(area.x, Math.min(area.x + area.width - bounds.width, cursor.x - offset.x)),
-      );
-      const y = Math.round(
-        Math.max(area.y, Math.min(area.y + area.height - bounds.height, cursor.y - offset.y)),
-      );
-      if (bounds.x !== x || bounds.y !== y) {
-        win.setPosition(x, y, false);
+      if (cursor.x !== lastCursor.x || cursor.y !== lastCursor.y) {
+        lastCursor = cursor;
+        const area = screen.getDisplayNearestPoint(cursor).workArea;
+        const next = dragWindowPosition(area, cursor, offset, current.width, current.height);
+        if (next.x !== current.x || next.y !== current.y) {
+          current.x = next.x;
+          current.y = next.y;
+          win.setPosition(next.x, next.y, false);
+        }
       }
+      // A recursive zero-delay timeout runs ~1 kHz on Electron's Windows main
+      // loop, unlike setInterval(16)/setInterval(4) which Windows' default
+      // timer granularity clamps to ~60 Hz and makes the orb trail the cursor.
+      this.barDragTimer = setTimeout(tick, 0);
     };
-    this.barDragTimer = setInterval(tick, 16);
     tick();
   }
 
   endBarDrag(settle = true): void {
     if (this.barDragTimer) {
-      clearInterval(this.barDragTimer);
+      clearTimeout(this.barDragTimer);
       this.barDragTimer = null;
     }
     this.barDragOffset = null;
+    this.barDragWindow = null;
     const pending = this.pendingBarSize;
     this.pendingBarSize = null;
     const bar = this.barWindow;
@@ -737,7 +747,7 @@ export class WindowManager {
     }
     bar.on('closed', () => {
       if (this.barDragTimer) {
-        clearInterval(this.barDragTimer);
+        clearTimeout(this.barDragTimer);
         this.barDragTimer = null;
       }
       this.barDragOffset = null;
@@ -1063,10 +1073,11 @@ export class WindowManager {
     this.barTooltip.dispose();
     this.stopActiveWindowPolling();
     if (this.barDragTimer) {
-      clearInterval(this.barDragTimer);
+      clearTimeout(this.barDragTimer);
       this.barDragTimer = null;
     }
     this.barDragOffset = null;
+    this.barDragWindow = null;
     if (this.tray) {
       this.tray.destroy();
       this.tray = null;
