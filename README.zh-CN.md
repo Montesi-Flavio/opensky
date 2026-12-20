@@ -109,7 +109,7 @@
 
 说出一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上用 AI 光标光环、点击波纹、拖拽路径和键盘/滚动 HUD 展示动作（Windows 上还会平滑移动真实光标），并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.5.1。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.5.2。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -211,7 +211,7 @@
 ### 安全审批与视觉反馈
 
 - **Confirm Pill** — 审批会在目标旁边弹出（默认在下方，空间不足时在上方），没有目标坐标时则锚定活动窗口中心；带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。审批等待期间 Dive 悬浮球变为琥珀色并显示数字角标。
-- **Dive Overlay** — 逐显示器的透明点击穿透浮层，展示 AI 动作层（光环/轨迹、点击波纹、拖拽路径、滚动指示器、键盘/输入 HUD、审批框和结果标记）以及模型 `mark` 标签。Windows、macOS 和 Linux X11/XWayland 上会用缓动移动真实光标（含拖拽前滑行；原生 Wayland 降级为静态光环）。如果 AI 滑行或拖拽时你动了鼠标，当前动作会安全取消（自动松开按住的键），Overlay 显示琥珀色“已由你接管”暂停标记，模型会收到停下并等待你下一步指令的结果。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。**Settings → 桌面与桥接 → AI 动作反馈** 可选择跟随系统、完整、精简或关闭。
+- **Dive Overlay** — 逐显示器的透明点击穿透浮层，展示 AI 动作层（光环/轨迹、点击波纹、拖拽路径、滚动指示器、键盘/输入 HUD、审批框和结果标记）以及模型 `mark` 标签。Windows、macOS 和 Linux X11/XWayland 上会用缓动移动真实光标（含拖拽前滑行；原生 Wayland 降级为静态光环），跨显示器拖拽会在经过的每块屏幕上绘制裁剪后的路径。如果 AI 滑行或拖拽时你动了鼠标，当前动作会安全取消（自动松开按住的键），Overlay 显示琥珀色“已由你接管”暂停标记，模型会收到停下并等待你下一步指令的结果。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。**Settings → 桌面与桥接 → AI 动作反馈** 可选择跟随系统、完整、精简或关闭。
 - **语音或点击审批** — 实时会话中说“批准”/“拒绝”（或英文 approve/deny），或在 Confirm Pill 上点击允许/拒绝；附带可读的操作摘要和输入预览，不会强制弹出 Console。审批等待期间会抑制并取消该语音触发的模型响应，只匹配与当前请求绑定的简短明确短语。任务恢复前，目标窗口会重新获得前台焦点。
 - **Dry-run 策略** — `dry-run`、`review` 和 `auto` 模式，支持单次操作限制、频率限制、一次性请求 ID 和循环保护。dry-run 模式保持只读观察可用，同时阻止副作用执行。
 - **内容保护** — Dive Bar、Console、Dive Overlay 和 Confirm Pill 默认不会出现在模型截图和屏幕共享捕获中。可在 **Settings → 隐私与日志** 中切换。Onboarding 窗口有意不启用保护，以便在远程桌面中仍能看到设置流程。

@@ -84,6 +84,15 @@ function baseResultDelay(action: OverlayAction): number {
   }
 }
 
+function pointInViewport(point: Point, viewport: Viewport): boolean {
+  return (
+    point.x >= 0 &&
+    point.y >= 0 &&
+    point.x <= viewport.width &&
+    point.y <= viewport.height
+  );
+}
+
 function dragGlideMs(action: OverlayAction): number {
   if (action.kind !== 'drag' || action.cursorX === undefined || action.cursorY === undefined) {
     return 0;
@@ -225,6 +234,7 @@ export default function OverlayActionItem({
   const busy = action.kind === 'approval' && !shownResult;
   const takeover = shownResult?.outcome === 'takeover';
   const dragGlide = dragGlideMs(action);
+  const isPrimary = action.primary !== false;
 
   // Move the halo along the real cursor path and draw its fading trail.
   useLayoutEffect(() => {
@@ -546,13 +556,17 @@ export default function OverlayActionItem({
     }
   } else if (action.kind === 'drag' && dragStart && dragEnd) {
     const duration = Math.max(50, action.durationMs ?? 400);
-    ripples.push({ x: dragStart.x, y: dragStart.y, delay: dragGlide, size: 46 });
-    ripples.push({
-      x: dragEnd.x,
-      y: dragEnd.y,
-      delay: dragGlide + duration,
-      size: 66,
-    });
+    if (pointInViewport(dragStart, viewport)) {
+      ripples.push({ x: dragStart.x, y: dragStart.y, delay: dragGlide, size: 46 });
+    }
+    if (isPrimary) {
+      ripples.push({
+        x: dragEnd.x,
+        y: dragEnd.y,
+        delay: dragGlide + duration,
+        size: 66,
+      });
+    }
   } else if (action.kind === 'open') {
     ripples.push({ x: action.x, y: action.y, delay: 80, size: 52 });
   }
@@ -563,7 +577,10 @@ export default function OverlayActionItem({
   const keys = action.keys ?? [];
   const activeLabel = action.kind === 'type' ? '' : action.label;
   const labelText = shownResult ? shownResult.label : activeLabel;
-  const label = labelText ? labelPlacement(labelAnchor.x, labelAnchor.y, viewport) : null;
+  const label =
+    labelText && isPrimary
+      ? labelPlacement(labelAnchor.x, labelAnchor.y, viewport)
+      : null;
   const scrollDir = (action.direction ?? 'down').toLowerCase();
 
   return (
@@ -713,7 +730,7 @@ export default function OverlayActionItem({
         </div>
       )}
 
-      {shownResult && (
+      {shownResult && isPrimary && (
         <span
           className="action-result-mark"
           style={{ left: focus.x, top: focus.y }}
