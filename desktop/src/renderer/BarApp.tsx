@@ -174,6 +174,7 @@ export default function BarApp() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
 
   const liveRef = useRef<LiveController | null>(null);
   const liveStateRef = useRef<LiveState>('idle');
@@ -184,6 +185,7 @@ export default function BarApp() {
   const liveInputRef = useRef('');
   const stageRef = useRef<HTMLDivElement | null>(null);
   const orbRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     id: number;
     startX: number;
@@ -293,6 +295,13 @@ export default function BarApp() {
       window.removeEventListener('blur', closeOnBlur);
       window.removeEventListener('pointerdown', closeOnPointerDown, true);
     };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    menuRef.current?.querySelector<HTMLButtonElement>('.orb-menu-item')?.focus();
   }, [menuOpen]);
 
   async function ensureSession(): Promise<boolean> {
@@ -460,6 +469,42 @@ export default function BarApp() {
       void toggleListening();
       return;
     }
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+      event.preventDefault();
+      event.stopPropagation();
+      setHovered(false);
+      setPressed(false);
+      setMenuOpen(true);
+      return;
+    }
+    if (menuOpenRef.current && menuRef.current) {
+      const items = Array.from(
+        menuRef.current.querySelectorAll<HTMLButtonElement>('.orb-menu-item'),
+      );
+      if (items.length > 0) {
+        const current = items.indexOf(document.activeElement as HTMLButtonElement);
+        if (event.key === 'ArrowDown') {
+          event.preventDefault();
+          items[(current + 1 + items.length) % items.length].focus();
+          return;
+        }
+        if (event.key === 'ArrowUp') {
+          event.preventDefault();
+          items[(current - 1 + items.length) % items.length].focus();
+          return;
+        }
+        if (event.key === 'Home') {
+          event.preventDefault();
+          items[0].focus();
+          return;
+        }
+        if (event.key === 'End') {
+          event.preventDefault();
+          items[items.length - 1].focus();
+          return;
+        }
+      }
+    }
     if (event.key !== 'Escape') {
       return;
     }
@@ -485,6 +530,7 @@ export default function BarApp() {
       started: false,
       dragging: false,
     };
+    setPressed(true);
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
@@ -504,6 +550,7 @@ export default function BarApp() {
   }
 
   function finishOrbPointer(event: ReactPointerEvent<HTMLButtonElement>) {
+    setPressed(false);
     const drag = dragRef.current;
     if (!drag || drag.id !== event.pointerId) {
       return;
@@ -653,7 +700,7 @@ export default function BarApp() {
       onKeyDown={handleKeyDown}
     >
       {menuOpen ? (
-        <div className="orb-menu" role="menu" aria-label={t('bar.menu.aria')}>
+        <div ref={menuRef} className="orb-menu" role="menu" aria-label={t('bar.menu.aria')}>
           <button
             type="button"
             className="orb-menu-item"
@@ -730,7 +777,7 @@ export default function BarApp() {
       <button
         ref={orbRef}
         type="button"
-        className="orb"
+        className={`orb${pressed ? ' pressed' : ''}`}
         aria-label={t('bar.orb.aria')}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
@@ -744,6 +791,7 @@ export default function BarApp() {
           event.preventDefault();
           event.stopPropagation();
           setHovered(false);
+          setPressed(false);
           setMenuOpen((open) => !open);
         }}
       >

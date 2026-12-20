@@ -59,8 +59,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
   transcript, tool status, approval prompt, error or offline hint; there is no
   idle caption. Hovering shows a short hint in a separate click-through,
   non-focusable tooltip window (so showing the hint never resizes the Bar
-  window or causes hover flicker), and right-clicking opens a custom menu
-  (start/stop listening, history, settings, quit). The transparent window
+  window or causes hover flicker), and right-clicking (or Shift+F10 / the
+  Context Menu key while the orb is focused) opens a custom menu (start/stop
+  listening, history, settings, quit). Hover uses a subtle ring rather than
+  scaling the orb; only a left-button press scales it slightly, and menu
+  opening fades/slides without a pop-in zoom. The transparent window
   resizes to its content; dragging the orb moves it anywhere inside the work
   area (no corner snap), and captions/menus open inward based on the nearest
   screen half. The orb's placement (anchor + screen center) is persisted in

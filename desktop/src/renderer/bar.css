@@ -266,7 +266,7 @@ body {
   background: rgba(11, 19, 34, 0.985);
   backdrop-filter: blur(18px);
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.25);
-  animation: orb-pop-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: orb-menu-in 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .orb-menu-item {
@@ -359,7 +359,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.orb:active {
+.orb.pressed {
   cursor: grabbing;
 }
 
@@ -386,17 +386,48 @@ body {
   align-items: center;
   justify-content: center;
   transition:
-    transform 160ms ease,
-    border-color 160ms ease,
-    box-shadow 180ms ease;
+    transform 90ms ease-out,
+    border-color 120ms ease,
+    box-shadow 140ms ease,
+    background 180ms ease;
 }
 
-.orb:hover .orb-body {
-  transform: translateY(-1px) scale(1.028);
+.orb-body::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: 50%;
+  border: 1px solid var(--state-color);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
 }
 
-.orb:active .orb-body {
-  transform: scale(0.975);
+.orb:hover .orb-body::after {
+  opacity: 0.6;
+}
+
+.orb.pressed .orb-body {
+  transform: scale(0.97);
+}
+
+.orb-mark {
+  transition:
+    background 180ms ease,
+    box-shadow 180ms ease,
+    filter 120ms ease;
+}
+
+.orb:hover .orb-mark {
+  filter: brightness(1.06);
+}
+
+.orb-stage.menu-open .orb-body::after {
+  opacity: 0;
+}
+
+.orb-stage.menu-open .orb:hover .orb-mark {
+  filter: none;
 }
 
 .orb-stage[data-state='listening'] .orb-body,
@@ -456,9 +487,6 @@ body {
   box-shadow:
     inset 0 1px 2px rgba(255, 255, 255, 0.28),
     0 4px 12px var(--mark-glow);
-  transition:
-    background 180ms ease,
-    box-shadow 180ms ease;
 }
 
 .orb-mark svg {
@@ -574,26 +602,52 @@ body {
 /* Animations                                                         */
 /* ------------------------------------------------------------------ */
 
-.orb-stage.anchor-bottom-right .orb-caption,
-.orb-stage.anchor-bottom-right .orb-menu {
+.orb-stage.anchor-bottom-right .orb-caption {
   transform-origin: bottom right;
 }
 
-.orb-stage.anchor-bottom-left .orb-caption,
-.orb-stage.anchor-bottom-left .orb-menu {
+.orb-stage.anchor-bottom-left .orb-caption {
   transform-origin: bottom left;
 }
 
-.orb-stage.anchor-top-right .orb-caption,
-.orb-stage.anchor-top-right .orb-menu {
+.orb-stage.anchor-top-right .orb-caption {
   transform-origin: top right;
   animation-name: orb-pop-in-top;
 }
 
-.orb-stage.anchor-top-left .orb-caption,
-.orb-stage.anchor-top-left .orb-menu {
+.orb-stage.anchor-top-left .orb-caption {
   transform-origin: top left;
   animation-name: orb-pop-in-top;
+}
+
+.orb-stage.anchor-top-right .orb-menu {
+  animation-name: orb-menu-in-top;
+}
+
+.orb-stage.anchor-top-left .orb-menu {
+  animation-name: orb-menu-in-top;
+}
+
+@keyframes orb-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes orb-menu-in-top {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @keyframes orb-pop-in {
