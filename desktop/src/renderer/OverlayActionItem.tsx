@@ -54,7 +54,7 @@ function resultTone(result: OverlayActionResult | null): 'green' | 'amber' | 're
   if (result.outcome === 'success') {
     return 'green';
   }
-  if (result.outcome === 'warning') {
+  if (result.outcome === 'warning' || result.outcome === 'takeover') {
     return 'amber';
   }
   return 'red';
@@ -149,6 +149,13 @@ function ResultGlyph({ outcome }: { outcome: OverlayActionResult['outcome'] }) {
       </svg>
     );
   }
+  if (outcome === 'takeover') {
+    return (
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M9 6v12M15 6v12" />
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M7 7l10 10M17 7L7 17" />
@@ -216,6 +223,7 @@ export default function OverlayActionItem({
       : 'cyan';
   const resultToneName = shownResult ? resultTone(shownResult) : 'amber';
   const busy = action.kind === 'approval' && !shownResult;
+  const takeover = shownResult?.outcome === 'takeover';
   const dragGlide = dragGlideMs(action);
 
   // Move the halo along the real cursor path and draw its fading trail.
@@ -502,6 +510,11 @@ export default function OverlayActionItem({
     if (!result) {
       return;
     }
+    if (result.outcome === 'takeover') {
+      fastForwardTypingRef.current = true;
+      setShownResult(result);
+      return;
+    }
     if (action.kind === 'type') {
       fastForwardTypingRef.current = true;
       const timer = window.setTimeout(() => setShownResult(result), 160);
@@ -564,6 +577,7 @@ export default function OverlayActionItem({
         holding ? 'holding' : '',
         busy ? 'busy' : '',
         shownResult ? 'result-visible' : '',
+        takeover ? 'takeover' : '',
         fading ? 'fading' : '',
       ]
         .filter(Boolean)

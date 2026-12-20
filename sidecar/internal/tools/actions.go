@@ -130,6 +130,13 @@ func executeAndObserveWithDelay(
 	action.WindowID = window.ID
 	result, err := env.Desktop.Execute(ctx, action)
 	if err != nil {
+		if errors.Is(err, desktop.ErrUserTakeover) {
+			return ToolResult{
+				OK:     false,
+				Status: StatusCancelled,
+				Error:  "cancelled: user took over input; stop and wait for the user's next instruction",
+			}
+		}
 		return ToolResult{OK: false, Error: fmt.Sprintf("execute: %v", err)}
 	}
 	if !result.OK {

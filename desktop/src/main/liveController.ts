@@ -613,8 +613,9 @@ export class LiveController {
   private finishOverlayActions(event: LiveEvent): void {
     const callId = event.callId?.trim();
     const result = classifyOverlayResult(event, this.options.locale());
+    const ttlMs = result.outcome === 'takeover' ? 2200 : undefined;
     if (callId) {
-      this.options.overlayManager.finishAction({ id: callId, ...result });
+      this.options.overlayManager.finishAction({ id: callId, ...result, ttlMs });
     }
     const pending = this.approvalOverlay;
     if (!pending) {
@@ -623,7 +624,7 @@ export class LiveController {
     if (callId && pending.callId && pending.callId !== callId) {
       return;
     }
-    this.options.overlayManager.finishAction({ id: pending.id, ...result });
+    this.options.overlayManager.finishAction({ id: pending.id, ...result, ttlMs });
     this.approvalOverlay = undefined;
   }
 }

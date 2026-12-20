@@ -31,7 +31,7 @@ export type OverlayActionKind =
   | 'open'
   | 'approval';
 
-export type OverlayActionOutcome = 'success' | 'warning' | 'error' | 'cancelled';
+export type OverlayActionOutcome = 'success' | 'warning' | 'error' | 'cancelled' | 'takeover';
 
 export interface OverlayRect {
   x: number;

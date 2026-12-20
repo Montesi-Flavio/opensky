@@ -58,6 +58,10 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   only after policy/approval/grounding, are not written to the run journal, and render
   in click-through, non-focusable, content-protected overlay windows. They never
   authorize or modify an action.
+- **User takeover checks are read-only.** While an AI pointer glide or drag is in
+  flight, the Windows bridge reads `GetCursorPos` to detect physical pointer movement
+  and cancel the action; the cursor position itself is not stored or transmitted
+  beyond the standard cancelled `tool_result`.
 
 ## Out of scope
 

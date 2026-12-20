@@ -732,6 +732,17 @@ body,
   }
 }
 
+.action-item.takeover .action-trail,
+.action-item.takeover .action-halo-anchor,
+.action-item.takeover .action-ripple,
+.action-item.takeover .action-hud,
+.action-item.takeover .action-scroll-widget,
+.action-item.takeover .action-drag-path,
+.action-item.takeover .action-target-box,
+.action-item.takeover .action-approval-box {
+  display: none;
+}
+
 .overlay-root.motion-subtle .action-halo,
 .overlay-root.motion-subtle .action-ripple,
 .overlay-root.motion-subtle .action-wheel::after,

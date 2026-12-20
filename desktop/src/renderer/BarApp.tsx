@@ -434,11 +434,16 @@ export default function BarApp() {
       setLiveApproval((current) =>
         !current || !event.callId || current.callId === event.callId ? null : current,
       );
-      setLiveToolStatus(
-        translate(event.ok ? 'bar.tool.done' : 'bar.tool.failed', {
-          name: event.name || translate('bar.tool.fallbackTitle'),
-        }),
-      );
+      if (event.status === 'cancelled') {
+        const takeover = (event.error ?? '').toLowerCase().includes('user took over');
+        setLiveToolStatus(takeover ? translate('bar.tool.takeover') : null);
+      } else {
+        setLiveToolStatus(
+          translate(event.ok ? 'bar.tool.done' : 'bar.tool.failed', {
+            name: event.name || translate('bar.tool.fallbackTitle'),
+          }),
+        );
+      }
       return;
     }
     if (event.type === 'turn_end') {
