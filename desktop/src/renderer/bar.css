@@ -137,20 +137,6 @@ body {
 /* Hover hint                                                         */
 /* ------------------------------------------------------------------ */
 
-.orb-tip {
-  padding: 7px 12px;
-  border-radius: 999px;
-  border: 1px solid var(--panel-border);
-  background: rgba(11, 19, 34, 0.97);
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
-  color: #cbd5e1;
-  font-size: 11px;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-  animation: orb-pop-in 150ms cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
 /* ------------------------------------------------------------------ */
 /* Transient state caption                                            */
 /* ------------------------------------------------------------------ */
@@ -588,26 +574,22 @@ body {
 /* Animations                                                         */
 /* ------------------------------------------------------------------ */
 
-.orb-stage.anchor-bottom-right .orb-tip,
 .orb-stage.anchor-bottom-right .orb-caption,
 .orb-stage.anchor-bottom-right .orb-menu {
   transform-origin: bottom right;
 }
 
-.orb-stage.anchor-bottom-left .orb-tip,
 .orb-stage.anchor-bottom-left .orb-caption,
 .orb-stage.anchor-bottom-left .orb-menu {
   transform-origin: bottom left;
 }
 
-.orb-stage.anchor-top-right .orb-tip,
 .orb-stage.anchor-top-right .orb-caption,
 .orb-stage.anchor-top-right .orb-menu {
   transform-origin: top right;
   animation-name: orb-pop-in-top;
 }
 
-.orb-stage.anchor-top-left .orb-tip,
 .orb-stage.anchor-top-left .orb-caption,
 .orb-stage.anchor-top-left .orb-menu {
   transform-origin: top left;

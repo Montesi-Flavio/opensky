@@ -628,6 +628,16 @@ export default function BarApp() {
   const menuToggleLabel = liveActive ? t('bar.menu.stop') : t('bar.menu.start');
   const showTooltip = hovered && !showCaption && !menuOpen;
 
+  useEffect(() => {
+    window.diveBar.setTooltipVisible(showTooltip);
+  }, [showTooltip]);
+
+  useEffect(() => {
+    return () => {
+      window.diveBar.setTooltipVisible(false);
+    };
+  }, []);
+
   return (
     <div
       ref={stageRef}
@@ -714,10 +724,6 @@ export default function BarApp() {
           </div>
           {captionText && <div className="orb-cap-text">{captionText}</div>}
           {captionSub && <div className="orb-cap-sub">{captionSub}</div>}
-        </div>
-      ) : showTooltip ? (
-        <div className="orb-tip" role="tooltip">
-          {t('bar.orb.title')}
         </div>
       ) : null}
 

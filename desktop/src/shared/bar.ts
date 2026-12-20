@@ -26,6 +26,7 @@ export interface BarWindowApi {
   openConsole(section: ConsoleSection): void;
   quit(): void;
   setClickThrough(enabled: boolean): void;
+  setTooltipVisible(visible: boolean): void;
   onState(listener: (state: BarState) => void): () => void;
   onFocusInput(listener: () => void): () => void;
   onToggleListening(listener: () => void): () => void;

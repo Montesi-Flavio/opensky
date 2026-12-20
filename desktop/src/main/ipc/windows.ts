@@ -77,6 +77,11 @@ export function registerWindowsIpc(options: WindowsIpcOptions): void {
       windows.setBarClickThrough(enabled === true);
     }
   });
+  ipcMain.on(IPC.BAR_TOOLTIP, (event, visible: boolean) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.setBarTooltipVisible(visible === true);
+    }
+  });
   ipcMain.on(IPC.ONBOARDING_OPEN, () => {
     void windows.openOnboardingFromSettings();
   });

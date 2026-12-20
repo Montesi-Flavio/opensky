@@ -6,6 +6,7 @@ import {
   cornerBounds,
   orbCenterForBounds,
   resizeBoundsKeepingAnchor,
+  tooltipBounds,
   type LayoutRect,
 } from '../src/shared/barLayout';
 
@@ -74,4 +75,26 @@ test('bounds are clamped inside the work area near screen edges', () => {
   assertInside(next, area);
   assert.equal(next.x + next.width, area.width);
   assert.equal(next.y + next.height, area.height);
+});
+
+test('tooltip opens above a bottom-anchored orb and stays inside the work area', () => {
+  const bar = { x: 1788, y: 910, width: 132, height: 122 };
+  const tip = tooltipBounds(area, bar, 'bottom-right', 240, 28);
+  assertInside(tip, area);
+  // Right edge of the visible pill is aligned with the orb's right edge.
+  assert.equal(tip.x + tip.width - 16, bar.x + bar.width - 32);
+  // Pill bottom sits 12px above the orb top.
+  assert.equal(tip.y + tip.height - 16, bar.y + bar.height - 26 - 68 - 12);
+});
+
+test('tooltip opens below a top-anchored orb and clamps at screen edges', () => {
+  const bar = { x: 260, y: 40, width: 132, height: 122 };
+  const tip = tooltipBounds(area, bar, 'top-left', 240, 28);
+  assertInside(tip, area);
+  assert.equal(tip.x + 16, bar.x + 32);
+  assert.equal(tip.y + 16, bar.y + 28 + 68 + 12);
+
+  const edge = { x: 1788, y: 0, width: 132, height: 122 };
+  const clamped = tooltipBounds(area, edge, 'top-right', 240, 28);
+  assertInside(clamped, area);
 });

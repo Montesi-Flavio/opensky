@@ -57,8 +57,10 @@ is JSON-RPC 2.0 over NDJSON stdio.
   16 kHz PCM16 via `live.audio`) and plays model audio with WebAudio. A transient
   single caption bubble shows listening/thinking/acting/speaking state, a
   transcript, tool status, approval prompt, error or offline hint; there is no
-  idle caption. Hovering shows a short hint and right-clicking opens a custom
-  menu (start/stop listening, history, settings, quit). The transparent window
+  idle caption. Hovering shows a short hint in a separate click-through,
+  non-focusable tooltip window (so showing the hint never resizes the Bar
+  window or causes hover flicker), and right-clicking opens a custom menu
+  (start/stop listening, history, settings, quit). The transparent window
   resizes to its content; dragging the orb moves it anywhere inside the work
   area (no corner snap), and captions/menus open inward based on the nearest
   screen half. Approvals use the

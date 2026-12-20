@@ -26,6 +26,7 @@ import {
   resizeBoundsKeepingAnchor,
 } from '../shared/barLayout';
 import { resolveIconPath } from './appPaths';
+import { BarTooltipManager } from './barTooltip';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
 import type { RpcWindowKind } from './rpcBridge';
@@ -79,9 +80,14 @@ export class WindowManager {
   private barDragOffset: { x: number; y: number } | null = null;
   private pendingBarSize: { width: number; height: number } | null = null;
   private appliedLocale: Locale;
+  private readonly barTooltip: BarTooltipManager;
 
   constructor(private readonly options: WindowManagerOptions) {
     this.appliedLocale = options.locale();
+    this.barTooltip = new BarTooltipManager({
+      locale: () => this.appliedLocale,
+      contentProtection: () => this.options.contentProtectionEnabled(),
+    });
   }
 
   windowForSender(sender: WebContents): BrowserWindow | null {
@@ -173,11 +179,15 @@ export class WindowManager {
     }
     this.options.overlayManager.setContentProtection(enabled);
     this.options.confirmPillManager.setContentProtection(enabled);
+    this.barTooltip.setContentProtection(enabled);
   }
 
   applyLocale(nextLocale: Locale): void {
     const changed = nextLocale !== this.appliedLocale;
     this.appliedLocale = nextLocale;
+    if (changed) {
+      this.barTooltip.hide();
+    }
     this.updateTrayMenu();
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.setTitle(translate(nextLocale, 'main.window.mainTitle'));
@@ -336,7 +346,21 @@ export class WindowManager {
     this.barWindow.setBounds(next);
   }
 
+  setBarTooltipVisible(visible: boolean): void {
+    if (!visible) {
+      this.barTooltip.hide();
+      return;
+    }
+    const bar = this.barWindow;
+    if (!bar || bar.isDestroyed() || !bar.isVisible()) {
+      this.barTooltip.hide();
+      return;
+    }
+    this.barTooltip.show(bar.getBounds(), this.barAnchor);
+  }
+
   startBarDrag(offsetX: number, offsetY: number): void {
+    this.barTooltip.hide();
     const bar = this.barWindow;
     if (
       !bar ||
@@ -452,6 +476,7 @@ export class WindowManager {
   }
 
   hideBarWindow(): void {
+    this.barTooltip.hide();
     if (this.barWindow && !this.barWindow.isDestroyed() && this.barWindow.isVisible()) {
       this.barWindow.hide();
     }
@@ -951,6 +976,7 @@ export class WindowManager {
   }
 
   handleDisplayChange(): void {
+    this.barTooltip.hide();
     this.clampBarToDisplays();
     this.options.overlayManager.handleDisplayChange();
     this.options.confirmPillManager.handleDisplayChange();
@@ -1003,6 +1029,7 @@ export class WindowManager {
   }
 
   shutdownCleanup(): void {
+    this.barTooltip.dispose();
     this.stopActiveWindowPolling();
     if (this.barDragTimer) {
       clearInterval(this.barDragTimer);
