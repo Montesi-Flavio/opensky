@@ -104,8 +104,12 @@ is JSON-RPC 2.0 over NDJSON stdio.
   drag, the platform bridge stops the action (releasing any held button), the
   tool bridge returns a cancelled `tool_result` telling the model to stop and
   wait, and the overlay hides active visuals and shows an amber “You took over”
-  pause mark. Native Wayland cannot query or move the global cursor, so the
-  Linux bridge falls back to static target visuals without glide/takeover.
+  pause mark. Drags that cross monitor boundaries are routed to every
+  intersecting per-display overlay window with the same timeline; only the
+  destination display shows the label, drop ripple and result mark, while other
+  displays show only the clipped path and moving halo. Native Wayland cannot
+  query or move the global cursor, so the Linux bridge falls back to static
+  target visuals without glide/takeover.
 - Settings → Desktop & Bridge exposes an AI action feedback mode: Follow system
   (default, uses `prefers-reduced-motion`), Full (keeps all animation even when
   the OS asks for reduced motion), Subtle (static halo/labels/HUD/approval box/

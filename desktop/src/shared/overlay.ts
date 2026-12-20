@@ -66,6 +66,8 @@ export interface OverlayAction {
   text?: string;
   durationMs?: number;
   glideMs?: number;
+  /** True on the display that owns the action result/label for split drags. */
+  primary?: boolean;
   createdAt: number;
 }
 

@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { IPC } from '../shared/ipc';
 import { localeArgValue, translate, type Locale } from '../shared/i18n';
+import { displayIdsForSegment } from '../shared/geometry';
 import { actionFeedbackArgValue, type ActionFeedbackMode } from '../shared/settings';
 import type {
   OverlayAction,
@@ -76,7 +77,7 @@ interface MarkRecord {
 }
 
 interface ActionRecord {
-  displayId: number;
+  displayIds: number[];
   timer: NodeJS.Timeout | null;
 }
 
@@ -89,6 +90,46 @@ export interface OverlayManagerOptions {
   contentProtection?: boolean;
   actionFeedback?: ActionFeedbackMode;
   getLocale?: () => Locale;
+}
+
+function localActionForDisplay(
+  spec: OverlayActionSpec,
+  display: Electron.Display,
+  primary: boolean,
+): OverlayAction {
+  const offsetX = display.bounds.x;
+  const offsetY = display.bounds.y;
+  return {
+    id: spec.id,
+    kind: spec.kind,
+    label: spec.label,
+    x: spec.screenX - offsetX,
+    y: spec.screenY - offsetY,
+    fromX: spec.fromScreenX !== undefined ? spec.fromScreenX - offsetX : undefined,
+    fromY: spec.fromScreenY !== undefined ? spec.fromScreenY - offsetY : undefined,
+    toX: spec.toScreenX !== undefined ? spec.toScreenX - offsetX : undefined,
+    toY: spec.toScreenY !== undefined ? spec.toScreenY - offsetY : undefined,
+    cursorX: spec.cursorScreenX !== undefined ? spec.cursorScreenX - offsetX : undefined,
+    cursorY: spec.cursorScreenY !== undefined ? spec.cursorScreenY - offsetY : undefined,
+    bounds: spec.boundsScreen
+      ? {
+          x: spec.boundsScreen.x - offsetX,
+          y: spec.boundsScreen.y - offsetY,
+          width: spec.boundsScreen.width,
+          height: spec.boundsScreen.height,
+        }
+      : undefined,
+    button: spec.button,
+    count: spec.count,
+    direction: spec.direction,
+    amount: spec.amount,
+    keys: spec.keys ? [...spec.keys] : undefined,
+    text: spec.text,
+    durationMs: spec.durationMs,
+    glideMs: spec.glideMs,
+    primary,
+    createdAt: Date.now(),
+  };
 }
 
 export class OverlayManager {
@@ -179,91 +220,83 @@ export class OverlayManager {
     if (this.suppressed || this.disposed) {
       return;
     }
-    const display = screen.getDisplayNearestPoint({
-      x: Math.round(spec.screenX),
-      y: Math.round(spec.screenY),
-    });
-    const state = this.ensureDisplay(display);
-    const offsetX = display.bounds.x;
-    const offsetY = display.bounds.y;
-    const local: OverlayAction = {
-      id: spec.id,
-      kind: spec.kind,
-      label: spec.label,
-      x: spec.screenX - offsetX,
-      y: spec.screenY - offsetY,
-      fromX: spec.fromScreenX !== undefined ? spec.fromScreenX - offsetX : undefined,
-      fromY: spec.fromScreenY !== undefined ? spec.fromScreenY - offsetY : undefined,
-      toX: spec.toScreenX !== undefined ? spec.toScreenX - offsetX : undefined,
-      toY: spec.toScreenY !== undefined ? spec.toScreenY - offsetY : undefined,
-      cursorX: spec.cursorScreenX !== undefined ? spec.cursorScreenX - offsetX : undefined,
-      cursorY: spec.cursorScreenY !== undefined ? spec.cursorScreenY - offsetY : undefined,
-      bounds: spec.boundsScreen
-        ? {
-            x: spec.boundsScreen.x - offsetX,
-            y: spec.boundsScreen.y - offsetY,
-            width: spec.boundsScreen.width,
-            height: spec.boundsScreen.height,
-          }
-        : undefined,
-      button: spec.button,
-      count: spec.count,
-      direction: spec.direction,
-      amount: spec.amount,
-      keys: spec.keys ? [...spec.keys] : undefined,
-      text: spec.text,
-      durationMs: spec.durationMs,
-      glideMs: spec.glideMs,
-      createdAt: Date.now(),
-    };
+    const allDisplays = screen.getAllDisplays();
+    let targetDisplays: Electron.Display[];
+    let primaryDisplayId: number;
+    if (
+      spec.kind === 'drag' &&
+      spec.fromScreenX !== undefined &&
+      spec.fromScreenY !== undefined &&
+      spec.toScreenX !== undefined &&
+      spec.toScreenY !== undefined
+    ) {
+      const intersecting = displayIdsForSegment(
+        { x: spec.fromScreenX, y: spec.fromScreenY },
+        { x: spec.toScreenX, y: spec.toScreenY },
+        allDisplays.map((display) => ({ id: display.id, ...display.bounds })),
+      );
+      const matched = allDisplays.filter((display) => intersecting.includes(display.id));
+      targetDisplays =
+        matched.length > 0
+          ? matched
+          : [
+              screen.getDisplayNearestPoint({
+                x: Math.round(spec.screenX),
+                y: Math.round(spec.screenY),
+              }),
+            ];
+      const primaryDisplay = screen.getDisplayNearestPoint({
+        x: Math.round(spec.toScreenX),
+        y: Math.round(spec.toScreenY),
+      });
+      primaryDisplayId = primaryDisplay.id;
+      if (!targetDisplays.some((display) => display.id === primaryDisplayId)) {
+        targetDisplays = [...targetDisplays, primaryDisplay];
+      }
+    } else {
+      const display = screen.getDisplayNearestPoint({
+        x: Math.round(spec.screenX),
+        y: Math.round(spec.screenY),
+      });
+      targetDisplays = [display];
+      primaryDisplayId = display.id;
+    }
 
     // Only one AI action visual is active at a time; a new action replaces
-    // the previous mark/result so feedback never piles up on screen.
+    // the previous mark/result on every display so feedback never piles up.
     for (const otherId of [...this.actionRecords.keys()]) {
-      if (otherId !== spec.id) {
-        this.clearAction(otherId);
-      }
+      this.clearAction(otherId);
     }
 
-    const previous = this.actionRecords.get(spec.id);
-    if (previous) {
-      if (previous.timer) {
-        clearTimeout(previous.timer);
+    const displayIds: number[] = [];
+    for (const display of targetDisplays) {
+      const state = this.ensureDisplay(display);
+      const local = localActionForDisplay(
+        spec,
+        display,
+        display.id === primaryDisplayId,
+      );
+      state.actions.set(local.id, local);
+      state.actionResults.delete(local.id);
+      if (state.hideTimer) {
+        clearTimeout(state.hideTimer);
+        state.hideTimer = null;
       }
-      if (previous.displayId !== display.id) {
-        const previousState = this.displays.get(previous.displayId);
-        if (previousState) {
-          previousState.actions.delete(spec.id);
-          previousState.actionResults.delete(spec.id);
-          if (!previousState.window.isDestroyed() && previousState.loaded) {
-            previousState.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
-              ids: [spec.id],
-            } satisfies OverlayActionClear);
-          }
-          this.scheduleHideIfEmpty(previousState);
+      if (!state.window.isDestroyed()) {
+        if (!state.window.isVisible()) {
+          state.window.showInactive();
+        }
+        if (state.loaded) {
+          state.window.webContents.send(IPC.OVERLAY_ACTION, local);
         }
       }
-    }
-
-    state.actions.set(local.id, local);
-    state.actionResults.delete(local.id);
-    if (state.hideTimer) {
-      clearTimeout(state.hideTimer);
-      state.hideTimer = null;
-    }
-    if (!state.window.isDestroyed()) {
-      if (!state.window.isVisible()) {
-        state.window.showInactive();
-      }
-      if (state.loaded) {
-        state.window.webContents.send(IPC.OVERLAY_ACTION, local);
-      }
+      displayIds.push(display.id);
     }
     const ttl = spec.ttlMs && spec.ttlMs > 0 ? spec.ttlMs : DEFAULT_ACTION_TTL_MS;
     const timer = setTimeout(() => {
       this.clearAction(spec.id);
     }, ttl);
-    this.actionRecords.set(spec.id, { displayId: display.id, timer });
+    this.actionRecords.set(spec.id, { displayIds, timer });
   }
 
   finishAction(spec: OverlayActionResultSpec): void {
@@ -274,10 +307,6 @@ export class OverlayManager {
     if (!record) {
       return;
     }
-    const state = this.displays.get(record.displayId);
-    if (!state || !state.actions.has(spec.id)) {
-      return;
-    }
     if (record.timer) {
       clearTimeout(record.timer);
     }
@@ -286,13 +315,19 @@ export class OverlayManager {
       outcome: spec.outcome,
       label: spec.label,
     };
-    state.actionResults.set(spec.id, result);
-    if (!state.window.isDestroyed()) {
-      if (!state.window.isVisible()) {
-        state.window.showInactive();
+    for (const displayId of record.displayIds) {
+      const state = this.displays.get(displayId);
+      if (!state || !state.actions.has(spec.id)) {
+        continue;
       }
-      if (state.loaded) {
-        state.window.webContents.send(IPC.OVERLAY_ACTION_RESULT, result);
+      state.actionResults.set(spec.id, result);
+      if (!state.window.isDestroyed()) {
+        if (!state.window.isVisible()) {
+          state.window.showInactive();
+        }
+        if (state.loaded) {
+          state.window.webContents.send(IPC.OVERLAY_ACTION_RESULT, result);
+        }
       }
     }
     const hold = spec.ttlMs && spec.ttlMs > 0 ? spec.ttlMs : ACTION_RESULT_HOLD_MS;
@@ -310,18 +345,20 @@ export class OverlayManager {
       clearTimeout(record.timer);
     }
     this.actionRecords.delete(id);
-    const state = this.displays.get(record.displayId);
-    if (!state) {
-      return;
+    for (const displayId of record.displayIds) {
+      const state = this.displays.get(displayId);
+      if (!state) {
+        continue;
+      }
+      const hadAction = state.actions.delete(id);
+      const hadResult = state.actionResults.delete(id);
+      if ((hadAction || hadResult) && !state.window.isDestroyed() && state.loaded) {
+        state.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
+          ids: [id],
+        } satisfies OverlayActionClear);
+      }
+      this.scheduleHideIfEmpty(state);
     }
-    const hadAction = state.actions.delete(id);
-    const hadResult = state.actionResults.delete(id);
-    if ((hadAction || hadResult) && !state.window.isDestroyed() && state.loaded) {
-      state.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
-        ids: [id],
-      } satisfies OverlayActionClear);
-    }
-    this.scheduleHideIfEmpty(state);
   }
 
   clearAll(immediate = false): void {
