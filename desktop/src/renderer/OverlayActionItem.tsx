@@ -16,6 +16,7 @@ interface OverlayActionItemProps {
   action: OverlayAction;
   result?: OverlayActionResult;
   viewport: Viewport;
+  motion: 'full' | 'subtle';
 }
 
 interface Point {
@@ -65,10 +66,15 @@ function baseResultDelay(action: OverlayAction): number {
       return 480;
     case 'scroll':
       return 600;
-    case 'drag':
-      return Math.max(120, action.durationMs ?? 400) + 180;
+    case 'drag': {
+      const glide =
+        action.cursorX !== undefined && action.cursorY !== undefined
+          ? Math.max(0, action.glideMs ?? 0)
+          : 0;
+      return glide + Math.max(120, action.durationMs ?? 400) + 180;
+    }
     case 'type':
-      return Math.max(360, action.durationMs ?? 700);
+      return 0;
     case 'press':
       return Math.max(320, action.durationMs ?? 600);
     case 'open':
@@ -76,6 +82,13 @@ function baseResultDelay(action: OverlayAction): number {
     case 'approval':
       return 0;
   }
+}
+
+function dragGlideMs(action: OverlayAction): number {
+  if (action.kind !== 'drag' || action.cursorX === undefined || action.cursorY === undefined) {
+    return 0;
+  }
+  return Math.max(0, action.glideMs ?? 0);
 }
 
 function labelPlacement(
@@ -160,10 +173,12 @@ export default function OverlayActionItem({
   action,
   result,
   viewport,
+  motion,
 }: OverlayActionItemProps) {
   const { t } = useI18n();
   const haloRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const fastForwardTypingRef = useRef(false);
   const startedAtRef = useRef(Date.now());
   const [typed, setTyped] = useState('');
   const [activeKey, setActiveKey] = useState<number | null>(null);
@@ -201,6 +216,7 @@ export default function OverlayActionItem({
       : 'cyan';
   const resultToneName = shownResult ? resultTone(shownResult) : 'amber';
   const busy = action.kind === 'approval' && !shownResult;
+  const dragGlide = dragGlideMs(action);
 
   // Move the halo along the real cursor path and draw its fading trail.
   useLayoutEffect(() => {
@@ -220,45 +236,107 @@ export default function OverlayActionItem({
     const renderAt = (x: number, y: number) => {
       halo.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     };
-    const reducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    let startX = action.x;
-    let startY = action.y;
-    let endX = action.x;
-    let endY = action.y;
-    let duration = 0;
-    let easing: (t: number) => number = easeOutCubic;
-    if (action.kind === 'drag' && dragStart && dragEnd) {
-      startX = dragStart.x;
-      startY = dragStart.y;
-      endX = dragEnd.x;
-      endY = dragEnd.y;
-      duration = Math.max(50, action.durationMs ?? 400);
-      easing = easeInOutCubic;
-    } else if (action.kind === 'click' || action.kind === 'scroll') {
-      if (action.cursorX !== undefined && action.cursorY !== undefined) {
-        startX = action.cursorX;
-        startY = action.cursorY;
-      }
-      endX = action.x;
-      endY = action.y;
-      duration = Math.max(0, action.durationMs ?? 180);
-      easing = easeOutCubic;
-    }
-    const distance = Math.hypot(endX - startX, endY - startY);
-    if (duration <= 0 || distance < 0.5 || reducedMotion) {
-      renderAt(endX, endY);
+    const finalX = action.kind === 'drag' && dragEnd ? dragEnd.x : action.x;
+    const finalY = action.kind === 'drag' && dragEnd ? dragEnd.y : action.y;
+    if (motion === 'subtle') {
+      renderAt(finalX, finalY);
       return;
     }
+
+    interface MotionSegment {
+      fromX: number;
+      fromY: number;
+      toX: number;
+      toY: number;
+      start: number;
+      duration: number;
+      easing: (t: number) => number;
+    }
+    const segments: MotionSegment[] = [];
+    let totalDuration = 0;
+    if (action.kind === 'drag' && dragStart && dragEnd) {
+      const dragDuration = Math.max(50, action.durationMs ?? 400);
+      if (
+        dragGlide > 0 &&
+        action.cursorX !== undefined &&
+        action.cursorY !== undefined
+      ) {
+        segments.push({
+          fromX: action.cursorX,
+          fromY: action.cursorY,
+          toX: dragStart.x,
+          toY: dragStart.y,
+          start: 0,
+          duration: dragGlide,
+          easing: easeOutCubic,
+        });
+        totalDuration += dragGlide;
+      }
+      segments.push({
+        fromX: dragStart.x,
+        fromY: dragStart.y,
+        toX: dragEnd.x,
+        toY: dragEnd.y,
+        start: totalDuration,
+        duration: dragDuration,
+        easing: easeInOutCubic,
+      });
+      totalDuration += dragDuration;
+    } else if (
+      (action.kind === 'click' || action.kind === 'scroll') &&
+      action.cursorX !== undefined &&
+      action.cursorY !== undefined
+    ) {
+      const duration = Math.max(0, action.durationMs ?? 180);
+      if (duration > 0) {
+        segments.push({
+          fromX: action.cursorX,
+          fromY: action.cursorY,
+          toX: action.x,
+          toY: action.y,
+          start: 0,
+          duration,
+          easing: easeOutCubic,
+        });
+        totalDuration = duration;
+      }
+    }
+    const first = segments[0];
+    if (!first || totalDuration <= 0) {
+      renderAt(finalX, finalY);
+      return;
+    }
+    const startPoint = { x: first.fromX, y: first.fromY };
+    const last = segments[segments.length - 1];
+    const endPoint = { x: last.toX, y: last.toY };
+
+    const positionAt = (elapsed: number): Point => {
+      if (elapsed >= totalDuration) {
+        return endPoint;
+      }
+      for (let i = segments.length - 1; i >= 0; i--) {
+        const segment = segments[i];
+        if (elapsed >= segment.start) {
+          const p = Math.min(
+            1,
+            Math.max(0, (elapsed - segment.start) / segment.duration),
+          );
+          const eased = segment.easing(p);
+          return {
+            x: segment.fromX + (segment.toX - segment.fromX) * eased,
+            y: segment.fromY + (segment.toY - segment.fromY) * eased,
+          };
+        }
+      }
+      return startPoint;
+    };
 
     let raf = 0;
     let movementDone = false;
     const trail: TrailPoint[] = [];
     const t0 = performance.now();
-    trail.push({ x: startX, y: startY, t: t0 });
-    renderAt(startX, startY);
+    trail.push({ x: startPoint.x, y: startPoint.y, t: t0 });
+    renderAt(startPoint.x, startPoint.y);
 
     const drawTrail = (now: number) => {
       const cutoff = now - TRAIL_MS;
@@ -292,16 +370,14 @@ export default function OverlayActionItem({
     };
 
     const frame = (now: number) => {
+      const elapsed = now - t0;
       if (!movementDone) {
-        const p = Math.min(1, Math.max(0, (now - t0) / duration));
-        const eased = easing(p);
-        const x = startX + (endX - startX) * eased;
-        const y = startY + (endY - startY) * eased;
-        renderAt(x, y);
-        trail.push({ x, y, t: now });
-        if (p >= 1) {
+        const pos = positionAt(elapsed);
+        renderAt(pos.x, pos.y);
+        trail.push({ x: pos.x, y: pos.y, t: now });
+        if (elapsed >= totalDuration) {
           movementDone = true;
-          renderAt(endX, endY);
+          renderAt(endPoint.x, endPoint.y);
         }
       }
       drawTrail(now);
@@ -316,7 +392,7 @@ export default function OverlayActionItem({
         ctx.clearRect(0, 0, viewport.width, viewport.height);
       }
     };
-  }, [action, viewport.height, viewport.width]);
+  }, [action, motion, viewport.height, viewport.width]);
 
   // Press/release pulse, drag hold and cursor badge.
   useEffect(() => {
@@ -344,39 +420,47 @@ export default function OverlayActionItem({
         timers.push(window.setTimeout(() => setBadge(null), start + 950));
       }
     } else if (action.kind === 'drag') {
-      const holdMs = Math.max(180, action.durationMs ?? 400);
+      const dragDuration = Math.max(50, action.durationMs ?? 400);
+      const total = dragGlide + dragDuration;
       timers.push(
         window.setTimeout(() => {
           setHolding(true);
           setBadge(t('overlay.action.hold'));
-        }, 0),
+        }, dragGlide),
       );
-      timers.push(window.setTimeout(() => setBadge(null), holdMs));
-      timers.push(window.setTimeout(() => setHolding(false), holdMs));
+      timers.push(window.setTimeout(() => setBadge(null), Math.max(dragGlide + 300, total)));
+      timers.push(window.setTimeout(() => setHolding(false), total));
     }
     return () => {
       for (const timer of timers) {
         window.clearTimeout(timer);
       }
     };
-  }, [action, t]);
+  }, [action, dragGlide, t]);
 
-  // Typing HUD stream.
+  // Typing HUD stream; result arrival fast-forwards the remaining text.
   useEffect(() => {
+    fastForwardTypingRef.current = false;
     if (action.kind !== 'type') {
       return;
     }
     const chars = Array.from(action.text ?? '');
-    setTyped('');
-    if (chars.length === 0) {
+    if (motion === 'subtle' || chars.length === 0) {
+      setTyped(motion === 'subtle' ? chars.join('') : '');
       return;
     }
+    setTyped('');
     const total = Math.max(
       250,
       Math.min(1800, action.durationMs ?? Math.max(450, chars.length * 36)),
     );
     const started = performance.now();
     const timer = window.setInterval(() => {
+      if (fastForwardTypingRef.current) {
+        setTyped(chars.join(''));
+        window.clearInterval(timer);
+        return;
+      }
       const progress = Math.min(1, (performance.now() - started) / total);
       const count = Math.max(1, Math.round(chars.length * progress));
       setTyped(chars.slice(0, count).join(''));
@@ -385,7 +469,7 @@ export default function OverlayActionItem({
       }
     }, 32);
     return () => window.clearInterval(timer);
-  }, [action]);
+  }, [action, motion]);
 
   // Sequential keycap presses.
   useEffect(() => {
@@ -418,6 +502,11 @@ export default function OverlayActionItem({
     if (!result) {
       return;
     }
+    if (action.kind === 'type') {
+      fastForwardTypingRef.current = true;
+      const timer = window.setTimeout(() => setShownResult(result), 160);
+      return () => window.clearTimeout(timer);
+    }
     const delay = Math.max(0, baseResultDelay(action) - (Date.now() - startedAtRef.current));
     const timer = window.setTimeout(() => setShownResult(result), delay);
     return () => window.clearTimeout(timer);
@@ -444,8 +533,13 @@ export default function OverlayActionItem({
     }
   } else if (action.kind === 'drag' && dragStart && dragEnd) {
     const duration = Math.max(50, action.durationMs ?? 400);
-    ripples.push({ x: dragStart.x, y: dragStart.y, delay: 0, size: 46 });
-    ripples.push({ x: dragEnd.x, y: dragEnd.y, delay: duration, size: 66 });
+    ripples.push({ x: dragStart.x, y: dragStart.y, delay: dragGlide, size: 46 });
+    ripples.push({
+      x: dragEnd.x,
+      y: dragEnd.y,
+      delay: dragGlide + duration,
+      size: 66,
+    });
   } else if (action.kind === 'open') {
     ripples.push({ x: action.x, y: action.y, delay: 80, size: 52 });
   }
@@ -485,7 +579,18 @@ export default function OverlayActionItem({
         />
       )}
 
-      {action.kind === 'drag' && dragStart && dragEnd && (
+      {(action.kind === 'click' || action.kind === 'scroll') && action.bounds && (
+        <div
+          className="action-target-box"
+          style={rectStyle(action.bounds)}
+          aria-hidden="true"
+        />
+      )}
+
+      {action.kind === 'drag' &&
+        dragStart &&
+        dragEnd &&
+        (holding || dragGlide <= 0) && (
         <svg
           className="action-drag-path"
           width={viewport.width}

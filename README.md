@@ -109,7 +109,7 @@
 
 Say a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows an AI cursor halo, click ripples, drag path and keyboard/scroll HUD on the target while gliding the real cursor on Windows, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.4.0.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
+**Status: v0.4.1.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
@@ -157,7 +157,7 @@ Say a goal. iCode Dive observes the active window, asks a vision-capable model w
 
 - **One realtime model, end to end.** Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over a single realtime session. No whisper pipeline, no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.
 - **Safe by default.** Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards. Run history is written locally as JSONL and frames.
-- **Approval where your eyes are.** Approvals raise a Confirm Pill next to the target (or near the active window center when the action has no target coordinates) with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. A per-display overlay rings the target and draws drag lines.
+- **Approval where your eyes are.** Approvals raise a Confirm Pill next to the target (or near the active window center when the action has no target coordinates) with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. A per-display overlay shows an AI action layer (cursor halo, click/drag/scroll/keyboard HUD, approval box and result marks) while Windows glides the real OS cursor.
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
 - **History replay.** Saved realtime sessions replay step by step with frame-local target highlights; replay is renderer-only and never executes tools.
 - **Realtime voice + vision.** Click the bottom-right Dive orb (or press `Ctrl+Shift+Space`) to start or stop a session; click while Dive works to interrupt, and right-click for history, settings and quit. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. `Esc` ends the session. No whisper and no separate text-planning model are used.
@@ -211,7 +211,7 @@ Say a goal. iCode Dive observes the active window, asks a vision-capable model w
 ### Safe approvals and visual feedback
 
 - **Confirm Pill** — approvals appear next to the target (below it, or above when space is tight), or near the active window center when the action has no target coordinates, with a countdown ring, hover-to-pause, `Return`/`Esc` when focused, automatic denial on timeout and focus release back to the target. While an approval is pending the Dive orb turns amber with a count badge.
-- **Dive Overlay** — a per-display transparent click-through overlay draws target rings, drag lines and model `mark` labels. It never takes focus, is excluded from screen capture and hides while Console is open.
+- **Dive Overlay** — a per-display transparent click-through overlay shows an AI action layer (cursor halo/trail, click ripples, drag path, scroll widget, keyboard/typing HUD, approval box and result marks) plus model `mark` labels. Windows glides the real OS cursor with eased SendInput moves, including a pre-drag glide. It never takes focus, is excluded from screen capture and hides while Console is open. **Settings → Desktop & Bridge → AI action feedback** chooses Follow system, Full, Subtle or Off.
 - **Voice or click approvals** — say “approve”/“deny” (“批准”/“拒绝”) during a live session, or use Allow/Deny on the Confirm Pill with a readable action summary and input preview; no forced Console popup. While approval is pending the model response for that utterance is suppressed and only short unambiguous phrases bound to the request match. The target window regains foreground before the task resumes.
 - **Dry-run policy** — `dry-run`, `review` and `auto` modes with per-action limits, rate limits, single-use request IDs and loop guards. Dry-run mode keeps read-only observation working while blocking side-effect execution.
 - **Content protection** — Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default. Toggle in **Settings → Privacy & Logs**. The Onboarding window is intentionally not protected so setup remains visible over remote desktop.
@@ -225,7 +225,7 @@ Say a goal. iCode Dive observes the active window, asks a vision-capable model w
 ### Console workspace and settings
 
 - **Unified Console** — sidebar with session search, Today / Yesterday / Earlier grouping and saved history with inline Clear history confirmation. Session details show steps, Copy log, Copy JSONL, Open run folder and renderer-only replay.
-- **Five grouped Settings sections** — Model, Approval & Safety, Desktop & Bridge, Privacy & Logs and About. Encrypted API key status with Remove, provider cards and guided setup, dirty-section indicators, Discard/Save with Saving → Restarting runtime → Saved progress, and a content-protection toggle.
+- **Five grouped Settings sections** — Model, Approval & Safety, Desktop & Bridge, Privacy & Logs and About. Encrypted API key status with Remove, provider cards and guided setup, dirty-section indicators, Discard/Save with Saving → Restarting runtime → Saved progress, an AI action feedback mode selector, and a content-protection toggle.
 - **Dive Bar, Console and tray** — single-instance lock, close-to-tray with tray menu (Show Dive Bar / Open Console / Quit), and persistent `settings.json` with sidecar restart. Settings never store secrets.
 
 ### Realtime model
@@ -317,7 +317,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 1. **Start** — click the Dive Bar orb or press `Ctrl`/`Cmd`+`Shift`+`Space`. Electron calls `live.start`; the sidecar opens the realtime provider session with the shared harness instructions, tool schemas and current policy mode.
 2. **Stream** — AudioWorklet captures 16 kHz mono PCM16 frames and sends them through `live.audio`; optional active-window frames go through the sidecar frame scheduler. The model answers with text, spoken PCM audio and/or tool calls.
 3. **Gate** — every tool call passes through the policy engine. Review approvals are delivered as events; the UI raises a Confirm Pill (or near the active window center without target coordinates) and returns a single-use `confirm.response`.
-4. **Act** — the sidecar verifies observations, executes tools through the desktop bridge and sends `tool_result` back to the model; the overlay draws target rings and drag lines.
+4. **Act** — the sidecar verifies observations and stale snapshots, runs approvals and target grounding, emits an `action` event for the Overlay AI action layer, executes tools through the desktop bridge and sends `tool_result` back to the model; the overlay shows cursor/keyboard feedback and the final result mark.
 5. **Record** — transcripts, tool events, approvals and errors are written to the unified run journal under `runs/<id>/`; Console history and renderer-only replay read from local data. Audio is played through WebAudio and not saved by default.
 
 ### Security and trust boundaries
@@ -462,7 +462,7 @@ Internal test and packaging switches (not user configuration; model protocol, en
 
 ## Roadmap
 
-- **UI-4.3 interaction polish** — user-takeover pause when you start using mouse or keyboard, multi-display layout for Pill/Overlay/Bar, and Reduce Motion / accessibility improvements.
+- **UI-4.3 interaction polish** — user-takeover pause when you start using mouse or keyboard, multi-display layout for Pill/Overlay/Bar, and cross-platform real cursor motion.
 - **Signed release and updates** — signed Windows installer, update metadata and public release notes.
 - **Realtime provider coverage** — more realtime model adapters and reproducible benchmarks across Qwen-Omni-Realtime and Gemini Live.
 

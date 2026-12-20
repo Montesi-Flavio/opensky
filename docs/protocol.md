@@ -82,7 +82,7 @@ plus application errors:
 | `output_text` | `text`/`delta`, `final` |
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
-| `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs` |
+| `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
 | `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
@@ -99,7 +99,11 @@ the UI before the tool bridge runs the action.
 
 `action` is emitted for click, scroll, drag, type, press, open_url and open_app
 immediately before the desktop bridge executes them, only after policy checks,
-stale-observation checks, approval and target grounding have passed. It is a
+stale-observation checks, approval and target grounding have passed. For drag,
+`glideMs` (when present) is the pointer glide from the current cursor to the
+drag start that runs before the drag itself (`durationMs`); platforms without
+pointer animation ignore it and the overlay omits the pre-glide phase when
+`cursorStart` is absent. It is a
 display-only notification for the Overlay AI action layer and is not persisted
 to the run journal. It does not change the JSON-RPC method set or approval flow:
 rejected, denied, stale or ungrounded calls emit no `action` event, and the

@@ -91,15 +91,23 @@ is JSON-RPC 2.0 over NDJSON stdio.
   approval parser.
 - Dive Overlay draws an AI action layer from `live.event` `action` reports: a
   cursor halo with fading trail, click/double/right ripples, drag path, scroll
-  widget, keyboard keycaps and typing stream HUD, amber approval box, and
-  success/warning/error result marks. It does not draw a second cursor arrow:
-  the Windows bridge glides the real system cursor with eased `SendInput`
-  moves (180 ms for click/scroll, eased drag path), so the overlay halo tracks
-  the visible OS pointer. Action visuals start only after validation, stale
-  checks, approvals and target grounding, and rejected or stale calls emit no
-  `action` event. Reduced-motion removes repeated/decorative animation while
-  keeping labels, halo, HUD and result marks. Overlay windows remain
-  click-through, non-focusable and content-protected.
+  widget, keyboard keycaps and typing stream HUD, amber approval box, subtle
+  grounded-target outline, and success/warning/error result marks. It does not
+  draw a second cursor arrow: the Windows bridge glides the real system cursor
+  with eased `SendInput` moves (180 ms for click/scroll, an optional 180 ms
+  pre-drag glide before the eased drag path), so the overlay halo tracks the
+  visible OS pointer. Drag reports carry `glideMs` and the overlay waits for
+  the pre-glide before drawing the path; typing HUD fast-forwards remaining
+  text when `tool_result` arrives. Action visuals start only after validation,
+  stale checks, approvals and target grounding, and rejected or stale calls
+  emit no `action` event.
+- Settings → Desktop & Bridge exposes an AI action feedback mode: Follow system
+  (default, uses `prefers-reduced-motion`), Full (keeps all animation even when
+  the OS asks for reduced motion), Subtle (static halo/labels/HUD/approval box/
+  result marks, no trail, ripples or loops) and Off (hides the action layer;
+  Confirm Pill still handles approvals). The preference is desktop-only and
+  persisted in `settings.json`. Overlay windows remain click-through,
+  non-focusable and content-protected.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
 - Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via
@@ -176,8 +184,9 @@ window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
 application never appear in model screenshots or affect action verification.
 On Windows, the input bridge reads the current cursor with `GetCursorPos` and
 moves the pointer to click/scroll targets along an eased virtual-desktop path
-before sending input, and eases drag paths; the sidecar reports the cursor start
-point so the overlay halo stays in sync with the real OS cursor. Packaging
+before sending input, and glides to the drag start before easing the drag path;
+the sidecar reports the cursor start point and drag `glideMs` so the overlay
+halo and drag path stay in sync with the real OS cursor. Packaging
 builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in
 CI; native Wayland capture and input remain Linux bridge work.
 
@@ -245,7 +254,9 @@ CI; native Wayland capture and input remain Linux bridge work.
   stale checks, approvals and grounding, is not written to `run.json` or
   `journal.jsonl`, and is rendered in click-through, non-focusable,
   content-protected overlay windows. It never feeds policy or approval
-  decisions.
+  decisions. The AI action feedback mode lives in the existing desktop
+  `settings.json`; changing it only updates overlay presentation and does not
+  alter tool execution, approvals, capture scope or key handling.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

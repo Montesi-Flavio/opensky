@@ -5,7 +5,11 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   DEFAULT_SETTINGS,
+  actionFeedbackArgValue,
+  actionFeedbackFromArgv,
+  normalizeActionFeedback,
   normalizeSettings,
+  parseActionFeedback,
   validateSettings,
 } from '../src/shared/settings';
 import {
@@ -40,6 +44,7 @@ test('legacy settings without language load with the default language', () => {
   };
   const normalized = normalizeSettings(legacy);
   assert.equal(normalized.language, 'system');
+  assert.equal(normalized.actionFeedback, 'auto');
   assert.equal(normalized.liveProvider, 'mock');
   assert.equal(normalized.liveFps, 2);
   assert.equal(normalized.policy, 'auto');
@@ -124,4 +129,20 @@ test('validateSettings reports localized validation errors', () => {
   );
   const invalidFps = { ...DEFAULT_SETTINGS, liveFps: 0 };
   assert.equal(validateSettings(invalidFps, 'zh-CN'), 'liveFps 必须在 0 到 60 之间');
+});
+
+test('action feedback mode accepts supported values and ignores invalid ones', () => {
+  assert.equal(DEFAULT_SETTINGS.actionFeedback, 'auto');
+  for (const mode of ['auto', 'full', 'subtle', 'off'] as const) {
+    assert.equal(parseActionFeedback(mode), mode);
+    assert.equal(normalizeActionFeedback(mode), mode);
+    assert.equal(normalizeSettings({ actionFeedback: mode }).actionFeedback, mode);
+  }
+  assert.equal(parseActionFeedback('fancy'), null);
+  assert.equal(parseActionFeedback(42), null);
+  assert.equal(normalizeActionFeedback('fancy', 'auto'), 'auto');
+  assert.equal(normalizeSettings({ actionFeedback: 'fancy' }).actionFeedback, 'auto');
+  assert.equal(actionFeedbackFromArgv(['electron', actionFeedbackArgValue('full')]), 'full');
+  assert.equal(actionFeedbackFromArgv(['electron', '--icode-dive-action-feedback=off']), 'off');
+  assert.equal(actionFeedbackFromArgv(['electron']), null);
 });

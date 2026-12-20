@@ -69,6 +69,7 @@ type Action struct {
 	Direction  string   `json:"direction,omitempty"`
 	Amount     int      `json:"amount,omitempty"`
 	DurationMs int      `json:"durationMs,omitempty"`
+	GlideMs    int      `json:"glideMs,omitempty"`
 	Args       []string `json:"args,omitempty"`
 }
 

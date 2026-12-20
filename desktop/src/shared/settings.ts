@@ -9,6 +9,8 @@ export type { LanguageSetting } from './i18n';
 
 export type PolicyMode = 'dry-run' | 'review' | 'auto';
 
+export type ActionFeedbackMode = 'auto' | 'full' | 'subtle' | 'off';
+
 export interface AppSettings {
   version: 1;
   liveProvider: string;
@@ -21,6 +23,7 @@ export interface AppSettings {
   liveFps: number;
   policy: PolicyMode;
   contentProtection: boolean;
+  actionFeedback: ActionFeedbackMode;
   onboardingComplete: boolean;
   language: LanguageSetting;
 }
@@ -55,11 +58,45 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveFps: 1,
   policy: 'review',
   contentProtection: true,
+  actionFeedback: 'auto',
   onboardingComplete: false,
   language: 'system',
 };
 
 const POLICY_MODES = new Set<PolicyMode>(['dry-run', 'review', 'auto']);
+const ACTION_FEEDBACK_MODES = new Set<ActionFeedbackMode>(['auto', 'full', 'subtle', 'off']);
+
+export const ACTION_FEEDBACK_ARG_PREFIX = '--icode-dive-action-feedback=';
+
+export function parseActionFeedback(value: unknown): ActionFeedbackMode | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.trim();
+  return ACTION_FEEDBACK_MODES.has(normalized as ActionFeedbackMode)
+    ? (normalized as ActionFeedbackMode)
+    : null;
+}
+
+export function normalizeActionFeedback(
+  value: unknown,
+  fallback: ActionFeedbackMode = 'auto',
+): ActionFeedbackMode {
+  return parseActionFeedback(value) ?? fallback;
+}
+
+export function actionFeedbackArgValue(mode: ActionFeedbackMode): string {
+  return `${ACTION_FEEDBACK_ARG_PREFIX}${mode}`;
+}
+
+export function actionFeedbackFromArgv(argv: readonly string[]): ActionFeedbackMode | null {
+  for (const arg of argv) {
+    if (arg.startsWith(ACTION_FEEDBACK_ARG_PREFIX)) {
+      return parseActionFeedback(arg.slice(ACTION_FEEDBACK_ARG_PREFIX.length));
+    }
+  }
+  return null;
+}
 
 function asString(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
@@ -99,6 +136,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     liveFps: asPositiveInt(input.liveFps, DEFAULT_SETTINGS.liveFps),
     policy,
     contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
+    actionFeedback: normalizeActionFeedback(input.actionFeedback, DEFAULT_SETTINGS.actionFeedback),
     onboardingComplete: asBoolean(input.onboardingComplete, DEFAULT_SETTINGS.onboardingComplete),
     language,
   };

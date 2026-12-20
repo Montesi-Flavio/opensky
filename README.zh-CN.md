@@ -109,7 +109,7 @@
 
 说出一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上用 AI 光标光环、点击波纹、拖拽路径和键盘/滚动 HUD 展示动作（Windows 上还会平滑移动真实光标），并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.4.0。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.4.1。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -157,7 +157,7 @@
 
 - **一个实时模型，端到端。** Qwen-Omni-Realtime 和 Gemini Live 适配器在单个实时会话中流式传输麦克风音频、可选的活动窗口画面和工具定义。没有 whisper 流水线，也没有独立的文本规划端点。确定性的 mock provider 让开发、测试和打包 smoke 可以完全离线运行。
 - **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。运行历史以 JSONL 和画面帧形式保存在本地。
-- **在你视线所在之处审批。** 审批会在目标旁边弹出 Confirm Pill（没有目标坐标时靠近活动窗口中心），带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。逐显示器 Overlay 会圈出目标并绘制拖拽线。
+- **在你视线所在之处审批。** 审批会在目标旁边弹出 Confirm Pill（没有目标坐标时靠近活动窗口中心），带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。逐显示器 Overlay 会展示 AI 动作层（光标光环、点击/拖拽/滚动/键盘 HUD、审批框和结果标记），Windows 上还会平滑移动真实光标。
 - **可读、可审计的运行记录。** 结构化事件会聚合成人类可读步骤（`已查看屏幕`、`已点击`、`已输入 "..."`、`已完成 — ...`），包含耗时、输入、结果、原始事件、帧条、Copy log 和 Copy JSONL。历史回放只在渲染层进行，永不执行任何操作。
 - **历史回放。** 已保存的实时会话可以逐步回放，带帧内目标高亮；回放只在渲染层运行，永不执行工具。
 - **实时语音 + 视觉。** 点击右下角 Dive 悬浮球（或按 `Ctrl+Shift+Space`）即可开始或停止会话；Dive 工作时点击可打断，右键打开历史记录、设置和退出。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
@@ -211,7 +211,7 @@
 ### 安全审批与视觉反馈
 
 - **Confirm Pill** — 审批会在目标旁边弹出（默认在下方，空间不足时在上方），没有目标坐标时则锚定活动窗口中心；带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。审批等待期间 Dive 悬浮球变为琥珀色并显示数字角标。
-- **Dive Overlay** — 逐显示器的透明点击穿透浮层，绘制目标圈、拖拽线和模型 `mark` 标签。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。
+- **Dive Overlay** — 逐显示器的透明点击穿透浮层，展示 AI 动作层（光标光环/轨迹、点击波纹、拖拽路径、滚动指示器、键盘/输入 HUD、审批框和结果标记）以及模型 `mark` 标签。Windows 上会用缓动 SendInput 移动真实光标（含拖拽前滑行）。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。**Settings → 桌面与桥接 → AI 动作反馈** 可选择跟随系统、完整、精简或关闭。
 - **语音或点击审批** — 实时会话中说“批准”/“拒绝”（或英文 approve/deny），或在 Confirm Pill 上点击允许/拒绝；附带可读的操作摘要和输入预览，不会强制弹出 Console。审批等待期间会抑制并取消该语音触发的模型响应，只匹配与当前请求绑定的简短明确短语。任务恢复前，目标窗口会重新获得前台焦点。
 - **Dry-run 策略** — `dry-run`、`review` 和 `auto` 模式，支持单次操作限制、频率限制、一次性请求 ID 和循环保护。dry-run 模式保持只读观察可用，同时阻止副作用执行。
 - **内容保护** — Dive Bar、Console、Dive Overlay 和 Confirm Pill 默认不会出现在模型截图和屏幕共享捕获中。可在 **Settings → 隐私与日志** 中切换。Onboarding 窗口有意不启用保护，以便在远程桌面中仍能看到设置流程。
@@ -225,7 +225,7 @@
 ### Console 工作区与设置
 
 - **统一 Console** — 侧边栏支持会话搜索、今天 / 昨天 / 更早分组、已保存历史和内联的“清除历史记录”确认。会话详情展示步骤、Copy log、Copy JSONL、打开运行文件夹和仅渲染层 replay。
-- **五个分组 Settings** — 模型、审批与安全、桌面与桥接、隐私与日志、关于。包含加密 API key 状态与移除、提供商卡片与引导设置、未保存分组提示、放弃/保存（保存中 → 重启运行时 → 已保存进度）以及内容保护开关。
+- **五个分组 Settings** — 模型、审批与安全、桌面与桥接、隐私与日志、关于。包含加密 API key 状态与移除、提供商卡片与引导设置、未保存分组提示、放弃/保存（保存中 → 重启运行时 → 已保存进度）、AI 动作反馈模式选择以及内容保护开关。
 - **Dive Bar、Console 和托盘** — 单实例锁、关闭到托盘并带托盘菜单（显示 Dive Bar / 打开控制台 / 退出），以及会重启 sidecar 的持久化 `settings.json`。Settings 从不保存密钥。
 
 ### Realtime 模型
@@ -317,7 +317,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
 1. **启动** — 点击 Dive Bar 悬浮球或按 `Ctrl`/`Cmd`+`Shift`+`Space`。Electron 调用 `live.start`；sidecar 使用共享 harness 指令、工具 schema 和当前策略模式打开实时模型提供商会话。
 2. **流式传输** — AudioWorklet 捕获 16 kHz 单声道 PCM16 帧并通过 `live.audio` 发送；可选的活动窗口画面经过 sidecar 帧调度器。模型以文字、语音 PCM 音频和/或工具调用回应。
 3. **过闸** — 每次工具调用都经过策略引擎。审查模式的审批以事件形式下发；UI 弹出 Confirm Pill（无目标坐标时靠近活动窗口中心），并返回一次性的 `confirm.response`。
-4. **执行** — sidecar 校验观察结果，通过桌面 bridge 执行工具并把 `tool_result` 回传给模型；Overlay 绘制目标圈和拖拽线。
+4. **执行** — sidecar 校验观察结果与过期快照、完成审批和目标定位，发出 `action` 事件驱动 Overlay AI 动作层，然后通过桌面 bridge 执行工具并把 `tool_result` 回传给模型；Overlay 展示光标/键盘反馈与最终结果标记。
 5. **记录** — 转写、工具事件、审批和错误写入 `runs/<id>/` 下的统一运行 journal；Console 历史和仅渲染层 replay 读取本地数据。音频通过 WebAudio 播放，默认不保存。
 
 ### 安全与信任边界
@@ -462,7 +462,7 @@ npm run build
 
 ## 路线图
 
-- **UI-4.3 交互打磨** — 用户接管时暂停（开始使用鼠标或键盘）、Pill/Overlay/Bar 的多显示器布局，以及 Reduce Motion / 无障碍改进。
+- **UI-4.3 交互打磨** — 用户接管时暂停（开始使用鼠标或键盘）、Pill/Overlay/Bar 的多显示器布局，以及跨平台真实光标移动。
 - **签名发布与更新** — 签名 Windows 安装包、更新元数据和公开 release notes。
 - **Realtime 提供商覆盖** — 更多实时模型适配器，以及跨 Qwen-Omni-Realtime 和 Gemini Live 的可复现基准。
 

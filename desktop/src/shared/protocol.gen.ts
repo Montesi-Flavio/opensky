@@ -94,6 +94,7 @@ export interface ActionReport {
   keys?: string[];
   text?: string;
   durationMs?: number;
+  glideMs?: number;
 }
 
 export interface Capabilities {

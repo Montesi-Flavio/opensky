@@ -150,11 +150,13 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		ToNormY:    toY,
 		Button:     button,
 		DurationMs: duration,
+		GlideMs:    PointerGlideDurationMs,
 	}, description, ActionReport{
 		Target:     &ActionPoint{X: fromX, Y: fromY},
 		To:         &ActionPoint{X: toX, Y: toY},
 		Button:     button,
 		DurationMs: duration,
+		GlideMs:    PointerGlideDurationMs,
 	})
 	if result.OK {
 		result.TargetROI = targetROI

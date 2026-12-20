@@ -1,4 +1,5 @@
 import type { Locale } from './i18n';
+import type { ActionFeedbackMode } from './settings';
 
 export type OverlayMarkKind = 'click' | 'scroll' | 'drag' | 'mark';
 
@@ -64,6 +65,7 @@ export interface OverlayAction {
   keys?: string[];
   text?: string;
   durationMs?: number;
+  glideMs?: number;
   createdAt: number;
 }
 
@@ -80,10 +82,12 @@ export interface OverlayActionClear {
 
 export interface OverlayApi {
   readonly locale: Locale;
+  readonly actionFeedback: ActionFeedbackMode;
   onMark(listener: (mark: OverlayMark) => void): () => void;
   onClear(listener: (clear: OverlayClear) => void): () => void;
   onAction(listener: (action: OverlayAction) => void): () => void;
   onActionResult(listener: (result: OverlayActionResult) => void): () => void;
   onActionClear(listener: (clear: OverlayActionClear) => void): () => void;
+  onActionFeedbackChange(listener: (mode: ActionFeedbackMode) => void): () => void;
   onLocaleChange(listener: (locale: Locale) => void): () => void;
 }

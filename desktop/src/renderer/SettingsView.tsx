@@ -855,6 +855,32 @@ export default function SettingsView({
                 </div>
               </div>
             </section>
+            <section className="settings-card">
+              <div className="settings-card-title">
+                {t('settings.desktop.actionFeedbackTitle')}
+              </div>
+              <SettingsField
+                label={t('settings.desktop.actionFeedbackLabel')}
+                field="actionFeedback"
+                hint={t('settings.desktop.actionFeedbackHint')}
+              >
+                <select
+                  data-setting="actionFeedback"
+                  value={String(currentForm.actionFeedback)}
+                  onChange={(event) =>
+                    update(
+                      'actionFeedback',
+                      event.target.value as AppSettings['actionFeedback'],
+                    )
+                  }
+                >
+                  <option value="auto">{t('settings.desktop.actionFeedbackAuto')}</option>
+                  <option value="full">{t('settings.desktop.actionFeedbackFull')}</option>
+                  <option value="subtle">{t('settings.desktop.actionFeedbackSubtle')}</option>
+                  <option value="off">{t('settings.desktop.actionFeedbackOff')}</option>
+                </select>
+              </SettingsField>
+            </section>
           </div>
         )}
 
@@ -943,7 +969,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.4.0</span>
+                  <span>v0.4.1</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>

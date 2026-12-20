@@ -55,7 +55,7 @@ export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
     'liveFps',
   ],
   approval: ['policy'],
-  desktop: [],
+  desktop: ['actionFeedback'],
   privacy: ['contentProtection'],
   about: ['language'],
 };

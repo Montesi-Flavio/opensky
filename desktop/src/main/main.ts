@@ -57,6 +57,7 @@ function createServices(): AppServices {
   let live!: LiveController;
   let approvals!: ApprovalCoordinator;
   let updater!: UpdaterService;
+  let overlayManager!: OverlayManager;
 
   const error = (key: MessageKey, params?: MessageParams): Error =>
     settings.localizedError(key, params);
@@ -75,12 +76,14 @@ function createServices(): AppServices {
     },
     onLocaleChanged: (locale) => windows.applyLocale(locale),
     onContentProtectionChanged: (enabled) => windows.applyContentProtection(enabled),
+    onActionFeedbackChanged: (mode) => overlayManager.setActionFeedback(mode),
   });
 
-  const overlayManager = new OverlayManager({
+  overlayManager = new OverlayManager({
     preloadPath: path.join(__dirname, '../preload/overlay-preload.js'),
     htmlPath: path.join(__dirname, '../renderer/overlay.html'),
     contentProtection: settings.contentProtectionEnabled(),
+    actionFeedback: settings.current().actionFeedback,
     getLocale: () => settings.locale(),
   });
   const confirmPillManager = new ConfirmPillManager({
