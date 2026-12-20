@@ -59,8 +59,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
   transcript, tool status, approval prompt, error or offline hint; there is no
   idle caption. Hovering shows a short hint and right-clicking opens a custom
   menu (start/stop listening, history, settings, quit). The transparent window
-  resizes to its content and anchors to a screen corner; dragging the orb snaps
-  it to the nearest corner and captions/menus open inward. Approvals use the
+  resizes to its content; dragging the orb moves it anywhere inside the work
+  area (no corner snap), and captions/menus open inward based on the nearest
+  screen half. Approvals use the
   Confirm Pill with voice or Allow/Deny; while one is pending the orb turns amber
   with a count badge. On Windows the Bar window is a tool window, so it is
   excluded from the Alt+Tab switcher.

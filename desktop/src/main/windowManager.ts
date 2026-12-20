@@ -18,6 +18,13 @@ import type { UpdateState } from '../shared/updates';
 import { localeArgValue } from '../shared/i18n';
 import { LISTEN_TOGGLE_ACCELERATOR, SHOW_BAR_ACCELERATOR } from '../shared/shortcuts';
 import { trayMenuAnchor } from '../shared/trayMenu';
+import {
+  anchorForPoint,
+  boundsForOrbCenter,
+  cornerBounds,
+  orbCenterForBounds,
+  resizeBoundsKeepingAnchor,
+} from '../shared/barLayout';
 import { resolveIconPath } from './appPaths';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
@@ -274,30 +281,19 @@ export class WindowManager {
     this.tray.popUpContextMenu(menu, trayMenuAnchor(trayBounds, workArea));
   }
 
-  private barBoundsForAnchor(
-    area: Electron.Rectangle,
-    width: number,
-    height: number,
-  ): Electron.Rectangle {
-    const right = this.barAnchor === 'bottom-right' || this.barAnchor === 'top-right';
-    const bottom = this.barAnchor === 'bottom-right' || this.barAnchor === 'bottom-left';
-    return {
-      x: right ? area.x + area.width - width : area.x,
-      y: bottom ? area.y + area.height - height : area.y,
-      width,
-      height,
-    };
-  }
-
   clampBarToDisplays(): void {
     if (!this.barWindow || this.barWindow.isDestroyed()) {
       return;
     }
     const bounds = this.barWindow.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
-    const width = Math.min(bounds.width, area.width);
-    const height = Math.min(bounds.height, area.height);
-    const next = this.barBoundsForAnchor(area, width, height);
+    const next = resizeBoundsKeepingAnchor(
+      area,
+      bounds,
+      this.barAnchor,
+      bounds.width,
+      bounds.height,
+    );
     if (
       bounds.x !== next.x ||
       bounds.y !== next.y ||
@@ -328,11 +324,7 @@ export class WindowManager {
       return;
     }
     const area = screen.getDisplayMatching(bounds).workArea;
-    const next = this.barBoundsForAnchor(
-      area,
-      Math.min(width, area.width),
-      Math.min(height, area.height),
-    );
+    const next = resizeBoundsKeepingAnchor(area, bounds, this.barAnchor, width, height);
     if (
       bounds.x === next.x &&
       bounds.y === next.y &&
@@ -380,7 +372,7 @@ export class WindowManager {
     tick();
   }
 
-  endBarDrag(snap = true): void {
+  endBarDrag(settle = true): void {
     if (this.barDragTimer) {
       clearInterval(this.barDragTimer);
       this.barDragTimer = null;
@@ -389,7 +381,7 @@ export class WindowManager {
     const pending = this.pendingBarSize;
     this.pendingBarSize = null;
     const bar = this.barWindow;
-    if (!snap || !bar || bar.isDestroyed()) {
+    if (!settle || !bar || bar.isDestroyed()) {
       return;
     }
     const cursor = screen.getCursorScreenPoint();
@@ -397,10 +389,13 @@ export class WindowManager {
     const bounds = bar.getBounds();
     const width = Math.min(pending?.width ?? bounds.width, area.width);
     const height = Math.min(pending?.height ?? bounds.height, area.height);
-    const right = cursor.x >= area.x + area.width / 2;
-    const bottom = cursor.y >= area.y + area.height / 2;
-    this.barAnchor = `${bottom ? 'bottom' : 'top'}-${right ? 'right' : 'left'}` as BarAnchor;
-    const next = this.barBoundsForAnchor(area, width, height);
+    // Keep the drop position instead of snapping to a corner. The anchor only
+    // chooses which way captions/menus expand; preserve the orb's screen
+    // center while applying any deferred size change or anchor flip.
+    const orbCenter = orbCenterForBounds(bounds, this.barAnchor);
+    const anchor = anchorForPoint(area, orbCenter);
+    const next = boundsForOrbCenter(area, anchor, width, height, orbCenter);
+    this.barAnchor = anchor;
     if (
       bounds.x !== next.x ||
       bounds.y !== next.y ||
@@ -640,8 +635,9 @@ export class WindowManager {
     }
     const area = screen.getPrimaryDisplay().workArea;
     const locale = this.options.locale();
-    const initialBounds = this.barBoundsForAnchor(
+    const initialBounds = cornerBounds(
       area,
+      this.barAnchor,
       Math.min(BAR_INITIAL_WIDTH, area.width),
       Math.min(BAR_INITIAL_HEIGHT, area.height),
     );
