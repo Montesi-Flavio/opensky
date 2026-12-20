@@ -59,9 +59,11 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   in click-through, non-focusable, content-protected overlay windows. They never
   authorize or modify an action.
 - **User takeover checks are read-only.** While an AI pointer glide or drag is in
-  flight, the Windows bridge reads `GetCursorPos` to detect physical pointer movement
+  flight, the native bridge reads the cursor position (Windows `GetCursorPos`, macOS
+  `CGEventGetLocation`, Linux `XQueryPointer`) to detect physical pointer movement
   and cancel the action; the cursor position itself is not stored or transmitted
-  beyond the standard cancelled `tool_result`.
+  beyond the standard cancelled `tool_result`. Native Wayland cannot query the
+  global pointer and uses the static overlay fallback.
 
 ## Out of scope
 

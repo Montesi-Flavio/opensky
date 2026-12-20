@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"runtime"
 	"strings"
 	"syscall"
@@ -38,9 +37,6 @@ const (
 	keyEventUnicode     = 0x0004
 
 	wheelDelta = 120
-
-	pointerFinalVerifyDelay = 6 * time.Millisecond
-	pointerRecheckDelay     = 10 * time.Millisecond
 
 	smXVirtualScreen  = 76
 	smYVirtualScreen  = 77
@@ -147,7 +143,7 @@ func foregroundTarget(windowID string) (uintptr, error) {
 	return foreground, nil
 }
 
-func absolutePointForWindow(hwnd uintptr, normX, normY int) (int, int, error) {
+func windowScreenPoint(hwnd uintptr, normX, normY int) (int, int, error) {
 	rect, err := windowRect(hwnd)
 	if err != nil {
 		return 0, 0, err
@@ -157,26 +153,13 @@ func absolutePointForWindow(hwnd uintptr, normX, normY int) (int, int, error) {
 	if width <= 0 || height <= 0 {
 		return 0, 0, errors.New("desktop: window has invalid dimensions")
 	}
-	screenX, screenY := desktop.WindowToScreen(desktop.Rect{
+	x, y := desktop.WindowToScreen(desktop.Rect{
 		X:      int(rect.Left),
 		Y:      int(rect.Top),
 		Width:  width,
 		Height: height,
 	}, normX, normY)
-
-	left, top, virtualWidth, virtualHeight, err := virtualScreenBounds()
-	if err != nil {
-		return 0, 0, err
-	}
-	absX, absY := desktop.ScreenToVirtualDesktopAbs(
-		screenX,
-		screenY,
-		left,
-		top,
-		virtualWidth,
-		virtualHeight,
-	)
-	return absX, absY, nil
+	return x, y, nil
 }
 
 func virtualScreenBounds() (int, int, int, int, error) {
@@ -194,17 +177,6 @@ func virtualScreenBounds() (int, int, int, int, error) {
 	return left, top, width, height, nil
 }
 
-func easeOutCubic(t float64) float64 {
-	return 1 - math.Pow(1-t, 3)
-}
-
-func easeInOutCubic(t float64) float64 {
-	if t < 0.5 {
-		return 4 * t * t * t
-	}
-	return 1 - math.Pow(-2*t+2, 3)/2
-}
-
 func mouseMoveInput(absX, absY int) input {
 	return mouseEventInput(
 		int32(absX),
@@ -214,41 +186,20 @@ func mouseMoveInput(absX, absY int) input {
 	)
 }
 
-func cursorVirtualDesktopPoint() (int, int, bool) {
-	var point screenPoint
-	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
-	if ok == 0 {
-		return 0, 0, false
-	}
+func screenToVirtualDesktopAbs(x, y int) (int, int, error) {
 	left, top, width, height, err := virtualScreenBounds()
 	if err != nil {
-		return 0, 0, false
+		return 0, 0, err
 	}
-	absX, absY := desktop.ScreenToVirtualDesktopAbs(int(point.X), int(point.Y), left, top, width, height)
-	return absX, absY, true
+	absX, absY := desktop.ScreenToVirtualDesktopAbs(x, y, left, top, width, height)
+	return absX, absY, nil
 }
 
-type pointerOps struct {
-	cursor func() (int, int, bool)
-	bounds func() (int, int, int, int, error)
-	send   func([]input) error
-	sleep  func(context.Context, time.Duration) error
-}
-
-func defaultPointerOps() pointerOps {
-	return pointerOps{
-		cursor: cursorVirtualDesktopPoint,
-		bounds: virtualScreenBounds,
-		send:   sendInputs,
-		sleep:  pointerSleep,
-	}
-}
-
-func pointerSleep(ctx context.Context, d time.Duration) error {
-	if d <= 0 {
+func sleepInputContext(ctx context.Context, delay time.Duration) error {
+	if delay <= 0 {
 		return ctx.Err()
 	}
-	timer := time.NewTimer(d)
+	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-ctx.Done():
@@ -258,98 +209,42 @@ func pointerSleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func (o pointerOps) checkDeviation(expectedX, expectedY int) error {
-	if o.cursor == nil || o.bounds == nil {
-		return nil
-	}
-	actualX, actualY, ok := o.cursor()
-	if !ok {
-		return nil
-	}
-	_, _, width, height, err := o.bounds()
-	if err != nil || width <= 1 || height <= 1 {
-		return nil
-	}
-	if desktop.PointerTakeover(actualX, actualY, expectedX, expectedY, width, height) {
-		return fmt.Errorf("%w: pointer moved away from the intended path", desktop.ErrUserTakeover)
-	}
-	return nil
+type windowsPointerDriver struct{}
+
+func (windowsPointerDriver) Position() (int, int, bool) {
+	return rawCursorPosition()
 }
 
-func verifyPointer(ctx context.Context, ops pointerOps, expectedX, expectedY int) error {
-	err := ops.checkDeviation(expectedX, expectedY)
-	if err == nil {
-		return nil
-	}
-	if !errors.Is(err, desktop.ErrUserTakeover) {
+func (windowsPointerDriver) MoveTo(x, y int) error {
+	absX, absY, err := screenToVirtualDesktopAbs(x, y)
+	if err != nil {
 		return err
 	}
-	// Allow one short recheck so transient OS cursor lag does not cancel an
-	// action, while a real user move persists.
-	if sleepErr := ops.sleep(ctx, pointerRecheckDelay); sleepErr != nil {
-		return sleepErr
-	}
-	return ops.checkDeviation(expectedX, expectedY)
+	return sendInputs([]input{mouseMoveInput(absX, absY)})
 }
 
-// movePointerTo glides the real cursor to the target in the same absolute
-// coordinate space used by SendInput. When duration is zero it moves directly.
-func movePointerTo(ctx context.Context, absX, absY int, duration time.Duration) error {
-	return movePointerToWithOps(ctx, defaultPointerOps(), absX, absY, duration)
+func (windowsPointerDriver) DragTo(_ string, x, y int) error {
+	return (windowsPointerDriver{}).MoveTo(x, y)
 }
 
-func movePointerToWithOps(ctx context.Context, ops pointerOps, absX, absY int, duration time.Duration) error {
-	target := mouseMoveInput(absX, absY)
-	if duration <= 0 {
-		return ops.send([]input{target})
-	}
-	startX, startY, ok := ops.cursor()
-	if !ok || (startX == absX && startY == absY) {
-		return ops.send([]input{target})
-	}
-	steps := int(duration / (16 * time.Millisecond))
-	if steps < 4 {
-		steps = 4
-	}
-	if steps > 30 {
-		steps = 30
-	}
-	stepDelay := duration / time.Duration(steps)
-	for i := 1; i <= steps; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		fraction := easeOutCubic(float64(i) / float64(steps))
-		x := startX + int(math.Round(float64(absX-startX)*fraction))
-		y := startY + int(math.Round(float64(absY-startY)*fraction))
-		if err := ops.send([]input{mouseMoveInput(x, y)}); err != nil {
-			return err
-		}
-		if i < steps {
-			if err := ops.sleep(ctx, stepDelay); err != nil {
-				return err
-			}
-			if err := verifyPointer(ctx, ops, x, y); err != nil {
-				return err
-			}
-		}
-	}
-	// Land exactly on the intended pixel-space target.
-	if err := ops.send([]input{target}); err != nil {
+func (windowsPointerDriver) ButtonDown(button string, _, _ int) error {
+	downFlag, _, err := mouseButtonFlags(button)
+	if err != nil {
 		return err
 	}
-	if err := ops.sleep(ctx, pointerFinalVerifyDelay); err != nil {
+	return sendInputs([]input{mouseEventInput(0, 0, 0, downFlag)})
+}
+
+func (windowsPointerDriver) ButtonUp(button string, _, _ int) error {
+	_, upFlag, err := mouseButtonFlags(button)
+	if err != nil {
 		return err
 	}
-	return verifyPointer(ctx, ops, absX, absY)
+	return sendInputs([]input{mouseEventInput(0, 0, 0, upFlag)})
 }
 
 func clickAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
-	return clickAtWithOps(ctx, defaultPointerOps(), hwnd, action)
-}
-
-func clickAtWithOps(ctx context.Context, ops pointerOps, hwnd uintptr, action desktop.Action) error {
-	absX, absY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
+	x, y, err := windowScreenPoint(hwnd, action.NormX, action.NormY)
 	if err != nil {
 		return err
 	}
@@ -368,20 +263,20 @@ func clickAtWithOps(ctx context.Context, ops pointerOps, hwnd uintptr, action de
 	if count != 1 && count != 2 {
 		return fmt.Errorf("desktop: unsupported click count %d", action.Count)
 	}
-
-	if err := movePointerToWithOps(ctx, ops, absX, absY, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+	driver := windowsPointerDriver{}
+	if err := desktop.GlidePointer(ctx, driver, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
 		return err
 	}
 	for i := 0; i < count; i++ {
 		if i > 0 {
-			if err := ops.sleep(ctx, 30*time.Millisecond); err != nil {
+			if err := sleepInputContext(ctx, 30*time.Millisecond); err != nil {
 				return err
 			}
-			if err := verifyPointer(ctx, ops, absX, absY); err != nil {
+			if err := desktop.VerifyPointer(ctx, driver, x, y); err != nil {
 				return err
 			}
 		}
-		if err := ops.send([]input{
+		if err := sendInputs([]input{
 			mouseEventInput(0, 0, 0, downFlag),
 			mouseEventInput(0, 0, 0, upFlag),
 		}); err != nil {
@@ -481,11 +376,7 @@ func pressKeys(ctx context.Context, keys []string) error {
 }
 
 func scrollAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
-	return scrollAtWithOps(ctx, defaultPointerOps(), hwnd, action)
-}
-
-func scrollAtWithOps(ctx context.Context, ops pointerOps, hwnd uintptr, action desktop.Action) error {
-	absX, absY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
+	x, y, err := windowScreenPoint(hwnd, action.NormX, action.NormY)
 	if err != nil {
 		return err
 	}
@@ -515,21 +406,20 @@ func scrollAtWithOps(ctx context.Context, ops pointerOps, hwnd uintptr, action d
 	default:
 		return fmt.Errorf("desktop: unsupported scroll direction %q", action.Direction)
 	}
-
-	if err := movePointerToWithOps(ctx, ops, absX, absY, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+	if err := desktop.GlidePointer(ctx, windowsPointerDriver{}, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
 		return err
 	}
-	return ops.send([]input{
+	return sendInputs([]input{
 		mouseEventInput(0, 0, uint32(delta), flag),
 	})
 }
 
 func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
-	startX, startY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
+	startX, startY, err := windowScreenPoint(hwnd, action.NormX, action.NormY)
 	if err != nil {
 		return err
 	}
-	endX, endY, err := absolutePointForWindow(hwnd, action.ToNormX, action.ToNormY)
+	endX, endY, err := windowScreenPoint(hwnd, action.ToNormX, action.ToNormY)
 	if err != nil {
 		return err
 	}
@@ -537,80 +427,10 @@ func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 	if button == "" {
 		button = "left"
 	}
-	downFlag, upFlag, err := mouseButtonFlags(button)
-	if err != nil {
+	if _, _, err := mouseButtonFlags(button); err != nil {
 		return err
 	}
-	return dragBetweenWithOps(ctx, defaultPointerOps(), startX, startY, endX, endY, downFlag, upFlag, action.DurationMs, action.GlideMs)
-}
-
-func dragBetweenWithOps(ctx context.Context, ops pointerOps, startX, startY, endX, endY int, downFlag, upFlag uint32, durationMs, glideMs int) error {
-	duration := durationMs
-	if duration == 0 {
-		duration = 400
-	}
-	if duration < 50 || duration > 5000 {
-		return fmt.Errorf("desktop: invalid drag duration %d", durationMs)
-	}
-	if glideMs < 0 || glideMs > 2000 {
-		return fmt.Errorf("desktop: invalid drag glide %d", glideMs)
-	}
-	steps := duration / 30
-	if steps < 8 {
-		steps = 8
-	}
-	if steps > 40 {
-		steps = 40
-	}
-	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(steps)
-	moveTo := func(x, y int) input {
-		return mouseEventInput(int32(x), int32(y), 0, mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk)
-	}
-
-	if glideMs > 0 {
-		if err := movePointerToWithOps(ctx, ops, startX, startY, time.Duration(glideMs)*time.Millisecond); err != nil {
-			return err
-		}
-	} else if err := ops.send([]input{moveTo(startX, startY)}); err != nil {
-		return err
-	}
-	if err := ops.send([]input{mouseEventInput(0, 0, 0, downFlag)}); err != nil {
-		return err
-	}
-	buttonDown := true
-	defer func() {
-		if buttonDown {
-			_ = ops.send([]input{mouseEventInput(0, 0, 0, upFlag)})
-		}
-	}()
-
-	for i := 1; i <= steps; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		fraction := easeInOutCubic(float64(i) / float64(steps))
-		x := startX + int(math.Round(float64(endX-startX)*fraction))
-		y := startY + int(math.Round(float64(endY-startY)*fraction))
-		if err := ops.send([]input{moveTo(x, y)}); err != nil {
-			return err
-		}
-		wait := stepDelay
-		if i == steps {
-			wait = pointerFinalVerifyDelay
-		}
-		if err := ops.sleep(ctx, wait); err != nil {
-			return err
-		}
-		if err := verifyPointer(ctx, ops, x, y); err != nil {
-			return err
-		}
-	}
-
-	if err := ops.send([]input{mouseEventInput(0, 0, 0, upFlag)}); err != nil {
-		return err
-	}
-	buttonDown = false
-	return nil
+	return desktop.DragPointer(ctx, windowsPointerDriver{}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
 }
 
 func shellOpen(file string, args []string) error {

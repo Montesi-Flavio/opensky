@@ -11,24 +11,18 @@ import (
 var ErrUserTakeover = errors.New("desktop: user took over input")
 
 // PointerTakeoverThresholdPx is how far the real cursor may drift from the
-// expected injected position before the action is treated as user takeover.
+// expected injected position (in the bridge's native screen pixels or points)
+// before the action is treated as user takeover.
 const PointerTakeoverThresholdPx = 12.0
 
-// PointerDeviationPx converts two virtual-desktop absolute coordinates
-// (0..65535 as used by SendInput MOUSEEVENTF_ABSOLUTE|MOUSEEVENTF_VIRTUALDESK)
-// back to screen pixels and returns their Euclidean distance.
-func PointerDeviationPx(actualX, actualY, expectedX, expectedY, virtualWidth, virtualHeight int) float64 {
-	if virtualWidth <= 1 || virtualHeight <= 1 {
-		return 0
-	}
-	dx := float64(actualX-expectedX) * float64(virtualWidth-1) / float64(virtualDesktopMax)
-	dy := float64(actualY-expectedY) * float64(virtualHeight-1) / float64(virtualDesktopMax)
-	return math.Hypot(dx, dy)
+// PointerDeviationPx returns the Euclidean distance between two pointer
+// positions in native screen pixels/points.
+func PointerDeviationPx(actualX, actualY, expectedX, expectedY int) float64 {
+	return math.Hypot(float64(actualX-expectedX), float64(actualY-expectedY))
 }
 
-// PointerTakeover reports whether the actual virtual-desktop pointer position
-// has drifted past PointerTakeoverThresholdPx from the expected position.
-func PointerTakeover(actualX, actualY, expectedX, expectedY, virtualWidth, virtualHeight int) bool {
-	return PointerDeviationPx(actualX, actualY, expectedX, expectedY, virtualWidth, virtualHeight) >
-		PointerTakeoverThresholdPx
+// PointerTakeover reports whether the actual pointer position has drifted past
+// PointerTakeoverThresholdPx from the expected position.
+func PointerTakeover(actualX, actualY, expectedX, expectedY int) bool {
+	return PointerDeviationPx(actualX, actualY, expectedX, expectedY) > PointerTakeoverThresholdPx
 }

@@ -93,18 +93,19 @@ is JSON-RPC 2.0 over NDJSON stdio.
   cursor halo with fading trail, click/double/right ripples, drag path, scroll
   widget, keyboard keycaps and typing stream HUD, amber approval box, subtle
   grounded-target outline, and success/warning/error result marks. It does not
-  draw a second cursor arrow: the Windows bridge glides the real system cursor
-  with eased `SendInput` moves (180 ms for click/scroll, an optional 180 ms
-  pre-drag glide before the eased drag path), so the overlay halo tracks the
-  visible OS pointer. Drag reports carry `glideMs` and the overlay waits for
+  draw a second cursor arrow: native input bridges glide the real system cursor
+  with eased moves (Windows `SendInput`, macOS CoreGraphics, Linux X11/XTest;
+  180 ms for click/scroll, an optional 180 ms pre-drag glide before the eased
+  drag path), so the overlay halo tracks the visible OS pointer. Drag reports carry `glideMs` and the overlay waits for
   the pre-glide before drawing the path; typing HUD fast-forwards remaining
   text when `tool_result` arrives. Action visuals start only after validation,
   stale checks, approvals and target grounding, and rejected or stale calls
   emit no `action` event. If the user moves the pointer during an AI glide or
-  drag, the Windows bridge stops the action (releasing any held button), the
+  drag, the platform bridge stops the action (releasing any held button), the
   tool bridge returns a cancelled `tool_result` telling the model to stop and
   wait, and the overlay hides active visuals and shows an amber “You took over”
-  pause mark.
+  pause mark. Native Wayland cannot query or move the global cursor, so the
+  Linux bridge falls back to static target visuals without glide/takeover.
 - Settings → Desktop & Bridge exposes an AI action feedback mode: Follow system
   (default, uses `prefers-reduced-motion`), Full (keeps all animation even when
   the OS asks for reduced motion), Subtle (static halo/labels/HUD/approval box/
@@ -186,16 +187,20 @@ background polling never cancels the system window switcher. Window frames are
 captured with `PrintWindow` (with a screen `BitBlt` fallback) so only the target
 window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
 application never appear in model screenshots or affect action verification.
-On Windows, the input bridge reads the current cursor with `GetCursorPos` and
-moves the pointer to click/scroll targets along an eased virtual-desktop path
-before sending input, and glides to the drag start before easing the drag path;
-the sidecar reports the cursor start point and drag `glideMs` so the overlay
-halo and drag path stay in sync with the real OS cursor. During those glides
-and drags it compares the actual cursor with the expected step position; a
-deviation over 12 px is treated as user takeover and aborts the action safely
-(after releasing any held mouse button). Packaging
-builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in
-CI; native Wayland capture and input remain Linux bridge work.
+The shared pointer motion core in `internal/desktop` implements eased
+click/scroll glide, drag pre-glide, drag paths and the 12 px user-takeover
+verification for all native bridges. Windows reads the cursor with
+`GetCursorPos` and injects `SendInput` in virtual-desktop coordinates; macOS
+reads `CGEventGetLocation` and posts CoreGraphics mouse events in Quartz global
+points; Linux X11/XWayland uses `QueryPointer` and XTEST in root pixels. The
+sidecar reports the cursor start point and drag `glideMs` so the overlay halo
+and drag path stay in sync with the real OS cursor. During those glides and
+drags each bridge compares the actual cursor with the expected step position;
+a deviation over 12 px is treated as user takeover and aborts the action safely
+(after releasing any held mouse button). Native Wayland cannot query or move
+the global pointer and falls back to static target visuals without takeover.
+Packaging builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64)
+artifacts in CI.
 
 ## How a session runs
 
@@ -268,8 +273,10 @@ CI; native Wayland capture and input remain Linux bridge work.
   `settings.json`; changing it only updates overlay presentation and does not
   alter tool execution, approvals, capture scope or key handling. User
   takeover detection reads the current cursor position only while an AI
-  pointer action is in flight; the cursor position itself is not stored or sent
-  anywhere, and only the standard cancelled `tool_result` is journaled.
+  pointer action is in flight (Windows `GetCursorPos`, macOS
+  `CGEventGetLocation`, Linux `XQueryPointer`); the cursor position itself is
+  not stored or sent anywhere, and only the standard cancelled `tool_result` is
+  journaled.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

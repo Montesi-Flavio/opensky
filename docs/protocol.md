@@ -103,7 +103,9 @@ stale-observation checks, approval and target grounding have passed. For drag,
 `glideMs` (when present) is the pointer glide from the current cursor to the
 drag start that runs before the drag itself (`durationMs`); platforms without
 pointer animation ignore it and the overlay omits the pre-glide phase when
-`cursorStart` is absent.
+`cursorStart` is absent. `cursorStart` is reported by bridges implementing the
+optional cursor locator (Windows, macOS, Linux X11/XWayland); native Wayland
+omits it and falls back to a static target halo.
 
 If physical user input interrupts a pointer glide or drag, the existing
 `tool_result` is returned with `ok: false`, `status: "cancelled"` and an error
