@@ -53,6 +53,11 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   frames stay in the local app data directory.
 - **Run folders stay inside the data directory.** Frame paths are validated before
   reading or revealing.
+- **Overlay action visuals are display-only.** `live.event` `action` payloads reuse
+  the validated tool call's normalized coordinates, keys and typed text, are emitted
+  only after policy/approval/grounding, are not written to the run journal, and render
+  in click-through, non-focusable, content-protected overlay windows. They never
+  authorize or modify an action.
 
 ## Out of scope
 

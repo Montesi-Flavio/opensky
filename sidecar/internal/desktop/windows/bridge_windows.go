@@ -37,6 +37,7 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procGetCursorPos               = user32.NewProc("GetCursorPos")
 	procGetTopWindow               = user32.NewProc("GetTopWindow")
 	procGetWindow                  = user32.NewProc("GetWindow")
 	procGetClassNameW              = user32.NewProc("GetClassNameW")
@@ -131,6 +132,26 @@ func setProcessDPIAware() (bool, error) {
 func (b *Bridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
 	_, info, err := b.activeWindow(ctx)
 	return info, err
+}
+
+type screenPoint struct {
+	X int32
+	Y int32
+}
+
+// CursorPosition reports the current system cursor position in physical
+// screen pixels. It is optional (desktop.CursorLocator) and used only to give
+// the overlay a matching cursor start point for its glide animation.
+func (b *Bridge) CursorPosition(ctx context.Context) (int, int, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return 0, 0, false
+	}
+	var point screenPoint
+	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
+	if ok == 0 {
+		return 0, 0, false
+	}
+	return int(point.X), int(point.Y), true
 }
 
 // activeWindow returns the foreground window, or recovers to the topmost

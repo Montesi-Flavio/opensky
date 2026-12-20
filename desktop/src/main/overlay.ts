@@ -2,9 +2,15 @@ import { BrowserWindow, screen } from 'electron';
 import { IPC } from '../shared/ipc';
 import { localeArgValue, translate, type Locale } from '../shared/i18n';
 import type {
+  OverlayAction,
+  OverlayActionClear,
+  OverlayActionKind,
+  OverlayActionResult,
+  OverlayActionOutcome,
   OverlayClear,
   OverlayMark,
   OverlayMarkKind,
+  OverlayRect,
   OverlayTone,
 } from '../shared/overlay';
 
@@ -20,12 +26,45 @@ export interface OverlayMarkSpec {
   ttlMs?: number;
 }
 
+/** Screen-space (DIP) description of an in-flight AI action. */
+export interface OverlayActionSpec {
+  id: string;
+  kind: OverlayActionKind;
+  label: string;
+  screenX: number;
+  screenY: number;
+  fromScreenX?: number;
+  fromScreenY?: number;
+  toScreenX?: number;
+  toScreenY?: number;
+  cursorScreenX?: number;
+  cursorScreenY?: number;
+  boundsScreen?: OverlayRect;
+  button?: string;
+  count?: number;
+  direction?: string;
+  amount?: number;
+  keys?: string[];
+  text?: string;
+  durationMs?: number;
+  ttlMs?: number;
+}
+
+export interface OverlayActionResultSpec {
+  id: string;
+  outcome: OverlayActionOutcome;
+  label: string;
+  ttlMs?: number;
+}
+
 interface DisplayState {
   displayId: number;
   bounds: Electron.Rectangle;
   window: BrowserWindow;
   loaded: boolean;
   marks: Map<string, OverlayMark>;
+  actions: Map<string, OverlayAction>;
+  actionResults: Map<string, OverlayActionResult>;
   hideTimer: NodeJS.Timeout | null;
 }
 
@@ -33,6 +72,14 @@ interface MarkRecord {
   displayId: number;
   timer: NodeJS.Timeout | null;
 }
+
+interface ActionRecord {
+  displayId: number;
+  timer: NodeJS.Timeout | null;
+}
+
+const DEFAULT_ACTION_TTL_MS = 15_000;
+const ACTION_RESULT_HOLD_MS = 3200;
 
 export interface OverlayManagerOptions {
   preloadPath: string;
@@ -44,6 +91,7 @@ export interface OverlayManagerOptions {
 export class OverlayManager {
   private readonly displays = new Map<number, DisplayState>();
   private readonly records = new Map<string, MarkRecord>();
+  private readonly actionRecords = new Map<string, ActionRecord>();
   private suppressed = false;
   private disposed = false;
 
@@ -121,6 +169,154 @@ export class OverlayManager {
     }
   }
 
+  showAction(spec: OverlayActionSpec): void {
+    if (this.suppressed || this.disposed) {
+      return;
+    }
+    const display = screen.getDisplayNearestPoint({
+      x: Math.round(spec.screenX),
+      y: Math.round(spec.screenY),
+    });
+    const state = this.ensureDisplay(display);
+    const offsetX = display.bounds.x;
+    const offsetY = display.bounds.y;
+    const local: OverlayAction = {
+      id: spec.id,
+      kind: spec.kind,
+      label: spec.label,
+      x: spec.screenX - offsetX,
+      y: spec.screenY - offsetY,
+      fromX: spec.fromScreenX !== undefined ? spec.fromScreenX - offsetX : undefined,
+      fromY: spec.fromScreenY !== undefined ? spec.fromScreenY - offsetY : undefined,
+      toX: spec.toScreenX !== undefined ? spec.toScreenX - offsetX : undefined,
+      toY: spec.toScreenY !== undefined ? spec.toScreenY - offsetY : undefined,
+      cursorX: spec.cursorScreenX !== undefined ? spec.cursorScreenX - offsetX : undefined,
+      cursorY: spec.cursorScreenY !== undefined ? spec.cursorScreenY - offsetY : undefined,
+      bounds: spec.boundsScreen
+        ? {
+            x: spec.boundsScreen.x - offsetX,
+            y: spec.boundsScreen.y - offsetY,
+            width: spec.boundsScreen.width,
+            height: spec.boundsScreen.height,
+          }
+        : undefined,
+      button: spec.button,
+      count: spec.count,
+      direction: spec.direction,
+      amount: spec.amount,
+      keys: spec.keys ? [...spec.keys] : undefined,
+      text: spec.text,
+      durationMs: spec.durationMs,
+      createdAt: Date.now(),
+    };
+
+    // Only one AI action visual is active at a time; a new action replaces
+    // the previous mark/result so feedback never piles up on screen.
+    for (const otherId of [...this.actionRecords.keys()]) {
+      if (otherId !== spec.id) {
+        this.clearAction(otherId);
+      }
+    }
+
+    const previous = this.actionRecords.get(spec.id);
+    if (previous) {
+      if (previous.timer) {
+        clearTimeout(previous.timer);
+      }
+      if (previous.displayId !== display.id) {
+        const previousState = this.displays.get(previous.displayId);
+        if (previousState) {
+          previousState.actions.delete(spec.id);
+          previousState.actionResults.delete(spec.id);
+          if (!previousState.window.isDestroyed() && previousState.loaded) {
+            previousState.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
+              ids: [spec.id],
+            } satisfies OverlayActionClear);
+          }
+          this.scheduleHideIfEmpty(previousState);
+        }
+      }
+    }
+
+    state.actions.set(local.id, local);
+    state.actionResults.delete(local.id);
+    if (state.hideTimer) {
+      clearTimeout(state.hideTimer);
+      state.hideTimer = null;
+    }
+    if (!state.window.isDestroyed()) {
+      if (!state.window.isVisible()) {
+        state.window.showInactive();
+      }
+      if (state.loaded) {
+        state.window.webContents.send(IPC.OVERLAY_ACTION, local);
+      }
+    }
+    const ttl = spec.ttlMs && spec.ttlMs > 0 ? spec.ttlMs : DEFAULT_ACTION_TTL_MS;
+    const timer = setTimeout(() => {
+      this.clearAction(spec.id);
+    }, ttl);
+    this.actionRecords.set(spec.id, { displayId: display.id, timer });
+  }
+
+  finishAction(spec: OverlayActionResultSpec): void {
+    if (this.suppressed || this.disposed) {
+      return;
+    }
+    const record = this.actionRecords.get(spec.id);
+    if (!record) {
+      return;
+    }
+    const state = this.displays.get(record.displayId);
+    if (!state || !state.actions.has(spec.id)) {
+      return;
+    }
+    if (record.timer) {
+      clearTimeout(record.timer);
+    }
+    const result: OverlayActionResult = {
+      id: spec.id,
+      outcome: spec.outcome,
+      label: spec.label,
+    };
+    state.actionResults.set(spec.id, result);
+    if (!state.window.isDestroyed()) {
+      if (!state.window.isVisible()) {
+        state.window.showInactive();
+      }
+      if (state.loaded) {
+        state.window.webContents.send(IPC.OVERLAY_ACTION_RESULT, result);
+      }
+    }
+    const hold = spec.ttlMs && spec.ttlMs > 0 ? spec.ttlMs : ACTION_RESULT_HOLD_MS;
+    record.timer = setTimeout(() => {
+      this.clearAction(spec.id);
+    }, hold);
+  }
+
+  clearAction(id: string): void {
+    const record = this.actionRecords.get(id);
+    if (!record) {
+      return;
+    }
+    if (record.timer) {
+      clearTimeout(record.timer);
+    }
+    this.actionRecords.delete(id);
+    const state = this.displays.get(record.displayId);
+    if (!state) {
+      return;
+    }
+    const hadAction = state.actions.delete(id);
+    const hadResult = state.actionResults.delete(id);
+    if ((hadAction || hadResult) && !state.window.isDestroyed() && state.loaded) {
+      state.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
+        ids: [id],
+      } satisfies OverlayActionClear);
+    }
+    this.scheduleHideIfEmpty(state);
+  }
+
   clearAll(immediate = false): void {
     for (const record of this.records.values()) {
       if (record.timer) {
@@ -128,13 +324,24 @@ export class OverlayManager {
       }
     }
     this.records.clear();
+    for (const record of this.actionRecords.values()) {
+      if (record.timer) {
+        clearTimeout(record.timer);
+      }
+    }
+    this.actionRecords.clear();
     for (const state of this.displays.values()) {
       state.marks.clear();
+      state.actions.clear();
+      state.actionResults.clear();
       if (state.window.isDestroyed()) {
         continue;
       }
       if (state.loaded) {
         state.window.webContents.send(IPC.OVERLAY_CLEAR, { all: true } satisfies OverlayClear);
+        state.window.webContents.send(IPC.OVERLAY_ACTION_CLEAR, {
+          all: true,
+        } satisfies OverlayActionClear);
       }
       if (immediate) {
         if (state.hideTimer) {
@@ -276,6 +483,8 @@ export class OverlayManager {
       window,
       loaded: false,
       marks: new Map(),
+      actions: new Map(),
+      actionResults: new Map(),
       hideTimer: null,
     };
     this.displays.set(display.id, state);
@@ -286,6 +495,12 @@ export class OverlayManager {
       state.loaded = true;
       for (const mark of state.marks.values()) {
         window.webContents.send(IPC.OVERLAY_MARK, mark);
+      }
+      for (const action of state.actions.values()) {
+        window.webContents.send(IPC.OVERLAY_ACTION, action);
+      }
+      for (const result of state.actionResults.values()) {
+        window.webContents.send(IPC.OVERLAY_ACTION_RESULT, result);
       }
     });
     window.on('closed', () => {
@@ -298,7 +513,7 @@ export class OverlayManager {
   }
 
   private scheduleHideIfEmpty(state: DisplayState): void {
-    if (state.marks.size > 0) {
+    if (state.marks.size > 0 || state.actions.size > 0) {
       return;
     }
     if (state.hideTimer) {
@@ -306,7 +521,7 @@ export class OverlayManager {
     }
     state.hideTimer = setTimeout(() => {
       state.hideTimer = null;
-      if (state.marks.size === 0 && !state.window.isDestroyed()) {
+      if (state.marks.size === 0 && state.actions.size === 0 && !state.window.isDestroyed()) {
         state.window.hide();
       }
     }, 240);

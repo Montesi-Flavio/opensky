@@ -671,7 +671,19 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	if !b.disableFencing && generation != b.generation.Load() {
 		return cancelledResult("interrupted")
 	}
-	result := tool.Execute(ctx, call, b.env)
+	env := b.env
+	env.ReportAction = func(report tools.ActionReport) {
+		report.Name = call.Name
+		actionReport := report
+		b.emitEvent(Event{
+			Type:   EventAction,
+			CallID: call.ID,
+			Name:   call.Name,
+			Input:  append(json.RawMessage(nil), call.Input...),
+			Action: &actionReport,
+		})
+	}
+	result := tool.Execute(ctx, call, env)
 	if sideEffect && b.policy != nil {
 		b.policy.RecordAction()
 	}

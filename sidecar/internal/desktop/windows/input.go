@@ -103,7 +103,7 @@ func executeAction(ctx context.Context, action desktop.Action) (desktop.ActionRe
 		}
 		return desktop.ActionResult{OK: true, Message: "keys pressed"}, nil
 	case "scroll":
-		if err := scrollAt(hwnd, action); err != nil {
+		if err := scrollAt(ctx, hwnd, action); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "scroll executed"}, nil
@@ -191,6 +191,83 @@ func virtualScreenBounds() (int, int, int, int, error) {
 	return left, top, width, height, nil
 }
 
+func easeOutCubic(t float64) float64 {
+	return 1 - math.Pow(1-t, 3)
+}
+
+func easeInOutCubic(t float64) float64 {
+	if t < 0.5 {
+		return 4 * t * t * t
+	}
+	return 1 - math.Pow(-2*t+2, 3)/2
+}
+
+func mouseMoveInput(absX, absY int) input {
+	return mouseEventInput(
+		int32(absX),
+		int32(absY),
+		0,
+		mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk,
+	)
+}
+
+func cursorVirtualDesktopPoint() (int, int, bool) {
+	var point screenPoint
+	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
+	if ok == 0 {
+		return 0, 0, false
+	}
+	left, top, width, height, err := virtualScreenBounds()
+	if err != nil {
+		return 0, 0, false
+	}
+	absX, absY := desktop.ScreenToVirtualDesktopAbs(int(point.X), int(point.Y), left, top, width, height)
+	return absX, absY, true
+}
+
+// movePointerTo glides the real cursor to the target in the same absolute
+// coordinate space used by SendInput. When duration is zero it moves directly.
+func movePointerTo(ctx context.Context, absX, absY int, duration time.Duration) error {
+	target := mouseMoveInput(absX, absY)
+	if duration <= 0 {
+		return sendInputs([]input{target})
+	}
+	startX, startY, ok := cursorVirtualDesktopPoint()
+	if !ok || (startX == absX && startY == absY) {
+		return sendInputs([]input{target})
+	}
+	steps := int(duration / (16 * time.Millisecond))
+	if steps < 4 {
+		steps = 4
+	}
+	if steps > 30 {
+		steps = 30
+	}
+	stepDelay := duration / time.Duration(steps)
+	for i := 1; i <= steps; i++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		fraction := easeOutCubic(float64(i) / float64(steps))
+		x := startX + int(math.Round(float64(absX-startX)*fraction))
+		y := startY + int(math.Round(float64(absY-startY)*fraction))
+		if err := sendInputs([]input{mouseMoveInput(x, y)}); err != nil {
+			return err
+		}
+		if i < steps && stepDelay > 0 {
+			timer := time.NewTimer(stepDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	// Land exactly on the intended pixel-space target.
+	return sendInputs([]input{target})
+}
+
 func clickAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 	absX, absY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
 	if err != nil {
@@ -212,9 +289,7 @@ func clickAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 		return fmt.Errorf("desktop: unsupported click count %d", action.Count)
 	}
 
-	if err := sendInputs([]input{
-		mouseEventInput(int32(absX), int32(absY), 0, mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk),
-	}); err != nil {
+	if err := movePointerTo(ctx, absX, absY, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
 		return err
 	}
 	for i := 0; i < count; i++ {
@@ -324,7 +399,7 @@ func pressKeys(ctx context.Context, keys []string) error {
 	return sendInputs(inputs)
 }
 
-func scrollAt(hwnd uintptr, action desktop.Action) error {
+func scrollAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 	absX, absY, err := absolutePointForWindow(hwnd, action.NormX, action.NormY)
 	if err != nil {
 		return err
@@ -356,9 +431,7 @@ func scrollAt(hwnd uintptr, action desktop.Action) error {
 		return fmt.Errorf("desktop: unsupported scroll direction %q", action.Direction)
 	}
 
-	if err := sendInputs([]input{
-		mouseEventInput(int32(absX), int32(absY), 0, mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk),
-	}); err != nil {
+	if err := movePointerTo(ctx, absX, absY, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
 		return err
 	}
 	return sendInputs([]input{
@@ -419,7 +492,7 @@ func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		fraction := float64(i) / float64(steps)
+		fraction := easeInOutCubic(float64(i) / float64(steps))
 		x := startX + int(math.Round(float64(endX-startX)*fraction))
 		y := startY + int(math.Round(float64(endY-startY)*fraction))
 		if err := sendInputs([]input{moveTo(x, y)}); err != nil {
