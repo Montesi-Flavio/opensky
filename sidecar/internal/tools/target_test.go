@@ -95,6 +95,30 @@ func TestTargetBoundsValidationAndQueryGrounding(t *testing.T) {
 		t.Fatalf("target outcome = %+v", grounded.Target)
 	}
 
+	// Scrolling a grounded pane should use the bounds center rather than a
+	// corner point returned by the grounding model.
+	env.Grounder = &recordingGrounder{result: grounding.Result{
+		NormX: 46, NormY: 17,
+		Bounds:     &desktop.Rect{X: 0, Y: 20, Width: 160, Height: 150},
+		Confidence: 0.9,
+		Label:      "YouTube page",
+	}}
+	scrolled := (ScrollTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "scroll",
+		Input: json.RawMessage(`{"target":{"query":"YouTube page"},"direction":"down","amount":3}`),
+	}, env)
+	if !scrolled.OK {
+		t.Fatalf("grounded scroll failed: %s", scrolled.Error)
+	}
+	actions := bridge.Actions()
+	if len(actions) != 2 {
+		t.Fatalf("got %d actions, want 2: %+v", len(actions), actions)
+	}
+	scroll := actions[1]
+	if scroll.Type != "scroll" || scroll.NormX != 249 || scroll.NormY != 528 {
+		t.Fatalf("scroll should target bounds center, got %+v", scroll)
+	}
+
 	env.Grounder = fakeGrounder{err: grounding.ErrNotFound}
 	notFound := (ClickTool{}).Execute(context.Background(), model.ToolCall{
 		Name:  "click",
