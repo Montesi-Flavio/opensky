@@ -256,9 +256,13 @@ artifacts in CI.
 - The sidecar owns tools, policy, provider sessions, storage and approvals; the
   renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
-  no-change or repeated-click patterns. A contradicted verification verdict
-  counts as no visible change, and `expected_effect` wording is ignored when
-  comparing repeated actions.
+  no-change or repeated-click patterns. No-change counts are tracked per action
+  signature across intervening observations in a bounded recent history, and reset
+  on a new user turn; a contradicted verification verdict counts as no visible
+  change, and `expected_effect` wording is ignored when comparing repeated
+  actions. After verification, the tool result's `changed` flag and summary text
+  follow the verifier verdict so a stale tool-side diff cannot report "No visible
+  change detected" alongside a confirmed verdict.
 - Updater IPC is accepted only from the main Console window; the UpdaterService
   keeps auto-check preferences in desktop-updates.json, logs to logs/updater.log,
   and relies on HTTPS metadata with SHA-512 verification from electron-updater.
