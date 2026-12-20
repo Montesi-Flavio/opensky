@@ -179,6 +179,7 @@ export default function BarApp() {
   const liveRef = useRef<LiveController | null>(null);
   const liveStateRef = useRef<LiveState>('idle');
   const menuOpenRef = useRef(false);
+  const focusMenuFirstRef = useRef(false);
   const toggleListeningRef = useRef<() => void>(() => undefined);
   const lastToggleAtRef = useRef(0);
   const toggleInFlightRef = useRef(false);
@@ -298,10 +299,13 @@ export default function BarApp() {
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!menuOpen) {
+    if (!menuOpen || !focusMenuFirstRef.current) {
       return;
     }
-    menuRef.current?.querySelector<HTMLButtonElement>('.orb-menu-item')?.focus();
+    focusMenuFirstRef.current = false;
+    menuRef.current
+      ?.querySelector<HTMLButtonElement>('.orb-menu-item')
+      ?.focus({ preventScroll: true });
   }, [menuOpen]);
 
   async function ensureSession(): Promise<boolean> {
@@ -474,6 +478,7 @@ export default function BarApp() {
       event.stopPropagation();
       setHovered(false);
       setPressed(false);
+      focusMenuFirstRef.current = true;
       setMenuOpen(true);
       return;
     }
@@ -485,22 +490,22 @@ export default function BarApp() {
         const current = items.indexOf(document.activeElement as HTMLButtonElement);
         if (event.key === 'ArrowDown') {
           event.preventDefault();
-          items[(current + 1 + items.length) % items.length].focus();
+          items[(current + 1 + items.length) % items.length].focus({ preventScroll: true });
           return;
         }
         if (event.key === 'ArrowUp') {
           event.preventDefault();
-          items[(current - 1 + items.length) % items.length].focus();
+          items[(current - 1 + items.length) % items.length].focus({ preventScroll: true });
           return;
         }
         if (event.key === 'Home') {
           event.preventDefault();
-          items[0].focus();
+          items[0].focus({ preventScroll: true });
           return;
         }
         if (event.key === 'End') {
           event.preventDefault();
-          items[items.length - 1].focus();
+          items[items.length - 1].focus({ preventScroll: true });
           return;
         }
       }
@@ -511,7 +516,7 @@ export default function BarApp() {
     event.preventDefault();
     if (menuOpenRef.current) {
       setMenuOpen(false);
-      orbRef.current?.focus();
+      orbRef.current?.focus({ preventScroll: true });
       return;
     }
     if (liveActive) {
@@ -792,6 +797,7 @@ export default function BarApp() {
           event.stopPropagation();
           setHovered(false);
           setPressed(false);
+          focusMenuFirstRef.current = false;
           setMenuOpen((open) => !open);
         }}
       >

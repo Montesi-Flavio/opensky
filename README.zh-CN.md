@@ -109,7 +109,7 @@
 
 说出一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.29。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.3.30。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
