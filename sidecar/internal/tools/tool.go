@@ -44,6 +44,7 @@ type ActionReport struct {
 	Keys        []string      `json:"keys,omitempty"`
 	Text        string        `json:"text,omitempty"`
 	DurationMs  int           `json:"durationMs,omitempty"`
+	GlideMs     int           `json:"glideMs,omitempty"`
 }
 
 type ActionReporter func(ActionReport)

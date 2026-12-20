@@ -1,5 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC } from '../shared/ipc';
+import {
+  actionFeedbackFromArgv,
+  parseActionFeedback,
+  type ActionFeedbackMode,
+} from '../shared/settings';
 import type {
   OverlayAction,
   OverlayActionClear,
@@ -10,8 +15,24 @@ import type {
 } from '../shared/overlay';
 import { readBootLocale, subscribeLocale } from './locale';
 
+let currentActionFeedback: ActionFeedbackMode = actionFeedbackFromArgv(process.argv) ?? 'auto';
+const actionFeedbackListeners = new Set<(mode: ActionFeedbackMode) => void>();
+ipcRenderer.on(IPC.OVERLAY_ACTION_FEEDBACK, (_event, value: unknown) => {
+  const next = parseActionFeedback(value);
+  if (!next) {
+    return;
+  }
+  currentActionFeedback = next;
+  for (const listener of actionFeedbackListeners) {
+    listener(next);
+  }
+});
+
 const overlayApi: OverlayApi = {
   locale: readBootLocale(),
+  get actionFeedback() {
+    return currentActionFeedback;
+  },
   onMark: (listener: (mark: OverlayMark) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, mark: OverlayMark) => listener(mark);
     ipcRenderer.on(IPC.OVERLAY_MARK, handler);
@@ -38,6 +59,12 @@ const overlayApi: OverlayApi = {
       listener(clear);
     ipcRenderer.on(IPC.OVERLAY_ACTION_CLEAR, handler);
     return () => ipcRenderer.removeListener(IPC.OVERLAY_ACTION_CLEAR, handler);
+  },
+  onActionFeedbackChange: (listener: (mode: ActionFeedbackMode) => void) => {
+    actionFeedbackListeners.add(listener);
+    return () => {
+      actionFeedbackListeners.delete(listener);
+    };
   },
   onLocaleChange: subscribeLocale,
 };

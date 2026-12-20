@@ -1,6 +1,7 @@
 import { BrowserWindow, screen } from 'electron';
 import { IPC } from '../shared/ipc';
 import { localeArgValue, translate, type Locale } from '../shared/i18n';
+import { actionFeedbackArgValue, type ActionFeedbackMode } from '../shared/settings';
 import type {
   OverlayAction,
   OverlayActionClear,
@@ -47,6 +48,7 @@ export interface OverlayActionSpec {
   keys?: string[];
   text?: string;
   durationMs?: number;
+  glideMs?: number;
   ttlMs?: number;
 }
 
@@ -85,6 +87,7 @@ export interface OverlayManagerOptions {
   preloadPath: string;
   htmlPath: string;
   contentProtection?: boolean;
+  actionFeedback?: ActionFeedbackMode;
   getLocale?: () => Locale;
 }
 
@@ -94,8 +97,11 @@ export class OverlayManager {
   private readonly actionRecords = new Map<string, ActionRecord>();
   private suppressed = false;
   private disposed = false;
+  private actionFeedback: ActionFeedbackMode;
 
-  constructor(private readonly options: OverlayManagerOptions) {}
+  constructor(private readonly options: OverlayManagerOptions) {
+    this.actionFeedback = options.actionFeedback ?? 'auto';
+  }
 
   showMark(spec: OverlayMarkSpec): void {
     if (this.suppressed || this.disposed) {
@@ -207,6 +213,7 @@ export class OverlayManager {
       keys: spec.keys ? [...spec.keys] : undefined,
       text: spec.text,
       durationMs: spec.durationMs,
+      glideMs: spec.glideMs,
       createdAt: Date.now(),
     };
 
@@ -386,6 +393,15 @@ export class OverlayManager {
     }
   }
 
+  setActionFeedback(mode: ActionFeedbackMode): void {
+    this.actionFeedback = mode;
+    for (const state of this.displays.values()) {
+      if (!state.window.isDestroyed() && state.loaded) {
+        state.window.webContents.send(IPC.OVERLAY_ACTION_FEEDBACK, mode);
+      }
+    }
+  }
+
   handleDisplayChange(): void {
     this.clearAll(true);
     const states = [...this.displays.values()];
@@ -454,7 +470,7 @@ export class OverlayManager {
       backgroundColor: '#00000000',
       webPreferences: {
         preload: this.options.preloadPath,
-        additionalArguments: [localeArgValue(locale)],
+        additionalArguments: [localeArgValue(locale), actionFeedbackArgValue(this.actionFeedback)],
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: false,
@@ -493,6 +509,7 @@ export class OverlayManager {
         return;
       }
       state.loaded = true;
+      window.webContents.send(IPC.OVERLAY_ACTION_FEEDBACK, this.actionFeedback);
       for (const mark of state.marks.values()) {
         window.webContents.send(IPC.OVERLAY_MARK, mark);
       }

@@ -501,6 +501,7 @@ export class LiveController {
           cursorScreenY: cursorStart?.y,
           button: (report.button || 'left').toLowerCase(),
           durationMs,
+          glideMs: report.glideMs || 0,
           boundsScreen: bounds,
         };
         break;

@@ -129,14 +129,14 @@ func TestDragToolReportsFromToAndDuration(t *testing.T) {
 	if report.To == nil || report.To.X != 900 || report.To.Y != 800 {
 		t.Fatalf("unexpected drag destination: %+v", report.To)
 	}
-	if report.Button != "left" || report.DurationMs != 700 || report.WindowRect == nil {
+	if report.Button != "left" || report.DurationMs != 700 || report.GlideMs != PointerGlideDurationMs || report.WindowRect == nil {
 		t.Fatalf("unexpected drag report: %+v", report)
 	}
 	if report.CursorStart == nil {
 		t.Fatal("drag report should include cursor start when bridge supports it")
 	}
 	actions := capture.bridge.Actions()
-	if len(actions) != 1 || actions[0].Type != "drag" || actions[0].DurationMs != 700 {
+	if len(actions) != 1 || actions[0].Type != "drag" || actions[0].DurationMs != 700 || actions[0].GlideMs != PointerGlideDurationMs {
 		t.Fatalf("unexpected drag action: %+v", actions)
 	}
 }

@@ -475,7 +475,14 @@ func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 		return mouseEventInput(int32(x), int32(y), 0, mouseEventMove|mouseEventAbsolute|mouseEventVirtualDesk)
 	}
 
-	if err := sendInputs([]input{moveTo(startX, startY)}); err != nil {
+	if action.GlideMs < 0 || action.GlideMs > 2000 {
+		return fmt.Errorf("desktop: invalid drag glide %d", action.GlideMs)
+	}
+	if action.GlideMs > 0 {
+		if err := movePointerTo(ctx, startX, startY, time.Duration(action.GlideMs)*time.Millisecond); err != nil {
+			return err
+		}
+	} else if err := sendInputs([]input{moveTo(startX, startY)}); err != nil {
 		return err
 	}
 	if err := sendInputs([]input{mouseEventInput(0, 0, 0, downFlag)}); err != nil {

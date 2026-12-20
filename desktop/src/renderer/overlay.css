@@ -318,6 +318,16 @@ body,
   animation: action-ripple 560ms cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
 }
 
+.action-target-box {
+  position: absolute;
+  z-index: 1;
+  border-radius: 8px;
+  border: 1.5px solid var(--action-border);
+  background: var(--action-soft);
+  box-shadow: 0 0 0 1px rgba(8, 15, 28, 0.18);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
 .action-approval-box {
   position: absolute;
   z-index: 1;
@@ -722,31 +732,51 @@ body,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .action-halo,
-  .action-ripple,
-  .action-wheel::after,
-  .action-scroll-arrows i,
-  .action-approval-box,
-  .action-drag-path line,
-  .action-type-caret,
-  .action-label,
-  .action-result-mark {
-    animation: none !important;
-  }
-  .action-ripple {
-    display: none;
-  }
-  .action-label {
-    opacity: 1;
-    transform: none;
-  }
-  .action-item,
-  .action-halo,
-  .action-badge,
-  .action-hud,
-  .action-scroll-widget,
-  .action-keycap {
-    transition: none;
-  }
+.overlay-root.motion-subtle .action-halo,
+.overlay-root.motion-subtle .action-ripple,
+.overlay-root.motion-subtle .action-wheel::after,
+.overlay-root.motion-subtle .action-scroll-arrows i,
+.overlay-root.motion-subtle .action-approval-box,
+.overlay-root.motion-subtle .action-drag-path line,
+.overlay-root.motion-subtle .action-type-caret,
+.overlay-root.motion-subtle .action-label,
+.overlay-root.motion-subtle .action-result-mark {
+  animation: none !important;
+}
+
+.overlay-root.motion-subtle .action-ripple {
+  display: none;
+}
+
+.overlay-root.motion-subtle .action-label {
+  opacity: 1;
+  transform: none;
+}
+
+.overlay-root.motion-subtle .action-wheel::after {
+  opacity: 1;
+  transform: translateY(2px);
+}
+
+.overlay-root.motion-subtle .action-scroll-arrows i {
+  opacity: 0.85;
+}
+
+.overlay-root.motion-subtle .action-scroll-arrows i:nth-child(2) {
+  opacity: 0.6;
+}
+
+.overlay-root.motion-subtle .action-scroll-arrows i:nth-child(3) {
+  opacity: 0.4;
+}
+
+.overlay-root.motion-subtle .action-item,
+.overlay-root.motion-subtle .action-halo,
+.overlay-root.motion-subtle .action-badge,
+.overlay-root.motion-subtle .action-hud,
+.overlay-root.motion-subtle .action-scroll-widget,
+.overlay-root.motion-subtle .action-keycap,
+.overlay-root.motion-subtle .action-target-box,
+.overlay-root.motion-subtle .action-approval-box {
+  transition: none;
 }

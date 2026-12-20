@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { resolveLocale, translate, type Locale, type MessageKey, type MessageParams } from '../shared/i18n';
 import type {
+  ActionFeedbackMode,
   AppSettings,
   SettingsSaveProgress,
   SettingsSnapshot,
@@ -22,6 +23,7 @@ export interface SettingsServiceOptions {
   restartSidecar(): Promise<void>;
   onLocaleChanged(locale: Locale): void;
   onContentProtectionChanged(enabled: boolean): void;
+  onActionFeedbackChanged(mode: ActionFeedbackMode): void;
 }
 
 export type SettingsProgressReporter = (progress: SettingsSaveProgress) => void;
@@ -115,6 +117,7 @@ export class SettingsService {
       report?.({ stage: 'restarting' });
       await this.options.restartSidecar();
       this.options.onContentProtectionChanged(this.contentProtectionEnabled());
+      this.options.onActionFeedbackChanged(next.actionFeedback);
       const resolved = resolveLocale(next.language, this.options.systemLocale());
       this.currentLocale = resolved;
       this.options.onLocaleChanged(resolved);

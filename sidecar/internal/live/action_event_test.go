@@ -177,7 +177,7 @@ func TestToolBridgePressAndDragEmitActionReports(t *testing.T) {
 			t.Fatalf("missing drag action event: %+v", collected)
 		}
 		report := collected[actionIndex].Action
-		if report.Target == nil || report.To == nil || report.To.X != 900 || report.DurationMs != 650 {
+		if report.Target == nil || report.To == nil || report.To.X != 900 || report.DurationMs != 650 || report.GlideMs != tools.PointerGlideDurationMs {
 			t.Fatalf("unexpected drag report: %+v", report)
 		}
 	})

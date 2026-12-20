@@ -4,6 +4,7 @@ import type {
   OverlayActionResult,
   OverlayMark,
 } from '../shared/overlay';
+import type { ActionFeedbackMode } from '../shared/settings';
 import OverlayActionItem from './OverlayActionItem';
 
 interface Viewport {
@@ -42,6 +43,15 @@ export default function OverlayApp() {
     width: window.innerWidth,
     height: window.innerHeight,
   }));
+  const [feedbackMode, setFeedbackMode] = useState<ActionFeedbackMode>(
+    () => window.overlay.actionFeedback,
+  );
+  const [prefersReduced, setPrefersReduced] = useState<boolean>(() => {
+    return (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  });
   const marksRef = useRef<OverlayMark[]>([]);
   const actionsRef = useRef<OverlayAction[]>([]);
   const removalTimers = useRef(new Map<string, number>());
@@ -158,8 +168,25 @@ export default function OverlayApp() {
     };
   }, []);
 
+  useEffect(() => {
+    const offFeedback = window.overlay.onActionFeedbackChange(setFeedbackMode);
+    const media =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMediaChange = () => setPrefersReduced(Boolean(media?.matches));
+    media?.addEventListener?.('change', onMediaChange);
+    return () => {
+      offFeedback();
+      media?.removeEventListener?.('change', onMediaChange);
+    };
+  }, []);
+
+  const effectiveMotion: 'full' | 'subtle' | 'off' =
+    feedbackMode === 'auto' ? (prefersReduced ? 'subtle' : 'full') : feedbackMode;
+
   return (
-    <div className="overlay-root">
+    <div className={`overlay-root motion-${effectiveMotion}`}>
       {marks.map((mark) => {
         const tone = mark.tone ?? (mark.kind === 'mark' ? 'note' : 'action');
         const leavingClass = leaving[mark.id] ? ' leaving' : '';
@@ -215,14 +242,16 @@ export default function OverlayApp() {
           </div>
         );
       })}
-      {actions.map((action) => (
-        <OverlayActionItem
-          key={action.id}
-          action={action}
-          result={results[action.id]}
-          viewport={viewport}
-        />
-      ))}
+      {effectiveMotion !== 'off' &&
+        actions.map((action) => (
+          <OverlayActionItem
+            key={action.id}
+            action={action}
+            result={results[action.id]}
+            viewport={viewport}
+            motion={effectiveMotion === 'subtle' ? 'subtle' : 'full'}
+          />
+        ))}
     </div>
   );
 }
