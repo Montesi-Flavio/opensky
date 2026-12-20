@@ -27,6 +27,7 @@ import {
 } from '../shared/barLayout';
 import { resolveIconPath } from './appPaths';
 import { BarTooltipManager } from './barTooltip';
+import { loadBarPlacement, saveBarPlacement, type BarPlacement } from './uiState';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
 import type { RpcWindowKind } from './rpcBridge';
@@ -42,6 +43,7 @@ export interface WindowManagerOptions {
   isQuitting(): boolean;
   overlayManager: OverlayManager;
   confirmPillManager: ConfirmPillManager;
+  uiStateFile: string;
   onQuit(): void;
 }
 
@@ -81,9 +83,15 @@ export class WindowManager {
   private pendingBarSize: { width: number; height: number } | null = null;
   private appliedLocale: Locale;
   private readonly barTooltip: BarTooltipManager;
+  private savedBarPlacement: BarPlacement | null = null;
 
   constructor(private readonly options: WindowManagerOptions) {
     this.appliedLocale = options.locale();
+    const placement = loadBarPlacement(options.uiStateFile);
+    if (placement) {
+      this.barAnchor = placement.anchor;
+      this.savedBarPlacement = placement;
+    }
     this.barTooltip = new BarTooltipManager({
       locale: () => this.appliedLocale,
       contentProtection: () => this.options.contentProtectionEnabled(),
@@ -311,6 +319,7 @@ export class WindowManager {
       bounds.height !== next.height
     ) {
       this.barWindow.setBounds(next);
+      this.persistBarPlacement(next);
     }
   }
 
@@ -428,7 +437,23 @@ export class WindowManager {
     ) {
       bar.setBounds(next);
     }
+    this.persistBarPlacement(next);
     this.sendBarState();
+  }
+
+  private persistBarPlacement(bounds: Electron.Rectangle): void {
+    const center = orbCenterForBounds(bounds, this.barAnchor);
+    const placement: BarPlacement = {
+      anchor: this.barAnchor,
+      x: Math.round(center.x),
+      y: Math.round(center.y),
+    };
+    this.savedBarPlacement = placement;
+    try {
+      saveBarPlacement(this.options.uiStateFile, placement);
+    } catch {
+      // Placement persistence is best-effort; keep the in-memory position.
+    }
   }
 
   setBarClickThrough(enabled: boolean): void {
@@ -660,12 +685,18 @@ export class WindowManager {
     }
     const area = screen.getPrimaryDisplay().workArea;
     const locale = this.options.locale();
-    const initialBounds = cornerBounds(
-      area,
-      this.barAnchor,
-      Math.min(BAR_INITIAL_WIDTH, area.width),
-      Math.min(BAR_INITIAL_HEIGHT, area.height),
-    );
+    const initialWidth = Math.min(BAR_INITIAL_WIDTH, area.width);
+    const initialHeight = Math.min(BAR_INITIAL_HEIGHT, area.height);
+    const saved = this.savedBarPlacement;
+    const initialBounds = saved
+      ? boundsForOrbCenter(
+          screen.getDisplayNearestPoint({ x: saved.x, y: saved.y }).workArea,
+          saved.anchor,
+          initialWidth,
+          initialHeight,
+          { x: saved.x, y: saved.y },
+        )
+      : cornerBounds(area, this.barAnchor, initialWidth, initialHeight);
     const bar = new BrowserWindow({
       x: initialBounds.x,
       y: initialBounds.y,
