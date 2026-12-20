@@ -37,7 +37,7 @@ export interface WindowManagerOptions {
   onQuit(): void;
 }
 
-const BAR_INITIAL_WIDTH = 320;
+const BAR_INITIAL_WIDTH = 132;
 const BAR_INITIAL_HEIGHT = 122;
 const BAR_MIN_WIDTH = 120;
 const BAR_MIN_HEIGHT = 64;
@@ -460,6 +460,10 @@ export class WindowManager {
     if (this.barWindow && !this.barWindow.isDestroyed() && this.barWindow.isVisible()) {
       this.barWindow.hide();
     }
+  }
+
+  requestQuit(): void {
+    this.options.onQuit();
   }
 
   showBarInactive(): void {

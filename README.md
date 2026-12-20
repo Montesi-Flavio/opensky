@@ -107,9 +107,9 @@
 
 **Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Dive Bar, an on-demand Console workspace, a transparent target Overlay, and a target-anchored Confirm Pill, driven by a single Go sidecar. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same loop.
 
-Say or type a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
+Say a goal. iCode Dive observes the active window, asks a vision-capable model what to do, checks the action against your policy, shows what it is about to do on the target, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.3.19.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
+**Status: v0.3.20.** iCode Dive is a realtime-only computer-use harness: one realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history and JSON-RPC — while Electron is a thin shell. The old whisper.cpp and text-planning model paths have been removed. Download a release or build from source.
 
 **Skydive gave your voice a mouse. Dive gives your voice a team.** The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — one voice, one task, one result.
 
@@ -157,10 +157,10 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 - **One realtime model, end to end.** Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over a single realtime session. No whisper pipeline, no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.
 - **Safe by default.** Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards. Run history is written locally as JSONL and frames.
-- **Approval where your eyes are.** Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. Actions without an anchor open in the Dive orb compact panel. A per-display overlay rings the target and draws drag lines.
+- **Approval where your eyes are.** Approvals raise a Confirm Pill next to the target (or near the active window center when the action has no target coordinates) with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. A per-display overlay rings the target and draws drag lines.
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
 - **History replay.** Saved realtime sessions replay step by step with frame-local target highlights; replay is renderer-only and never executes tools.
-- **Realtime voice + vision.** Toggle the bottom-right Dive orb with `Ctrl+Shift+Space` (or open its compact panel to type) to start a session. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. `Interrupt` stops playback, `Stop` or `Esc` ends the session. No whisper and no separate text-planning model are used.
+- **Realtime voice + vision.** Click the bottom-right Dive orb (or press `Ctrl+Shift+Space`) to start or stop a session; click while Dive works to interrupt, and right-click for history, settings and quit. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. `Esc` ends the session. No whisper and no separate text-planning model are used.
 - **Agent voice.** One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.
 - **Cross-platform by design.** A native desktop bridge handles active-window capture, window bounds, input and Per-Monitor DPI mapping. The harness, tools, policy, realtime session and RPC layer are platform-neutral and tested on Linux, Windows and macOS in CI.
 - **Agent-native.** Electron is a pure UI shell. All runtime logic lives behind a JSON-RPC 2.0 sidecar over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.
@@ -199,20 +199,20 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/dive-bar.png" alt="The compact bottom-right Dive orb with status chip and expandable input panel" width="560" />
+  <img src="assets/screenshots/dive-bar.png" alt="The compact bottom-right Dive orb with a transient state caption" width="560" />
 </p>
 
 <p align="center">
-  <sub>The bottom-right Dive orb stays out of the way — tiny status chip at rest, compact input panel on demand — then reports live state, approvals and results.</sub>
+  <sub>The bottom-right Dive orb stays out of the way — one small orb, transient state captions, a right-click menu — then reports live state, approvals and results.</sub>
 </p>
 
 ## Features
 
 ### Safe approvals and visual feedback
 
-- **Confirm Pill** — approvals for coordinate-bearing actions appear next to the target (below it, or above when space is tight) with a countdown ring, hover-to-pause, `Return`/`Esc` when focused, automatic denial on timeout and focus release back to the target. Actions without an anchor open in the Dive orb compact panel.
+- **Confirm Pill** — approvals appear next to the target (below it, or above when space is tight), or near the active window center when the action has no target coordinates, with a countdown ring, hover-to-pause, `Return`/`Esc` when focused, automatic denial on timeout and focus release back to the target. While an approval is pending the Dive orb turns amber with a count badge.
 - **Dive Overlay** — a per-display transparent click-through overlay draws target rings, drag lines and model `mark` labels. It never takes focus, is excluded from screen capture and hides while Console is open.
-- **Inline approvals** — voice or click: say “approve”/“deny” (“批准”/“拒绝”) during a live session, or use Allow/Deny with a readable action summary and input preview; no forced Console popup. While approval is pending the model response for that utterance is suppressed and only short unambiguous phrases bound to the request match. The target window regains foreground before the task resumes.
+- **Voice or click approvals** — say “approve”/“deny” (“批准”/“拒绝”) during a live session, or use Allow/Deny on the Confirm Pill with a readable action summary and input preview; no forced Console popup. While approval is pending the model response for that utterance is suppressed and only short unambiguous phrases bound to the request match. The target window regains foreground before the task resumes.
 - **Dry-run policy** — `dry-run`, `review` and `auto` modes with per-action limits, rate limits, single-use request IDs and loop guards. Dry-run mode keeps read-only observation working while blocking side-effect execution.
 - **Content protection** — Dive Bar, Console, Dive Overlay and Confirm Pill are excluded from model screenshots and screen-sharing capture by default. Toggle in **Settings → Privacy & Logs**. The Onboarding window is intentionally not protected so setup remains visible over remote desktop.
 - **Auto update** — packaged builds check GitHub Releases in the background every 6 hours and offer **Download update** / **Restart & install** in **Settings → About** (with an in-app banner when an update is ready). Release jobs publish SHA-512 `latest*.yml` metadata plus macOS update zips; automatic checks can be disabled.
@@ -249,7 +249,7 @@ Say or type a goal. iCode Dive observes the active window, asks a vision-capable
 
 - **One audio source, no whisper** — microphone audio is streamed as 16 kHz mono PCM16 frames via AudioWorklet and straight to the realtime model. Spoken replies are decoded from PCM and played through WebAudio; `Interrupt` and `Stop` cut playback immediately.
 - **Keyboard listening toggle** — press `Ctrl+Shift+Space` (`⌘+Shift+Space` on macOS) from any app to start or stop the realtime listening session without stealing focus from the target window; `Ctrl+Alt+Space` still reveals and focuses the Dive Bar.
-- **Input flexibility** — press the mic to talk or type in the Dive Bar; typed text is sent to the same realtime session. Pick a specific microphone in Settings → Model, or keep the system default. Sessions can start without microphone access for text-only use.
+- **One-orb interaction** — click the orb to start listening, click again to stop, or click while Dive is working to interrupt. Hover shows a hint; right-click opens Start/Stop listening, History, Settings and Quit. Pick a specific microphone in Settings → Model, or keep the system default.
 - **Session recording** — transcripts, tool calls, approval events and errors are written to local run history; raw audio is not saved by default.
 
 ### Onboarding and packaging
@@ -264,7 +264,6 @@ iCode Dive has no hosted account service, no analytics SDK and no telemetry endp
 | Path | When | What leaves the machine | Where |
 |---|---|---|---|
 | **Realtime session** | While a realtime session is active | Microphone audio, optional active-window JPEG frames, text/tool results | The configured realtime provider (Qwen / Gemini) under your agreement with that provider |
-| **Typed input** | When you send text in the Dive Bar | Text and session context | The configured realtime provider |
 
 - API keys are stored encrypted with OS secure storage (DPAPI on Windows, Keychain on macOS, OS keyring on Linux). They are never written to `settings.json`, returned through RPC, rendered back into the UI, or written to logs; the main process passes the decrypted key only to the sidecar child process at launch.
 - Active-window screen sharing is on by default for new installs and can be turned off in Onboarding or Settings → Model. iCode Dive does not stream the whole desktop; microphone audio and screen frames are sent only while a realtime session is active.
@@ -280,7 +279,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 </p>
 
 ```text
-       Dive Bar: text or microphone audio
+       Dive Bar: microphone audio
                   │
                   ▼
 ┌──────────────────────────────────────────────┐
@@ -315,9 +314,9 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 
 ### How a session runs
 
-1. **Start** — press the mic in the Dive Bar or type a message. Electron calls `live.start`; the sidecar opens the realtime provider session with the shared harness instructions, tool schemas and current policy mode.
+1. **Start** — click the Dive Bar orb or press `Ctrl`/`Cmd`+`Shift`+`Space`. Electron calls `live.start`; the sidecar opens the realtime provider session with the shared harness instructions, tool schemas and current policy mode.
 2. **Stream** — AudioWorklet captures 16 kHz mono PCM16 frames and sends them through `live.audio`; optional active-window frames go through the sidecar frame scheduler. The model answers with text, spoken PCM audio and/or tool calls.
-3. **Gate** — every tool call passes through the policy engine. Review approvals are delivered as events; the UI raises a Confirm Pill or Bar approval card and returns a single-use `confirm.response`.
+3. **Gate** — every tool call passes through the policy engine. Review approvals are delivered as events; the UI raises a Confirm Pill (or near the active window center without target coordinates) and returns a single-use `confirm.response`.
 4. **Act** — the sidecar verifies observations, executes tools through the desktop bridge and sends `tool_result` back to the model; the overlay draws target rings and drag lines.
 5. **Record** — transcripts, tool events, approvals and errors are written to the unified run journal under `runs/<id>/`; Console history and renderer-only replay read from local data. Audio is played through WebAudio and not saved by default.
 

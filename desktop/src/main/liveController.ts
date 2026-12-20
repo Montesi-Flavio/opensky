@@ -156,23 +156,21 @@ export class LiveController {
       const action = describeApprovalAction(event.name ?? '', event.input, locale);
       if (!windows.isConsoleVisible()) {
         windows.showBarInactive();
-        const anchor = this.liveApprovalAnchor(event);
-        if (anchor) {
-          windows.flashMainFrame(true);
-          this.options.confirmPillManager.show({
-            approval: {
-              requestId,
-              action,
-              reason: event.reason
-                ? this.options.localizeMessage(event.reason)
-                : undefined,
-              countdownMs: confirmPillCountdownMs(),
-            },
-            anchor,
-          });
-        } else {
-          this.options.confirmPillManager.hide();
-        }
+        windows.flashMainFrame(true);
+      }
+      const anchor = this.liveApprovalAnchor(event);
+      if (anchor) {
+        this.options.confirmPillManager.show({
+          approval: {
+            requestId,
+            action,
+            reason: event.reason
+              ? this.options.localizeMessage(event.reason)
+              : undefined,
+            countdownMs: confirmPillCountdownMs(),
+          },
+          anchor,
+        });
       } else {
         this.options.confirmPillManager.hide();
       }
@@ -260,40 +258,41 @@ export class LiveController {
 
   private liveApprovalAnchor(event: LiveEvent): ConfirmPillAnchor | null {
     const windowInfo = this.options.windows.activeWindow();
-    if (!windowInfo?.rect) {
-      return null;
-    }
     const input = liveEventInput(event);
-    if (!input) {
-      return null;
-    }
     const num = (value: unknown): number | null =>
       typeof value === 'number' && Number.isFinite(value) ? value : null;
     const name = event.name?.trim().toLowerCase();
-    if (name === 'click' || name === 'scroll') {
-      const x = num(input.x);
-      const y = num(input.y);
-      if (x === null || y === null) {
-        return null;
+    if (windowInfo?.rect && input) {
+      if (name === 'click' || name === 'scroll') {
+        const x = num(input.x);
+        const y = num(input.y);
+        if (x !== null && y !== null) {
+          const point = normalizedPointToDip(windowInfo, x, y);
+          if (point) {
+            return point;
+          }
+        }
       }
-      return normalizedPointToDip(windowInfo, x, y);
+      if (name === 'drag') {
+        const fromX = num(input.from_x);
+        const fromY = num(input.from_y);
+        const toX = num(input.to_x);
+        const toY = num(input.to_y);
+        if (fromX !== null && fromY !== null && toX !== null && toY !== null) {
+          const start = normalizedPointToDip(windowInfo, fromX, fromY);
+          const end = normalizedPointToDip(windowInfo, toX, toY);
+          if (start && end) {
+            return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+          }
+        }
+      }
+      const center = normalizedPointToDip(windowInfo, 500, 500);
+      if (center) {
+        return center;
+      }
     }
-    if (name === 'drag') {
-      const fromX = num(input.from_x);
-      const fromY = num(input.from_y);
-      const toX = num(input.to_x);
-      const toY = num(input.to_y);
-      if (fromX === null || fromY === null || toX === null || toY === null) {
-        return null;
-      }
-      const start = normalizedPointToDip(windowInfo, fromX, fromY);
-      const end = normalizedPointToDip(windowInfo, toX, toY);
-      if (!start || !end) {
-        return null;
-      }
-      return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-    }
-    return null;
+    const area = screen.getPrimaryDisplay().workArea;
+    return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
   }
 
   private showOverlayForLiveToolCall(event: LiveEvent): void {

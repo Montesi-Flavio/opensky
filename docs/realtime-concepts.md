@@ -285,8 +285,8 @@ harness 执行策略、审批、桌面操作
 
 ```text
 Dive Bar (React)
+  ├─ 单悬浮球 + 临时状态气泡 + 右键菜单
   ├─ 麦克风 AudioWorklet → 16 kHz PCM16 帧
-  ├─ 文本输入
   └─ WebAudio 播放 24 kHz 音频
             │ JSON-RPC over NDJSON stdio
             ▼
