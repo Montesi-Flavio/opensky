@@ -103,7 +103,13 @@ stale-observation checks, approval and target grounding have passed. For drag,
 `glideMs` (when present) is the pointer glide from the current cursor to the
 drag start that runs before the drag itself (`durationMs`); platforms without
 pointer animation ignore it and the overlay omits the pre-glide phase when
-`cursorStart` is absent. It is a
+`cursorStart` is absent.
+
+If physical user input interrupts a pointer glide or drag, the existing
+`tool_result` is returned with `ok: false`, `status: "cancelled"` and an error
+starting `"cancelled: user took over input"`; the model is instructed to stop
+and wait for the user's next instruction. This reuses the existing
+`tool_result` shape and adds no JSON-RPC method or event type. It is a
 display-only notification for the Overlay AI action layer and is not persisted
 to the run journal. It does not change the JSON-RPC method set or approval flow:
 rejected, denied, stale or ungrounded calls emit no `action` event, and the

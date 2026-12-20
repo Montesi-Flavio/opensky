@@ -3,6 +3,8 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -225,5 +227,54 @@ func TestCursorPositionOmittedWhenBridgeDoesNotLocate(t *testing.T) {
 	}
 	if len(bridge.Actions()) != 1 {
 		t.Fatalf("actions = %d, want 1", len(bridge.Actions()))
+	}
+}
+
+type takeoverBridge struct {
+	*desktop.MockBridge
+}
+
+func (b *takeoverBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
+	if err := ctx.Err(); err != nil {
+		return desktop.ActionResult{}, err
+	}
+	return desktop.ActionResult{}, fmt.Errorf("%w: pointer moved", desktop.ErrUserTakeover)
+}
+
+func TestActionToolsMapUserTakeoverToCancelled(t *testing.T) {
+	tests := []struct {
+		name  string
+		tool  Tool
+		input string
+	}{
+		{"click", ClickTool{}, `{"target":{"point":{"x":500,"y":250}}}`},
+		{"scroll", ScrollTool{}, `{"target":{"point":{"x":500,"y":500}},"direction":"down"}`},
+		{"drag", DragTool{}, `{"from":{"point":{"x":100,"y":100}},"to":{"point":{"x":900,"y":800}}}`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			bridge := &takeoverBridge{MockBridge: desktop.NewMockBridge()}
+			env := newTestEnv(t, bridge)
+			if result := (ObserveTool{}).Execute(context.Background(), model.ToolCall{
+				Name:  "observe",
+				Input: json.RawMessage(`{}`),
+			}, env); !result.OK {
+				t.Fatalf("observe failed: %s", result.Error)
+			}
+			result := tc.tool.Execute(context.Background(), model.ToolCall{
+				Name:  tc.name,
+				Input: json.RawMessage(tc.input),
+			}, env)
+			if result.OK || result.Status != StatusCancelled {
+				t.Fatalf("takeover result = %+v, want cancelled", result)
+			}
+			if !strings.Contains(result.Error, "user took over input") ||
+				!strings.Contains(result.Error, "wait for the user's next instruction") {
+				t.Fatalf("unexpected takeover error: %q", result.Error)
+			}
+			if result.Frame != nil || result.Snapshot != nil {
+				t.Fatalf("cancelled takeover must not observe after action: %+v", result)
+			}
+		})
 	}
 }

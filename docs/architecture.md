@@ -100,7 +100,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
   the pre-glide before drawing the path; typing HUD fast-forwards remaining
   text when `tool_result` arrives. Action visuals start only after validation,
   stale checks, approvals and target grounding, and rejected or stale calls
-  emit no `action` event.
+  emit no `action` event. If the user moves the pointer during an AI glide or
+  drag, the Windows bridge stops the action (releasing any held button), the
+  tool bridge returns a cancelled `tool_result` telling the model to stop and
+  wait, and the overlay hides active visuals and shows an amber “You took over”
+  pause mark.
 - Settings → Desktop & Bridge exposes an AI action feedback mode: Follow system
   (default, uses `prefers-reduced-motion`), Full (keeps all animation even when
   the OS asks for reduced motion), Subtle (static halo/labels/HUD/approval box/
@@ -186,7 +190,10 @@ On Windows, the input bridge reads the current cursor with `GetCursorPos` and
 moves the pointer to click/scroll targets along an eased virtual-desktop path
 before sending input, and glides to the drag start before easing the drag path;
 the sidecar reports the cursor start point and drag `glideMs` so the overlay
-halo and drag path stay in sync with the real OS cursor. Packaging
+halo and drag path stay in sync with the real OS cursor. During those glides
+and drags it compares the actual cursor with the expected step position; a
+deviation over 12 px is treated as user takeover and aborts the action safely
+(after releasing any held mouse button). Packaging
 builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in
 CI; native Wayland capture and input remain Linux bridge work.
 
@@ -215,8 +222,11 @@ CI; native Wayland capture and input remain Linux bridge work.
    passed, the tool reports an `action` live event (normalized target/from/to,
    cursor start, button/count/direction/keys/text) immediately before the
    desktop bridge executes it, then returns a `tool_result` that updates the
-   overlay result mark with the execution status and verification verdict. The
-   model continues the same turn. Terminal `done` / `fail` tools end the live
+   overlay result mark with the execution status and verification verdict.
+   If physical user input interrupts a pointer action, the result is
+   `status: cancelled` with a “user took over input” error and the model is
+   instructed to stop and wait for the user instead of retrying. The model
+   continues the same turn. Terminal `done` / `fail` tools end the live
    session instead of continuing: the run is finalized with
    `finishReason: done` / `failed` and the tool's summary or failure reason.
 6. **Record** — the runtime writes run metadata, transcripts, tool events,
@@ -256,7 +266,10 @@ CI; native Wayland capture and input remain Linux bridge work.
   content-protected overlay windows. It never feeds policy or approval
   decisions. The AI action feedback mode lives in the existing desktop
   `settings.json`; changing it only updates overlay presentation and does not
-  alter tool execution, approvals, capture scope or key handling.
+  alter tool execution, approvals, capture scope or key handling. User
+  takeover detection reads the current cursor position only while an AI
+  pointer action is in flight; the cursor position itself is not stored or sent
+  anywhere, and only the standard cancelled `tool_result` is journaled.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

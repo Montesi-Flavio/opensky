@@ -61,6 +61,9 @@ export function classifyOverlayResult(event: LiveEvent, locale: Locale): Overlay
   const status = (event.status ?? '').trim().toLowerCase();
   const error = (event.error ?? '').trim().toLowerCase();
   if (status === 'cancelled') {
+    if (error.includes('user took over')) {
+      return { outcome: 'takeover', label: translate(locale, 'overlay.result.takeover') };
+    }
     return { outcome: 'cancelled', label: translate(locale, 'overlay.result.cancelled') };
   }
   if (error.includes('approval denied') || error.includes('policy denied')) {

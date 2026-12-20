@@ -60,3 +60,11 @@ func TestDefaultLiveInstructionsSeparateQuestionsFromActions(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultLiveInstructionsYieldOnUserTakeover(t *testing.T) {
+	for _, want := range []string{"cancelled because the user took over input", "stop acting immediately", "instead of retrying"} {
+		if !strings.Contains(defaultLiveInstructions, want) {
+			t.Errorf("default instructions missing %q", want)
+		}
+	}
+}

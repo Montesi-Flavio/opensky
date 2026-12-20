@@ -80,6 +80,30 @@ test('tool results classify into overlay outcomes', () => {
     { outcome: 'cancelled', label: 'Cancelled' },
   );
   assert.deepEqual(
+    classifyOverlayResult(
+      {
+        ...base,
+        ok: false,
+        status: 'cancelled',
+        error: "cancelled: user took over input; stop and wait for the user's next instruction",
+      },
+      'en',
+    ),
+    { outcome: 'takeover', label: 'You took over' },
+  );
+  assert.deepEqual(
+    classifyOverlayResult(
+      {
+        ...base,
+        ok: false,
+        status: 'cancelled',
+        error: "cancelled: user took over input; stop and wait for the user's next instruction",
+      },
+      'zh-CN',
+    ),
+    { outcome: 'takeover', label: '已由你接管' },
+  );
+  assert.deepEqual(
     classifyOverlayResult({ ...base, ok: false, status: 'failed', error: 'boom' }, 'en'),
     { outcome: 'error', label: 'Failed' },
   );
