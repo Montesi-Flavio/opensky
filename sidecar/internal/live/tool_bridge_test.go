@@ -143,6 +143,24 @@ func newBridgeTest(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool
 	return bridge, events, state
 }
 
+func waitAdapterToolResults(t *testing.T, adapter *fakeLiveSession, count int) []ToolResult {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		adapter.mu.Lock()
+		results := append([]ToolResult(nil), adapter.toolResults...)
+		adapter.mu.Unlock()
+		if len(results) >= count {
+			return results
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %d adapter tool results, got %d: %+v", count, len(results), results)
+			return results
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 func waitBridgeEvent(t *testing.T, events <-chan Event, match func(Event) bool) Event {
 	t.Helper()
 	deadline := time.After(2 * time.Second)
@@ -179,24 +197,9 @@ func TestToolBridgeAutoAllowAndSendResult(t *testing.T) {
 	if window == nil || frame == nil {
 		t.Fatalf("tool bridge should ensure observation: %+v %+v", window, frame)
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		adapter.mu.Lock()
-		results := append([]ToolResult(nil), adapter.toolResults...)
-		adapter.mu.Unlock()
-		if len(results) == 1 {
-			if results[0].CallID != "call_1" || !results[0].OK {
-				t.Fatalf("unexpected adapter results: %+v", results)
-			}
-			break
-		}
-		if len(results) > 1 {
-			t.Fatalf("unexpected adapter results: %+v", results)
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for adapter tool result: %+v", results)
-		}
-		time.Sleep(time.Millisecond)
+	results := waitAdapterToolResults(t, adapter, 1)
+	if len(results) != 1 || results[0].CallID != "call_1" || !results[0].OK {
+		t.Fatalf("unexpected adapter results: %+v", results)
 	}
 	if len(journal.Entries()) == 0 {
 		t.Fatal("tool bridge should journal the result")
@@ -306,13 +309,14 @@ func TestToolBridgeUnknownToolAndPostActionFrame(t *testing.T) {
 	if okResult.OK == nil || !*okResult.OK {
 		t.Fatalf("unexpected click result: %+v", okResult)
 	}
+	results := waitAdapterToolResults(t, adapter, 2)
+	if len(results) != 2 {
+		t.Fatalf("expected two tool results sent, got %d", len(results))
+	}
 	adapter.mu.Lock()
 	defer adapter.mu.Unlock()
 	if len(adapter.frames) != 1 || len(adapter.frames[0].JPEG) == 0 {
 		t.Fatalf("post-action frame not sent: %d", len(adapter.frames))
-	}
-	if len(adapter.toolResults) != 2 {
-		t.Fatalf("expected two tool results sent, got %d", len(adapter.toolResults))
 	}
 }
 
