@@ -148,7 +148,7 @@ npm run package -- --platform win --arch x64</code></pre>
       <li><b>Approval where your eyes are.</b> Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, <code>Return</code>/<code>Esc</code> shortcuts and focus release back to the target. A per-display overlay rings the target and draws drag lines.</li>
       <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
       <li><b>Policy and replay.</b> Choose <code>review</code> for side-effect approvals, <code>auto</code> for unattended runs, or <code>dry-run</code> to observe without acting. Replay past sessions step by step with frame-local target highlights.</li>
-      <li><b>Realtime voice + vision.</b> Press the mic in the Dive Bar or type to start a session. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. Interrupt stops playback; Stop or Esc ends the session.</li>
+      <li><b>Realtime voice + vision.</b> Click the Dive Bar orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. Click the orb while Dive works to interrupt; Esc ends the session.</li>
       <li><b>Agent voice.</b> One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.</li>
       <li><b>Agent-native architecture.</b> Electron is a pure UI shell. All runtime logic lives in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.</li>
       <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, realtime session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with packaging handled per OS.</li>
@@ -161,7 +161,7 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>How a session runs</h2>
     <ol class="steps">
-      <li><b>Start</b> — press the mic in the Dive Bar for a voice session or type for a text-only session. Voice sessions stream 16 kHz PCM audio to the realtime model; the active window can be shared as optional frames.</li>
+      <li><b>Start</b> — click the Dive Bar orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. Voice sessions stream 16 kHz PCM audio to the realtime model; the active window can be shared as optional frames.</li>
       <li><b>Respond</b> — the realtime model receives audio, frames and tool definitions in one WebSocket session, and returns live transcripts, spoken/text output and tool calls.</li>
       <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
       <li><b>Act</b> — the sidecar runs approved tools through the desktop bridge and emits structured events.</li>
@@ -170,9 +170,9 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>Product tour</h2>
     <div class="hero-media">
-      <img src="assets/screenshots/dive-bar.png" alt="The floating Dive Bar with ask input, history and settings buttons, microphone button and live status" width="560" height="140" loading="lazy">
+      <img src="assets/screenshots/dive-bar.png" alt="The floating one-orb Dive Bar with a transient state caption and right-click menu" width="560" loading="lazy">
     </div>
-    <p class="muted small">First-run Onboarding connects Qwen-Omni-Realtime or Gemini Live, checks runtime, screen and microphone access, and lets you choose an approval policy. The Dive Bar starts voice or text sessions.</p>
+    <p class="muted small">First-run Onboarding connects Qwen-Omni-Realtime or Gemini Live, checks runtime, screen and microphone access, and lets you choose an approval policy. The Dive Bar orb starts voice sessions; right-click opens history, settings and quit.</p>
     <div class="hero-media">
       <img src="assets/screenshots/confirm-pill.png" alt="Confirm Pill asking to review a Click action with Deny and Allow buttons and a countdown" width="520" height="137" loading="lazy">
     </div>

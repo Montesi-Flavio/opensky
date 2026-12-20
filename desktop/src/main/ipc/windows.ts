@@ -67,6 +67,11 @@ export function registerWindowsIpc(options: WindowsIpcOptions): void {
       windows.showMainWindow(section);
     }
   });
+  ipcMain.on(IPC.BAR_QUIT, (event) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.requestQuit();
+    }
+  });
   ipcMain.on(IPC.BAR_SET_CLICK_THROUGH, (event, enabled: boolean) => {
     if (windows.windowKindOf(event.sender) === 'bar') {
       windows.setBarClickThrough(enabled === true);

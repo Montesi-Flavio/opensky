@@ -7,7 +7,7 @@ only a UI shell; the runtime lives in one Go sidecar. The boundary between them
 is JSON-RPC 2.0 over NDJSON stdio.
 
 ```text
-       Dive Bar: text or 16 kHz microphone audio
+       Dive Bar: 16 kHz microphone audio
                   │
                   ▼
 ┌──────────────────────────────────────────────┐
@@ -52,15 +52,17 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `desktop/src/shared/protocol.gen.ts` is generated from the Go protocol contract;
   `desktop/src/main/rpcBridge.ts` exposes the sidecar RPC surface to renderer
   windows through one `dive:rpc` channel with a per-window allowlist.
-- The Dive Bar is a compact bottom-right floating orb with a slim status chip
-  (state color, icon, one-line transcript/tool context) and an on-demand compact
-  panel (`356px`). It starts voice sessions (AudioWorklet capture of 16 kHz PCM16
-  via `live.audio`) or text-only sessions, plays model audio with WebAudio, and
-  shows live transcripts, tool status and inline approvals. The transparent
-  window is resized to its content and anchored to a screen corner; dragging the
-  orb snaps it to the nearest corner and panel/menu layout opens inward. The
-  panel opens on orb click (or `Ctrl+Alt+Space`), closes on blur/Esc, and
-  auto-opens for approvals that need a button.
+- The Dive Bar is a single compact floating orb (68 px) with no text input or
+  persistent panel. It starts and stops voice sessions (AudioWorklet capture of
+  16 kHz PCM16 via `live.audio`) and plays model audio with WebAudio. A transient
+  single caption bubble shows listening/thinking/acting/speaking state, a
+  transcript, tool status, approval prompt, error or offline hint; there is no
+  idle caption. Hovering shows a short hint and right-clicking opens a custom
+  menu (start/stop listening, history, settings, quit). The transparent window
+  resizes to its content and anchors to a screen corner; dragging the orb snaps
+  it to the nearest corner and captions/menus open inward. Approvals use the
+  Confirm Pill with voice or Allow/Deny; while one is pending the orb turns amber
+  with a count badge.
 - Focus is handed back to the target window before an approval resumes.
 - Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
   that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a
@@ -151,22 +153,25 @@ remain Linux bridge work.
 
 ## How a session runs
 
-1. **Start** — press the mic in the Dive Bar for a voice session or submit text
-   for a text-only session. Electron calls `live.start`; the sidecar opens the
+1. **Start** — click the Dive Bar orb (or press `Ctrl`/`Cmd`+`Shift`+`Space`)
+   to start a voice session. Electron calls `live.start`; the sidecar opens the
    provider WebSocket with the shared harness instructions, tool schemas and the
    active policy mode.
 2. **Stream** — voice sessions send 16 kHz mono PCM16 frames through `live.audio`;
-   typed text goes through `live.text`. When enabled, the frame scheduler captures
-   active-window JPEG frames (with its own FPS and size limits).
+   the `live.text` RPC remains available for programmatic text-only turns. When
+   enabled, the frame scheduler captures active-window JPEG frames (with its own
+   FPS and size limits).
 3. **Respond** — the realtime model returns live input transcripts, text deltas,
    PCM16 24 kHz spoken audio and/or tool calls over the same session. Interrupt
    cancels playback/response; Stop or Esc closes the session.
 4. **Gate** — every tool call goes through the policy engine. Review approvals
-   are delivered as `approval_request` events; the UI raises a Confirm Pill or
-   Dive Bar approval card. The user can answer by voice (`approve`/`deny`,
-   `批准`/`拒绝` — matched deterministically in Electron main from a final live
-   input transcript while the provider suppresses model responses) or with the
-   Allow/Deny controls; either path returns a single-use `confirm.response`.
+   are delivered as `approval_request` events; the UI raises a Confirm Pill
+   (target-anchored when coordinates are available, otherwise near the active
+   window center) and the orb shows an amber pending badge. The user can answer
+   by voice (`approve`/`deny`, `批准`/`拒绝` — matched deterministically in
+   Electron main from a final live input transcript while the provider suppresses
+   model responses) or with the Allow/Deny controls; either path returns a
+   single-use `confirm.response`.
 5. **Act** — the tool bridge executes approved tools through the desktop bridge
    and returns a `tool_result` to the model, which continues the same turn.
    Terminal `done` / `fail` tools end the live session instead of continuing:

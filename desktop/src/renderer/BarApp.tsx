@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type {
-  FormEvent,
   KeyboardEvent as ReactKeyboardEvent,
   PointerEvent as ReactPointerEvent,
 } from 'react';
@@ -26,52 +25,6 @@ type OrbVisualState =
   | 'approval'
   | 'error'
   | 'offline';
-
-type PanelPhase = 'closed' | 'open' | 'closing';
-
-function MicIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="9" y="3" width="6" height="12" rx="3" />
-      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
-    </svg>
-  );
-}
-
-function ArrowUpIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 20V4m-7 7 7-7 7 7" />
-    </svg>
-  );
-}
-
-function HistoryIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8" />
-      <path d="M4 4v4h4M12 8v4l3 2" />
-    </svg>
-  );
-}
-
-function SettingsIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M4 7h7m4 0h5M4 17h3m4 0h9" />
-      <circle cx="13" cy="7" r="2.5" />
-      <circle cx="9" cy="17" r="2.5" />
-    </svg>
-  );
-}
-
-function StopIcon() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />
-    </svg>
-  );
-}
 
 function OrbArrowIcon() {
   return (
@@ -99,11 +52,30 @@ function OrbAlertIcon() {
   );
 }
 
+function OrbOfflineIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 5l14 14" />
+      <path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7" />
+    </svg>
+  );
+}
+
 function OrbEqualizer({ speaking = false }: { speaking?: boolean }) {
   return (
     <span className={`orb-eq${speaking ? ' orb-eq-speaking' : ''}`} aria-hidden="true">
       <i />
       <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+function OrbOrbitDots() {
+  return (
+    <span className="orb-orbit" aria-hidden="true">
       <i />
       <i />
       <i />
@@ -118,16 +90,52 @@ function OrbGlyph({ state }: { state: OrbVisualState }) {
     case 'speaking':
       return <OrbEqualizer speaking />;
     case 'thinking':
-      return <span className="orb-spinner" aria-hidden="true" />;
+      return <OrbOrbitDots />;
     case 'acting':
       return <OrbActingIcon />;
     case 'approval':
     case 'error':
-    case 'offline':
       return <OrbAlertIcon />;
+    case 'offline':
+      return <OrbOfflineIcon />;
     default:
       return <OrbArrowIcon />;
   }
+}
+
+function MenuMicIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="9" y="3" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </svg>
+  );
+}
+
+function MenuHistoryIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.6" />
+      <path d="M4 4v4.6h4.6M12 8v4.4l3 1.8" />
+    </svg>
+  );
+}
+
+function MenuSettingsIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19 12a7 7 0 0 0-.1-1.1l2-1.5-2-3.5-2.4 1a7 7 0 0 0-1.9-1.1L14.2 3h-4.4l-.4 2.8a7 7 0 0 0-1.9 1.1l-2.4-1-2 3.5 2 1.5a7 7 0 0 0 0 2.2l-2 1.5 2 3.5 2.4-1a7 7 0 0 0 1.9 1.1l.4 2.8h4.4l.4-2.8a7 7 0 0 0 1.9-1.1l2.4 1 2-3.5-2-1.5c.1-.3.1-.7.1-1.1Z" />
+    </svg>
+  );
+}
+
+function MenuQuitIcon() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" />
+    </svg>
+  );
 }
 
 function liveStateLabel(state: LiveState, t: Translate): string {
@@ -163,23 +171,19 @@ export default function BarApp() {
     input?: unknown;
     reason?: string;
   } | null>(null);
-  const [confirmingLiveApproval, setConfirmingLiveApproval] = useState(false);
-  const [input, setInput] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
-  const [panelPhase, setPanelPhase] = useState<PanelPhase>('closed');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [hovered, setHovered] = useState(false);
 
   const liveRef = useRef<LiveController | null>(null);
   const liveStateRef = useRef<LiveState>('idle');
-  const panelPhaseRef = useRef<PanelPhase>('closed');
-  const focusInputPendingRef = useRef(false);
-  const approvalAutoOpenRef = useRef(false);
+  const menuOpenRef = useRef(false);
   const toggleListeningRef = useRef<() => void>(() => undefined);
   const lastToggleAtRef = useRef(0);
   const toggleInFlightRef = useRef(false);
   const liveInputRef = useRef('');
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const orbRef = useRef<HTMLButtonElement | null>(null);
   const dragRef = useRef<{
     id: number;
     startX: number;
@@ -195,36 +199,7 @@ export default function BarApp() {
 
   const liveActive = liveState !== 'idle' && liveState !== 'closed';
   liveStateRef.current = liveState;
-  panelPhaseRef.current = panelPhase;
-
-  function focusInputNow(): void {
-    requestAnimationFrame(() => {
-      inputRef.current?.focus();
-    });
-  }
-
-  function openPanel(focus = false): void {
-    if (panelPhaseRef.current === 'open') {
-      if (focus) {
-        focusInputNow();
-      }
-      return;
-    }
-    focusInputPendingRef.current = focus;
-    approvalAutoOpenRef.current = false;
-    setPanelPhase('open');
-  }
-
-  function closePanel(): void {
-    approvalAutoOpenRef.current = false;
-    if (panelPhaseRef.current === 'open') {
-      setPanelPhase('closing');
-    }
-  }
-
-  function focusInput(): void {
-    openPanel(true);
-  }
+  menuOpenRef.current = menuOpen;
 
   useEffect(() => {
     const controller = new LiveController({
@@ -248,7 +223,9 @@ export default function BarApp() {
     liveRef.current = controller;
 
     const offState = window.diveBar.onState((next) => setBarState(next));
-    const offFocus = window.diveBar.onFocusInput(() => focusInput());
+    const offFocus = window.diveBar.onFocusInput(() => {
+      orbRef.current?.focus();
+    });
     const offToggle = window.diveBar.onToggleListening(() => toggleListeningRef.current());
     const offLive = window.dive.onLiveEvent((event) => controller.handleEvent(event));
     void window.diveBar
@@ -267,34 +244,6 @@ export default function BarApp() {
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (panelPhase === 'open' && focusInputPendingRef.current) {
-      focusInputPendingRef.current = false;
-      focusInputNow();
-    }
-  }, [panelPhase]);
-
-  useEffect(() => {
-    if (panelPhase !== 'closing') {
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setPanelPhase((phase) => (phase === 'closing' ? 'closed' : phase));
-    }, 150);
-    return () => window.clearTimeout(timer);
-  }, [panelPhase]);
-
-  useEffect(() => {
-    if (panelPhase !== 'open') {
-      return;
-    }
-    const onBlur = () => {
-      setPanelPhase((phase) => (phase === 'open' ? 'closing' : phase));
-    };
-    window.addEventListener('blur', onBlur);
-    return () => window.removeEventListener('blur', onBlur);
-  }, [panelPhase]);
 
   useLayoutEffect(() => {
     const element = stageRef.current;
@@ -324,9 +273,29 @@ export default function BarApp() {
     if (width > 0 && height > 0) {
       window.diveBar.resize(width, height);
     }
-  }, [panelPhase, barState?.anchor]);
+  }, [barState?.anchor]);
 
-  async function ensureSession(captureAudio = true): Promise<boolean> {
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const closeOnBlur = () => setMenuOpen(false);
+    const closeOnPointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && (target.closest('.orb-menu') || target.closest('.orb'))) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    window.addEventListener('blur', closeOnBlur);
+    window.addEventListener('pointerdown', closeOnPointerDown, true);
+    return () => {
+      window.removeEventListener('blur', closeOnBlur);
+      window.removeEventListener('pointerdown', closeOnPointerDown, true);
+    };
+  }, [menuOpen]);
+
+  async function ensureSession(): Promise<boolean> {
     if (!barState?.sidecarAlive) {
       setLocalError(tRef.current('bar.error.runtimeOffline'));
       return false;
@@ -353,29 +322,19 @@ export default function BarApp() {
           model: snapshot.settings.liveModel || undefined,
           region: snapshot.settings.liveRegion || undefined,
           workspaceId: snapshot.settings.liveWorkspaceId || undefined,
-          vadMode:
-            !captureAudio && snapshot.settings.liveVideoEnabled ? 'manual' : undefined,
           outputAudio: snapshot.settings.liveSpeakReplies !== false,
           video: {
             enabled: snapshot.settings.liveVideoEnabled,
             fps: snapshot.settings.liveFps,
           },
         },
-        { captureAudio, inputDeviceId: snapshot.settings.liveInputDeviceId || undefined },
+        { captureAudio: true, inputDeviceId: snapshot.settings.liveInputDeviceId || undefined },
       );
       return true;
     } catch (error) {
       setLocalError(localizeErrorMessage(error, localeRef.current));
       return false;
     }
-  }
-
-  async function startVoice(): Promise<void> {
-    if (liveActive) {
-      await liveRef.current?.interrupt();
-      return;
-    }
-    await ensureSession();
   }
 
   async function stopLive(): Promise<void> {
@@ -414,47 +373,6 @@ export default function BarApp() {
     void toggleListening();
   };
 
-  async function handleSubmit(event: FormEvent): Promise<void> {
-    event.preventDefault();
-    const text = input.trim();
-    if (!text || submitting) {
-      return;
-    }
-    setSubmitting(true);
-    setLocalError(null);
-    try {
-      const ready = await ensureSession(false);
-      if (ready) {
-        await liveRef.current?.sendText(text);
-        setInput('');
-      }
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleLiveApproval(allow: boolean): Promise<void> {
-    const approval = liveApproval;
-    if (!approval || confirmingLiveApproval) {
-      return;
-    }
-    setConfirmingLiveApproval(true);
-    setLocalError(null);
-    try {
-      await window.dive.confirm(approval.requestId, allow);
-      setLiveApproval(null);
-      setLiveToolStatus(
-        allow
-          ? tRef.current('bar.tool.approved', { name: approval.name })
-          : tRef.current('bar.tool.denied', { name: approval.name }),
-      );
-    } catch (error) {
-      setLocalError(localizeErrorMessage(error, localeRef.current));
-    } finally {
-      setConfirmingLiveApproval(false);
-    }
-  }
-
   function handleLiveEvent(event: LiveEvent): void {
     const translate = tRef.current;
     if (event.type === 'input_transcript') {
@@ -489,10 +407,6 @@ export default function BarApp() {
           : undefined,
       });
       setLiveToolStatus(translate('bar.tool.approvalNeeded', { name }));
-      if (panelPhaseRef.current === 'closed') {
-        approvalAutoOpenRef.current = true;
-      }
-      setPanelPhase('open');
       return;
     }
     if (event.type === 'tool_call') {
@@ -512,20 +426,19 @@ export default function BarApp() {
           name: event.name || translate('bar.tool.fallbackTitle'),
         }),
       );
-      if (approvalAutoOpenRef.current) {
-        approvalAutoOpenRef.current = false;
-        setPanelPhase('closing');
-      }
       return;
     }
     if (event.type === 'turn_end') {
       setLiveToolStatus(null);
+      setLiveTranscript('');
+      setLiveReply('');
       return;
     }
     if (event.type === 'closed') {
       setLiveApproval(null);
       setLiveToolStatus(null);
-      approvalAutoOpenRef.current = false;
+      setLiveTranscript('');
+      setLiveReply('');
       return;
     }
     if (event.type === 'error') {
@@ -536,6 +449,7 @@ export default function BarApp() {
   }
 
   function openConsole(section: ConsoleSection) {
+    setMenuOpen(false);
     window.diveBar.openConsole(section);
   }
 
@@ -549,13 +463,13 @@ export default function BarApp() {
     if (event.key !== 'Escape') {
       return;
     }
-    if (panelPhaseRef.current !== 'closed') {
-      event.preventDefault();
-      closePanel();
+    event.preventDefault();
+    if (menuOpenRef.current) {
+      setMenuOpen(false);
+      orbRef.current?.focus();
       return;
     }
     if (liveActive) {
-      event.preventDefault();
       void stopLive();
     }
   }
@@ -583,14 +497,9 @@ export default function BarApp() {
       return;
     }
     drag.started = true;
-    if (panelPhaseRef.current !== 'closed') {
-      // Close the panel first; dragging resumes on the next gesture once the
-      // window has shrunk back to the orb so the drag offset stays aligned.
-      setPanelPhase('closed');
-      suppressClickRef.current = true;
-      return;
-    }
     drag.dragging = true;
+    setMenuOpen(false);
+    setHovered(false);
     window.diveBar.dragStart(drag.startX, drag.startY);
   }
 
@@ -612,7 +521,7 @@ export default function BarApp() {
       suppressClickRef.current = true;
       window.setTimeout(() => {
         suppressClickRef.current = false;
-      }, 80);
+      }, 120);
     }
   }
 
@@ -621,27 +530,31 @@ export default function BarApp() {
       suppressClickRef.current = false;
       return;
     }
-    if (panelPhaseRef.current === 'open') {
-      closePanel();
-    } else {
-      openPanel(true);
+    if (menuOpenRef.current) {
+      setMenuOpen(false);
+      return;
     }
+    if (liveApproval) {
+      return;
+    }
+    if (!liveActive) {
+      void ensureSession();
+      return;
+    }
+    if (liveState === 'listening' || liveState === 'ready') {
+      void stopLive();
+      return;
+    }
+    if (liveState === 'thinking' || liveState === 'acting' || liveState === 'speaking') {
+      void interruptLive();
+      return;
+    }
+    void stopLive();
   }
 
   const anchor: BarAnchor = barState?.anchor ?? 'bottom-right';
   const toggleShortcut = listeningToggleLabel(window.dive.platform);
-  const identityBits = [barState?.identity.model, barState?.identity.policy].filter(
-    (value): value is string => Boolean(value),
-  );
-  const identityText = identityBits.length > 0 ? identityBits.join(' · ') : t('bar.identity.fallback');
   const offline = !barState?.sidecarAlive;
-  const placeholder = offline
-    ? barState?.sidecarMessage
-      ? localizeStatusMessage(barState.sidecarMessage, locale)
-      : t('bar.placeholder.starting')
-    : liveActive
-      ? t('bar.placeholder.live')
-      : t('bar.placeholder.idle');
 
   let visualState: OrbVisualState = 'idle';
   if (offline) {
@@ -662,281 +575,185 @@ export default function BarApp() {
     visualState = 'error';
   }
 
-  let chipStateText: string;
-  if (offline) {
-    chipStateText = !barState ? t('live.state.connecting') : t('bar.orb.state.offline');
-  } else if (liveApproval) {
-    chipStateText = t('bar.orb.state.approval');
-  } else if (liveActive) {
-    chipStateText = liveStateLabel(liveState, t);
-  } else if (localError) {
-    chipStateText = t('bar.orb.state.error');
-  } else {
-    chipStateText = t('bar.orb.state.idle');
-  }
+  let showCaption = false;
+  let captionTitle = '';
+  let captionText = '';
+  let captionSub = '';
+  let captionDots = false;
+  let captionWave = false;
+  let captionPlain = false;
 
-  let chipSub = '';
   if (offline) {
-    chipSub = barState?.sidecarMessage
+    showCaption = true;
+    captionTitle = barState ? t('bar.orb.state.offline') : t('live.state.connecting');
+    captionText = barState?.sidecarMessage
       ? localizeStatusMessage(barState.sidecarMessage, locale)
       : '';
+    captionSub = t('bar.orb.offlineHint');
   } else if (liveApproval) {
-    chipSub = liveToolStatus || t('bar.approval.title', { name: liveApproval.name });
+    showCaption = true;
+    captionTitle = t('bar.orb.state.approval');
+    captionText =
+      liveApproval.reason || t('bar.approval.title', { name: liveApproval.name });
+    captionSub = t('bar.approval.voiceHint');
   } else if (liveActive) {
+    showCaption = true;
     if (liveState === 'speaking') {
-      chipSub = liveReply || t('bar.orb.hint.speaking');
+      captionTitle = t('bar.role.dive');
+      captionPlain = true;
+      captionWave = true;
+      captionText = liveReply || t('bar.orb.hint.speaking');
     } else if (liveState === 'acting') {
-      chipSub = liveToolStatus || t('bar.orb.hint.acting');
-    } else if (liveState === 'listening' || liveState === 'ready') {
-      chipSub = liveTranscript || t('bar.orb.hint.listening');
+      captionTitle = t('bar.caption.acting');
+      captionText = liveToolStatus || t('bar.orb.hint.acting');
     } else if (liveState === 'thinking') {
-      chipSub = liveTranscript || liveToolStatus || t('bar.orb.hint.thinking');
+      captionTitle = t('bar.caption.thinking');
+      captionDots = true;
+      captionText = liveToolStatus || liveTranscript || t('bar.orb.hint.thinking');
+    } else if (liveState === 'listening' || liveState === 'ready') {
+      captionTitle = t('bar.caption.listening');
+      captionDots = true;
+      captionWave = true;
+      captionText = liveTranscript || t('bar.orb.hint.listening');
     } else {
-      chipSub = liveToolStatus || '';
+      captionTitle = liveStateLabel(liveState, t);
+      captionText = liveTranscript || liveToolStatus || '';
     }
   } else if (localError) {
-    chipSub = localError;
+    showCaption = true;
+    captionTitle = t('bar.orb.state.error');
+    captionText = localError;
   }
 
-  let panelStateText: string;
-  if (offline) {
-    panelStateText = barState?.sidecarMessage
-      ? localizeStatusMessage(barState.sidecarMessage, locale)
-      : !barState
-        ? t('bar.placeholder.starting')
-        : t('bar.orb.state.offline');
-  } else if (liveApproval) {
-    panelStateText = t('bar.orb.state.approval');
-  } else if (liveActive) {
-    panelStateText = liveStateLabel(liveState, t);
-  } else if (localError) {
-    panelStateText = t('bar.orb.state.error');
-  } else {
-    panelStateText = t('bar.orb.panel.idle');
-  }
-
-  const panelVisible = panelPhase !== 'closed';
-  const emptyInput = !input.trim();
-  const primaryLabel = emptyInput
-    ? liveActive
-      ? t('bar.button.interrupt')
-      : t('bar.button.startSession', { shortcut: toggleShortcut })
-    : t('bar.button.send');
-  const showLiveBlock =
-    liveActive && Boolean(liveTranscript || liveReply || liveToolStatus || liveApproval);
+  const menuToggleLabel = liveActive ? t('bar.menu.stop') : t('bar.menu.start');
+  const showTooltip = hovered && !showCaption && !menuOpen;
 
   return (
     <div
       ref={stageRef}
-      className={`orb-stage anchor-${anchor}`}
+      className={[
+        'orb-stage',
+        `anchor-${anchor}`,
+        menuOpen ? 'menu-open' : '',
+        showCaption ? 'has-caption' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       data-state={visualState}
       onKeyDown={handleKeyDown}
     >
-      {panelVisible && (
-        <section
-          className={`orb-panel${panelPhase === 'closing' ? ' closing' : ''}`}
-          aria-label={t('bar.aria.ask')}
-        >
-          <div className="orb-panel-head">
-            <span className="orb-panel-dot" />
-            <span className="orb-panel-state">{panelStateText}</span>
-            <span className="orb-panel-meta">{identityText}</span>
-          </div>
-
-          <form className="orb-input-row" onSubmit={(event) => void handleSubmit(event)}>
-            <input
-              ref={inputRef}
-              className="orb-input"
-              value={input}
-              onChange={(event) => {
-                setInput(event.target.value);
-                setLocalError(null);
-              }}
-              placeholder={placeholder}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label={t('bar.aria.ask')}
-              disabled={offline || submitting}
-            />
-            <button
-              type={emptyInput ? 'button' : 'submit'}
-              className="orb-send"
-              title={primaryLabel}
-              aria-label={primaryLabel}
-              disabled={offline || submitting}
-              onClick={emptyInput ? () => void startVoice() : undefined}
-            >
-              {!emptyInput ? (
-                <ArrowUpIcon />
-              ) : liveState === 'listening' || liveState === 'ready' ? (
-                <span className="orb-wave-mini" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </span>
-              ) : (
-                <MicIcon />
-              )}
-            </button>
-          </form>
-
-          {showLiveBlock && (
-            <div className="orb-live">
-              {liveTranscript && (
-                <div className="orb-live-row">
-                  <span className="orb-live-role">{t('bar.role.you')}</span>
-                  <span className="orb-live-text">{liveTranscript}</span>
-                </div>
-              )}
-              {liveReply && (
-                <div className="orb-live-row">
-                  <span className="orb-live-role">{t('bar.role.dive')}</span>
-                  <span className="orb-live-text">{liveReply}</span>
-                </div>
-              )}
-              {liveToolStatus && !liveApproval && (
-                <div className="orb-live-row">
-                  <span className="orb-live-role">{t('bar.role.tool')}</span>
-                  <span className="orb-live-text">{liveToolStatus}</span>
-                </div>
-              )}
-              {liveApproval && (
-                <div className="orb-approval">
-                  <div className="orb-approval-head">
-                    <span className="orb-panel-dot" />
-                    <span className="orb-approval-title">
-                      {t('bar.approval.title', { name: liveApproval.name })}
-                    </span>
-                  </div>
-                  {liveApproval.reason && (
-                    <div className="orb-approval-reason">{liveApproval.reason}</div>
-                  )}
-                  <div className="orb-approval-voice">{t('bar.approval.voiceHint')}</div>
-                  <div className="orb-approval-actions">
-                    <button
-                      type="button"
-                      className="orb-deny"
-                      disabled={confirmingLiveApproval}
-                      onClick={() => void handleLiveApproval(false)}
-                    >
-                      {t('bar.approval.deny')}
-                    </button>
-                    <button
-                      type="button"
-                      className="orb-allow"
-                      disabled={confirmingLiveApproval}
-                      onClick={() => void handleLiveApproval(true)}
-                    >
-                      {confirmingLiveApproval
-                        ? t('bar.approval.confirming')
-                        : t('bar.approval.allow')}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {localError && (
-            <div className="orb-error" role="alert">
-              {localError}
-            </div>
-          )}
-
-          <div className="orb-panel-foot">
-            <button
-              type="button"
-              className="orb-tool-btn"
-              title={t('bar.button.history')}
-              aria-label={t('bar.button.history')}
-              disabled={offline || submitting}
-              onClick={() => openConsole('history')}
-            >
-              <HistoryIcon />
-            </button>
-            <button
-              type="button"
-              className="orb-tool-btn"
-              title={t('bar.button.settings')}
-              aria-label={t('bar.button.settings')}
-              disabled={offline || submitting}
-              onClick={() => openConsole('settings')}
-            >
-              <SettingsIcon />
-            </button>
-            <span className="orb-foot-spacer" />
-            {liveActive && (
-              <>
-                <button
-                  type="button"
-                  className="orb-link-btn"
-                  data-bar-control="true"
-                  title={t('bar.link.interruptHint')}
-                  disabled={offline}
-                  onClick={() => void interruptLive()}
-                >
-                  {t('bar.link.interrupt')}
-                </button>
-                <button
-                  type="button"
-                  className="orb-stop-pill"
-                  data-bar-control="true"
-                  title={t('bar.button.stopSession', { shortcut: toggleShortcut })}
-                  aria-label={t('bar.button.stopSession', { shortcut: toggleShortcut })}
-                  onClick={() => void stopLive()}
-                >
-                  <StopIcon />
-                  <span>{t('bar.button.stop')}</span>
-                </button>
-              </>
+      {menuOpen ? (
+        <div className="orb-menu" role="menu" aria-label={t('bar.menu.aria')}>
+          <button
+            type="button"
+            className="orb-menu-item"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              void toggleListening();
+            }}
+          >
+            <MenuMicIcon />
+            <span>{menuToggleLabel}</span>
+            <span className="orb-menu-kbd">{toggleShortcut}</span>
+          </button>
+          <button
+            type="button"
+            className="orb-menu-item"
+            role="menuitem"
+            onClick={() => openConsole('history')}
+          >
+            <MenuHistoryIcon />
+            <span>{t('bar.button.history')}</span>
+          </button>
+          <button
+            type="button"
+            className="orb-menu-item"
+            role="menuitem"
+            onClick={() => openConsole('settings')}
+          >
+            <MenuSettingsIcon />
+            <span>{t('bar.button.settings')}</span>
+          </button>
+          <div className="orb-menu-sep" role="separator" />
+          <button
+            type="button"
+            className="orb-menu-item danger"
+            role="menuitem"
+            onClick={() => {
+              setMenuOpen(false);
+              window.diveBar.quit();
+            }}
+          >
+            <MenuQuitIcon />
+            <span>{t('bar.menu.quit')}</span>
+          </button>
+        </div>
+      ) : showCaption ? (
+        <div className="orb-caption" role="status" aria-live="polite">
+          <div className="orb-cap-head">
+            <span className="orb-cap-dot" />
+            <span className={`orb-cap-title${captionPlain ? ' plain' : ''}`}>
+              {captionTitle}
+            </span>
+            {captionDots && (
+              <span className="orb-cap-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            )}
+            {captionWave && (
+              <span className="orb-cap-wave" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+                <i />
+              </span>
             )}
           </div>
+          {captionText && <div className="orb-cap-text">{captionText}</div>}
+          {captionSub && <div className="orb-cap-sub">{captionSub}</div>}
+        </div>
+      ) : showTooltip ? (
+        <div className="orb-tip" role="tooltip">
+          {t('bar.orb.title')}
+        </div>
+      ) : null}
 
-          <div className="orb-panel-hint">
-            <kbd>{toggleShortcut}</kbd> {t('bar.orb.shortcutHint')}
-          </div>
-        </section>
-      )}
-
-      <div className="orb-dock">
-        {!panelVisible && (
-          <div className={`orb-chip${chipSub ? ' has-sub' : ''}`}>
-            <span className="chip-dot" />
-            <span className="chip-main">
-              <span className="chip-title">
-                <b>Dive</b>
-                <span>{chipStateText}</span>
-              </span>
-              {chipSub && <span className="chip-sub">{chipSub}</span>}
-            </span>
-          </div>
-        )}
-        <button
-          type="button"
-          className="orb"
-          title={t('bar.orb.title')}
-          aria-label={t('bar.orb.aria')}
-          onPointerDown={handleOrbPointerDown}
-          onPointerMove={handleOrbPointerMove}
-          onPointerUp={finishOrbPointer}
-          onPointerCancel={finishOrbPointer}
-          onLostPointerCapture={finishOrbPointer}
-          onClick={handleOrbClick}
-        >
-          <span className="orb-body">
-            <span className="orb-mark">
-              <OrbGlyph state={visualState} />
-            </span>
+      <button
+        ref={orbRef}
+        type="button"
+        className="orb"
+        aria-label={t('bar.orb.aria')}
+        onPointerEnter={() => setHovered(true)}
+        onPointerLeave={() => setHovered(false)}
+        onPointerDown={handleOrbPointerDown}
+        onPointerMove={handleOrbPointerMove}
+        onPointerUp={finishOrbPointer}
+        onPointerCancel={finishOrbPointer}
+        onLostPointerCapture={finishOrbPointer}
+        onClick={handleOrbClick}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setHovered(false);
+          setMenuOpen((open) => !open);
+        }}
+      >
+        <span className="orb-ring r1" aria-hidden="true" />
+        <span className="orb-ring r2" aria-hidden="true" />
+        <span className="orb-body">
+          <span className="orb-mark">
+            <OrbGlyph state={visualState} />
           </span>
-          {visualState === 'approval' && (
-            <span className="orb-badge" aria-hidden="true">
-              !
-            </span>
-          )}
-        </button>
-      </div>
+        </span>
+        {visualState === 'approval' && (
+          <span className="orb-badge" aria-hidden="true">
+            1
+          </span>
+        )}
+      </button>
     </div>
   );
 }
