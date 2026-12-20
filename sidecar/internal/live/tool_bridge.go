@@ -27,6 +27,7 @@ const (
 	defaultLiveApprovalTimeout = 60 * time.Second
 	toolQueueSize              = 64
 	loopGuardNoChangeLimit     = 2
+	loopGuardHistoryLimit      = 8
 	sceneDriftThreshold        = 0.01
 	malformedCallLimit         = 3
 )
@@ -85,10 +86,12 @@ type ToolBridge struct {
 	clarificationPrompted bool
 
 	// Loop guard/malformed state is only accessed by the single run goroutine.
-	lastActionSig  string
-	noChangeStreak int
-	lastNoChange   bool
+	// userTurns is atomic because user transcripts arrive on the session reader.
+	loopTurn       uint64
+	noChangeBySig  map[string]int
+	noChangeOrder  []string
 	malformedCalls int
+	userTurns      atomic.Uint64
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -268,6 +271,9 @@ func (b *ToolBridge) RecordUserText(text string) {
 	}
 	b.pendingUserText = ""
 	b.turnMu.Unlock()
+	if strings.TrimSpace(text) != "" {
+		b.userTurns.Add(1)
+	}
 	b.recordTurn("user", text, true)
 }
 
@@ -412,6 +418,7 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 		Input: normalizeToolInput(ev.Arguments),
 	}
 	defer b.releaseCallID(call.ID)
+	b.syncLoopGuardTurn()
 
 	if !b.disableFencing && item.generation != b.generation.Load() {
 		result := cancelledResult("interrupted")
@@ -715,6 +722,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		result.Verdict = &verdict
 		result.ExpectedEffect = effect
 		result.Status = tools.StatusVerified
+		applyVerdictToResult(&result, verdict)
 		if result.ObservationID == "" && after.Frame.ID != "" {
 			result.ObservationID = after.Frame.ID
 		}
@@ -1034,55 +1042,120 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 	return true, "", nil
 }
 
+// syncLoopGuardTurn clears per-signature no-change history when the user starts
+// a new spoken turn, while keeping the run goroutine as the only mutator of the
+// loop guard map.
+func (b *ToolBridge) syncLoopGuardTurn() {
+	turns := b.userTurns.Load()
+	if turns == b.loopTurn {
+		return
+	}
+	b.loopTurn = turns
+	b.noChangeBySig = nil
+	b.noChangeOrder = nil
+}
+
 func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {
 	if !policy.IsSideEffect(call.Name) {
 		return ""
 	}
-	if !b.lastNoChange || b.noChangeStreak < loopGuardNoChangeLimit {
-		return ""
-	}
-	if actionSignature(call) != b.lastActionSig {
+	count := b.noChangeBySig[actionSignature(call)]
+	if count < loopGuardNoChangeLimit {
 		return ""
 	}
 	return fmt.Sprintf(
-		"loop guard: repeated %s with identical input produced no visible change %d times; observe the screen and choose a different target",
+		"loop guard: repeated %s with identical input produced no visible change %d times; observe the screen and try a different approach or target",
 		call.Name,
-		b.noChangeStreak,
+		count,
 	)
 }
 
 func (b *ToolBridge) recordActionResult(call model.ToolCall, result tools.ToolResult) {
-	changed := result.OK && result.Changed != nil && *result.Changed
-	if !policy.IsSideEffect(call.Name) {
-		if changed {
-			b.lastActionSig = ""
-			b.noChangeStreak = 0
-			b.lastNoChange = false
-		}
+	if !policy.IsSideEffect(call.Name) || !result.OK {
 		return
 	}
 	signature := actionSignature(call)
-	noChange := actionHadNoVisibleChange(result)
-	switch {
-	case noChange && b.lastNoChange && signature == b.lastActionSig:
-		b.noChangeStreak++
-	case noChange:
-		b.noChangeStreak = 1
-	default:
-		b.noChangeStreak = 0
+	if !actionHadNoVisibleChange(result) {
+		b.clearNoChangeSignature(signature)
+		return
 	}
-	b.lastActionSig = signature
-	b.lastNoChange = noChange
+	if b.noChangeBySig == nil {
+		b.noChangeBySig = make(map[string]int)
+	}
+	b.noChangeBySig[signature]++
+	b.touchNoChangeSignature(signature)
+}
+
+func (b *ToolBridge) clearNoChangeSignature(signature string) {
+	if b.noChangeBySig != nil {
+		delete(b.noChangeBySig, signature)
+	}
+	for i := 0; i < len(b.noChangeOrder); {
+		if b.noChangeOrder[i] == signature {
+			b.noChangeOrder = append(b.noChangeOrder[:i], b.noChangeOrder[i+1:]...)
+			continue
+		}
+		i++
+	}
+}
+
+func (b *ToolBridge) touchNoChangeSignature(signature string) {
+	for i, existing := range b.noChangeOrder {
+		if existing == signature {
+			b.noChangeOrder = append(b.noChangeOrder[:i], b.noChangeOrder[i+1:]...)
+			break
+		}
+	}
+	b.noChangeOrder = append(b.noChangeOrder, signature)
+	for len(b.noChangeOrder) > loopGuardHistoryLimit {
+		oldest := b.noChangeOrder[0]
+		b.noChangeOrder = b.noChangeOrder[1:]
+		delete(b.noChangeBySig, oldest)
+	}
 }
 
 func actionHadNoVisibleChange(result tools.ToolResult) bool {
 	if !result.OK {
 		return false
 	}
-	if result.Changed != nil && !*result.Changed {
-		return true
+	if result.Verdict != nil {
+		switch result.Verdict.Kind {
+		case verify.VerdictContradicted:
+			return true
+		case verify.VerdictConfirmed:
+			return false
+		}
 	}
-	return result.Verdict != nil && result.Verdict.Kind == verify.VerdictContradicted
+	return result.Changed != nil && !*result.Changed
+}
+
+// applyVerdictToResult makes the model-facing changed flag and summary agree
+// with the verifier verdict. Without this a stale tool-side diff could report
+// "No visible change detected" while the structured verdict said confirmed.
+func applyVerdictToResult(result *tools.ToolResult, verdict verify.Verdict) {
+	if result == nil {
+		return
+	}
+	switch verdict.Kind {
+	case verify.VerdictConfirmed:
+		changed := true
+		result.Changed = &changed
+		if strings.Contains(result.Text, "No visible change detected.") {
+			result.Text = strings.ReplaceAll(result.Text, "No visible change detected.", "Visible screen change detected.")
+		}
+	case verify.VerdictContradicted:
+		changed := false
+		result.Changed = &changed
+		text := strings.TrimSpace(result.Text)
+		if !strings.Contains(text, "No visible change detected.") {
+			if text == "" {
+				text = "No visible change detected."
+			} else {
+				text += " No visible change detected."
+			}
+		}
+		result.Text = text
+	}
 }
 
 func actionSignature(call model.ToolCall) string {

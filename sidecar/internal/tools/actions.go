@@ -127,6 +127,12 @@ func executeAndObserveWithDelay(
 		env.reportAction(*report)
 	}
 
+	// Capture the pre-action baseline before execution so a concurrent frame
+	// scheduler update cannot turn the post-action diff into a false no-change.
+	var baseline *desktop.Thumbnail
+	if env.State != nil {
+		baseline = env.State.Thumbnail()
+	}
 	action.WindowID = window.ID
 	result, err := env.Desktop.Execute(ctx, action)
 	if err != nil {
@@ -157,7 +163,7 @@ func executeAndObserveWithDelay(
 		}
 	}
 
-	outcome, err := captureFrame(ctx, env)
+	outcome, err := captureFrameWithBaseline(ctx, env, baseline)
 	if err != nil {
 		return ToolResult{
 			OK:     true,

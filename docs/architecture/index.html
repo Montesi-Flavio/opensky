@@ -133,7 +133,7 @@
 
   <h2>Trust boundaries</h2>
   <ul>
-    <li>Approval request IDs are single-use and time-bounded; loop guards stop repeated no-change or repeated-click patterns.</li>
+    <li>Approval request IDs are single-use and time-bounded; loop guards track repeated no-change actions per signature across intervening steps (reset on a new user turn), and tool results follow the verifier verdict instead of a stale tool-side diff.</li>
     <li>Run folders and frame reads stay inside the local data directory; frame paths are validated before reading or revealing.</li>
     <li>Content protection excludes app windows from model screenshots and screen capture.</li>
     <li>The sidecar is a child process speaking NDJSON over stdio — not a network service.</li>

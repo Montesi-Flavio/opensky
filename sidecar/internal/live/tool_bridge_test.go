@@ -187,7 +187,7 @@ func TestToolBridgeAutoAllowAndSendResult(t *testing.T) {
 		t.Fatalf("Enqueue: %v", err)
 	}
 	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult })
-	if result.CallID != "call_1" || result.Name != "click" || result.OK == nil || !*result.OK || result.Output != "clicked" {
+	if result.CallID != "call_1" || result.Name != "click" || result.OK == nil || !*result.OK || !strings.Contains(result.Output, "clicked") {
 		t.Fatalf("unexpected tool result: %+v", result)
 	}
 	if tool.calls != 1 {
@@ -423,6 +423,44 @@ func TestToolBridgeLoopGuardBlocksRepeatedNoChangeActions(t *testing.T) {
 	}
 }
 
+func TestToolBridgeLoopGuardTracksNoChangeAcrossInterveningActions(t *testing.T) {
+	unchanged := false
+	tool := &testTool{name: "click", result: tools.ToolResult{OK: true, Text: "clicked", Changed: &unchanged}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+
+	enqueueAndWait := func(callID, args string) Event {
+		t.Helper()
+		if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: callID, Name: "click", Arguments: json.RawMessage(args)}); err != nil {
+			t.Fatalf("Enqueue %s: %v", callID, err)
+		}
+		return waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == callID })
+	}
+
+	first := enqueueAndWait("call_1", `{"x":569,"y":128}`)
+	other := enqueueAndWait("call_2", `{"x":100,"y":100}`)
+	second := enqueueAndWait("call_3", `{"x":569,"y":128}`)
+	if first.OK == nil || !*first.OK || other.OK == nil || !*other.OK || second.OK == nil || !*second.OK {
+		t.Fatalf("first attempts should execute: %+v %+v %+v", first, other, second)
+	}
+	third := enqueueAndWait("call_4", `{"x":569,"y":128}`)
+	if third.OK == nil || *third.OK || !strings.Contains(third.Error, "loop guard") {
+		t.Fatalf("third identical no-change click should be blocked despite intervening action: %+v", third)
+	}
+	if tool.calls != 3 {
+		t.Fatalf("blocked click must not execute, calls=%d", tool.calls)
+	}
+
+	bridge.RecordUserText("try the search again")
+	fourth := enqueueAndWait("call_5", `{"x":569,"y":128}`)
+	if fourth.OK == nil || !*fourth.OK {
+		t.Fatalf("a new user turn should reset loop guard history: %+v", fourth)
+	}
+	if tool.calls != 4 {
+		t.Fatalf("reset click calls=%d, want 4", tool.calls)
+	}
+}
+
 func TestActionHadNoVisibleChange(t *testing.T) {
 	unchanged := false
 	changed := true
@@ -435,6 +473,9 @@ func TestActionHadNoVisibleChange(t *testing.T) {
 		{"changed", tools.ToolResult{OK: true, Changed: &changed}, false},
 		{"contradicted", tools.ToolResult{OK: true, Changed: &changed, Verdict: &verify.Verdict{Kind: verify.VerdictContradicted}}, true},
 		{"confirmed", tools.ToolResult{OK: true, Changed: &changed, Verdict: &verify.Verdict{Kind: verify.VerdictConfirmed}}, false},
+		{"confirmed_overrides_unchanged", tools.ToolResult{OK: true, Changed: &unchanged, Verdict: &verify.Verdict{Kind: verify.VerdictConfirmed}}, false},
+		{"contradicted_overrides_changed", tools.ToolResult{OK: true, Changed: &changed, Verdict: &verify.Verdict{Kind: verify.VerdictContradicted}}, true},
+		{"uncertain_uses_changed", tools.ToolResult{OK: true, Changed: &unchanged, Verdict: &verify.Verdict{Kind: verify.VerdictUncertain}}, true},
 		{"failed", tools.ToolResult{OK: false, Changed: &unchanged}, false},
 	}
 	for _, tc := range cases {
