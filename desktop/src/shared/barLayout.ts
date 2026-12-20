@@ -135,3 +135,18 @@ export function tooltipBounds(
     : orbTop - BAR_TOOLTIP_GAP - Math.ceil(tipHeight) - BAR_TOOLTIP_PAD;
   return clampBarBounds(workArea, { x, y, width, height });
 }
+
+export function dragWindowPosition(
+  area: LayoutRect,
+  cursor: LayoutPoint,
+  offset: LayoutPoint,
+  width: number,
+  height: number,
+): LayoutPoint {
+  const maxX = area.x + Math.max(0, area.width - width);
+  const maxY = area.y + Math.max(0, area.height - height);
+  return {
+    x: Math.round(Math.min(Math.max(cursor.x - offset.x, area.x), maxX)),
+    y: Math.round(Math.min(Math.max(cursor.y - offset.y, area.y), maxY)),
+  };
+}

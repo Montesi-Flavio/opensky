@@ -4,6 +4,7 @@ import {
   anchorForPoint,
   boundsForOrbCenter,
   cornerBounds,
+  dragWindowPosition,
   orbCenterForBounds,
   resizeBoundsKeepingAnchor,
   tooltipBounds,
@@ -97,4 +98,20 @@ test('tooltip opens below a top-anchored orb and clamps at screen edges', () => 
   const edge = { x: 1788, y: 0, width: 132, height: 122 };
   const clamped = tooltipBounds(area, edge, 'top-right', 240, 28);
   assertInside(clamped, area);
+});
+
+test('drag window position follows the cursor and clamps to the work area', () => {
+  const offset = { x: 66, y: 62 };
+  assert.deepEqual(
+    dragWindowPosition(area, { x: 700, y: 500 }, offset, 132, 122),
+    { x: 634, y: 438 },
+  );
+  assert.deepEqual(
+    dragWindowPosition(area, { x: 0, y: 0 }, offset, 132, 122),
+    { x: 0, y: 0 },
+  );
+  assert.deepEqual(
+    dragWindowPosition(area, { x: 5000, y: 5000 }, offset, 132, 122),
+    { x: area.width - 132, y: area.height - 122 },
+  );
 });
