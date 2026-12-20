@@ -129,7 +129,7 @@
   </ul>
 
   <h2>Platform layers</h2>
-  <p>The Go harness, tools, policy, model clients, voice session, storage and RPC layer are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are per OS behind the bridge interfaces; Windows, Linux and macOS are equal targets. Native bridges exist for Windows (Win32), Linux (X11/XWayland via XTEST) and macOS (CoreGraphics/ApplicationServices). Packaging builds Windows NSIS, Linux AppImage and macOS DMG artifacts in CI; native Wayland capture and input are the remaining Linux bridge work.</p>
+  <p>The Go harness, tools, policy, model clients, voice session, storage and RPC layer are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are per OS behind the bridge interfaces; Windows, Linux and macOS are equal targets. Native bridges exist for Windows (Win32), Linux (X11/XWayland via XTEST) and macOS (CoreGraphics/ApplicationServices). On Windows the Dive Bar is a tool window excluded from Alt+Tab, and active-window observation stays read-only on shell surfaces such as the Alt+Tab/Task View switcher, Start and the taskbar. Packaging builds Windows NSIS, Linux AppImage and macOS DMG artifacts in CI; native Wayland capture and input are the remaining Linux bridge work.</p>
 
   <h2>Trust boundaries</h2>
   <ul>

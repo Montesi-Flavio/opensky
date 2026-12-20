@@ -62,7 +62,8 @@ is JSON-RPC 2.0 over NDJSON stdio.
   resizes to its content and anchors to a screen corner; dragging the orb snaps
   it to the nearest corner and captions/menus open inward. Approvals use the
   Confirm Pill with voice or Allow/Deny; while one is pending the orb turns amber
-  with a count badge.
+  with a count badge. On Windows the Bar window is a tool window, so it is
+  excluded from the Alt+Tab switcher.
 - Focus is handed back to the target window before an approval resumes.
 - Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
   that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a
@@ -147,9 +148,12 @@ platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges sit
 behind `sidecar/internal/desktop` interfaces; Windows, Linux and macOS are equal
 targets. Native bridges live in `internal/desktop/windows` (Win32),
 `internal/desktop/linux` (X11/XWayland via XTEST) and `internal/desktop/macos`
-(CoreGraphics/ApplicationServices). Packaging builds Windows NSIS, Linux AppImage
-and macOS DMG (x64 and arm64) artifacts in CI; native Wayland capture and input
-remain Linux bridge work.
+(CoreGraphics/ApplicationServices). On Windows, active-window observation is
+read-only while a shell surface is foreground (Alt+Tab/Task View, Start, taskbar)
+and only recovers focus from a hidden, cloaked or own-process window, so
+background polling never cancels the system window switcher. Packaging builds
+Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64) artifacts in CI;
+native Wayland capture and input remain Linux bridge work.
 
 ## How a session runs
 
