@@ -50,6 +50,13 @@ func runHelperSidecar() {
 			"id":      req.ID,
 			"result":  result,
 		})
+		if req.Method == "ping" {
+			_ = enc.Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"method":  "live.event",
+				"params":  map[string]any{"type": "state", "state": "ready"},
+			})
+		}
 	}
 }
 

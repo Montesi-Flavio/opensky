@@ -25,7 +25,8 @@ type Process struct {
 	cmd     *exec.Cmd
 	client  *Client
 	stdin   io.WriteCloser
-	waitCh  chan error
+	done    chan struct{}
+	waitErr error
 	closeMu sync.Mutex
 	closed  bool
 }
@@ -67,9 +68,12 @@ func StartProcess(ctx context.Context, opts ProcessOptions) (*Process, error) {
 		cmd:    cmd,
 		client: NewClient(stdout, stdin),
 		stdin:  stdin,
-		waitCh: make(chan error, 1),
+		done:   make(chan struct{}),
 	}
-	go func() { p.waitCh <- cmd.Wait() }()
+	go func() {
+		p.waitErr = cmd.Wait()
+		close(p.done)
+	}()
 	return p, nil
 }
 
@@ -78,6 +82,33 @@ func (p *Process) Client() *Client {
 		return nil
 	}
 	return p.client
+}
+
+// PID returns the child process id, or 0 when not running.
+func (p *Process) PID() int {
+	if p == nil || p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
+// Done closes when the sidecar process exits.
+func (p *Process) Done() <-chan struct{} {
+	if p == nil {
+		closed := make(chan struct{})
+		close(closed)
+		return closed
+	}
+	return p.done
+}
+
+// WaitErr returns the process exit error once Done is closed.
+func (p *Process) WaitErr() error {
+	if p == nil {
+		return nil
+	}
+	<-p.done
+	return p.waitErr
 }
 
 // Shutdown closes sidecar stdin, waits for exit, and kills it after timeout.
@@ -100,16 +131,16 @@ func (p *Process) Shutdown(timeout time.Duration) error {
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case err := <-p.waitCh:
-		if err != nil {
-			return fmt.Errorf("sidecar exited: %w", err)
+	case <-p.done:
+		if p.waitErr != nil {
+			return fmt.Errorf("sidecar exited: %w", p.waitErr)
 		}
 		return nil
 	case <-timer.C:
 		_ = p.cmd.Process.Kill()
-		err := <-p.waitCh
-		if err != nil {
-			return fmt.Errorf("sidecar did not exit within %s and was killed: %w", timeout, err)
+		<-p.done
+		if p.waitErr != nil {
+			return fmt.Errorf("sidecar did not exit within %s and was killed: %w", timeout, p.waitErr)
 		}
 		return fmt.Errorf("sidecar did not exit within %s and was killed", timeout)
 	}

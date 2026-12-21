@@ -1,6 +1,6 @@
 # MyGo 全量迁移评估（iCode Dive 桌面端）
 
-状态：Phase 0 探针工程已启动，见 `desktop-go/` 与 [`docs/mygo-phase0-report.md`](./mygo-phase0-report.md)。
+状态：Phase 0 探针完成（[`docs/mygo-phase0-report.md`](./mygo-phase0-report.md)）；Phase 1 host core 已实现，见 `desktop-go/internal/app`、`desktop-go/internal/sidecarclient` 与 `desktop-go/cmd/icode-dive`。
 日期：2026-12-21
 参考项目：
 - MyGo: https://github.com/egoist/mygo （MIT；当前要求 Go 1.27.3+）
@@ -134,6 +134,19 @@ sidecar/                  保持独立进程和现有协议
 5. **更新与密钥迁移（中高）**：旧 Electron 用户、API key、数据目录和发布资产切换。
 6. **Go 版本与工具链（中）**：MyGo 要求 Go 1.27.3+，当前项目 Go 1.26.3。
 7. **维护方式变化（中）**：UI 迭代、调试、设计协作全部转为 Go + MyGo。
+
+## 6.1 Phase 1 进展
+
+已完成 host core 首片（`desktop-go/internal/app` + `internal/sidecarclient` + `cmd/icode-dive`）：
+
+- Electron 兼容路径解析（`icode-dive-desktop` userData、`data/`、`logs/`、settings/secrets/ui-state 文件）
+- `settings.json` 规范化/校验/原子保存，旧 `apiKeyEnv` 字段清理
+- OS 凭据存储封装（MyGo `Secrets`）、内存 store、旧 Electron `secrets.json` 检测
+- Sidecar supervisor：子进程启动/日志、`ICODE_DIVE_LIVE_API_KEY` 注入、状态/配置/live.event 回调、ping、restart、shutdown
+- `cmd/icode-dive --smoke` 无头联调真实 sidecar；默认模式打开最小原生状态窗口
+- 自动化测试覆盖 paths/settings/secrets/host launch/supervisor 生命周期
+
+仍待 Phase 1 后续：窗口管理/多窗口角色、托盘/全局快捷键、文件对话框/剪贴板/shell、更新检查/安装、完整 settings/IPC 服务层。
 
 ## 7. 建议
 
