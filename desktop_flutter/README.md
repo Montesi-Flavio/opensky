@@ -170,7 +170,10 @@ nothing is clicked or typed.
 
 Everything lives in `%APPDATA%\dev.opensky\icode_dive_desktop\`: `settings.json`,
 `secrets.json`, `data/` (runs and frames) and `logs/sidecar.log`. It is separate from the
-Electron shell's `%APPDATA%\icode-dive-desktop\`.
+Electron shell's `%APPDATA%\icode-dive-desktop\`. **Export logs** in Settings →
+Privacy & Logs joins every file in `logs/` into one `icode-dive-logs-<time>.log`
+saved where you pick (Save As starts in Documents), to attach to a bug report;
+tool arguments may appear in it.
 
 ## Known differences from the Electron shell
 

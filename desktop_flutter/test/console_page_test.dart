@@ -88,7 +88,7 @@ void main() {
 
   tearDown(() => commands.close());
 
-  Future<void> pumpConsole(WidgetTester tester) async {
+  Future<void> pumpConsole(WidgetTester tester, {Future<String?> Function(String title)? exportLogs}) async {
     tester.view.physicalSize = const Size(1280, 860);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -104,6 +104,7 @@ void main() {
             onProgress('ready');
           },
           openDataFolder: () async {},
+          exportLogs: exportLogs,
         ),
       ),
     ));
@@ -157,6 +158,34 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pump();
     expect(find.text('← Back to sessions'), findsNothing);
+  });
+
+  testWidgets('Export logs saves the bundle and shows where', (tester) async {
+    final titles = <String>[];
+    final pending = Completer<String?>();
+    await pumpConsole(tester, exportLogs: (title) {
+      titles.add(title);
+      return pending.future;
+    });
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump();
+    await tester.tap(find.text('Privacy & Logs'));
+    await tester.pump();
+    expect(find.textContaining('Bundles sidecar.log'), findsOneWidget);
+
+    final button = find.byKey(const ValueKey('export-logs'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(titles, ['Export iCode Dive logs']);
+    await tester.tap(button);
+    await tester.pump();
+    expect(titles, hasLength(1), reason: 'disabled while the dialog is open');
+
+    pending.complete(r'C:\Users\me\Documents\dive.log');
+    await tester.pump();
+    await tester.pump();
+    expect(find.text(r'Logs saved to C:\Users\me\Documents\dive.log'), findsOneWidget);
   });
 
   testWidgets('the live API key is entered, never shown back, and saved as a secret update', (tester) async {

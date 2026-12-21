@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'src/app_controller.dart';
 import 'src/console/console_page.dart';
 import 'src/console/title_bar.dart';
+import 'src/desktop_actions.dart' as actions;
 import 'src/i18n/i18n.dart';
 import 'src/onboarding/onboarding_page.dart';
 import 'src/paths.dart';
@@ -39,7 +41,7 @@ Future<void> main(List<String> args) async {
     secrets: SecretStore(paths.secretsPath, const MethodChannelCipher()),
   );
   final shell = ShellController(app: controller, shell: MethodChannelShell());
-  runApp(DiveConsoleApp(controller: controller, shell: shell));
+  runApp(DiveConsoleApp(controller: controller, shell: shell, logsDir: paths.logsDir));
   await controller.init();
   await shell.start();
 }
@@ -69,10 +71,11 @@ void overlayMain(List<String> args) {
 }
 
 class DiveConsoleApp extends StatelessWidget {
-  const DiveConsoleApp({super.key, required this.controller, required this.shell});
+  const DiveConsoleApp({super.key, required this.controller, required this.shell, required this.logsDir});
 
   final AppController controller;
   final ShellController shell;
+  final String logsDir;
 
   Future<void> _save(
     AppSettings next,
@@ -89,6 +92,14 @@ class DiveConsoleApp extends StatelessWidget {
     }
     await shell.shell.openUrl(target.toString());
   }
+
+  Future<String?> _exportLogs(String dialogTitle) => actions.exportLogs(
+        logsDir: logsDir,
+        dataDir: controller.dataDir,
+        dialogTitle: dialogTitle,
+        pickSavePath: shell.shell.saveFileDialog,
+        documentsDir: () async => (await getApplicationDocumentsDirectory()).path,
+      );
 
   static String get _platform => switch (Platform.operatingSystem) {
         'windows' => 'win32',
@@ -140,6 +151,7 @@ class DiveConsoleApp extends StatelessWidget {
                           saveSettings: _save,
                           openOnboarding: () => unawaited(shell.openOnboarding()),
                           openExternal: _openExternal,
+                          exportLogs: _exportLogs,
                           platform: _platform,
                         ),
                       ),

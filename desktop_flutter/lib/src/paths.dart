@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 class DivePaths {
   const DivePaths({
     required this.dataDir,
+    required this.logsDir,
     required this.logPath,
     required this.settingsPath,
     required this.secretsPath,
@@ -14,6 +15,9 @@ class DivePaths {
   });
 
   final String dataDir;
+
+  /// Holds sidecar.log; Settings → Privacy exports every file in it.
+  final String logsDir;
   final String logPath;
   final String settingsPath;
 
@@ -42,10 +46,13 @@ Future<DivePaths> resolveDivePaths({String? userDataDir}) async {
   final dataDir = p.join(support.path, 'data');
   await Directory(dataDir).create(recursive: true);
 
+  final logsDir = p.join(support.path, 'logs');
+
   final env = Platform.environment;
   return DivePaths(
     dataDir: dataDir,
-    logPath: p.join(support.path, 'logs', 'sidecar.log'),
+    logsDir: logsDir,
+    logPath: p.join(logsDir, 'sidecar.log'),
     settingsPath: p.join(support.path, 'settings.json'),
     secretsPath: p.join(support.path, 'secrets.json'),
     sidecarBinary: resolveSidecarBinary(env),

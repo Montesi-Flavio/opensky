@@ -5,13 +5,16 @@
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 #include <wincrypt.h>
 #include <windowsx.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cmath>
 
 #include "resource.h"
+#include "utils.h"
 #include "window_util.h"
 
 #include <commctrl.h>
@@ -121,6 +124,81 @@ std::optional<std::vector<uint8_t>> Dpapi(const std::vector<uint8_t>& input, boo
   SecureZeroMemory(out.pbData, out.cbData);
   LocalFree(out.pbData);
   return result;
+}
+
+// Shows a modal Save As dialog owned by |owner| (port of Electron's
+// dialog.showSaveDialog). Args: title, defaultPath, filterName and extensions
+// (without dots). Returns the chosen path, or null when canceled.
+EncodableValue SaveFileDialog(HWND owner, const EncodableMap& args) {
+  Microsoft::WRL::ComPtr<IFileSaveDialog> dialog;
+  if (FAILED(CoCreateInstance(CLSID_FileSaveDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&dialog)))) {
+    return EncodableValue();
+  }
+  FILEOPENDIALOGOPTIONS options = 0;
+  if (SUCCEEDED(dialog->GetOptions(&options))) {
+    dialog->SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM |
+                       FOS_PATHMUSTEXIST | FOS_NOREADONLYRETURN);
+  }
+  const std::wstring title = Widen(GetString(args, "title"));
+  if (!title.empty()) {
+    dialog->SetTitle(title.c_str());
+  }
+
+  std::wstring patterns;
+  std::wstring default_extension;
+  if (const EncodableValue* raw = Find(args, "extensions")) {
+    if (const auto* list = std::get_if<EncodableList>(raw)) {
+      for (const EncodableValue& item : *list) {
+        const auto* extension = std::get_if<std::string>(&item);
+        if (!extension || extension->empty()) {
+          continue;
+        }
+        if (default_extension.empty()) {
+          default_extension = Widen(*extension);
+        }
+        patterns += (patterns.empty() ? L"*." : L";*.") + Widen(*extension);
+      }
+    }
+  }
+  const std::wstring filter_name = Widen(GetString(args, "filterName", "Files"));
+  if (!patterns.empty()) {
+    const COMDLG_FILTERSPEC spec{filter_name.c_str(), patterns.c_str()};
+    dialog->SetFileTypes(1, &spec);
+    dialog->SetDefaultExtension(default_extension.c_str());
+  }
+
+  const std::wstring default_path = Widen(GetString(args, "defaultPath"));
+  const size_t slash = default_path.find_last_of(L"\\/");
+  const std::wstring folder =
+      slash == std::wstring::npos ? std::wstring() : default_path.substr(0, slash);
+  const std::wstring name =
+      slash == std::wstring::npos ? default_path : default_path.substr(slash + 1);
+  if (!folder.empty()) {
+    Microsoft::WRL::ComPtr<IShellItem> folder_item;
+    if (SUCCEEDED(SHCreateItemFromParsingName(folder.c_str(), nullptr,
+                                              IID_PPV_ARGS(&folder_item)))) {
+      dialog->SetFolder(folder_item.Get());
+    }
+  }
+  if (!name.empty()) {
+    dialog->SetFileName(name.c_str());
+  }
+
+  if (FAILED(dialog->Show(owner))) {
+    return EncodableValue();  // Canceled (or the dialog failed to open).
+  }
+  Microsoft::WRL::ComPtr<IShellItem> item;
+  if (FAILED(dialog->GetResult(&item))) {
+    return EncodableValue();
+  }
+  PWSTR path = nullptr;
+  if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) || !path) {
+    return EncodableValue();
+  }
+  std::string utf8 = Utf8FromUtf16(path);
+  CoTaskMemFree(path);
+  return utf8.empty() ? EncodableValue() : EncodableValue(utf8);
 }
 
 // Sizing border of a resizable window at the window's DPI.
@@ -445,6 +523,8 @@ void DiveShell::HandleCall(
                     reinterpret_cast<INT_PTR>(ShellExecute(nullptr, L"open", url.c_str(),
                                                            nullptr, nullptr, SW_SHOWNORMAL)) > 32;
     result->Success(EncodableValue(ok));
+  } else if (method == "dialog.saveFile") {
+    result->Success(SaveFileDialog(main_window_, args));
   } else if (method == "main.setCloseToTray") {
     close_to_tray_ = GetBool(args, "enabled", false);
     result->Success(EncodableValue(true));

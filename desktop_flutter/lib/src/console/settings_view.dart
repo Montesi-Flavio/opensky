@@ -24,7 +24,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.3.6';
+const releaseLabel = 'v0.3.8';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',
@@ -62,6 +62,7 @@ class SettingsView extends StatefulWidget {
     required this.openDataFolder,
     this.openOnboarding,
     this.openExternal,
+    this.exportLogs,
     this.listInputDevices,
     this.platform = 'win32',
   });
@@ -84,6 +85,10 @@ class SettingsView extends StatefulWidget {
   final VoidCallback? openOnboarding;
   final Future<void> Function(String url)? openExternal;
 
+  /// Bundles the local logs into a file the user picks; returns the saved
+  /// path, or null when canceled. Null disables Export logs.
+  final Future<String?> Function(String dialogTitle)? exportLogs;
+
   /// Lists the microphones for the Microphone picker; [requestAccess] asks for
   /// permission first (the Refresh button). Null shows only System default.
   final Future<List<InputDevice>> Function({bool requestAccess})? listInputDevices;
@@ -105,6 +110,9 @@ class SettingsViewState extends State<SettingsView> {
   String? _saveMessage;
   String? _error;
   String? _folderError;
+  String? _logsMessage;
+  String? _logsError;
+  bool _exportingLogs = false;
   bool _showApiKey = false;
   bool _clearApiKey = false;
   bool _advancedOpen = false;
@@ -302,6 +310,26 @@ class SettingsViewState extends State<SettingsView> {
     }
   }
 
+  Future<void> _exportLogs() async {
+    final export = widget.exportLogs;
+    if (export == null || _exportingLogs) return;
+    setState(() {
+      _logsError = null;
+      _logsMessage = null;
+      _exportingLogs = true;
+    });
+    try {
+      final path = await export(context.t('settings.privacy.exportLogsTitle'));
+      if (mounted && path != null) {
+        setState(() => _logsMessage = context.t('settings.privacy.exportLogsSaved', {'path': path}));
+      }
+    } on Object catch (err) {
+      if (mounted) setState(() => _logsError = '$err');
+    } finally {
+      if (mounted) setState(() => _exportingLogs = false);
+    }
+  }
+
   VoidCallback? _external(String? url) {
     final open = widget.openExternal;
     if (open == null || url == null || url.isEmpty) return null;
@@ -401,6 +429,7 @@ class SettingsViewState extends State<SettingsView> {
       case SettingsGroup.privacy:
         final dataDir = widget.dataDir.isNotEmpty ? widget.dataDir : (snapshot.dataDir ?? '—');
         final folderError = _localizedError(_folderError, t.locale);
+        final logsError = _localizedError(_logsError, t.locale);
         return [
           _Card(t('settings.privacy.protectionTitle'), [
             _toggle(
@@ -424,15 +453,26 @@ class SettingsViewState extends State<SettingsView> {
               ),
               child: SelectableText(dataDir, style: mono(size: 10.5, color: DiveColors.header)),
             ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SmallButton(
-                key: const ValueKey('open-data-folder'),
-                label: t('settings.privacy.openDataFolder'),
-                onPressed: () => unawaited(_openFolder()),
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                SmallButton(
+                  key: const ValueKey('open-data-folder'),
+                  label: t('settings.privacy.openDataFolder'),
+                  onPressed: () => unawaited(_openFolder()),
+                ),
+                SmallButton(
+                  key: const ValueKey('export-logs'),
+                  label: t('settings.privacy.exportLogs'),
+                  onPressed: widget.exportLogs == null || _exportingLogs ? null : () => unawaited(_exportLogs()),
+                ),
+              ],
             ),
             if (folderError != null) ErrorBanner(folderError),
+            if (logsError != null) ErrorBanner(logsError),
+            if (_logsMessage case final message?) _Hint(message),
+            _Hint(t('settings.privacy.exportLogsHint')),
             _Hint(t('settings.privacy.dataHint')),
           ]),
         ];

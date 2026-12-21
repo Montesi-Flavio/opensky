@@ -362,6 +362,11 @@ const Map<String, String> messagesIt = {
   'settings.privacy.dataTitle': 'Dati locali',
   'settings.privacy.dataDir': 'Cartella dati',
   'settings.privacy.openDataFolder': 'Apri cartella dati',
+  'settings.privacy.exportLogs': 'Esporta log',
+  'settings.privacy.exportLogsTitle': 'Esporta i log di iCode Dive',
+  'settings.privacy.exportLogsSaved': 'Log salvati in {path}',
+  'settings.privacy.exportLogsHint':
+      'Raccoglie sidecar.log e gli altri file della cartella dei log locale in un unico file da allegare a una segnalazione di bug. Il log può contenere gli argomenti degli strumenti.',
   'settings.privacy.dataHint': 'Metadati delle sessioni, journal e frame restano su questo computer. Cancella la cronologia dalla barra laterale Attività per rimuovere le sessioni salvate.',
   'settings.about.languageTitle': 'Lingua',
   'settings.about.languageLabel': 'Lingua dell\'interfaccia',

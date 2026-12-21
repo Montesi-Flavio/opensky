@@ -177,6 +177,15 @@ abstract interface class DesktopShell {
   /// Opens an https URL in the default browser.
   Future<bool> openUrl(String url);
 
+  /// Shows a modal Save As dialog over the main window and returns the chosen
+  /// path, or null when it is canceled. [extensions] are without dots.
+  Future<String?> saveFileDialog({
+    required String title,
+    required String defaultPath,
+    required String filterName,
+    required List<String> extensions,
+  });
+
   Future<List<DisplayInfo>> displays();
   Future<void> setContentProtection(bool enabled);
   Future<bool> setTray({required String tooltip, required List<TrayItem> items});
@@ -317,6 +326,20 @@ class MethodChannelShell implements DesktopShell {
 
   @override
   Future<bool> openUrl(String url) async => await _call<bool>('shell.openUrl', {'url': url}) ?? false;
+
+  @override
+  Future<String?> saveFileDialog({
+    required String title,
+    required String defaultPath,
+    required String filterName,
+    required List<String> extensions,
+  }) =>
+      _call<String>('dialog.saveFile', {
+        'title': title,
+        'defaultPath': defaultPath,
+        'filterName': filterName,
+        'extensions': extensions,
+      });
 
   @override
   Future<void> setCloseToTray(bool enabled) =>

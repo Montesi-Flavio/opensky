@@ -33,6 +33,7 @@ class ConsolePage extends StatefulWidget {
     this.openDataFolder,
     this.openOnboarding,
     this.openExternal,
+    this.exportLogs,
     this.platform = 'win32',
   });
 
@@ -42,6 +43,10 @@ class ConsolePage extends StatefulWidget {
   final Future<void> Function()? openDataFolder;
   final VoidCallback? openOnboarding;
   final Future<void> Function(String url)? openExternal;
+
+  /// Bundles the local logs into a file the user picks (Settings → Privacy);
+  /// returns the saved path, or null when canceled.
+  final Future<String?> Function(String dialogTitle)? exportLogs;
 
   /// Node-style platform name for Settings → Desktop & Bridge.
   final String platform;
@@ -329,6 +334,7 @@ class ConsolePageState extends State<ConsolePage> {
                     openDataFolder: widget.openDataFolder ?? () => actions.openDataFolder(app.dataDir),
                     openOnboarding: widget.openOnboarding,
                     openExternal: widget.openExternal,
+                    exportLogs: widget.exportLogs,
                   )
                 : Padding(
                     padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
