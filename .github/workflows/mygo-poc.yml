@@ -1,0 +1,49 @@
+name: MyGo PoC
+
+on:
+  pull_request:
+    paths:
+      - 'desktop-go/**'
+      - '.github/workflows/mygo-poc.yml'
+  push:
+    paths:
+      - 'desktop-go/**'
+      - '.github/workflows/mygo-poc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: MyGo Phase 0 probe
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop-go
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: desktop-go/go.mod
+          cache: true
+          cache-dependency-path: desktop-go/go.sum
+      - name: Format check
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "gofmt needed:"
+            echo "$files"
+            exit 1
+          fi
+      - name: Vet and test
+        run: |
+          go vet ./...
+          go test -race ./...
+      - name: Cross-compile six desktop targets
+        run: ./scripts/cross-build.sh "$RUNNER_TEMP/probe-build"
+      - name: Sidecar RPC probe
+        run: |
+          (cd ../sidecar && go build -o "$RUNNER_TEMP/icode-dive-sidecar" ./cmd/sidecar)
+          go run ./cmd/dive-probe sidecar --binary "$RUNNER_TEMP/icode-dive-sidecar" --bridge mock
