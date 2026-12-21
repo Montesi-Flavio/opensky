@@ -34,3 +34,11 @@ type Session interface {
 	Interrupt(ctx context.Context) error
 	Close(ctx context.Context) error
 }
+
+// ApprovalModeSession is optionally implemented by provider sessions that can
+// suppress model responses while a side-effect approval is pending, so spoken
+// approval words are transcribed for local confirmation without also turning
+// into a model turn.
+type ApprovalModeSession interface {
+	SetApprovalPending(pending bool)
+}

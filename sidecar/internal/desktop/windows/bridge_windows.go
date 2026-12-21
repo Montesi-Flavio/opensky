@@ -24,6 +24,7 @@ const (
 	dwmwaCloaked             = 14
 	gwHwndNext               = 2
 	srcCopy                  = 0x00CC0020
+	pwRenderFullContent      = 0x00000002
 	processQueryLimitedInfo  = 0x1000
 	defaultWaitTimeoutMs     = 3000
 	waitPollInterval         = 250 * time.Millisecond
@@ -36,6 +37,7 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 
 	procGetForegroundWindow        = user32.NewProc("GetForegroundWindow")
+	procGetCursorPos               = user32.NewProc("GetCursorPos")
 	procGetTopWindow               = user32.NewProc("GetTopWindow")
 	procGetWindow                  = user32.NewProc("GetWindow")
 	procGetClassNameW              = user32.NewProc("GetClassNameW")
@@ -57,6 +59,7 @@ var (
 	procCreateCompatibleDC         = gdi32.NewProc("CreateCompatibleDC")
 	procCreateCompatibleBitmap     = gdi32.NewProc("CreateCompatibleBitmap")
 	procSelectObject               = gdi32.NewProc("SelectObject")
+	procPrintWindow                = user32.NewProc("PrintWindow")
 	procBitBlt                     = gdi32.NewProc("BitBlt")
 	procGetDIBits                  = gdi32.NewProc("GetDIBits")
 	procDeleteObject               = gdi32.NewProc("DeleteObject")
@@ -131,6 +134,30 @@ func (b *Bridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
 	return info, err
 }
 
+type screenPoint struct {
+	X int32
+	Y int32
+}
+
+func rawCursorPosition() (int, int, bool) {
+	var point screenPoint
+	ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&point)))
+	if ok == 0 {
+		return 0, 0, false
+	}
+	return int(point.X), int(point.Y), true
+}
+
+// CursorPosition reports the current system cursor position in physical
+// screen pixels. It is optional (desktop.CursorLocator) and used only to give
+// the overlay a matching cursor start point for its glide animation.
+func (b *Bridge) CursorPosition(ctx context.Context) (int, int, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return 0, 0, false
+	}
+	return rawCursorPosition()
+}
+
 // activeWindow returns the foreground window, or recovers to the topmost
 // visible application window when the foreground handle is hidden, invalid or
 // otherwise unusable. A hidden foreground can remain after focus hand-off
@@ -141,36 +168,40 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 	}
 	ownPID := uint32(os.Getppid())
 	foreground, _, _ := procGetForegroundWindow.Call()
-	var foregroundErr error
-	if foreground != 0 {
-		info, err := windowInfoFromHandle(foreground)
-		if err == nil && !isWindowCloaked(foreground) && !isShellWindowClass(windowClassName(foreground)) &&
-			(ownPID == 0 || info.ProcessID != ownPID) {
-			return foreground, info, nil
-		}
-		if err != nil {
-			foregroundErr = err
-		} else {
-			foregroundErr = errors.New("desktop: foreground window is not a usable application window")
-		}
+	if foreground == 0 {
+		return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
 	}
-	if fallback, info, ok := findFallbackWindow(ownPID); ok {
+	if isShellWindowClass(windowClassName(foreground)) {
+		return 0, desktop.WindowInfo{}, errors.New("desktop: foreground window is a shell window")
+	}
+	info, err := windowInfoFromHandle(foreground)
+	if err == nil && !isWindowCloaked(foreground) && (ownPID == 0 || info.ProcessID != ownPID) {
+		return foreground, info, nil
+	}
+	foregroundErr := err
+	if foregroundErr == nil {
+		foregroundErr = errors.New("desktop: foreground window is not a usable application window")
+	}
+	// Recover focus only from a real hidden, cloaked or own-process window
+	// (for example after the Dive Bar took focus). Never call
+	// SetForegroundWindow for shell surfaces such as the Alt+Tab switcher,
+	// Start menu, taskbar or Task View: polling must stay read-only there or
+	// it cancels the user's window switch.
+	if fallback, fallbackInfo, ok := findFallbackWindow(ownPID); ok {
 		if err := focusWindowHandle(fallback); err != nil {
 			return 0, desktop.WindowInfo{}, err
 		}
-		return fallback, info, nil
+		return fallback, fallbackInfo, nil
 	}
-	if foregroundErr != nil {
-		return 0, desktop.WindowInfo{}, foregroundErr
-	}
-	return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
+	return 0, desktop.WindowInfo{}, foregroundErr
 }
 
 func isShellWindowClass(className string) bool {
 	switch strings.ToLower(strings.TrimSpace(className)) {
 	case "shell_traywnd", "shell_secondarytraywnd", "progman", "workerw",
-		"tasklistthumbnailwnd", "foregroundstaging", "multitaskingviewframe",
-		"xamlexplorerhostislandwindow":
+		"tasklistthumbnailwnd", "tasklistoverlaywnd", "foregroundstaging",
+		"taskswitcherwnd", "taskswitcheroverlaywnd", "multitaskingviewframe",
+		"xamlexplorerhostislandwindow", "#32771":
 		return true
 	default:
 		return false
@@ -277,25 +308,27 @@ func (b *Bridge) Capture(ctx context.Context, req desktop.CaptureRequest) (deskt
 		return desktop.CaptureResult{}, err
 	}
 
+	var hwnd uintptr
 	var info desktop.WindowInfo
 	if strings.TrimSpace(req.WindowID) != "" {
-		hwnd, err := parseWindowID(req.WindowID)
+		parsed, err := parseWindowID(req.WindowID)
 		if err != nil {
 			return desktop.CaptureResult{}, err
 		}
+		hwnd = parsed
 		info, err = windowInfoFromHandle(hwnd)
 		if err != nil {
 			return desktop.CaptureResult{}, err
 		}
 	} else {
 		var err error
-		_, info, err = b.activeWindow(ctx)
+		hwnd, info, err = b.activeWindow(ctx)
 		if err != nil {
 			return desktop.CaptureResult{}, err
 		}
 	}
 
-	img, err := captureWindowRect(info.Rect)
+	img, err := captureWindow(hwnd, info.Rect)
 	if err != nil {
 		return desktop.CaptureResult{}, err
 	}
@@ -518,49 +551,86 @@ func processName(pid uint32) string {
 	return filepath.Base(syscall.UTF16ToString(buf[:size]))
 }
 
-func captureWindowRect(rect desktop.Rect) (image.Image, error) {
+// captureWindow captures a single top-level window without including
+// overlapping windows such as the Dive Bar, Overlay, Confirm Pill or another
+// application on top of it. PrintWindow renders the window's own content;
+// BitBlt of the screen rectangle is kept as a fallback for windows that do not
+// implement PrintWindow rendering.
+func captureWindow(hwnd uintptr, rect desktop.Rect) (image.Image, error) {
+	pixels, width, height, printErr := captureWindowPixels(hwnd, rect, true)
+	if printErr == nil && hasCaptureContent(pixels) {
+		img, err := bgraToRGBA(pixels, width, height)
+		if err == nil {
+			return img, nil
+		}
+	}
+	pixels, width, height, fallbackErr := captureWindowPixels(hwnd, rect, false)
+	if fallbackErr != nil {
+		if printErr != nil {
+			return nil, fmt.Errorf("desktop: PrintWindow: %v; BitBlt fallback: %w", printErr, fallbackErr)
+		}
+		return nil, fmt.Errorf("desktop: capture window: %w", fallbackErr)
+	}
+	img, err := bgraToRGBA(pixels, width, height)
+	if err != nil {
+		return nil, fmt.Errorf("desktop: convert pixels: %w", err)
+	}
+	return img, nil
+}
+
+func captureWindowPixels(hwnd uintptr, rect desktop.Rect, usePrintWindow bool) ([]byte, int, int, error) {
 	width, height := rect.Width, rect.Height
 	if width <= 0 || height <= 0 {
-		return nil, errors.New("desktop: invalid capture dimensions")
+		return nil, 0, 0, errors.New("desktop: invalid capture dimensions")
 	}
 	if width > 16384 || height > 16384 {
-		return nil, fmt.Errorf("desktop: capture dimensions too large: %dx%d", width, height)
+		return nil, 0, 0, fmt.Errorf("desktop: capture dimensions too large: %dx%d", width, height)
+	}
+	if usePrintWindow && hwnd == 0 {
+		return nil, 0, 0, errors.New("desktop: window handle is required")
 	}
 
 	screenDC, _, _ := procGetDC.Call(0)
 	if screenDC == 0 {
-		return nil, errors.New("desktop: GetDC failed")
+		return nil, 0, 0, errors.New("desktop: GetDC failed")
 	}
 	defer procReleaseDC.Call(0, screenDC)
 
 	memDC, _, _ := procCreateCompatibleDC.Call(screenDC)
 	if memDC == 0 {
-		return nil, errors.New("desktop: CreateCompatibleDC failed")
+		return nil, 0, 0, errors.New("desktop: CreateCompatibleDC failed")
 	}
 	defer procDeleteDC.Call(memDC)
 
 	bitmap, _, _ := procCreateCompatibleBitmap.Call(screenDC, uintptr(width), uintptr(height))
 	if bitmap == 0 {
-		return nil, errors.New("desktop: CreateCompatibleBitmap failed")
+		return nil, 0, 0, errors.New("desktop: CreateCompatibleBitmap failed")
 	}
 	defer procDeleteObject.Call(bitmap)
 
 	old, _, _ := procSelectObject.Call(memDC, bitmap)
 	defer procSelectObject.Call(memDC, old)
 
-	ok, _, _ := procBitBlt.Call(
-		memDC,
-		0,
-		0,
-		uintptr(width),
-		uintptr(height),
-		screenDC,
-		uintptr(rect.X),
-		uintptr(rect.Y),
-		srcCopy,
-	)
-	if ok == 0 {
-		return nil, errors.New("desktop: BitBlt failed")
+	if usePrintWindow {
+		ok, _, _ := procPrintWindow.Call(hwnd, memDC, pwRenderFullContent)
+		if ok == 0 {
+			return nil, 0, 0, errors.New("desktop: PrintWindow failed")
+		}
+	} else {
+		ok, _, _ := procBitBlt.Call(
+			memDC,
+			0,
+			0,
+			uintptr(width),
+			uintptr(height),
+			screenDC,
+			uintptr(rect.X),
+			uintptr(rect.Y),
+			srcCopy,
+		)
+		if ok == 0 {
+			return nil, 0, 0, errors.New("desktop: BitBlt failed")
+		}
 	}
 
 	info := bitmapInfo{
@@ -584,14 +654,21 @@ func captureWindowRect(rect desktop.Rect) (image.Image, error) {
 		0, // DIB_RGB_COLORS
 	)
 	if scanLines == 0 {
-		return nil, errors.New("desktop: GetDIBits failed")
+		return nil, 0, 0, errors.New("desktop: GetDIBits failed")
 	}
+	return pixels, width, height, nil
+}
 
-	img, err := bgraToRGBA(pixels, width, height)
-	if err != nil {
-		return nil, fmt.Errorf("desktop: convert pixels: %w", err)
+// hasCaptureContent reports whether a BGRA buffer has any non-black pixel.
+// PrintWindow can succeed while producing an empty buffer for windows that do
+// not support it; callers fall back to screen BitBlt in that case.
+func hasCaptureContent(pixels []byte) bool {
+	for i := 0; i+3 < len(pixels); i += 4 {
+		if pixels[i] != 0 || pixels[i+1] != 0 || pixels[i+2] != 0 {
+			return true
+		}
 	}
-	return img, nil
+	return false
 }
 
 func formatWindowID(hwnd uintptr) string {

@@ -6,6 +6,7 @@ import { localizeErrorMessage, localizeStatusMessage } from '../shared/i18n/erro
 import ConsoleSidebar, { type TaskSelection } from './ConsoleSidebar';
 import SettingsView from './SettingsView';
 import TitleBar from './TitleBar';
+import { UpdatesBanner } from './UpdatesCard';
 import TaskDetail, { type TaskDetailEvent, type TaskDetailHeader } from './TaskDetail';
 import { useI18n } from './i18n/I18nProvider';
 import type { SettingsGroupId } from './settingsMeta';
@@ -321,6 +322,9 @@ export default function App() {
         <h2>{t('tasks.empty.title')}</h2>
         <p>
           {t('tasks.empty.bodyPrefix')}
+          <kbd>{window.dive.platform === 'darwin' ? '⌘' : 'Ctrl'}</kbd> <kbd>Shift</kbd>{' '}
+          <kbd>Space</kbd>
+          {t('tasks.empty.bodyMiddle')}
           <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>Space</kbd>
           {t('tasks.empty.bodySuffix')}
         </p>
@@ -384,6 +388,7 @@ export default function App() {
             />
           ) : (
             <div className="tasks-view">
+              <UpdatesBanner />
               {error && (
                 <div className="error-banner">{localizeErrorMessage(error, locale)}</div>
               )}

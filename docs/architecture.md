@@ -7,7 +7,7 @@ only a UI shell; the runtime lives in one Go sidecar. The boundary between them
 is JSON-RPC 2.0 over NDJSON stdio.
 
 ```text
-       Dive Bar: text or 16 kHz microphone audio
+       Dive Bar: 16 kHz microphone audio
                   │
                   ▼
 ┌──────────────────────────────────────────────┐
@@ -52,12 +52,80 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `desktop/src/shared/protocol.gen.ts` is generated from the Go protocol contract;
   `desktop/src/main/rpcBridge.ts` exposes the sidecar RPC surface to renderer
   windows through one `dive:rpc` channel with a per-window allowlist.
-- The Dive Bar starts voice sessions (AudioWorklet capture of 16 kHz PCM16 via
-  `live.audio`) or text-only sessions, plays model audio with WebAudio, and shows
-  live transcripts, tool status and inline approvals.
+- The Dive Bar is a single compact floating orb (68 px) with no text input or
+  persistent panel. It starts and stops voice sessions (AudioWorklet capture of
+  16 kHz PCM16 via `live.audio`) and plays model audio with WebAudio. A transient
+  single caption bubble shows listening/thinking/acting/speaking state, a
+  transcript, tool status, approval prompt, error or offline hint; there is no
+  idle caption. Hovering shows a short hint in a separate click-through,
+  non-focusable tooltip window (so showing the hint never resizes the Bar
+  window or causes hover flicker), and right-clicking (or Shift+F10 / the
+  Context Menu key while the orb is focused) opens a custom menu (start/stop
+  listening, history, settings, quit). Hover uses a subtle ring rather than
+  scaling the orb; only a left-button press scales it slightly, and menu
+  opening fades/slides without a pop-in zoom. The transparent window
+  resizes to its content; dragging the orb moves it anywhere inside the work
+  area (no corner snap), and captions/menus open inward based on the nearest
+  screen half. The orb's placement (anchor + screen center) is persisted in
+  `userData/ui-state.json` and restored on the next launch (clamped to the
+  current monitor work area). Approvals use the
+  Confirm Pill with voice or Allow/Deny; while one is pending the orb turns amber
+  with a count badge. On Windows the Bar window is a tool window, so it is
+  excluded from the Alt+Tab switcher.
 - Focus is handed back to the target window before an approval resumes.
+- Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
+  that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a
+  live session when idle and stopping it when active without stealing focus
+  from the target window (`Ctrl+Alt+Space` still reveals/focuses the Bar). The
+  renderer also handles the same chord locally if global registration fails.
+- Voice barge-in: while assistant TTS audio is playing, the renderer keeps the
+  microphone upload gated for echo protection but watches the gated signal with
+  an echo-aware detector (`desktop/src/renderer/live/bargeIn.ts`) against the
+  playback envelope. Sustained speech above the estimated self-echo stops local
+  playback, awaits `live.interrupt`, then flushes the buffered speech frames.
+  While the mic is open during thinking/acting, the same detector cancels
+  in-flight response/tool work; open-mic barge-in uses a rolling ambient-noise
+  floor (measured while frames stream normally) and a longer sustain window so
+  background noise and TTS tails do not interrupt tool work. Barge-in is
+  disabled while an approval is pending so spoken approvals still reach the
+  approval parser.
+- Dive Overlay draws an AI action layer from `live.event` `action` reports: a
+  cursor halo with fading trail, click/double/right ripples, drag path, scroll
+  widget, keyboard keycaps and typing stream HUD, amber approval box, subtle
+  grounded-target outline, and success/warning/error result marks. It does not
+  draw a second cursor arrow: native input bridges glide the real system cursor
+  with eased moves (Windows `SendInput`, macOS CoreGraphics, Linux X11/XTest;
+  180 ms for click/scroll, an optional 180 ms pre-drag glide before the eased
+  drag path), so the overlay halo tracks the visible OS pointer. Drag reports carry `glideMs` and the overlay waits for
+  the pre-glide before drawing the path; typing HUD fast-forwards remaining
+  text when `tool_result` arrives. Action visuals start only after validation,
+  stale checks, approvals and target grounding, and rejected or stale calls
+  emit no `action` event. If the user moves the pointer during an AI glide or
+  drag, or types on the keyboard while an AI keyboard action is about to start
+  or between typing chunks, the bridge stops the action (releasing any held
+  button), the tool bridge returns a cancelled `tool_result` telling the model
+  to stop and wait, and the overlay hides active visuals and shows an amber
+  “You took over” pause mark. Drags that cross monitor boundaries are routed to every
+  intersecting per-display overlay window with the same timeline; only the
+  destination display shows the label, drop ripple and result mark, while other
+  displays show only the clipped path and moving halo. Native Wayland cannot
+  query or move the global cursor, so the Linux bridge falls back to static
+  target visuals without glide/takeover.
+- Settings → Desktop & Bridge exposes an AI action feedback mode: Follow system
+  (default, uses `prefers-reduced-motion`), Full (keeps all animation even when
+  the OS asks for reduced motion), Subtle (static halo/labels/HUD/approval box/
+  result marks, no trail, ripples or loops) and Off (hides the action layer;
+  Confirm Pill still handles approvals). The preference is desktop-only and
+  persisted in `settings.json`. Overlay windows remain click-through,
+  non-focusable and content-protected.
 - Own UI surfaces are excluded from model screenshots and screen capture by default
   (Settings → Privacy & Logs).
+- Auto-update (`desktop/src/main/updater.ts`) runs only in packaged builds via
+  `electron-updater` and the embedded `app-update.yml` (GitHub Releases
+  `icodehq/icode-dive`). It checks in the background every 6 hours by default,
+  downloads only on user action, and restarts/installs on request. Release jobs
+  generate and validate `latest.yml`, `latest-linux.yml`, `latest-mac.yml` (and
+  the macOS update zips/blockmaps) before publishing.
 
 ### Go sidecar (`sidecar/`)
 
@@ -67,12 +135,24 @@ is JSON-RPC 2.0 over NDJSON stdio.
   Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
   Qwen adapter prepends a short silent PCM frame before images when no recent
-  audio was appended.
-- `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers.
+  audio was appended, reconciles `response.output` tool arguments with
+  `arguments.done`, `output_item.done` and streamed argument deltas so a
+  truncated snapshot does not discard a complete call, and closes missing
+  trailing braces only when a truncated argument value is complete and the
+  repaired object validates. Interrupts are only sent as `response.cancel` for
+  an active response; a cancel that would land before `response.created` is
+  deferred until the response is created, and the provider's harmless
+  `Cannot cancel response before response.created` error is ignored.
+- `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers,
+  including re-encoding frames that exceed a provider's base64 image limit instead
+  of dropping them.
 - `sidecar/internal/tools` — observation, coordinate actions, target resolution
   and terminal tools.
 - `sidecar/internal/grounding` — optional OpenAI-compatible vision adapter that
-  resolves `target.query` to viewport coordinates.
+  resolves `target.query` to viewport coordinates; it requests normalized
+  0–1000 coordinates from the grounder with a 20 s request timeout and accepts
+  0–1 or legacy pixel fallbacks while rejecting malformed answers (which are
+  not cached).
 - `sidecar/internal/clarification` — deterministic and optional model-assisted
   ambiguity detection for the pre-action clarification gate.
 - `sidecar/internal/verify` — post-action screen diff verdicts
@@ -105,27 +185,65 @@ platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges sit
 behind `sidecar/internal/desktop` interfaces; Windows, Linux and macOS are equal
 targets. Native bridges live in `internal/desktop/windows` (Win32),
 `internal/desktop/linux` (X11/XWayland via XTEST) and `internal/desktop/macos`
-(CoreGraphics/ApplicationServices). Packaging builds Windows NSIS, Linux AppImage
-and macOS DMG (x64 and arm64) artifacts in CI; native Wayland capture and input
-remain Linux bridge work.
+(CoreGraphics/ApplicationServices). On Windows, active-window observation is
+read-only while a shell surface is foreground (Alt+Tab/Task View, Start, taskbar)
+and only recovers focus from a hidden, cloaked or own-process window, so
+background polling never cancels the system window switcher. Window frames are
+captured with `PrintWindow` (with a screen `BitBlt` fallback) so only the target
+window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
+application never appear in model screenshots or affect action verification.
+The shared pointer motion core in `internal/desktop` implements eased
+click/scroll glide, drag pre-glide, drag paths and the 12 px user-takeover
+verification for all native bridges. On Windows, keyboard takeover uses a
+lazy low-level keyboard hook (`WH_KEYBOARD_LL`) that ignores injected events
+and records only the timestamp of physical keydowns; `type` checks it before
+starting and between input chunks, and `press` checks it before sending. If
+the hook cannot be installed it degrades gracefully, and non-Windows platforms
+keep pointer-only takeover for now. Windows reads the cursor with
+`GetCursorPos` and injects `SendInput` in virtual-desktop coordinates; macOS
+reads `CGEventGetLocation` and posts CoreGraphics mouse events in Quartz global
+points; Linux X11/XWayland uses `QueryPointer` and XTEST in root pixels. The
+sidecar reports the cursor start point and drag `glideMs` so the overlay halo
+and drag path stay in sync with the real OS cursor. During those glides and
+drags each bridge compares the actual cursor with the expected step position;
+a deviation over 12 px is treated as user takeover and aborts the action safely
+(after releasing any held mouse button). Native Wayland cannot query or move
+the global pointer and falls back to static target visuals without takeover.
+Packaging builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64)
+artifacts in CI.
 
 ## How a session runs
 
-1. **Start** — press the mic in the Dive Bar for a voice session or submit text
-   for a text-only session. Electron calls `live.start`; the sidecar opens the
+1. **Start** — click the Dive Bar orb (or press `Ctrl`/`Cmd`+`Shift`+`Space`)
+   to start a voice session. Electron calls `live.start`; the sidecar opens the
    provider WebSocket with the shared harness instructions, tool schemas and the
    active policy mode.
 2. **Stream** — voice sessions send 16 kHz mono PCM16 frames through `live.audio`;
-   typed text goes through `live.text`. When enabled, the frame scheduler captures
-   active-window JPEG frames (with its own FPS and size limits).
+   the `live.text` RPC remains available for programmatic text-only turns. When
+   enabled, the frame scheduler captures active-window JPEG frames (with its own
+   FPS and size limits).
 3. **Respond** — the realtime model returns live input transcripts, text deltas,
    PCM16 24 kHz spoken audio and/or tool calls over the same session. Interrupt
    cancels playback/response; Stop or Esc closes the session.
 4. **Gate** — every tool call goes through the policy engine. Review approvals
-   are delivered as `approval_request` events; the UI raises a Confirm Pill or
-   Dive Bar approval card and returns a single-use `confirm.response`.
-5. **Act** — the tool bridge executes approved tools through the desktop bridge
-   and returns a `tool_result` to the model, which continues the same turn.
+   are delivered as `approval_request` events; the UI raises a Confirm Pill
+   (target-anchored when coordinates are available, otherwise near the active
+   window center) and the orb shows an amber pending badge. The user can answer
+   by voice (`approve`/`deny`, `批准`/`拒绝` — matched deterministically in
+   Electron main from a final live input transcript while the provider suppresses
+   model responses) or with the Allow/Deny controls; either path returns a
+   single-use `confirm.response`.
+5. **Act** — once validation, stale checks, approval and target grounding have
+   passed, the tool reports an `action` live event (normalized target/from/to,
+   cursor start, button/count/direction/keys/text) immediately before the
+   desktop bridge executes it, then returns a `tool_result` that updates the
+   overlay result mark with the execution status and verification verdict.
+   If physical user input interrupts a pointer action, the result is
+   `status: cancelled` with a “user took over input” error and the model is
+   instructed to stop and wait for the user instead of retrying. The model
+   continues the same turn. Terminal `done` / `fail` tools end the live
+   session instead of continuing: the run is finalized with
+   `finishReason: done` / `failed` and the tool's summary or failure reason.
 6. **Record** — the runtime writes run metadata, transcripts, tool events,
    approval events and errors to `runs/<id>/run.json` and `journal.jsonl`; Console
    history and renderer-only replay read from local data. Raw audio is not saved
@@ -138,11 +256,44 @@ remain Linux bridge work.
 - The sidecar owns tools, policy, provider sessions, storage and approvals; the
   renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
-  no-change or repeated-click patterns.
+  no-change or repeated-click patterns. No-change counts are tracked per action
+  signature across intervening observations in a bounded recent history, and reset
+  on a new user turn; a contradicted verification verdict counts as no visible
+  change, and `expected_effect` wording is ignored when comparing repeated
+  actions. After verification, the tool result's `changed` flag and summary text
+  follow the verifier verdict so a stale tool-side diff cannot report "No visible
+  change detected" alongside a confirmed verdict.
+- Updater IPC is accepted only from the main Console window; the UpdaterService
+  keeps auto-check preferences in desktop-updates.json, logs to logs/updater.log,
+  and relies on HTTPS metadata with SHA-512 verification from electron-updater.
+  Release metadata is assembled and verified by desktop/scripts/merge-update-metadata.cjs
+  before upload; no new network listener is opened.
+- Voice approval does not let the model approve itself: the provider response
+  for the approval utterance is suppressed/cancelled, only short unambiguous
+  transcript phrases bound to the pending request ID match, and confirmation
+  still goes through the trusted UI `confirm.response` path (including focus
+  restore and pill cleanup). UI controls remain available as fallback.
 - Run folders and frame reads stay inside the local data directory; frame paths
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen
   capture.
+- The `action` live event carries the coordinates, button/direction/keys and
+  text needed for the overlay HUD, reusing arguments already present in the
+  `tool_call`. It is emitted only on local stdio/IPC after validation,
+  stale checks, approvals and grounding, is not written to `run.json` or
+  `journal.jsonl`, and is rendered in click-through, non-focusable,
+  content-protected overlay windows. It never feeds policy or approval
+  decisions. The AI action feedback mode lives in the existing desktop
+  `settings.json`; changing it only updates overlay presentation and does not
+  alter tool execution, approvals, capture scope or key handling. User
+  takeover detection reads the current cursor position only while an AI
+  pointer action is in flight (Windows `GetCursorPos`, macOS
+  `CGEventGetLocation`, Linux `XQueryPointer`); the cursor position itself is
+  not stored or sent anywhere, and only the standard cancelled `tool_result` is
+  journaled. Windows keyboard takeover uses a local `WH_KEYBOARD_LL` hook while
+  the sidecar runs, filters injected events and stores only the latest physical
+  keydown timestamp—never key codes, text or window content; if the hook is
+  blocked the feature is disabled without affecting pointer takeover.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC

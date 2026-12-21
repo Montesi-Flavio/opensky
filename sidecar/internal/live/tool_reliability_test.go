@@ -128,9 +128,7 @@ func TestToolBridgeVerifiesActionResult(t *testing.T) {
 	if !strings.Contains(result.Output, "clicked") {
 		t.Fatalf("human output should remain available: %+v", result)
 	}
-	adapter.mu.Lock()
-	got := append([]ToolResult(nil), adapter.toolResults...)
-	adapter.mu.Unlock()
+	got := waitAdapterToolResults(t, adapter, 1)
 	if len(got) != 1 {
 		t.Fatalf("adapter results = %d want 1", len(got))
 	}
@@ -152,6 +150,88 @@ func TestToolBridgeMarksUnchangedActionResultContradicted(t *testing.T) {
 	}
 	if result.Status != tools.StatusVerified || result.Verdict == nil || result.Verdict.Kind != verify.VerdictContradicted {
 		t.Fatalf("expected contradicted verdict, got %+v", result)
+	}
+}
+
+func TestToolBridgeReconcilesToolTextWithConfirmedVerdict(t *testing.T) {
+	unchanged := false
+	tool := &stateActionTool{
+		name: "type",
+		result: tools.ToolResult{
+			OK:      true,
+			Text:    "Typed 2 characters. Observed frame f_2. No visible change detected.",
+			Changed: &unchanged,
+		},
+		mutate: func(state *tools.RunState) {
+			snap := state.Snapshot()
+			if snap == nil {
+				return
+			}
+			thumb := snap.Thumbnail
+			thumb.Gray = append([]byte(nil), thumb.Gray...)
+			for i := range thumb.Gray {
+				thumb.Gray[i] = 255 - thumb.Gray[i]
+			}
+			frame := snap.Frame
+			frame.ID = "after-1"
+			state.RecordObservation(&snap.Window, &frame, &thumb, nil)
+		},
+	}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_type", Name: "type", Arguments: json.RawMessage(`{"text":"长沙"}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_type" })
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("action should execute: %+v", result)
+	}
+	if result.Verdict == nil || result.Verdict.Kind != verify.VerdictConfirmed {
+		t.Fatalf("expected confirmed verdict, got %+v", result.Verdict)
+	}
+	if result.Changed == nil || !*result.Changed {
+		t.Fatalf("confirmed verdict should mark the result changed: %+v", result.Changed)
+	}
+	if !strings.Contains(result.Output, "Visible screen change detected.") || strings.Contains(result.Output, "No visible change detected.") {
+		t.Fatalf("tool text should follow the confirmed verdict: %q", result.Output)
+	}
+	got := waitAdapterToolResults(t, adapter, 1)
+	if len(got) != 1 || !strings.Contains(got[0].ResultJSON, `"changed":true`) || !strings.Contains(got[0].ResultJSON, `"kind":"confirmed"`) {
+		t.Fatalf("adapter result JSON should agree with verdict: %+v", got)
+	}
+}
+
+func TestToolBridgeReconcilesToolTextWithContradictedVerdict(t *testing.T) {
+	changed := true
+	tool := &stateActionTool{
+		name: "click",
+		result: tools.ToolResult{
+			OK:      true,
+			Text:    "Clicked left at (500, 500). Observed frame f_2.",
+			Changed: &changed,
+		},
+	}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_miss", Name: "click", Arguments: json.RawMessage(`{"x":500,"y":500}`)}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_miss" })
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("action should execute: %+v", result)
+	}
+	if result.Verdict == nil || result.Verdict.Kind != verify.VerdictContradicted {
+		t.Fatalf("expected contradicted verdict, got %+v", result.Verdict)
+	}
+	if result.Changed == nil || *result.Changed {
+		t.Fatalf("contradicted verdict should mark the result unchanged: %+v", result.Changed)
+	}
+	if !strings.Contains(result.Output, "No visible change detected.") {
+		t.Fatalf("tool text should mention no visible change: %q", result.Output)
+	}
+	got := waitAdapterToolResults(t, adapter, 1)
+	if len(got) != 1 || !strings.Contains(got[0].ResultJSON, `"changed":false`) || !strings.Contains(got[0].ResultJSON, `"kind":"contradicted"`) {
+		t.Fatalf("adapter result JSON should agree with verdict: %+v", got)
 	}
 }
 
@@ -363,6 +443,30 @@ func TestToolBridgeMalformedCallLimit(t *testing.T) {
 	}
 	if tool.calls != 0 {
 		t.Fatalf("malformed calls executed %d tools", tool.calls)
+	}
+}
+
+func TestToolBridgeTruncatedStringArgumentsReturnRetryHint(t *testing.T) {
+	tool := &testTool{name: "scroll", result: tools.ToolResult{OK: true, Text: "scrolled"}}
+	adapter := &fakeLiveSession{}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, adapter, nil, nil)
+	truncated := `{"amount": 3, "direction": "down", "target": {"point": {"x": 50`
+	raw, err := json.Marshal(truncated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_truncated", Name: "scroll", Arguments: raw}); err != nil {
+		t.Fatalf("Enqueue: %v", err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "call_truncated" })
+	if result.Status != tools.StatusRejected {
+		t.Fatalf("truncated arguments should be rejected: %+v", result)
+	}
+	if !strings.Contains(result.Error, "truncated or malformed") || !strings.Contains(result.Error, "retry") {
+		t.Fatalf("error should give a clear retry hint: %q", result.Error)
+	}
+	if tool.calls != 0 {
+		t.Fatalf("truncated call must not execute, calls=%d", tool.calls)
 	}
 }
 

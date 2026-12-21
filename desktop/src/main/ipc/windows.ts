@@ -40,7 +40,21 @@ export function registerWindowsIpc(options: WindowsIpcOptions): void {
   });
 
   ipcMain.handle(IPC.BAR_STATE_GET, () => windows.buildBarState());
-  ipcMain.on(IPC.BAR_RESIZE, (_event, height: number) => windows.resizeBar(height));
+  ipcMain.on(IPC.BAR_RESIZE, (event, width: number, height: number) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.resizeBar(width, height);
+    }
+  });
+  ipcMain.on(IPC.BAR_DRAG_START, (event, offsetX: number, offsetY: number) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.startBarDrag(offsetX, offsetY);
+    }
+  });
+  ipcMain.on(IPC.BAR_DRAG_END, (event) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.endBarDrag();
+    }
+  });
   ipcMain.on(IPC.PILL_RESIZE, (_event, height: number) => {
     if (typeof height === 'number') {
       options.setPillHeight(height);
@@ -53,9 +67,19 @@ export function registerWindowsIpc(options: WindowsIpcOptions): void {
       windows.showMainWindow(section);
     }
   });
+  ipcMain.on(IPC.BAR_QUIT, (event) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.requestQuit();
+    }
+  });
   ipcMain.on(IPC.BAR_SET_CLICK_THROUGH, (event, enabled: boolean) => {
     if (windows.windowKindOf(event.sender) === 'bar') {
       windows.setBarClickThrough(enabled === true);
+    }
+  });
+  ipcMain.on(IPC.BAR_TOOLTIP, (event, visible: boolean) => {
+    if (windows.windowKindOf(event.sender) === 'bar') {
+      windows.setBarTooltipVisible(visible === true);
     }
   });
   ipcMain.on(IPC.ONBOARDING_OPEN, () => {

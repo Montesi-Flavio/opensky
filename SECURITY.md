@@ -53,6 +53,21 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   frames stay in the local app data directory.
 - **Run folders stay inside the data directory.** Frame paths are validated before
   reading or revealing.
+- **Overlay action visuals are display-only.** `live.event` `action` payloads reuse
+  the validated tool call's normalized coordinates, keys and typed text, are emitted
+  only after policy/approval/grounding, are not written to the run journal, and render
+  in click-through, non-focusable, content-protected overlay windows. They never
+  authorize or modify an action.
+- **User takeover checks are read-only.** While an AI pointer glide or drag is in
+  flight, the native bridge reads the cursor position (Windows `GetCursorPos`, macOS
+  `CGEventGetLocation`, Linux `XQueryPointer`) to detect physical pointer movement
+  and cancel the action; the cursor position itself is not stored or transmitted
+  beyond the standard cancelled `tool_result`. Native Wayland cannot query the
+  global pointer and uses the static overlay fallback. On Windows, keyboard
+  takeover uses a local `WH_KEYBOARD_LL` hook that ignores injected events and
+  records only the latest physical keydown timestamp—never key codes, text or
+  window content; if the hook is blocked, keyboard takeover is disabled and
+  pointer takeover still works.
 
 ## Out of scope
 

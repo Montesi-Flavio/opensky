@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
@@ -45,5 +46,25 @@ func TestGroundingForSessionModes(t *testing.T) {
 		Provider: "qwen", Region: "cn-beijing", WorkspaceID: "ws-test", APIKey: "test-key",
 	}); g != nil || opts.Grounding {
 		t.Fatalf("off mode must disable grounding: g=%v opts=%+v", g, opts)
+	}
+}
+
+func TestDefaultLiveInstructionsSeparateQuestionsFromActions(t *testing.T) {
+	for _, want := range []string{
+		"answer directly from the latest frame",
+		"do not call any action tool",
+		"ask_clarification",
+	} {
+		if !strings.Contains(defaultLiveInstructions, want) {
+			t.Errorf("default instructions missing %q", want)
+		}
+	}
+}
+
+func TestDefaultLiveInstructionsYieldOnUserTakeover(t *testing.T) {
+	for _, want := range []string{"cancelled because the user took over input", "stop acting immediately", "instead of retrying"} {
+		if !strings.Contains(defaultLiveInstructions, want) {
+			t.Errorf("default instructions missing %q", want)
+		}
 	}
 }

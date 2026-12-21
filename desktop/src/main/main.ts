@@ -9,6 +9,7 @@ import { SidecarSupervisor } from './sidecarSupervisor';
 import { WindowManager } from './windowManager';
 import { ApprovalCoordinator } from './approvalCoordinator';
 import { LiveController } from './liveController';
+import { UpdaterService } from './updater';
 import { registerIpc } from './ipc';
 import { localizeSidecarMessage } from '../shared/i18n/errors';
 import type { MessageKey, MessageParams } from '../shared/i18n';
@@ -24,6 +25,7 @@ interface AppServices {
   windows: WindowManager;
   live: LiveController;
   approvals: ApprovalCoordinator;
+  updater: UpdaterService;
   overlayManager: OverlayManager;
   confirmPillManager: ConfirmPillManager;
 }
@@ -54,6 +56,8 @@ function createServices(): AppServices {
   let windows!: WindowManager;
   let live!: LiveController;
   let approvals!: ApprovalCoordinator;
+  let updater!: UpdaterService;
+  let overlayManager!: OverlayManager;
 
   const error = (key: MessageKey, params?: MessageParams): Error =>
     settings.localizedError(key, params);
@@ -72,12 +76,14 @@ function createServices(): AppServices {
     },
     onLocaleChanged: (locale) => windows.applyLocale(locale),
     onContentProtectionChanged: (enabled) => windows.applyContentProtection(enabled),
+    onActionFeedbackChanged: (mode) => overlayManager.setActionFeedback(mode),
   });
 
-  const overlayManager = new OverlayManager({
+  overlayManager = new OverlayManager({
     preloadPath: path.join(__dirname, '../preload/overlay-preload.js'),
     htmlPath: path.join(__dirname, '../renderer/overlay.html'),
     contentProtection: settings.contentProtectionEnabled(),
+    actionFeedback: settings.current().actionFeedback,
     getLocale: () => settings.locale(),
   });
   const confirmPillManager = new ConfirmPillManager({
@@ -98,9 +104,20 @@ function createServices(): AppServices {
     isQuitting: () => quitting,
     overlayManager,
     confirmPillManager,
+    uiStateFile: path.join(userDataDir, 'ui-state.json'),
     onQuit: () => {
       void shutdownAndQuit();
     },
+  });
+
+  updater = new UpdaterService({
+    userDataDir,
+    logsDir,
+    isPackaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    currentVersion: app.getVersion(),
+    broadcast: (state) => windows.broadcastUpdateState(state),
+    prepareForInstall: () => prepareForUpdateInstall(),
   });
 
   supervisor = new SidecarSupervisor({
@@ -145,9 +162,22 @@ function createServices(): AppServices {
     windows,
     live,
     approvals,
+    updater,
     overlayManager,
     confirmPillManager,
   };
+}
+
+async function disposeServices(active: AppServices): Promise<void> {
+  active.windows.stopActiveWindowPolling();
+  globalShortcut.unregisterAll();
+  active.live.dispose();
+  active.windows.shutdownCleanup();
+  active.overlayManager.dispose();
+  active.approvals.clear();
+  active.confirmPillManager.dispose();
+  active.updater.dispose();
+  await active.supervisor.shutdown();
 }
 
 async function shutdownAndQuit(): Promise<void> {
@@ -157,17 +187,22 @@ async function shutdownAndQuit(): Promise<void> {
   quitting = true;
   const active = services;
   if (active) {
-    active.windows.stopActiveWindowPolling();
-    globalShortcut.unregisterAll();
-    active.live.dispose();
-    active.windows.shutdownCleanup();
-    active.overlayManager.dispose();
-    active.approvals.clear();
-    active.confirmPillManager.dispose();
-    await active.supervisor.shutdown();
+    await disposeServices(active);
     services = null;
   }
   app.quit();
+}
+
+async function prepareForUpdateInstall(): Promise<void> {
+  if (quitting) {
+    return;
+  }
+  quitting = true;
+  const active = services;
+  if (active) {
+    await disposeServices(active);
+    services = null;
+  }
 }
 
 async function runSmokeTest(): Promise<void> {
@@ -188,7 +223,7 @@ async function runSmokeTest(): Promise<void> {
     while (Date.now() < deadline) {
       try {
         rendered = await barWindow.webContents.executeJavaScript(
-          "Boolean(document.querySelector('.bar-card'))",
+          "Boolean(document.querySelector('.orb-stage'))",
         );
       } catch {
         rendered = false;
@@ -249,6 +284,7 @@ if (!app.requestSingleInstanceLock()) {
       settings: active.settings,
       supervisor: active.supervisor,
       approvals: active.approvals,
+      updater: active.updater,
       dataDir: active.dataDir,
       logsDir: active.logsDir,
       locale: () => active.settings.locale(),
@@ -267,6 +303,7 @@ if (!app.requestSingleInstanceLock()) {
     } else {
       active.windows.startDesktopUi();
     }
+    active.updater.start();
 
     const handleDisplayChange = () => active.windows.handleDisplayChange();
     screen.on('display-metrics-changed', handleDisplayChange);

@@ -170,6 +170,17 @@ static void mac_mouse_move(double x, double y) {
 	CFRelease(ev);
 }
 
+static int mac_cursor_position(double *x, double *y) {
+	if (!x || !y) return 0;
+	CGEventRef ev = CGEventCreate(NULL);
+	if (!ev) return 0;
+	CGPoint p = CGEventGetLocation(ev);
+	CFRelease(ev);
+	*x = p.x;
+	*y = p.y;
+	return 1;
+}
+
 static int mac_mouse_button_event(int button, int down, double x, double y, int click_state) {
 	CGMouseButton cgButton = kCGMouseButtonLeft;
 	CGEventType type;
@@ -508,7 +519,7 @@ func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.Ac
 		}
 		return desktop.ActionResult{OK: true, Message: "keys pressed"}, nil
 	case "scroll":
-		if err := b.scrollLocked(activeInfo, action); err != nil {
+		if err := b.scrollLocked(ctx, activeInfo, action); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "scroll executed"}, nil
@@ -520,6 +531,66 @@ func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.Ac
 	default:
 		return desktop.ActionResult{}, fmt.Errorf("desktop: unsupported action type %q", action.Type)
 	}
+}
+
+func macCursorPosition() (int, int, bool) {
+	var x, y C.double
+	if C.mac_cursor_position(&x, &y) == 0 {
+		return 0, 0, false
+	}
+	return int(math.Round(float64(x))), int(math.Round(float64(y))), true
+}
+
+// CursorPosition reports the current cursor in global Quartz display points.
+func (b *Bridge) CursorPosition(ctx context.Context) (int, int, bool) {
+	if ctx != nil && ctx.Err() != nil {
+		return 0, 0, false
+	}
+	return macCursorPosition()
+}
+
+type macPointerDriver struct{}
+
+func (macPointerDriver) Position() (int, int, bool) {
+	return macCursorPosition()
+}
+
+func (macPointerDriver) MoveTo(x, y int) error {
+	C.mac_mouse_move(C.double(x), C.double(y))
+	return nil
+}
+
+func (macPointerDriver) DragTo(button string, x, y int) error {
+	idx, err := macButton(button)
+	if err != nil {
+		return err
+	}
+	if C.mac_mouse_drag_event(C.int(idx), C.double(x), C.double(y)) == 0 {
+		return errors.New("desktop: failed to post mouse drag event")
+	}
+	return nil
+}
+
+func (macPointerDriver) ButtonDown(button string, x, y int) error {
+	idx, err := macButton(button)
+	if err != nil {
+		return err
+	}
+	if C.mac_mouse_button_event(C.int(idx), 1, C.double(x), C.double(y), 1) == 0 {
+		return errors.New("desktop: failed to post mouse down event")
+	}
+	return nil
+}
+
+func (macPointerDriver) ButtonUp(button string, x, y int) error {
+	idx, err := macButton(button)
+	if err != nil {
+		return err
+	}
+	if C.mac_mouse_button_event(C.int(idx), 0, C.double(x), C.double(y), 1) == 0 {
+		return errors.New("desktop: failed to post mouse up event")
+	}
+	return nil
 }
 
 func (b *Bridge) clickLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
@@ -535,17 +606,24 @@ func (b *Bridge) clickLocked(ctx context.Context, info desktop.WindowInfo, actio
 		return fmt.Errorf("desktop: unsupported click count %d", count)
 	}
 	x, y := desktop.WindowToScreen(info.Rect, action.NormX, action.NormY)
-	C.mac_mouse_move(C.double(x), C.double(y))
+	driver := macPointerDriver{}
+	if err := desktop.GlidePointer(ctx, driver, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+		return err
+	}
 	for i := 1; i <= count; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		C.mac_mouse_button_event(C.int(button), 1, C.double(x), C.double(y), C.int(i))
-		C.mac_mouse_button_event(C.int(button), 0, C.double(x), C.double(y), C.int(i))
-		if i < count {
+		if i > 1 {
 			if err := sleepContext(ctx, 60*time.Millisecond); err != nil {
 				return err
 			}
+			if err := desktop.VerifyPointer(ctx, driver, x, y); err != nil {
+				return err
+			}
+		}
+		if C.mac_mouse_button_event(C.int(button), 1, C.double(x), C.double(y), C.int(i)) == 0 {
+			return errors.New("desktop: failed to post mouse down event")
+		}
+		if C.mac_mouse_button_event(C.int(button), 0, C.double(x), C.double(y), C.int(i)) == 0 {
+			return errors.New("desktop: failed to post mouse up event")
 		}
 	}
 	return nil
@@ -564,7 +642,7 @@ func macButton(button string) (int, error) {
 	}
 }
 
-func (b *Bridge) scrollLocked(info desktop.WindowInfo, action desktop.Action) error {
+func (b *Bridge) scrollLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
 	amount := action.Amount
 	if amount == 0 {
 		amount = 3
@@ -589,57 +667,24 @@ func (b *Bridge) scrollLocked(info desktop.WindowInfo, action desktop.Action) er
 	default:
 		return fmt.Errorf("desktop: unsupported scroll direction %q", action.Direction)
 	}
+	if err := desktop.GlidePointer(ctx, macPointerDriver{}, x, y, time.Duration(action.DurationMs)*time.Millisecond); err != nil {
+		return err
+	}
 	C.mac_scroll_at(C.double(x), C.double(y), C.int(horizontal), C.int(lines))
 	return nil
 }
 
 func (b *Bridge) dragLocked(ctx context.Context, info desktop.WindowInfo, action desktop.Action) error {
-	button, err := macButton(action.Button)
-	if err != nil {
+	button := strings.ToLower(strings.TrimSpace(action.Button))
+	if button == "" {
+		button = "left"
+	}
+	if _, err := macButton(button); err != nil {
 		return err
 	}
 	startX, startY := desktop.WindowToScreen(info.Rect, action.NormX, action.NormY)
 	endX, endY := desktop.WindowToScreen(info.Rect, action.ToNormX, action.ToNormY)
-	duration := action.DurationMs
-	if duration == 0 {
-		duration = 400
-	}
-	if duration < 50 || duration > 5000 {
-		return fmt.Errorf("desktop: invalid drag duration %d", action.DurationMs)
-	}
-	steps := duration / 30
-	if steps < 8 {
-		steps = 8
-	}
-	if steps > 40 {
-		steps = 40
-	}
-	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(steps)
-	C.mac_mouse_move(C.double(startX), C.double(startY))
-	C.mac_mouse_button_event(C.int(button), 1, C.double(startX), C.double(startY), 1)
-	released := false
-	defer func() {
-		if !released {
-			C.mac_mouse_button_event(C.int(button), 0, C.double(endX), C.double(endY), 1)
-		}
-	}()
-	for i := 1; i <= steps; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		fraction := float64(i) / float64(steps)
-		x := startX + int(math.Round(float64(endX-startX)*fraction))
-		y := startY + int(math.Round(float64(endY-startY)*fraction))
-		C.mac_mouse_drag_event(C.int(button), C.double(x), C.double(y))
-		if i < steps && stepDelay > 0 {
-			if err := sleepContext(ctx, stepDelay); err != nil {
-				return err
-			}
-		}
-	}
-	C.mac_mouse_button_event(C.int(button), 0, C.double(endX), C.double(endY), 1)
-	released = true
-	return nil
+	return desktop.DragPointer(ctx, macPointerDriver{}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
 }
 
 var macKeycodes = map[string]uint16{

@@ -1,10 +1,17 @@
 import { powerSaveBlocker, screen } from 'electron';
 import { describeApprovalAction } from '../shared/runModel';
 import { CONFIRM_PILL_DEFAULT_MS } from '../shared/pill';
-import type { LiveEvent, WindowInfo } from '../shared/rpc';
-import type { Locale } from '../shared/i18n';
+import { parseVoiceApproval } from '../shared/approvalVoice';
+import type { ActionReport, LiveEvent, WindowInfo } from '../shared/rpc';
+import {
+  classifyOverlayResult,
+  overlayActionKindForTool,
+  overlayActionLabel,
+} from '../shared/actionVisuals';
+import { translate, type Locale } from '../shared/i18n';
+import type { OverlayRect } from '../shared/overlay';
 import type { ConfirmPillAnchor, ConfirmPillManager } from './confirmPill';
-import type { OverlayManager } from './overlay';
+import type { OverlayActionSpec, OverlayManager } from './overlay';
 import type { ApprovalCoordinator } from './approvalCoordinator';
 import type { WindowManager } from './windowManager';
 
@@ -35,6 +42,17 @@ function liveEventInput(event: LiveEvent): Record<string, unknown> | null {
   return null;
 }
 
+function recordOf(value: unknown): Record<string, unknown> | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    return value as Record<string, unknown>;
+  }
+  return null;
+}
+
+function finiteNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function normalizedPointToDip(
   windowInfo: WindowInfo,
   normX: number,
@@ -50,7 +68,7 @@ function normalizedPointToDip(
   const rectHeight = rect.height ?? 0;
   const physicalX = rectX + (normX / 1000) * rectWidth;
   const physicalY = rectY + (normY / 1000) * rectHeight;
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     try {
       const point = screen.screenToDipPoint({
         x: Math.round(physicalX),
@@ -64,6 +82,82 @@ function normalizedPointToDip(
   return { x: physicalX, y: physicalY };
 }
 
+function physicalRectToDip(rect: unknown): OverlayRect | null {
+  const record = recordOf(rect);
+  if (!record) {
+    return null;
+  }
+  const x = finiteNumber(record.x);
+  const y = finiteNumber(record.y);
+  const width = finiteNumber(record.width);
+  const height = finiteNumber(record.height);
+  if (x === null || y === null || width === null || height === null || width <= 0 || height <= 0) {
+    return null;
+  }
+  if (process.platform === 'win32' || process.platform === 'linux') {
+    try {
+      const topLeft = screen.screenToDipPoint({ x: Math.round(x), y: Math.round(y) });
+      const bottomRight = screen.screenToDipPoint({
+        x: Math.round(x + width),
+        y: Math.round(y + height),
+      });
+      return {
+        x: topLeft.x,
+        y: topLeft.y,
+        width: Math.max(1, bottomRight.x - topLeft.x),
+        height: Math.max(1, bottomRight.y - topLeft.y),
+      };
+    } catch {
+      // fall through to raw coordinates
+    }
+  }
+  return { x, y, width, height };
+}
+
+function windowInfoForAction(
+  report: ActionReport | undefined,
+  fallback: WindowInfo | null,
+): WindowInfo | null {
+  const rect = report?.windowRect;
+  if (rect && (rect.width ?? 0) > 1 && (rect.height ?? 0) > 1) {
+    return { id: report?.windowId ?? '', rect };
+  }
+  return fallback;
+}
+
+function reportPointToDip(
+  windowInfo: WindowInfo,
+  point: { x?: number; y?: number } | undefined,
+): { x: number; y: number } | null {
+  if (!point) {
+    return null;
+  }
+  const x = finiteNumber(point.x);
+  const y = finiteNumber(point.y);
+  if (x === null || y === null) {
+    return null;
+  }
+  return normalizedPointToDip(windowInfo, x, y);
+}
+
+function inputTargetPoint(
+  windowInfo: WindowInfo,
+  target: Record<string, unknown> | null,
+): { point: { x: number; y: number } | null; bounds: OverlayRect | null } {
+  const pointRecord = target ? recordOf(target.point) : null;
+  const pointX = pointRecord ? finiteNumber(pointRecord.x) : null;
+  const pointY = pointRecord ? finiteNumber(pointRecord.y) : null;
+  let point =
+    pointX !== null && pointY !== null
+      ? normalizedPointToDip(windowInfo, pointX, pointY)
+      : null;
+  const bounds = physicalRectToDip(target?.bounds);
+  if (!point && bounds) {
+    point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  }
+  return { point, bounds };
+}
+
 function confirmPillCountdownMs(): number {
   const raw = process.env.ICODE_DIVE_CONFIRM_TIMEOUT_MS;
   const parsed = raw ? Number(raw) : NaN;
@@ -74,7 +168,7 @@ function confirmPillCountdownMs(): number {
 }
 
 /**
- * Owns live-session UI state (active/idle, approval IDs, overlay marks, power
+ * Owns live-session UI state (active/idle, approval IDs, overlay actions, power
  * blocker) and translates provider-neutral live events into window, overlay
  * and approval-pill updates.
  */
@@ -83,10 +177,10 @@ export class LiveController {
   private liveState = 'idle';
   private approvalRequestId?: string;
   private approvalCallId?: string;
+  private voiceApprovalRequestId?: string;
   private powerBlockerId: number | null = null;
-  private overlayMarkCounter = 0;
-  private readonly toolOverlayMarks = new Map<string, string>();
-  private readonly overlayClearTimers = new Map<string, NodeJS.Timeout>();
+  private overlayActionCounter = 0;
+  private approvalOverlay?: { id: string; callId?: string };
 
   constructor(private readonly options: LiveControllerOptions) {}
 
@@ -102,6 +196,22 @@ export class LiveController {
     const windows = this.options.windows;
     windows.broadcastLiveEvent(event);
 
+    if (event.type === 'input_transcript' && event.final && this.approvalRequestId) {
+      const text = (event.text ?? event.delta ?? '').trim();
+      const decision = text ? parseVoiceApproval(text) : null;
+      if (decision && this.voiceApprovalRequestId !== this.approvalRequestId) {
+        const requestId = this.approvalRequestId;
+        this.voiceApprovalRequestId = requestId;
+        void this.options.approvals
+          .handleConfirm({ requestId, allow: decision === 'allow' })
+          .catch(() => {
+            if (this.voiceApprovalRequestId === requestId) {
+              this.voiceApprovalRequestId = undefined;
+            }
+          });
+      }
+    }
+
     if (event.type === 'state' && event.state) {
       this.liveState = event.state;
       this.liveActive = event.state !== 'idle' && event.state !== 'closed';
@@ -110,19 +220,20 @@ export class LiveController {
       return;
     }
 
-    if (event.type === 'tool_call') {
-      this.showOverlayForLiveToolCall(event);
+    if (event.type === 'action') {
+      this.showOverlayAction(event);
       return;
     }
 
     if (event.type === 'tool_result') {
-      this.scheduleOverlayClearForLiveTool(event);
+      this.finishOverlayActions(event);
       if (event.callId && this.approvalCallId === event.callId) {
         if (this.approvalRequestId) {
           this.options.confirmPillManager.hideForRequest(this.approvalRequestId);
         }
         this.approvalRequestId = undefined;
         this.approvalCallId = undefined;
+        this.voiceApprovalRequestId = undefined;
         this.options.confirmPillManager.hide();
       }
       return;
@@ -132,27 +243,27 @@ export class LiveController {
       const requestId = event.requestId?.trim() || `approval-${Date.now()}`;
       this.approvalRequestId = requestId;
       this.approvalCallId = event.callId;
+      this.voiceApprovalRequestId = undefined;
       const locale = this.options.locale();
       const action = describeApprovalAction(event.name ?? '', event.input, locale);
+      this.showApprovalOverlay(event, requestId, action);
       if (!windows.isConsoleVisible()) {
         windows.showBarInactive();
-        const anchor = this.liveApprovalAnchor(event);
-        if (anchor) {
-          windows.flashMainFrame(true);
-          this.options.confirmPillManager.show({
-            approval: {
-              requestId,
-              action,
-              reason: event.reason
-                ? this.options.localizeMessage(event.reason)
-                : undefined,
-              countdownMs: confirmPillCountdownMs(),
-            },
-            anchor,
-          });
-        } else {
-          this.options.confirmPillManager.hide();
-        }
+        windows.flashMainFrame(true);
+      }
+      const anchor = this.liveApprovalAnchor(event);
+      if (anchor) {
+        this.options.confirmPillManager.show({
+          approval: {
+            requestId,
+            action,
+            reason: event.reason
+              ? this.options.localizeMessage(event.reason)
+              : undefined,
+            countdownMs: confirmPillCountdownMs(),
+          },
+          anchor,
+        });
       } else {
         this.options.confirmPillManager.hide();
       }
@@ -171,6 +282,7 @@ export class LiveController {
       this.liveState = 'idle';
       this.approvalRequestId = undefined;
       this.approvalCallId = undefined;
+      this.voiceApprovalRequestId = undefined;
       this.setPowerBlocker(false);
       this.clearOverlayMarks();
       this.options.confirmPillManager.hide();
@@ -185,6 +297,9 @@ export class LiveController {
     this.setPowerBlocker(false);
     this.liveActive = false;
     this.liveState = 'idle';
+    this.approvalRequestId = undefined;
+    this.approvalCallId = undefined;
+    this.voiceApprovalRequestId = undefined;
     this.clearOverlayMarks(true);
     this.options.confirmPillManager.hide();
     this.options.approvals.clear();
@@ -199,6 +314,7 @@ export class LiveController {
     this.liveState = 'idle';
     this.approvalRequestId = undefined;
     this.approvalCallId = undefined;
+    this.voiceApprovalRequestId = undefined;
     this.setPowerBlocker(false);
     this.options.windows.sendBarState();
     this.options.windows.updateTrayMenu();
@@ -210,11 +326,7 @@ export class LiveController {
   }
 
   clearOverlayMarks(immediate = false): void {
-    for (const timer of this.overlayClearTimers.values()) {
-      clearTimeout(timer);
-    }
-    this.overlayClearTimers.clear();
-    this.toolOverlayMarks.clear();
+    this.approvalOverlay = undefined;
     this.options.overlayManager.clearAll(immediate);
   }
 
@@ -235,121 +347,284 @@ export class LiveController {
 
   private liveApprovalAnchor(event: LiveEvent): ConfirmPillAnchor | null {
     const windowInfo = this.options.windows.activeWindow();
-    if (!windowInfo?.rect) {
-      return null;
-    }
     const input = liveEventInput(event);
-    if (!input) {
-      return null;
-    }
     const num = (value: unknown): number | null =>
       typeof value === 'number' && Number.isFinite(value) ? value : null;
     const name = event.name?.trim().toLowerCase();
-    if (name === 'click' || name === 'scroll') {
-      const x = num(input.x);
-      const y = num(input.y);
-      if (x === null || y === null) {
-        return null;
+    if (windowInfo?.rect && input) {
+      if (name === 'click' || name === 'scroll') {
+        const target = recordOf(input.target);
+        const pointRecord = recordOf(target?.point);
+        const x = num(pointRecord?.x) ?? num(input.x);
+        const y = num(pointRecord?.y) ?? num(input.y);
+        if (x !== null && y !== null) {
+          const point = normalizedPointToDip(windowInfo, x, y);
+          if (point) {
+            return point;
+          }
+        }
+        const { point } = inputTargetPoint(windowInfo, target);
+        if (point) {
+          return point;
+        }
       }
-      return normalizedPointToDip(windowInfo, x, y);
+      if (name === 'drag') {
+        const fromX = num(input.from_x);
+        const fromY = num(input.from_y);
+        const toX = num(input.to_x);
+        const toY = num(input.to_y);
+        if (fromX !== null && fromY !== null && toX !== null && toY !== null) {
+          const start = normalizedPointToDip(windowInfo, fromX, fromY);
+          const end = normalizedPointToDip(windowInfo, toX, toY);
+          if (start && end) {
+            return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+          }
+        }
+        const from = inputTargetPoint(windowInfo, recordOf(input.from));
+        const to = inputTargetPoint(windowInfo, recordOf(input.to));
+        if (from.point && to.point) {
+          return {
+            x: (from.point.x + to.point.x) / 2,
+            y: (from.point.y + to.point.y) / 2,
+          };
+        }
+        return from.point ?? to.point;
+      }
+      const center = normalizedPointToDip(windowInfo, 500, 500);
+      if (center) {
+        return center;
+      }
     }
-    if (name === 'drag') {
-      const fromX = num(input.from_x);
-      const fromY = num(input.from_y);
-      const toX = num(input.to_x);
-      const toY = num(input.to_y);
-      if (fromX === null || fromY === null || toX === null || toY === null) {
-        return null;
-      }
-      const start = normalizedPointToDip(windowInfo, fromX, fromY);
-      const end = normalizedPointToDip(windowInfo, toX, toY);
-      if (!start || !end) {
-        return null;
-      }
-      return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-    }
-    return null;
+    const area = screen.getPrimaryDisplay().workArea;
+    return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
   }
 
-  private showOverlayForLiveToolCall(event: LiveEvent): void {
-    const activeWindowInfo = this.options.windows.activeWindow();
-    if (!activeWindowInfo?.rect) {
-      return;
+  private showApprovalOverlay(event: LiveEvent, requestId: string, actionLabel: string): void {
+    if (this.approvalOverlay) {
+      this.options.overlayManager.clearAction(this.approvalOverlay.id);
+      this.approvalOverlay = undefined;
     }
-    const name = event.name?.trim().toLowerCase();
-    if (name !== 'click' && name !== 'scroll' && name !== 'drag') {
-      return;
-    }
+    const name = (event.name ?? '').trim().toLowerCase();
     const input = liveEventInput(event);
-    if (!input) {
-      return;
-    }
-    const num = (value: unknown): number | null =>
-      typeof value === 'number' && Number.isFinite(value) ? value : null;
-    const toolKey = event.callId?.trim() || `overlay-${++this.overlayMarkCounter}`;
-    const markId = `tool:${toolKey}`;
-    const label = describeApprovalAction(name, input, this.options.locale());
-    const kind: 'click' | 'scroll' | 'drag' = name;
-    const base = {
-      id: markId,
-      kind,
-      label,
-      tone: 'action' as const,
-      ttlMs: 15000,
-    };
-    if (name === 'click' || name === 'scroll') {
-      const x = num(input.x);
-      const y = num(input.y);
-      if (x === null || y === null) {
-        return;
+    const windowInfo = this.options.windows.activeWindow();
+    let point: { x: number; y: number } | null = null;
+    let bounds: OverlayRect | undefined;
+    if (windowInfo?.rect && input) {
+      if (name === 'click' || name === 'scroll') {
+        const target = recordOf(input.target);
+        const direct = inputTargetPoint(windowInfo, target);
+        point = direct.point;
+        bounds = direct.bounds ?? undefined;
+        if (!point) {
+          const x = finiteNumber(input.x);
+          const y = finiteNumber(input.y);
+          if (x !== null && y !== null) {
+            point = normalizedPointToDip(windowInfo, x, y);
+          }
+        }
+      } else if (name === 'drag') {
+        const from = inputTargetPoint(windowInfo, recordOf(input.from));
+        const to = inputTargetPoint(windowInfo, recordOf(input.to));
+        if (from.point && to.point) {
+          point = {
+            x: (from.point.x + to.point.x) / 2,
+            y: (from.point.y + to.point.y) / 2,
+          };
+        } else {
+          point = from.point ?? to.point;
+        }
+        bounds = from.bounds ?? to.bounds ?? undefined;
       }
-      const point = normalizedPointToDip(activeWindowInfo, x, y);
       if (!point) {
-        return;
+        point = normalizedPointToDip(windowInfo, 500, 500);
       }
-      this.options.overlayManager.showMark({ ...base, screenX: point.x, screenY: point.y });
-    } else {
-      const fromX = num(input.from_x);
-      const fromY = num(input.from_y);
-      const toX = num(input.to_x);
-      const toY = num(input.to_y);
-      if (fromX === null || fromY === null || toX === null || toY === null) {
-        return;
-      }
-      const start = normalizedPointToDip(activeWindowInfo, fromX, fromY);
-      const end = normalizedPointToDip(activeWindowInfo, toX, toY);
-      if (!start || !end) {
-        return;
-      }
-      this.options.overlayManager.showMark({
-        ...base,
-        screenX: start.x,
-        screenY: start.y,
-        toScreenX: end.x,
-        toScreenY: end.y,
-      });
     }
-    this.toolOverlayMarks.set(toolKey, markId);
+    if (!point) {
+      const area = screen.getPrimaryDisplay().workArea;
+      point = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    }
+    const locale = this.options.locale();
+    const id = `approval:${event.callId?.trim() || requestId}`;
+    this.options.overlayManager.showAction({
+      id,
+      kind: 'approval',
+      label: translate(locale, 'overlay.action.waiting', { action: actionLabel }),
+      screenX: point.x,
+      screenY: point.y,
+      boundsScreen: bounds,
+      ttlMs: 120_000,
+    });
+    this.approvalOverlay = {
+      id,
+      callId: event.callId?.trim() || undefined,
+    };
   }
 
-  private scheduleOverlayClearForLiveTool(event: LiveEvent): void {
-    const key = event.callId?.trim();
-    if (!key) {
+  private showOverlayAction(event: LiveEvent): void {
+    const report = event.action;
+    const name = (event.name ?? report?.name ?? '').trim().toLowerCase();
+    const kind = overlayActionKindForTool(name);
+    if (!report || !kind) {
       return;
     }
-    const markId = this.toolOverlayMarks.get(key);
-    if (!markId) {
+    const windowInfo = windowInfoForAction(report, this.options.windows.activeWindow());
+    if (!windowInfo) {
       return;
     }
-    this.toolOverlayMarks.delete(key);
-    const existing = this.overlayClearTimers.get(key);
-    if (existing) {
-      clearTimeout(existing);
+    const locale = this.options.locale();
+    const input = liveEventInput(event) ?? {};
+    const label = overlayActionLabel(name, input, report, locale, describeApprovalAction);
+    const target = reportPointToDip(windowInfo, report.target);
+    const to = reportPointToDip(windowInfo, report.to);
+    const cursorStart = reportPointToDip(windowInfo, report.cursorStart);
+    const center = normalizedPointToDip(windowInfo, 500, 500);
+    const bounds = physicalRectToDip(report.bounds) ?? undefined;
+    const id = event.callId?.trim() || `action-${++this.overlayActionCounter}`;
+    let spec: OverlayActionSpec | null = null;
+    const base: Pick<OverlayActionSpec, 'id' | 'label'> = { id, label };
+    switch (kind) {
+      case 'drag': {
+        if (!target || !to) {
+          return;
+        }
+        const durationMs = Math.max(50, report.durationMs || 400);
+        spec = {
+          ...base,
+          kind,
+          screenX: to.x,
+          screenY: to.y,
+          fromScreenX: target.x,
+          fromScreenY: target.y,
+          toScreenX: to.x,
+          toScreenY: to.y,
+          cursorScreenX: cursorStart?.x,
+          cursorScreenY: cursorStart?.y,
+          button: (report.button || 'left').toLowerCase(),
+          durationMs,
+          glideMs: report.glideMs || 0,
+          boundsScreen: bounds,
+        };
+        break;
+      }
+      case 'click': {
+        if (!target) {
+          return;
+        }
+        spec = {
+          ...base,
+          kind,
+          screenX: target.x,
+          screenY: target.y,
+          cursorScreenX: cursorStart?.x,
+          cursorScreenY: cursorStart?.y,
+          button: (report.button || 'left').toLowerCase(),
+          count: report.count || 1,
+          durationMs: cursorStart ? report.durationMs || 180 : 0,
+          boundsScreen: bounds,
+        };
+        break;
+      }
+      case 'scroll': {
+        if (!target) {
+          return;
+        }
+        spec = {
+          ...base,
+          kind,
+          screenX: target.x,
+          screenY: target.y,
+          cursorScreenX: cursorStart?.x,
+          cursorScreenY: cursorStart?.y,
+          direction: (report.direction || 'down').toLowerCase(),
+          amount: report.amount || 3,
+          durationMs: cursorStart ? report.durationMs || 180 : 0,
+          boundsScreen: bounds,
+        };
+        break;
+      }
+      case 'type': {
+        const focus = target ?? cursorStart ?? center;
+        if (!focus) {
+          return;
+        }
+        const text = report.text ?? '';
+        const chars = Array.from(text).length;
+        spec = {
+          ...base,
+          kind,
+          screenX: focus.x,
+          screenY: focus.y,
+          text,
+          durationMs: Math.min(1800, Math.max(450, chars * 36)),
+        };
+        break;
+      }
+      case 'press': {
+        const focus = target ?? cursorStart ?? center;
+        if (!focus) {
+          return;
+        }
+        const keys = report.keys ?? [];
+        spec = {
+          ...base,
+          kind,
+          screenX: focus.x,
+          screenY: focus.y,
+          keys,
+          durationMs: Math.min(1400, Math.max(350, keys.length * 170)),
+        };
+        break;
+      }
+      case 'open': {
+        const focus = target ?? center;
+        if (!focus) {
+          return;
+        }
+        spec = {
+          ...base,
+          kind,
+          screenX: focus.x,
+          screenY: focus.y,
+        };
+        break;
+      }
+      case 'approval':
+        return;
     }
-    const timer = setTimeout(() => {
-      this.overlayClearTimers.delete(key);
-      this.options.overlayManager.clearMark(markId);
-    }, 650);
-    this.overlayClearTimers.set(key, timer);
+    if (!spec) {
+      return;
+    }
+    this.clearApprovalOverlay(event.callId?.trim() || undefined);
+    this.options.overlayManager.showAction(spec);
+  }
+
+  private clearApprovalOverlay(callId?: string): void {
+    const pending = this.approvalOverlay;
+    if (!pending) {
+      return;
+    }
+    if (callId && pending.callId && pending.callId !== callId) {
+      return;
+    }
+    this.options.overlayManager.clearAction(pending.id);
+    this.approvalOverlay = undefined;
+  }
+
+  private finishOverlayActions(event: LiveEvent): void {
+    const callId = event.callId?.trim();
+    const result = classifyOverlayResult(event, this.options.locale());
+    const ttlMs = result.outcome === 'takeover' ? 2200 : undefined;
+    if (callId) {
+      this.options.overlayManager.finishAction({ id: callId, ...result, ttlMs });
+    }
+    const pending = this.approvalOverlay;
+    if (!pending) {
+      return;
+    }
+    if (callId && pending.callId && pending.callId !== callId) {
+      return;
+    }
+    this.options.overlayManager.finishAction({ id: pending.id, ...result, ttlMs });
+    this.approvalOverlay = undefined;
   }
 }

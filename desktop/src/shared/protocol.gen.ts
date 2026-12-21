@@ -74,6 +74,29 @@ export interface RpcResultByMethod {
   "confirm.response": ConfirmResult;
 }
 
+export interface ActionPoint {
+  x: number;
+  y: number;
+}
+
+export interface ActionReport {
+  name?: string;
+  windowId?: string;
+  windowRect?: Rect;
+  target?: ActionPoint;
+  to?: ActionPoint;
+  cursorStart?: ActionPoint;
+  bounds?: Rect;
+  button?: string;
+  count?: number;
+  direction?: string;
+  amount?: number;
+  keys?: string[];
+  text?: string;
+  durationMs?: number;
+  glideMs?: number;
+}
+
 export interface Capabilities {
   transports?: string[];
   audioInRates?: number[];
@@ -139,6 +162,7 @@ export interface LiveEvent {
   observationId?: string;
   verdict?: Verdict;
   target?: TargetOutcome;
+  action?: ActionReport;
   question?: string;
   options?: string[];
   changed?: boolean;

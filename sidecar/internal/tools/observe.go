@@ -110,6 +110,17 @@ func saveCapture(
 }
 
 func captureFrame(ctx context.Context, env ToolEnv) (captureOutcome, error) {
+	// Read the comparison baseline before capturing. The frame scheduler may
+	// update RunState concurrently, and reading state after the capture would
+	// compare the new frame with itself.
+	var prev *desktop.Thumbnail
+	if env.State != nil {
+		prev = env.State.Thumbnail()
+	}
+	return captureFrameWithBaseline(ctx, env, prev)
+}
+
+func captureFrameWithBaseline(ctx context.Context, env ToolEnv, prev *desktop.Thumbnail) (captureOutcome, error) {
 	if env.Frames == nil {
 		return captureOutcome{}, errors.New("frame store is not configured")
 	}
@@ -118,10 +129,6 @@ func captureFrame(ctx context.Context, env ToolEnv) (captureOutcome, error) {
 		return captureOutcome{}, err
 	}
 
-	var prev *desktop.Thumbnail
-	if env.State != nil {
-		prev = env.State.Thumbnail()
-	}
 	var diff *desktop.DiffResult
 	if prev != nil {
 		result := desktop.CompareThumbnails(*prev, thumb, desktop.DefaultDiffOptions())

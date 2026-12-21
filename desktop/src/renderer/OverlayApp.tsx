@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import type { OverlayMark } from '../shared/overlay';
+import type {
+  OverlayAction,
+  OverlayActionResult,
+  OverlayMark,
+} from '../shared/overlay';
+import type { ActionFeedbackMode } from '../shared/settings';
+import OverlayActionItem from './OverlayActionItem';
 
 interface Viewport {
   width: number;
@@ -31,13 +37,26 @@ function OverlayLabel({
 export default function OverlayApp() {
   const [marks, setMarks] = useState<OverlayMark[]>([]);
   const [leaving, setLeaving] = useState<Record<string, boolean>>({});
+  const [actions, setActions] = useState<OverlayAction[]>([]);
+  const [results, setResults] = useState<Record<string, OverlayActionResult>>({});
   const [viewport, setViewport] = useState<Viewport>(() => ({
     width: window.innerWidth,
     height: window.innerHeight,
   }));
+  const [feedbackMode, setFeedbackMode] = useState<ActionFeedbackMode>(
+    () => window.overlay.actionFeedback,
+  );
+  const [prefersReduced, setPrefersReduced] = useState<boolean>(() => {
+    return (
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  });
   const marksRef = useRef<OverlayMark[]>([]);
+  const actionsRef = useRef<OverlayAction[]>([]);
   const removalTimers = useRef(new Map<string, number>());
   marksRef.current = marks;
+  actionsRef.current = actions;
 
   function scheduleRemove(ids: string[]): void {
     if (ids.length === 0) {
@@ -97,10 +116,51 @@ export default function OverlayApp() {
         : (clear.ids ?? []);
       scheduleRemove(ids);
     });
+    const offAction = window.overlay.onAction((action) => {
+      setActions((previous) => [
+        ...previous.filter((item) => item.id !== action.id),
+        action,
+      ]);
+      setResults((previous) => {
+        if (!(action.id in previous)) {
+          return previous;
+        }
+        const next = { ...previous };
+        delete next[action.id];
+        return next;
+      });
+    });
+    const offActionResult = window.overlay.onActionResult((result) => {
+      setResults((previous) => ({ ...previous, [result.id]: result }));
+    });
+    const offActionClear = window.overlay.onActionClear((clear) => {
+      if (clear.all) {
+        setActions([]);
+        setResults({});
+        return;
+      }
+      const ids = new Set(clear.ids ?? []);
+      if (ids.size === 0) {
+        return;
+      }
+      setActions((previous) => previous.filter((action) => !ids.has(action.id)));
+      setResults((previous) => {
+        const next: Record<string, OverlayActionResult> = {};
+        for (const [id, result] of Object.entries(previous)) {
+          if (!ids.has(id)) {
+            next[id] = result;
+          }
+        }
+        return next;
+      });
+    });
     return () => {
       window.removeEventListener('resize', onResize);
       offMark();
       offClear();
+      offAction();
+      offActionResult();
+      offActionClear();
       for (const timer of removalTimers.current.values()) {
         window.clearTimeout(timer);
       }
@@ -108,8 +168,25 @@ export default function OverlayApp() {
     };
   }, []);
 
+  useEffect(() => {
+    const offFeedback = window.overlay.onActionFeedbackChange(setFeedbackMode);
+    const media =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    const onMediaChange = () => setPrefersReduced(Boolean(media?.matches));
+    media?.addEventListener?.('change', onMediaChange);
+    return () => {
+      offFeedback();
+      media?.removeEventListener?.('change', onMediaChange);
+    };
+  }, []);
+
+  const effectiveMotion: 'full' | 'subtle' | 'off' =
+    feedbackMode === 'auto' ? (prefersReduced ? 'subtle' : 'full') : feedbackMode;
+
   return (
-    <div className="overlay-root">
+    <div className={`overlay-root motion-${effectiveMotion}`}>
       {marks.map((mark) => {
         const tone = mark.tone ?? (mark.kind === 'mark' ? 'note' : 'action');
         const leavingClass = leaving[mark.id] ? ' leaving' : '';
@@ -165,6 +242,16 @@ export default function OverlayApp() {
           </div>
         );
       })}
+      {effectiveMotion !== 'off' &&
+        actions.map((action) => (
+          <OverlayActionItem
+            key={action.id}
+            action={action}
+            result={results[action.id]}
+            viewport={viewport}
+            motion={effectiveMotion === 'subtle' ? 'subtle' : 'full'}
+          />
+        ))}
     </div>
   );
 }

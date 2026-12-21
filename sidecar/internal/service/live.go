@@ -32,8 +32,11 @@ func (s *Service) ListLiveProviders() []live.ProviderInfo {
 const defaultLiveInstructions = `You are iCode Dive, a voice-first computer-use harness.
 Listen to the user, look at shared screen frames when available, and use the provided tools when a desktop action is needed.
 Before acting, observe the active window and use coordinates from the latest frame.
+If the user only asks a question about the screen, asks for confirmation, or describes what they see (for example "we have two pages open, right?" or "which tab is this?"), answer directly from the latest frame and do not call any action tool. Only use click, type, press, scroll, drag or open_* when the user asks you to change something.
 If the user's intent, target, or destination is ambiguous or missing, do not guess and do not call a side-effect tool; call ask_clarification with one concise question and wait for the user's answer. If a request could mean either a desktop action or a real-world action, ask which one the user means instead of refusing.
 After each action, read the returned frame and verification verdict before deciding the next step.
+If a tool result is cancelled because the user took over input, stop acting immediately and wait for the user's next instruction instead of retrying.
+A contradicted verdict or "No visible change detected" means the action did not produce the expected effect. Do not repeat the same action more than twice; observe the screen, choose a different approach, or stop and tell the user. When the page stops changing or the user's goal is met, stop acting and finish with a short summary instead of scrolling or pressing keys further.
 All side-effect actions go through the harness policy and may require user approval.
 Keep spoken replies short, natural and focused on the task. Use the user's language.`
 
@@ -50,7 +53,7 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."
 		if grounder != nil {
-			cfg.Instructions += "\nA grounding model is available: for click/scroll/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known."
+			cfg.Instructions += "\nA grounding model is available: for click/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
 		}
 	}
 	if cfg.MaxDuration <= 0 {

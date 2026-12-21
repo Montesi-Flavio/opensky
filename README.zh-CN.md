@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.3.8" src="https://img.shields.io/badge/version-v0.3.8-08C?style=flat">
+  <img alt="版本：v0.3.13" src="https://img.shields.io/badge/version-v0.3.13-08C?style=flat">
 </p>
 
 <p align="center">
@@ -107,9 +107,9 @@
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Dive Bar、按需打开的 Console 工作区、透明目标 Overlay 和锚定目标的 Confirm Pill，全部由单个 Go sidecar 驱动。一个声音，一个任务，一个结果：Dive 在同一条循环里点击、输入，或调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。
 
-说出或输入一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上展示即将执行的动作，并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
+说出一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上用 AI 光标光环、点击波纹、拖拽路径和键盘/滚动 HUD 展示动作（Windows 上还会平滑移动真实光标），并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
 
-**状态：v0.3.8。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
+**状态：v0.5.5。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
 
 **Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
 
@@ -157,10 +157,10 @@
 
 - **一个实时模型，端到端。** Qwen-Omni-Realtime 和 Gemini Live 适配器在单个实时会话中流式传输麦克风音频、可选的活动窗口画面和工具定义。没有 whisper 流水线，也没有独立的文本规划端点。确定性的 mock provider 让开发、测试和打包 smoke 可以完全离线运行。
 - **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。运行历史以 JSONL 和画面帧形式保存在本地。
-- **在你视线所在之处审批。** 坐标操作会在目标旁边弹出 Confirm Pill，带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。没有锚点的操作留在 Dive Bar 中审批。逐显示器 Overlay 会圈出目标并绘制拖拽线。
+- **在你视线所在之处审批。** 审批会在目标旁边弹出 Confirm Pill（没有目标坐标时靠近活动窗口中心），带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。逐显示器 Overlay 会展示 AI 动作层（光标光环、点击/拖拽/滚动/键盘 HUD、审批框和结果标记），Windows、macOS 和 Linux X11/XWayland 上会平滑移动真实光标。
 - **可读、可审计的运行记录。** 结构化事件会聚合成人类可读步骤（`已查看屏幕`、`已点击`、`已输入 "..."`、`已完成 — ...`），包含耗时、输入、结果、原始事件、帧条、Copy log 和 Copy JSONL。历史回放只在渲染层进行，永不执行任何操作。
 - **历史回放。** 已保存的实时会话可以逐步回放，带帧内目标高亮；回放只在渲染层运行，永不执行工具。
-- **实时语音 + 视觉。** 在 Dive Bar 按下麦克风或直接输入即可开始会话。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Interrupt` 停止播放，`Stop` 或 `Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
+- **实时语音 + 视觉。** 点击右下角 Dive 悬浮球（或按 `Ctrl+Shift+Space`）即可开始或停止会话；Dive 工作时点击可打断，右键打开历史记录、设置和退出。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
 - **Agent voice。** 一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi——沿用与桌面操作相同的策略引擎、审批、journal 和 replay。
 - **跨平台设计。** 原生桌面 bridge 负责活动窗口捕获、窗口边界、输入和 Per-Monitor DPI 映射。harness、工具、策略、实时会话和 RPC 层与平台无关，并在 CI 中于 Linux、Windows 和 macOS 上测试。
 - **Agent-native。** Electron 是纯 UI 壳。所有运行时逻辑都在 NDJSON stdio 之上的 JSON-RPC 2.0 sidecar 后面，因此同一个核心可以被 CLI、测试 harness 或其他客户端驱动。
@@ -199,22 +199,23 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/dive-bar.png" alt="悬浮 Dive Bar，包含输入框、历史和设置按钮、麦克风按钮以及按住说话快捷键提示" width="560" />
+  <img src="assets/screenshots/dive-bar.png" alt="右下角紧凑 Dive 悬浮球与临时状态气泡" width="560" />
 </p>
 
 <p align="center">
-  <sub>Dive Bar 平时不挡路，支持输入或麦克风，随后实时显示状态、审批和结果。</sub>
+  <sub>右下角 Dive 悬浮球平时只占一个小圆球，用临时状态气泡和右键菜单完成交互，实时显示状态、审批和结果。</sub>
 </p>
 
 ## 功能
 
 ### 安全审批与视觉反馈
 
-- **Confirm Pill** — 带坐标的操作会在目标旁边弹出审批（默认在下方，空间不足时在上方），带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。没有锚点的操作留在 Dive Bar 审批卡片中。
-- **Dive Overlay** — 逐显示器的透明点击穿透浮层，绘制目标圈、拖拽线和模型 `mark` 标签。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。
-- **内联审批** — 允许/拒绝，附带可读的操作摘要和输入预览；不会强制弹出 Console。任务恢复前，目标窗口会重新获得前台焦点。
-- **Dry-run 策略** — `dry-run`、`review` 和 `auto` 模式，支持单次操作限制、频率限制、一次性请求 ID 和循环保护。dry-run 模式保持只读观察可用，同时阻止副作用执行。
+- **Confirm Pill** — 审批会在目标旁边弹出（默认在下方，空间不足时在上方），没有目标坐标时则锚定活动窗口中心；带倒计时环、悬停暂停、聚焦时 `Return`/`Esc`、超时自动拒绝，以及把焦点还给目标。审批等待期间 Dive 悬浮球变为琥珀色并显示数字角标。
+- **Dive Overlay** — 逐显示器的透明点击穿透浮层，展示 AI 动作层（光环/轨迹、点击波纹、拖拽路径、滚动指示器、键盘/输入 HUD、审批框和结果标记）以及模型 `mark` 标签。Windows、macOS 和 Linux X11/XWayland 上会用缓动移动真实光标（含拖拽前滑行；原生 Wayland 降级为静态光环），跨显示器拖拽会在经过的每块屏幕上绘制裁剪后的路径。如果 AI 滑行或拖拽时你动了鼠标，或 Windows 上 AI 输入/按键时你物理敲了键盘，当前动作会安全取消（自动松开按住的键），Overlay 显示琥珀色“已由你接管”暂停标记，模型会收到停下并等待你下一步指令的结果。它从不抢焦点，默认被排除在屏幕捕获之外，并在 Console 打开时隐藏。**Settings → 桌面与桥接 → AI 动作反馈** 可选择跟随系统、完整、精简或关闭。
+- **语音或点击审批** — 实时会话中说“批准”/“拒绝”（或英文 approve/deny），或在 Confirm Pill 上点击允许/拒绝；附带可读的操作摘要和输入预览，不会强制弹出 Console。审批等待期间会抑制并取消该语音触发的模型响应，只匹配与当前请求绑定的简短明确短语。任务恢复前，目标窗口会重新获得前台焦点。
+- **Dry-run 策略** — `dry-run`、`review` 和 `auto` 模式，支持单次操作限制、频率限制、一次性请求 ID 和循环保护：按动作签名跨中间步骤统计重复的无变化操作，并在用户新一轮说话时重置。动作结果与校验结论保持一致。dry-run 模式保持只读观察可用，同时阻止副作用执行。
 - **内容保护** — Dive Bar、Console、Dive Overlay 和 Confirm Pill 默认不会出现在模型截图和屏幕共享捕获中。可在 **Settings → 隐私与日志** 中切换。Onboarding 窗口有意不启用保护，以便在远程桌面中仍能看到设置流程。
+- **自动更新** — 打包版本每 6 小时在后台检查 GitHub Releases，并在 **设置 → 关于** 提供 **下载更新** / **重启并安装**（有新版本时主界面也会显示提示条）。发布流程会生成并校验 SHA-512 的 `latest*.yml` 元数据和 macOS 更新 zip；也可以关闭自动检查。
 
 ### 历史与回放
 
@@ -224,7 +225,7 @@
 ### Console 工作区与设置
 
 - **统一 Console** — 侧边栏支持会话搜索、今天 / 昨天 / 更早分组、已保存历史和内联的“清除历史记录”确认。会话详情展示步骤、Copy log、Copy JSONL、打开运行文件夹和仅渲染层 replay。
-- **五个分组 Settings** — 模型、审批与安全、桌面与桥接、隐私与日志、关于。包含加密 API key 状态与移除、提供商卡片与引导设置、未保存分组提示、放弃/保存（保存中 → 重启运行时 → 已保存进度）以及内容保护开关。
+- **五个分组 Settings** — 模型、审批与安全、桌面与桥接、隐私与日志、关于。包含加密 API key 状态与移除、提供商卡片与引导设置、未保存分组提示、放弃/保存（保存中 → 重启运行时 → 已保存进度）、AI 动作反馈模式选择以及内容保护开关。
 - **Dive Bar、Console 和托盘** — 单实例锁、关闭到托盘并带托盘菜单（显示 Dive Bar / 打开控制台 / 退出），以及会重启 sidecar 的持久化 `settings.json`。Settings 从不保存密钥。
 
 ### Realtime 模型
@@ -247,7 +248,8 @@
 ### 实时会话
 
 - **单一音频源，无 whisper** — 麦克风音频通过 AudioWorklet 以 16 kHz 单声道 PCM16 帧直接流式发送给实时模型。语音回复从 PCM 解码并通过 WebAudio 播放；`Interrupt` 和 `Stop` 会立即切断播放。
-- **输入灵活** — 按下麦克风说话，或在 Dive Bar 中直接输入；输入的文字会发送到同一个实时会话。可以在设置 → 模型中选择指定麦克风，或保持系统默认。没有麦克风权限时也可以启动纯文字会话。
+- **键盘开关聆听** — 在任意应用中按 `Ctrl+Shift+Space`（macOS 上为 `⌘+Shift+Space`）即可开启或停止实时聆听会话，不会抢走目标窗口焦点；`Ctrl+Alt+Space` 仍用于显示并聚焦 Dive Bar。
+- **单悬浮球交互** — 点击悬浮球开始聆听，再点停止；Dive 正在工作时点击可打断。悬停显示提示，右键打开开始/停止聆听、历史记录、设置和退出。可以在设置 → 模型中选择指定麦克风，或保持系统默认。
 - **会话记录** — 转写、工具调用、审批事件和错误都会写入本地运行历史；原始音频默认不保存。
 
 ### Onboarding 与打包
@@ -262,7 +264,6 @@ iCode Dive 没有托管账号服务、分析 SDK 或遥测端点。设置、运�
 | 路径 | 时机 | 离开本机的数据 | 去向 |
 |---|---|---|---|
 | **Realtime 会话** | 实时会话进行期间 | 麦克风音频、可选的活动窗口 JPEG 画面帧、文本/工具结果 | 你所配置的实时模型提供商（Qwen / Gemini），受你与该提供商之间的协议约束 |
-| **输入文字** | 当你在 Dive Bar 发送文字时 | 文字与会话上下文 | 你所配置的实时模型提供商 |
 
 - API key 使用操作系统安全存储加密保存（Windows DPAPI、macOS Keychain、Linux OS keyring）。它们永远不会写入 `settings.json`、通过 RPC 返回、回显到 UI 或写入日志；主进程只在启动时把解密后的 key 传递给 sidecar 子进程。
 - 新安装默认开启活动窗口屏幕共享，可在 Onboarding 或 Settings → 模型 中关闭。iCode Dive 不会流式传输整个桌面；麦克风音频和画面帧只在实时会话进行期间发送。
@@ -278,7 +279,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
 </p>
 
 ```text
-       Dive Bar: text or microphone audio
+       Dive Bar: microphone audio
                   │
                   ▼
 ┌──────────────────────────────────────────────┐
@@ -313,10 +314,10 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
 
 ### 会话如何运行
 
-1. **启动** — 在 Dive Bar 按麦克风或输入消息。Electron 调用 `live.start`；sidecar 使用共享 harness 指令、工具 schema 和当前策略模式打开实时模型提供商会话。
+1. **启动** — 点击 Dive Bar 悬浮球或按 `Ctrl`/`Cmd`+`Shift`+`Space`。Electron 调用 `live.start`；sidecar 使用共享 harness 指令、工具 schema 和当前策略模式打开实时模型提供商会话。
 2. **流式传输** — AudioWorklet 捕获 16 kHz 单声道 PCM16 帧并通过 `live.audio` 发送；可选的活动窗口画面经过 sidecar 帧调度器。模型以文字、语音 PCM 音频和/或工具调用回应。
-3. **过闸** — 每次工具调用都经过策略引擎。审查模式的审批以事件形式下发；UI 弹出 Confirm Pill 或 Bar 审批卡片，并返回一次性的 `confirm.response`。
-4. **执行** — sidecar 校验观察结果，通过桌面 bridge 执行工具并把 `tool_result` 回传给模型；Overlay 绘制目标圈和拖拽线。
+3. **过闸** — 每次工具调用都经过策略引擎。审查模式的审批以事件形式下发；UI 弹出 Confirm Pill（无目标坐标时靠近活动窗口中心），并返回一次性的 `confirm.response`。
+4. **执行** — sidecar 校验观察结果与过期快照、完成审批和目标定位，发出 `action` 事件驱动 Overlay AI 动作层，然后通过桌面 bridge 执行工具并把 `tool_result` 回传给模型；Overlay 展示光标/键盘反馈与最终结果标记。
 5. **记录** — 转写、工具事件、审批和错误写入 `runs/<id>/` 下的统一运行 journal；Console 历史和仅渲染层 replay 读取本地数据。音频通过 WebAudio 播放，默认不保存。
 
 ### 安全与信任边界
@@ -326,6 +327,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
 - 审批请求 ID 一次性且有超时；循环保护会阻止重复无变化或重复点击模式。
 - 运行文件夹和画面帧读取限制在本地数据目录内；读取或显示前会校验帧路径。
 - 内容保护会把应用窗口排除在模型截图和屏幕捕获之外；远程演示的退出是显式选项。
+- Overlay 的 AI 操作反馈只用于展示：`live.event` 的 `action` 载荷复用已校验工具调用的坐标、按键与输入文本，只在策略/审批/目标定位通过后发出，不写入 journal，并渲染在可点击穿透、不可聚焦、受内容保护的 Overlay 窗口中。
 - sidecar 是本地子进程，通过 stdio 使用 NDJSON，而不是网络服务。
 
 ## 安装
@@ -388,7 +390,7 @@ npm run package -- --platform win --arch x64 --skip-build
 - **模型 / 区域** — 默认值已预选；可在高级选项中调整。
 - **选项** — `朗读回复`（默认开启）播放 PCM 语音回复；`让模型查看我的屏幕` 以约 1 FPS 流式发送活动窗口（出于隐私默认关闭）。
 - 全新配置在完成前会显示首次运行 Onboarding；设置 → 关于可重新打开向导。
-- **Settings** 把非敏感设置持久化到 `userData/settings.json`，API key 只保存在受操作系统加密保护的存储中，并在保存时重启 sidecar。
+- **Settings** 把非敏感设置持久化到 `userData/settings.json`，API key 只保存在受操作系统加密保护的存储中，并在保存时重启 sidecar。悬浮球最后拖动到的位置单独保存在 `userData/ui-state.json`。
 
 ### CI 与发布
 
@@ -460,7 +462,7 @@ npm run build
 
 ## 路线图
 
-- **UI-4.3 交互打磨** — 用户接管时暂停（开始使用鼠标或键盘）、Pill/Overlay/Bar 的多显示器布局，以及 Reduce Motion / 无障碍改进。
+- **UI-4.3 交互打磨** — 原生 Wayland 捕获/输入，以及 Pill/Overlay/Bar 的多显示器布局。
 - **签名发布与更新** — 签名 Windows 安装包、更新元数据和公开 release notes。
 - **Realtime 提供商覆盖** — 更多实时模型适配器，以及跨 Qwen-Omni-Realtime 和 Gemini Live 的可复现基准。
 

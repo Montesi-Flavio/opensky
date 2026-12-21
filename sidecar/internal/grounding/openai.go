@@ -12,6 +12,7 @@ import (
 	"image/draw"
 	"image/jpeg"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -24,7 +25,7 @@ import (
 )
 
 const (
-	defaultGroundingTimeout       = 6 * time.Second
+	defaultGroundingTimeout       = 20 * time.Second
 	defaultGroundingMinConfidence = 0.55
 	defaultGroundingMaxWidth      = 1280
 	groundingCacheTTL             = 20 * time.Second
@@ -218,7 +219,10 @@ func shouldCacheGrounding(err error) bool {
 	if err == nil {
 		return true
 	}
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrLowConfidence) || errors.Is(err, ErrInvalidResponse)
+	// Do not cache malformed grounding responses: the model may return a
+	// usable answer on the next attempt, and reusing a parse failure only
+	// makes repeated attempts fail faster.
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrLowConfidence)
 }
 
 func (g *OpenAI) fetchAndConvert(
@@ -280,9 +284,22 @@ func (g *OpenAI) fetchAndConvert(
 	}
 	var wire wireGrounding
 	if err := unmarshalJSONObject(text, &wire); err != nil {
+		logGroundingRejection(g.apiKey, text, err)
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalidResponse, err)
 	}
-	return g.convert(wire, cropRect, scaledW, scaledH, imgW, imgH, window)
+	result, err := g.convert(wire, cropRect, scaledW, scaledH, imgW, imgH, window)
+	if err != nil && errors.Is(err, ErrInvalidResponse) {
+		logGroundingRejection(g.apiKey, text, err)
+	}
+	return result, err
+}
+
+func logGroundingRejection(apiKey, text string, err error) {
+	body := truncateForError(text, 500)
+	if apiKey != "" {
+		body = strings.ReplaceAll(body, apiKey, "[REDACTED]")
+	}
+	log.Printf("grounding response rejected: error=%v body=%q", err, body)
 }
 
 func groundingPrompt(query string, width, height int, cropped bool) string {
@@ -291,12 +308,13 @@ func groundingPrompt(query string, width, height int, cropped bool) string {
 		scope = "the cropped region of the active window"
 	}
 	return fmt.Sprintf(`Locate the UI target from this voice instruction: %q.
-The screenshot shows %s and is %dx%d pixels. Coordinates are image pixels with origin at the top-left, strictly inside 0..width and 0..height.
+The screenshot shows %s and is %dx%d pixels.
+Use normalized coordinates on a 0..1000 grid relative to the screenshot: 0 is the left/top edge and 1000 is the right/bottom edge. Do NOT return pixel coordinates or 0..1 fractions. For example, the center of the image is x=500, y=500 and the bottom-left corner is x=0, y=1000.
 If the target is not clearly visible, return found=false. Never invent a target.
 If several targets could match, choose the best one and lower confidence.
-point is required and must be a JSON object {"x":0,"y":0} (not an array). Bounds are optional; include bounds only when they lie fully inside the image.
+point is required and must be a JSON object {"x":500,"y":500} (not an array). bounds is optional normalized x,y,width,height on the same 0..1000 grid, fully inside 0..1000.
 Return strict JSON only, with this shape:
-{"found":true,"point":{"x":0,"y":0},"bounds":{"x":0,"y":0,"width":0,"height":0},"confidence":0.0,"label":"short target label"}`,
+{"found":true,"point":{"x":500,"y":500},"bounds":{"x":450,"y":450,"width":100,"height":100},"confidence":0.0,"label":"short target label"}`,
 		query, scope, width, height)
 }
 
@@ -345,6 +363,93 @@ type wireBounds struct {
 	Height *float64 `json:"height"`
 }
 
+// normalizePoint accepts the 0..1000 normalized coordinates requested from
+// the grounding model, with rescues for 0..1 fractions and legacy pixel
+// responses (values beyond 1000 that still fit the image). It returns pixel
+// coordinates in the scaled screenshot.
+func normalizePoint(rawX, rawY float64, scaledW, scaledH int) (float64, float64, bool) {
+	if !finiteNumber(rawX) || !finiteNumber(rawY) || rawX < 0 || rawY < 0 {
+		return 0, 0, false
+	}
+	if rawX <= 1 && rawY <= 1 && (isFractional(rawX) || isFractional(rawY)) {
+		// Some Qwen grounding runs switch to 0..1 fractions. Map 1.0 to the
+		// right/bottom edge; this agrees with 1000 on the normalized grid.
+		x := rawX * float64(scaledW)
+		y := rawY * float64(scaledH)
+		if x <= float64(scaledW)+0.5 && y <= float64(scaledH)+0.5 {
+			return clampFloat(x, 0, float64(scaledW)), clampFloat(y, 0, float64(scaledH)), true
+		}
+		return 0, 0, false
+	}
+	if rawX <= 1000 && rawY <= 1000 {
+		x := rawX / 1000 * float64(scaledW)
+		y := rawY / 1000 * float64(scaledH)
+		return clampFloat(x, 0, float64(scaledW)), clampFloat(y, 0, float64(scaledH)), true
+	}
+	// Legacy pixel-space response. Only accept when it fits the screenshot.
+	if rawX <= float64(scaledW) && rawY <= float64(scaledH) {
+		return rawX, rawY, true
+	}
+	return 0, 0, false
+}
+
+// normalizeBounds is the bounds counterpart of normalizePoint. Coordinates
+// are normalized 0..1000 x/y/width/height; converted bounds are pixels in the
+// scaled screenshot and must stay inside it.
+func normalizeBounds(rawX, rawY, rawW, rawH float64, scaledW, scaledH int) (float64, float64, float64, float64, bool) {
+	values := []float64{rawX, rawY, rawW, rawH}
+	for _, v := range values {
+		if !finiteNumber(v) || v < 0 {
+			return 0, 0, 0, 0, false
+		}
+	}
+	if rawW <= 0 || rawH <= 0 {
+		return 0, 0, 0, 0, false
+	}
+	var x, y, w, h float64
+	switch {
+	case rawX <= 1 && rawY <= 1 && rawW <= 1 && rawH <= 1 &&
+		(isFractional(rawX) || isFractional(rawY) || isFractional(rawW) || isFractional(rawH)):
+		x = rawX * float64(scaledW)
+		y = rawY * float64(scaledH)
+		w = rawW * float64(scaledW)
+		h = rawH * float64(scaledH)
+	case rawX <= 1000 && rawY <= 1000 && rawW <= 1000 && rawH <= 1000 && rawX+rawW <= 1000.5 && rawY+rawH <= 1000.5:
+		x = rawX / 1000 * float64(scaledW)
+		y = rawY / 1000 * float64(scaledH)
+		w = rawW / 1000 * float64(scaledW)
+		h = rawH / 1000 * float64(scaledH)
+	case rawW > 1000 || rawH > 1000 || rawX > 1000 || rawY > 1000:
+		// Legacy pixel-space bounds.
+		x, y, w, h = rawX, rawY, rawW, rawH
+	default:
+		return 0, 0, 0, 0, false
+	}
+	if w <= 0 || h <= 0 || x < 0 || y < 0 ||
+		x+w > float64(scaledW)+0.5 || y+h > float64(scaledH)+0.5 {
+		return 0, 0, 0, 0, false
+	}
+	return x, y, w, h, true
+}
+
+func finiteNumber(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0)
+}
+
+func isFractional(v float64) bool {
+	return v != math.Trunc(v)
+}
+
+func clampFloat(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
 func (g *OpenAI) convert(
 	wire wireGrounding,
 	cropRect image.Rectangle,
@@ -371,31 +476,21 @@ func (g *OpenAI) convert(
 	pointValid := false
 	var pointX, pointY float64
 	if wire.Point != nil && wire.Point.X != nil && wire.Point.Y != nil {
-		x, y := *wire.Point.X, *wire.Point.Y
-		if !math.IsNaN(x) && !math.IsInf(x, 0) && !math.IsNaN(y) && !math.IsInf(y, 0) &&
-			x >= 0 && x <= float64(scaledW) && y >= 0 && y <= float64(scaledH) {
-			pointValid = true
-			pointX, pointY = x, y
-		}
+		pointX, pointY, pointValid = normalizePoint(*wire.Point.X, *wire.Point.Y, scaledW, scaledH)
 	}
 
 	boundsValid := false
 	var bx, by, bw, bh float64
 	if wire.Bounds != nil && wire.Bounds.X != nil && wire.Bounds.Y != nil &&
 		wire.Bounds.Width != nil && wire.Bounds.Height != nil {
-		x, y, w, h := *wire.Bounds.X, *wire.Bounds.Y, *wire.Bounds.Width, *wire.Bounds.Height
-		finite := true
-		for _, v := range []float64{x, y, w, h} {
-			if math.IsNaN(v) || math.IsInf(v, 0) {
-				finite = false
-				break
-			}
-		}
-		if finite && w > 0 && h > 0 && x >= 0 && y >= 0 &&
-			x+w <= float64(scaledW)+0.5 && y+h <= float64(scaledH)+0.5 {
-			boundsValid = true
-			bx, by, bw, bh = x, y, w, h
-		}
+		bx, by, bw, bh, boundsValid = normalizeBounds(
+			*wire.Bounds.X,
+			*wire.Bounds.Y,
+			*wire.Bounds.Width,
+			*wire.Bounds.Height,
+			scaledW,
+			scaledH,
+		)
 	}
 
 	if !pointValid && !boundsValid {

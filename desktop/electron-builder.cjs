@@ -1,7 +1,15 @@
+const updateFeed = process.env.ICODE_DIVE_UPDATE_FEED || '';
+
 module.exports = {
   appId: 'dev.icode.dive',
   productName: 'iCode Dive',
   copyright: 'Copyright © 2026 iCode contributors',
+  // A release build embeds the update feed in resources/app-update.yml so
+  // electron-updater checks the same GitHub releases. E2E/local builds can
+  // override it with ICODE_DIVE_UPDATE_FEED.
+  publish: updateFeed
+    ? [{ provider: 'generic', url: updateFeed }]
+    : [{ provider: 'github', owner: 'icodehq', repo: 'icode-dive', releaseType: 'release' }],
   directories: {
     output: 'release',
     buildResources: 'build',
@@ -31,7 +39,9 @@ module.exports = {
     uninstallDisplayName: 'iCode Dive',
   },
   mac: {
-    target: [{ target: 'dmg' }],
+    // DMG is the download installer; zip + latest-mac.yml are required by
+    // electron-updater on macOS.
+    target: [{ target: 'dmg' }, { target: 'zip' }],
     category: 'public.app-category.utilities',
     icon: 'icon.png',
     artifactName: 'iCode-Dive-${version}-mac-${arch}.${ext}',

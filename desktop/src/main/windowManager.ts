@@ -11,11 +11,24 @@ import {
 import path from 'node:path';
 import { translate, type Locale } from '../shared/i18n';
 import type { AppSettings } from '../shared/settings';
-import type { BarState, ConsoleSection } from '../shared/bar';
+import type { BarAnchor, BarState, ConsoleSection } from '../shared/bar';
 import type { ConfigView, LiveEvent, SidecarStatus, WindowInfo } from '../shared/rpc';
 import { IPC } from '../shared/ipc';
+import type { UpdateState } from '../shared/updates';
 import { localeArgValue } from '../shared/i18n';
+import { LISTEN_TOGGLE_ACCELERATOR, SHOW_BAR_ACCELERATOR } from '../shared/shortcuts';
+import { trayMenuAnchor } from '../shared/trayMenu';
+import {
+  anchorForPoint,
+  boundsForOrbCenter,
+  cornerBounds,
+  dragWindowPosition,
+  orbCenterForBounds,
+  resizeBoundsKeepingAnchor,
+} from '../shared/barLayout';
 import { resolveIconPath } from './appPaths';
+import { BarTooltipManager } from './barTooltip';
+import { loadBarPlacement, saveBarPlacement, type BarPlacement } from './uiState';
 import type { ConfirmPillManager } from './confirmPill';
 import type { OverlayManager } from './overlay';
 import type { RpcWindowKind } from './rpcBridge';
@@ -31,13 +44,16 @@ export interface WindowManagerOptions {
   isQuitting(): boolean;
   overlayManager: OverlayManager;
   confirmPillManager: ConfirmPillManager;
+  uiStateFile: string;
   onQuit(): void;
 }
 
-const BAR_WIDTH = 560;
-const BAR_INITIAL_HEIGHT = 132;
+const BAR_INITIAL_WIDTH = 132;
+const BAR_INITIAL_HEIGHT = 122;
+const BAR_MIN_WIDTH = 120;
 const BAR_MIN_HEIGHT = 64;
-const BAR_MAX_HEIGHT = 360;
+const BAR_MAX_WIDTH = 560;
+const BAR_MAX_HEIGHT = 760;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,16 +70,34 @@ export class WindowManager {
   private onboardingFirstRun = false;
   private onboardingCompleted = false;
   private tray: Tray | null = null;
+  private trayMenu: Menu | null = null;
   private trayHintShown = false;
   private barClickThrough = false;
   private activeWindowInfo: WindowInfo | null = null;
   private previousWindowId: string | null = null;
   private activeWindowPollTimer: NodeJS.Timeout | null = null;
   private activeWindowPollInFlight = false;
+  private pendingListeningToggle = false;
+  private barAnchor: BarAnchor = 'bottom-right';
+  private barDragTimer: NodeJS.Timeout | null = null;
+  private barDragOffset: { x: number; y: number } | null = null;
+  private barDragWindow: { x: number; y: number; width: number; height: number } | null = null;
+  private pendingBarSize: { width: number; height: number } | null = null;
   private appliedLocale: Locale;
+  private readonly barTooltip: BarTooltipManager;
+  private savedBarPlacement: BarPlacement | null = null;
 
   constructor(private readonly options: WindowManagerOptions) {
     this.appliedLocale = options.locale();
+    const placement = loadBarPlacement(options.uiStateFile);
+    if (placement) {
+      this.barAnchor = placement.anchor;
+      this.savedBarPlacement = placement;
+    }
+    this.barTooltip = new BarTooltipManager({
+      locale: () => this.appliedLocale,
+      contentProtection: () => this.options.contentProtectionEnabled(),
+    });
   }
 
   windowForSender(sender: WebContents): BrowserWindow | null {
@@ -155,11 +189,15 @@ export class WindowManager {
     }
     this.options.overlayManager.setContentProtection(enabled);
     this.options.confirmPillManager.setContentProtection(enabled);
+    this.barTooltip.setContentProtection(enabled);
   }
 
   applyLocale(nextLocale: Locale): void {
     const changed = nextLocale !== this.appliedLocale;
     this.appliedLocale = nextLocale;
+    if (changed) {
+      this.barTooltip.hide();
+    }
     this.updateTrayMenu();
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
       this.mainWindow.setTitle(translate(nextLocale, 'main.window.mainTitle'));
@@ -192,6 +230,7 @@ export class WindowManager {
       sidecarAlive: status.alive,
       sidecarMessage: status.message,
       identity: { model, policy },
+      anchor: this.barAnchor,
       updatedAt: Date.now(),
     };
   }
@@ -207,28 +246,59 @@ export class WindowManager {
     this.barWindow.webContents.send(IPC.BAR_STATE, state);
   }
 
+  private buildTrayMenu(): Menu {
+    const locale = this.appliedLocale;
+    return Menu.buildFromTemplate([
+      {
+        label: translate(locale, 'main.tray.showBar'),
+        click: () => this.showBarFocus(),
+      },
+      {
+        label: translate(locale, 'main.tray.openConsole'),
+        click: () => this.showMainWindow('history'),
+      },
+      { type: 'separator' },
+      {
+        label: translate(locale, 'main.tray.quit'),
+        click: () => this.options.onQuit(),
+      },
+    ]);
+  }
+
   updateTrayMenu(): void {
-    if (!this.tray) {
+    if (!this.tray || this.tray.isDestroyed()) {
       return;
     }
-    const locale = this.appliedLocale;
-    this.tray.setContextMenu(
-      Menu.buildFromTemplate([
-        {
-          label: translate(locale, 'main.tray.showBar'),
-          click: () => this.showBarFocus(),
-        },
-        {
-          label: translate(locale, 'main.tray.openConsole'),
-          click: () => this.showMainWindow('history'),
-        },
-        { type: 'separator' },
-        {
-          label: translate(locale, 'main.tray.quit'),
-          click: () => this.options.onQuit(),
-        },
-      ]),
-    );
+    const menu = this.buildTrayMenu();
+    if (process.platform === 'win32') {
+      // Windows pops the menu manually from the right-click handler so it can
+      // be anchored inside the monitor work area instead of overlapping the
+      // taskbar.
+      this.trayMenu = menu;
+      return;
+    }
+    this.trayMenu = null;
+    this.tray.setContextMenu(menu);
+  }
+
+  private showTrayMenu(bounds?: Electron.Rectangle): void {
+    if (!this.tray || this.tray.isDestroyed()) {
+      return;
+    }
+    const menu = this.trayMenu ?? this.buildTrayMenu();
+    this.trayMenu = menu;
+    let trayBounds = bounds && bounds.width > 0 && bounds.height > 0 ? bounds : this.tray.getBounds();
+    if (!trayBounds || trayBounds.width <= 0 || trayBounds.height <= 0) {
+      const fallback = screen.getPrimaryDisplay().workArea;
+      trayBounds = {
+        x: fallback.x + fallback.width - 24,
+        y: fallback.y + fallback.height - 24,
+        width: 24,
+        height: 24,
+      };
+    }
+    const workArea = screen.getDisplayMatching(trayBounds).workArea;
+    this.tray.popUpContextMenu(menu, trayMenuAnchor(trayBounds, workArea));
   }
 
   clampBarToDisplays(): void {
@@ -237,33 +307,163 @@ export class WindowManager {
     }
     const bounds = this.barWindow.getBounds();
     const area = screen.getDisplayMatching(bounds).workArea;
-    const maxX = Math.max(area.x, area.x + area.width - bounds.width);
-    const maxY = Math.max(area.y, area.y + area.height - bounds.height);
-    const x = Math.min(Math.max(bounds.x, area.x), maxX);
-    const y = Math.min(Math.max(bounds.y, area.y), maxY);
-    if (x !== bounds.x || y !== bounds.y) {
-      this.barWindow.setBounds({ ...bounds, x, y });
+    const next = resizeBoundsKeepingAnchor(
+      area,
+      bounds,
+      this.barAnchor,
+      bounds.width,
+      bounds.height,
+    );
+    if (
+      bounds.x !== next.x ||
+      bounds.y !== next.y ||
+      bounds.width !== next.width ||
+      bounds.height !== next.height
+    ) {
+      this.barWindow.setBounds(next);
+      this.persistBarPlacement(next);
     }
   }
 
-  resizeBar(heightRaw: number): void {
-    if (!this.barWindow || this.barWindow.isDestroyed() || !Number.isFinite(heightRaw)) {
+  resizeBar(widthRaw: number, heightRaw: number): void {
+    if (
+      !this.barWindow ||
+      this.barWindow.isDestroyed() ||
+      !Number.isFinite(widthRaw) ||
+      !Number.isFinite(heightRaw)
+    ) {
       return;
     }
+    const width = Math.max(BAR_MIN_WIDTH, Math.min(BAR_MAX_WIDTH, Math.ceil(widthRaw)));
     const height = Math.max(BAR_MIN_HEIGHT, Math.min(BAR_MAX_HEIGHT, Math.ceil(heightRaw)));
     const bounds = this.barWindow.getBounds();
-    if (bounds.height === height) {
+    if (this.barDragTimer) {
+      this.pendingBarSize = { width, height };
+      return;
+    }
+    if (bounds.width === width && bounds.height === height) {
       return;
     }
     const area = screen.getDisplayMatching(bounds).workArea;
-    const maxX = Math.max(area.x, area.x + area.width - bounds.width);
-    const maxY = Math.max(area.y, area.y + area.height - height);
-    this.barWindow.setBounds({
-      x: Math.min(Math.max(bounds.x, area.x), maxX),
-      y: Math.min(Math.max(bounds.y, area.y), maxY),
-      width: bounds.width,
-      height,
-    });
+    const next = resizeBoundsKeepingAnchor(area, bounds, this.barAnchor, width, height);
+    if (
+      bounds.x === next.x &&
+      bounds.y === next.y &&
+      bounds.width === next.width &&
+      bounds.height === next.height
+    ) {
+      return;
+    }
+    this.barWindow.setBounds(next);
+  }
+
+  setBarTooltipVisible(visible: boolean): void {
+    if (!visible) {
+      this.barTooltip.hide();
+      return;
+    }
+    const bar = this.barWindow;
+    if (!bar || bar.isDestroyed() || !bar.isVisible()) {
+      this.barTooltip.hide();
+      return;
+    }
+    this.barTooltip.show(bar.getBounds(), this.barAnchor);
+  }
+
+  startBarDrag(offsetX: number, offsetY: number): void {
+    this.barTooltip.hide();
+    const bar = this.barWindow;
+    if (
+      !bar ||
+      bar.isDestroyed() ||
+      !Number.isFinite(offsetX) ||
+      !Number.isFinite(offsetY)
+    ) {
+      return;
+    }
+    this.endBarDrag(false);
+    const bounds = bar.getBounds();
+    this.barDragOffset = { x: offsetX, y: offsetY };
+    this.barDragWindow = { ...bounds };
+    let lastCursor = { x: Number.NaN, y: Number.NaN };
+    const tick = () => {
+      this.barDragTimer = null;
+      const win = this.barWindow;
+      const offset = this.barDragOffset;
+      const current = this.barDragWindow;
+      if (!win || win.isDestroyed() || !offset || !current) {
+        this.endBarDrag(false);
+        return;
+      }
+      const cursor = screen.getCursorScreenPoint();
+      if (cursor.x !== lastCursor.x || cursor.y !== lastCursor.y) {
+        lastCursor = cursor;
+        const area = screen.getDisplayNearestPoint(cursor).workArea;
+        const next = dragWindowPosition(area, cursor, offset, current.width, current.height);
+        if (next.x !== current.x || next.y !== current.y) {
+          current.x = next.x;
+          current.y = next.y;
+          win.setPosition(next.x, next.y, false);
+        }
+      }
+      // A recursive zero-delay timeout runs ~1 kHz on Electron's Windows main
+      // loop, unlike setInterval(16)/setInterval(4) which Windows' default
+      // timer granularity clamps to ~60 Hz and makes the orb trail the cursor.
+      this.barDragTimer = setTimeout(tick, 0);
+    };
+    tick();
+  }
+
+  endBarDrag(settle = true): void {
+    if (this.barDragTimer) {
+      clearTimeout(this.barDragTimer);
+      this.barDragTimer = null;
+    }
+    this.barDragOffset = null;
+    this.barDragWindow = null;
+    const pending = this.pendingBarSize;
+    this.pendingBarSize = null;
+    const bar = this.barWindow;
+    if (!settle || !bar || bar.isDestroyed()) {
+      return;
+    }
+    const cursor = screen.getCursorScreenPoint();
+    const area = screen.getDisplayNearestPoint(cursor).workArea;
+    const bounds = bar.getBounds();
+    const width = Math.min(pending?.width ?? bounds.width, area.width);
+    const height = Math.min(pending?.height ?? bounds.height, area.height);
+    // Keep the drop position instead of snapping to a corner. The anchor only
+    // chooses which way captions/menus expand; preserve the orb's screen
+    // center while applying any deferred size change or anchor flip.
+    const orbCenter = orbCenterForBounds(bounds, this.barAnchor);
+    const anchor = anchorForPoint(area, orbCenter);
+    const next = boundsForOrbCenter(area, anchor, width, height, orbCenter);
+    this.barAnchor = anchor;
+    if (
+      bounds.x !== next.x ||
+      bounds.y !== next.y ||
+      bounds.width !== next.width ||
+      bounds.height !== next.height
+    ) {
+      bar.setBounds(next);
+    }
+    this.persistBarPlacement(next);
+    this.sendBarState();
+  }
+
+  private persistBarPlacement(bounds: Electron.Rectangle): void {
+    const center = orbCenterForBounds(bounds, this.barAnchor);
+    const placement: BarPlacement = {
+      anchor: this.barAnchor,
+      x: Math.round(center.x),
+      y: Math.round(center.y),
+    };
+    this.savedBarPlacement = placement;
+    try {
+      saveBarPlacement(this.options.uiStateFile, placement);
+    } catch {
+      // Placement persistence is best-effort; keep the in-memory position.
+    }
   }
 
   setBarClickThrough(enabled: boolean): void {
@@ -302,10 +502,23 @@ export class WindowManager {
     this.onboardingWindow?.webContents.send(IPC.LIVE_EVENT, event);
   }
 
+  broadcastUpdateState(state: UpdateState): void {
+    for (const window of [this.mainWindow, this.barWindow, this.onboardingWindow]) {
+      if (window && !window.isDestroyed()) {
+        window.webContents.send(IPC.UPDATES_STATE_CHANGED, state);
+      }
+    }
+  }
+
   hideBarWindow(): void {
+    this.barTooltip.hide();
     if (this.barWindow && !this.barWindow.isDestroyed() && this.barWindow.isVisible()) {
       this.barWindow.hide();
     }
+  }
+
+  requestQuit(): void {
+    this.options.onQuit();
   }
 
   showBarInactive(): void {
@@ -482,11 +695,23 @@ export class WindowManager {
     }
     const area = screen.getPrimaryDisplay().workArea;
     const locale = this.options.locale();
+    const initialWidth = Math.min(BAR_INITIAL_WIDTH, area.width);
+    const initialHeight = Math.min(BAR_INITIAL_HEIGHT, area.height);
+    const saved = this.savedBarPlacement;
+    const initialBounds = saved
+      ? boundsForOrbCenter(
+          screen.getDisplayNearestPoint({ x: saved.x, y: saved.y }).workArea,
+          saved.anchor,
+          initialWidth,
+          initialHeight,
+          { x: saved.x, y: saved.y },
+        )
+      : cornerBounds(area, this.barAnchor, initialWidth, initialHeight);
     const bar = new BrowserWindow({
-      x: Math.round(area.x + (area.width - BAR_WIDTH) / 2),
-      y: area.y + 12,
-      width: BAR_WIDTH,
-      height: BAR_INITIAL_HEIGHT,
+      x: initialBounds.x,
+      y: initialBounds.y,
+      width: initialBounds.width,
+      height: initialBounds.height,
       frame: false,
       transparent: true,
       resizable: false,
@@ -495,7 +720,9 @@ export class WindowManager {
       alwaysOnTop: true,
       show: false,
       hasShadow: false,
+      acceptFirstMouse: true,
       backgroundColor: '#00000000',
+      ...(process.platform === 'win32' ? { type: 'toolbar' } : {}),
       webPreferences: {
         preload: path.join(__dirname, '../preload/bar-preload.js'),
         additionalArguments: [localeArgValue(locale)],
@@ -519,6 +746,11 @@ export class WindowManager {
       bar.setAlwaysOnTop(true);
     }
     bar.on('closed', () => {
+      if (this.barDragTimer) {
+        clearTimeout(this.barDragTimer);
+        this.barDragTimer = null;
+      }
+      this.barDragOffset = null;
       if (this.barWindow === bar) {
         this.barWindow = null;
       }
@@ -530,6 +762,7 @@ export class WindowManager {
     });
     bar.webContents.on('did-finish-load', () => {
       this.sendBarState();
+      this.flushPendingListeningToggle();
     });
     await bar.loadFile(path.join(__dirname, '../renderer/bar.html'));
   }
@@ -654,6 +887,11 @@ export class WindowManager {
         }
       });
       this.tray.on('double-click', () => this.showMainWindow('history'));
+      this.tray.on('right-click', (_event, bounds) => {
+        if (process.platform === 'win32') {
+          this.showTrayMenu(bounds);
+        }
+      });
       this.updateTrayMenu();
     } catch {
       this.tray = null;
@@ -662,19 +900,71 @@ export class WindowManager {
 
   startDesktopUi(): void {
     this.createTray();
-    this.showBarFocus();
+    if (!this.barWindow || this.barWindow.isDestroyed()) {
+      void this.createBarWindow().then(() => this.showBarInactive());
+    } else {
+      this.showBarInactive();
+    }
     this.startActiveWindowPolling();
     try {
-      if (!globalShortcut.isRegistered('Control+Alt+Space')) {
-        globalShortcut.register('Control+Alt+Space', () => {
+      if (!globalShortcut.isRegistered(LISTEN_TOGGLE_ACCELERATOR)) {
+        globalShortcut.register(LISTEN_TOGGLE_ACCELERATOR, () => {
+          this.toggleListeningFromShortcut();
+        });
+      }
+      if (!globalShortcut.isRegistered(SHOW_BAR_ACCELERATOR)) {
+        globalShortcut.register(SHOW_BAR_ACCELERATOR, () => {
           if (!this.isConsoleVisible()) {
             this.showBarFocus();
           }
         });
       }
     } catch {
-      // Global shortcut is optional; tray remains available.
+      // Global shortcuts are optional; local Bar keydown and tray remain available.
     }
+  }
+
+  /**
+   * Global Ctrl/⌘+Shift+Space handler: toggle the realtime listening session
+   * without stealing focus from the target window.
+   */
+  toggleListeningFromShortcut(): void {
+    if (!this.barWindow || this.barWindow.isDestroyed()) {
+      this.pendingListeningToggle = true;
+      void this.createBarWindow()
+        .then(() => this.flushPendingListeningToggle())
+        .catch(() => {
+          this.pendingListeningToggle = false;
+        });
+      return;
+    }
+    if (this.barWindow.webContents.isLoading()) {
+      this.pendingListeningToggle = true;
+      return;
+    }
+    this.sendListeningToggle();
+  }
+
+  private flushPendingListeningToggle(): void {
+    if (!this.pendingListeningToggle) {
+      return;
+    }
+    if (!this.barWindow || this.barWindow.isDestroyed() || this.barWindow.webContents.isLoading()) {
+      return;
+    }
+    this.pendingListeningToggle = false;
+    this.sendListeningToggle();
+  }
+
+  private sendListeningToggle(): void {
+    const bar = this.barWindow;
+    if (!bar || bar.isDestroyed()) {
+      return;
+    }
+    if (!bar.isVisible()) {
+      bar.showInactive();
+    }
+    bar.webContents.send(IPC.BAR_TOGGLE_LISTENING);
   }
 
   startActiveWindowPolling(): void {
@@ -727,6 +1017,7 @@ export class WindowManager {
   }
 
   handleDisplayChange(): void {
+    this.barTooltip.hide();
     this.clampBarToDisplays();
     this.options.overlayManager.handleDisplayChange();
     this.options.confirmPillManager.handleDisplayChange();
@@ -779,11 +1070,19 @@ export class WindowManager {
   }
 
   shutdownCleanup(): void {
+    this.barTooltip.dispose();
     this.stopActiveWindowPolling();
+    if (this.barDragTimer) {
+      clearTimeout(this.barDragTimer);
+      this.barDragTimer = null;
+    }
+    this.barDragOffset = null;
+    this.barDragWindow = null;
     if (this.tray) {
       this.tray.destroy();
       this.tray = null;
     }
+    this.trayMenu = null;
     this.onboardingCompleted = true;
     if (this.onboardingWindow && !this.onboardingWindow.isDestroyed()) {
       this.onboardingWindow.destroy();
@@ -796,6 +1095,7 @@ export class WindowManager {
     this.mainWindow = null;
     this.activeWindowInfo = null;
     this.previousWindowId = null;
+    this.pendingListeningToggle = false;
   }
 
   private async queryActiveWindow(): Promise<WindowInfo | null> {

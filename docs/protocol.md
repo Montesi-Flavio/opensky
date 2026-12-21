@@ -82,6 +82,7 @@ plus application errors:
 | `output_text` | `text`/`delta`, `final` |
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
+| `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
 | `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
@@ -89,12 +90,36 @@ plus application errors:
 | `turn_end` | `reason` |
 | `usage` | token/audio/image usage report |
 | `error` | `code` (`auth`, `quota`, `network`, `protocol`, `timeout`, `media`, `tool`, `connect`, `internal`), `message`, `retryable` |
-| `closed` | session closed; includes `reason` (for example `stopped`, `provider_error`, `closed`) |
+| `closed` | session closed; includes `reason` (for example `completed`, `failed`, `stopped`, `provider_error`, `closed`) |
 
 For a `tool_result`, the sidecar returns the execution result to the provider
 itself and the model continues the turn; clients receive the event for UI and
 journal purposes. The `confirm.response` RPC resolves an `approval_request` from
 the UI before the tool bridge runs the action.
+
+`action` is emitted for click, scroll, drag, type, press, open_url and open_app
+immediately before the desktop bridge executes them, only after policy checks,
+stale-observation checks, approval and target grounding have passed. For drag,
+`glideMs` (when present) is the pointer glide from the current cursor to the
+drag start that runs before the drag itself (`durationMs`); platforms without
+pointer animation ignore it and the overlay omits the pre-glide phase when
+`cursorStart` is absent. `cursorStart` is reported by bridges implementing the
+optional cursor locator (Windows, macOS, Linux X11/XWayland); native Wayland
+omits it and falls back to a static target halo.
+
+If physical user input interrupts a pointer glide or drag, or physical
+keyboard activity interrupts a `type`/`press` action on Windows, the existing
+`tool_result` is returned with `ok: false`, `status: "cancelled"` and an error
+starting `"cancelled: user took over input"`; the model is instructed to stop
+and wait for the user's next instruction. This reuses the existing
+`tool_result` shape and adds no JSON-RPC method or event type. It is a
+display-only notification for the Overlay AI action layer and is not persisted
+to the run journal. It does not change the JSON-RPC method set or approval flow:
+rejected, denied, stale or ungrounded calls emit no `action` event, and the
+following `tool_result` (including its `verdict`) supplies the final ok/warning/
+error state. Keys and typed text in `action` duplicate the tool arguments already
+delivered on `tool_call`; overlay windows are click-through, non-focusable and
+content-protected.
 
 ## Approvals
 
@@ -103,6 +128,17 @@ request ID and readable action summary. The client answers with `confirm.respons
 once; the sidecar enforces single-use IDs and a timeout. In `auto` mode policy
 limits and loop guards still apply. In `dry-run` mode side-effect tools are
 blocked or planned without execution.
+
+During a live session, while an approval is pending the sidecar tells the
+provider session to suppress/cancel model responses so the user's spoken
+decision is transcribed without becoming a model turn. Electron's main process
+matches a short, unambiguous final input transcript (`approve`/`allow`/`yes`… or
+`deny`/`no`/`cancel`…, and the Chinese equivalents `批准`/`允许`/`确认`/`可以`…
+or `拒绝`/`取消`/`不批准`…) against the pending request and resolves it through
+the same single-use `confirm.response` path as the Allow/Deny controls. Longer
+sentences, questions and negated approvals never match, so unrelated speech
+cannot authorize an action. UI controls and keyboard shortcuts remain as a
+fallback.
 
 ## What is deliberately not in the protocol
 

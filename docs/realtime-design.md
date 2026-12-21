@@ -150,7 +150,7 @@ Client → sidecar:
   Returns `{sessionId, capabilities}`. Reject if another task/live session is active.
 - `live.audio` notification → `{sessionId, seq, pcm(base64), sampleRate, timestampMs}`.
 - `live.text` notification → optional typed input in the active session.
-- `live.interrupt` → cancel current response / barge-in.
+- `live.interrupt` → cancel current response / barge-in; waits for the provider cancel acknowledgement before returning.
 - `live.stop` → graceful close (provider close + flush events + emit `closed`).
 - `live.test` → provider handshake/key check, no media (optional, P1).
 
@@ -182,11 +182,23 @@ renderer --live.start--> sidecar service.liveManager
 3. Frame path: controller captures active window via `desktop.Bridge.Capture` at the
    provider profile's max FPS (default 1, Seed ≤2, OpenAI image-items ≤0.5), encodes JPEG
    (≤1280 long edge, quality ~70), skips duplicate hashes, and calls `SendFrame`.
+   Providers with per-image payload limits re-encode oversized frames smaller instead
+   of rejecting them, so a detailed screen never leaves the model blind or stalls the
+   stale-observation guard.
 4. Events: adapter emits raw events; adapter translates to canonical events; controller
    forwards to renderer and updates state.
 5. Tool calls: controller serializes tool execution; see ToolBridge below.
 6. Stop/interrupt: `live.stop` closes provider, frame loop, mic routing and meter;
-   `live.interrupt` sends provider-specific cancel and emits `state: listening`.
+   `live.interrupt` cancels pending tool work, sends the provider-specific cancel,
+   waits for the provider write to complete, and emits `state: listening`. The
+   renderer's voice barge-in detector stops TTS locally, awaits `live.interrupt`,
+   and then uploads the buffered utterance so `response.cancel` is ordered before
+   the new user audio. Qwen drops any late audio/text/tool calls from the
+   interrupted response after an explicit interrupt, defers `response.cancel`
+   until `response.created` when a response is still being created, and skips
+   the cancel when no response is active. Open-mic barge-in during tool work
+   uses a rolling ambient-noise floor and longer sustain window so background
+   noise does not cancel actions.
 
 ## ToolBridge
 
@@ -201,12 +213,20 @@ renderer --live.start--> sidecar service.liveManager
   `MaxActions`, `MinActionInterval`). `dry-run` denies side effects; `review` and
   sensitive actions require approval via `service.approvalBroker`; the existing
   `confirm.response` RPC confirms; UI reuses the Confirm Pill for `approval_request`.
+  Voice approval: while approval is pending, the provider session suppresses and
+  cancels model responses (`ApprovalModeSession`); Electron main matches a short
+  allow/deny transcript against the pending request and calls the same
+  `ApprovalCoordinator`/`confirm.response` path, so focus restore and pill
+  cleanup stay identical. Free-form sentences never match.
 - Approval and provider timeouts: Gemini closes after 120 s with no client message;
   keep the frame/audio keepalive running while waiting or bound live approval timeout;
   if the session drops, emit `error` and stop cleanly rather than sending a stale result.
 - After an action, emit `tool_result`, call `adapter.SendToolResult` with the matching
   provider `call_id`, and schedule an immediate post-action frame (for image-item
   providers this is the primary way the model sees the result).
+- Terminal tools (`done`, `fail`) finalize the live run instead of re-prompting the
+  model: do not send their output back to the provider; close the session with
+  reason `completed`/`failed` and store the terminal summary/reason in `run.json`.
 - Journal: create a per-session run directory/journal (like `SubmitTask`) and record
   normalized events/tool calls/results so Live sessions stay auditable and replayable.
   Avoid persisting continuous screen frames by default; keep only action-boundary
@@ -221,7 +241,11 @@ renderer --live.start--> sidecar service.liveManager
 - Text output is the default for the action loop. Audio output is opt-in per session:
   - renderer gets `output_audio` PCM frames (24k) and plays them via WebAudio;
   - `live.interrupt` / user speech stops playback immediately;
-  - enable browser `echoCancellation` and/or an echo gate when audio output is on.
+  - enable browser `echoCancellation` and/or an echo gate when audio output is on;
+  - the renderer currently applies a half-duplex gate: microphone upload pauses
+    while assistant audio is scheduled/playing plus a short tail, preventing the
+    mic from feeding TTS playback back to the provider as new user input. The
+    Interrupt control stops playback and reopens the mic immediately.
 - Provider keepalive:
   - Gemini: always send audio/frames at least every 120 s; close cleanly with code 1000.
   - SeedRealtime: when muted send `input_audio_mute.commit`, resume with

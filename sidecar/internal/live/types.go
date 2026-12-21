@@ -31,6 +31,7 @@ const (
 	EventOutputText      = "output_text"
 	EventOutputAudio     = "output_audio"
 	EventToolCall        = "tool_call"
+	EventAction          = "action"
 	EventToolResult      = "tool_result"
 	EventToolCancelled   = "tool_cancelled"
 	EventClarification   = "clarification"
@@ -98,6 +99,7 @@ type Event struct {
 	ObservationID string               `json:"observationId,omitempty"`
 	Verdict       *verify.Verdict      `json:"verdict,omitempty"`
 	Target        *tools.TargetOutcome `json:"target,omitempty"`
+	Action        *tools.ActionReport  `json:"action,omitempty"`
 	Question      string               `json:"question,omitempty"`
 	Options       []string             `json:"options,omitempty"`
 	Changed       *bool                `json:"changed,omitempty"`
@@ -112,6 +114,11 @@ type Event struct {
 	Reason        string               `json:"reason,omitempty"`
 	RequestID     string               `json:"requestId,omitempty"`
 	Input         json.RawMessage      `json:"input,omitempty"`
+
+	// Terminal metadata is internal to the sidecar (never sent on the wire).
+	Terminal     bool   `json:"-"`
+	FinishReason string `json:"-"`
+	Summary      string `json:"-"`
 }
 
 // AudioFrame is canonical microphone audio: PCM16 mono 16 kHz, usually 20 ms.

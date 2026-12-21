@@ -286,6 +286,10 @@ func TestTypePressScrollTools(t *testing.T) {
 		if result.Changed == nil || *result.Changed {
 			t.Fatalf("expected unchanged diff on mock bridge: %+v", result.Changed)
 		}
+		if result.Snapshot == nil || result.Snapshot.Window.ID != "mock-win" ||
+			result.Snapshot.Frame.ID != "f_2" || len(result.Snapshot.Thumbnail.Gray) == 0 {
+			t.Fatalf("missing action snapshot: %+v", result.Snapshot)
+		}
 		actions := bridge.Actions()
 		if len(actions) != 1 || actions[0].Type != "type" || actions[0].Text != "héllo" || actions[0].WindowID != "mock-win" {
 			t.Fatalf("unexpected recorded type action: %+v", actions)

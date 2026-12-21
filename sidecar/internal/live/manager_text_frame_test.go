@@ -86,3 +86,77 @@ func TestManagerCapturesFrameBeforeText(t *testing.T) {
 	}
 	sink.waitFor(t, time.Second, func(ev Event) bool { return ev.Type == EventClosed })
 }
+
+type blockingInterruptAdapter struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (a *blockingInterruptAdapter) Info() ProviderInfo { return NewMockAdapter().Info() }
+func (a *blockingInterruptAdapter) Open(ctx context.Context, cfg Config, sink Sink) (Session, error) {
+	sess, err := NewMockAdapter().Open(ctx, cfg, sink)
+	if err != nil {
+		return nil, err
+	}
+	return &blockingInterruptSession{Session: sess, adapter: a}, nil
+}
+
+type blockingInterruptSession struct {
+	Session
+	adapter *blockingInterruptAdapter
+}
+
+func (s *blockingInterruptSession) Interrupt(ctx context.Context) error {
+	close(s.adapter.started)
+	<-s.adapter.release
+	return s.Session.Interrupt(ctx)
+}
+
+func TestManagerInterruptWaitsForProviderCancel(t *testing.T) {
+	adapter := &blockingInterruptAdapter{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	sink := newRecordingSink()
+	mgr := NewManager(NewRegistry(adapter), context.Background())
+	mgr.SetSink(func(ev Event) error {
+		sink.emit(ev)
+		return nil
+	})
+	defer mgr.Wait()
+
+	result, err := mgr.Start(Config{Provider: "mock"})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	sink.waitFor(t, time.Second, func(ev Event) bool {
+		return ev.Type == EventState && ev.State == StateListening
+	})
+	done := make(chan error, 1)
+	go func() { done <- mgr.Interrupt(result.SessionID) }()
+	select {
+	case <-adapter.started:
+	case <-time.After(time.Second):
+		t.Fatal("provider Interrupt was not called")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Interrupt returned before provider cancel completed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(adapter.release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Interrupt: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Interrupt did not return after provider cancel completed")
+	}
+	sink.waitFor(t, time.Second, func(ev Event) bool {
+		return ev.Type == EventTurnEnd && ev.Reason == "interrupted"
+	})
+	if err := mgr.Stop(result.SessionID); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+}

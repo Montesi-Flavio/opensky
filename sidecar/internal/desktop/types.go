@@ -69,6 +69,7 @@ type Action struct {
 	Direction  string   `json:"direction,omitempty"`
 	Amount     int      `json:"amount,omitempty"`
 	DurationMs int      `json:"durationMs,omitempty"`
+	GlideMs    int      `json:"glideMs,omitempty"`
 	Args       []string `json:"args,omitempty"`
 }
 
@@ -85,6 +86,12 @@ type WaitRequest struct {
 type ChangeResult struct {
 	Changed bool   `json:"changed"`
 	Frame   *Frame `json:"frame,omitempty"`
+}
+
+// CursorLocator is optionally implemented by platform bridges that can
+// report the current system cursor position in physical screen pixels.
+type CursorLocator interface {
+	CursorPosition(ctx context.Context) (x int, y int, ok bool)
 }
 
 // Bridge is the boundary between the harness and the real desktop.

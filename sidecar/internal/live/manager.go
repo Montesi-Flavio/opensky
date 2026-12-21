@@ -11,11 +11,12 @@ import (
 )
 
 const (
-	defaultAudioRate  = 16000
-	audioQueueSize    = 64
-	textQueueSize     = 8
-	eventQueueSize    = 256
-	closeGraceTimeout = 2 * time.Second
+	defaultAudioRate    = 16000
+	audioQueueSize      = 64
+	textQueueSize       = 8
+	eventQueueSize      = 256
+	closeGraceTimeout   = 2 * time.Second
+	interruptAckTimeout = 5 * time.Second
 )
 
 // Manager owns at most one active live session at a time.
@@ -44,7 +45,7 @@ type session struct {
 
 	audioCh     chan AudioFrame
 	textCh      chan string
-	interruptCh chan struct{}
+	interruptCh chan chan error
 	eventsCh    chan Event
 	done        chan struct{}
 
@@ -194,7 +195,7 @@ func (m *Manager) Start(cfg Config) (StartResult, error) {
 		cancel:      cancel,
 		audioCh:     make(chan AudioFrame, audioQueueSize),
 		textCh:      make(chan string, textQueueSize),
-		interruptCh: make(chan struct{}, 1),
+		interruptCh: make(chan chan error, 1),
 		eventsCh:    make(chan Event, eventQueueSize),
 		done:        make(chan struct{}),
 	}
@@ -267,6 +268,20 @@ func (m *Manager) run(sess *session) {
 	m.emitSession(sess, Event{Type: EventState, State: StateReady})
 	m.emitSession(sess, Event{Type: EventState, State: StateListening})
 
+	pendingApprovalCallID := ""
+	setApprovalPending := func(pending bool) {
+		if aware, ok := providerSession.(ApprovalModeSession); ok {
+			aware.SetApprovalPending(pending)
+		}
+	}
+	clearApproval := func() {
+		if pendingApprovalCallID == "" {
+			return
+		}
+		pendingApprovalCallID = ""
+		setApprovalPending(false)
+	}
+
 	audioErrCh := make(chan error, 1)
 	go func() {
 		for {
@@ -307,6 +322,7 @@ func (m *Manager) run(sess *session) {
 			runtime.finish(reason, errText)
 			runtime.Close()
 		}
+		clearApproval()
 		if m.deps.Approver != nil {
 			m.deps.Approver.ClearTask(sess.id)
 		}
@@ -352,7 +368,8 @@ func (m *Manager) run(sess *session) {
 					Retryable: true,
 				})
 			}
-		case <-sess.interruptCh:
+		case ack := <-sess.interruptCh:
+			clearApproval()
 			if runtime != nil && runtime.toolBridge != nil {
 				runtime.toolBridge.CancelPending("interrupted")
 			}
@@ -365,9 +382,15 @@ func (m *Manager) run(sess *session) {
 					Message:   err.Error(),
 					Retryable: true,
 				})
+				if ack != nil {
+					ack <- err
+				}
 				continue
 			}
 			m.emitSession(sess, Event{Type: EventState, State: StateListening})
+			if ack != nil {
+				ack <- nil
+			}
 		case ev := <-sess.eventsCh:
 			if ev.SessionID == "" {
 				ev.SessionID = sess.id
@@ -448,12 +471,37 @@ func (m *Manager) run(sess *session) {
 				if len(pendingCalls) == 0 {
 					m.emitSession(sess, Event{Type: EventState, State: StateListening})
 				}
+			case EventApprovalRequest:
+				pendingApprovalCallID = ev.CallID
+				setApprovalPending(true)
 			case EventToolResult:
+				if pendingApprovalCallID != "" && ev.CallID == pendingApprovalCallID {
+					clearApproval()
+				}
 				if _, ok := pendingCalls[ev.CallID]; ok {
 					delete(pendingCalls, ev.CallID)
 					if len(pendingCalls) == 0 {
 						m.emitSession(sess, Event{Type: EventState, State: StateThinking})
 					}
+				}
+				if ev.Terminal {
+					reason := "completed"
+					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
+						reason = "failed"
+					}
+					if runtime != nil {
+						summary := strings.TrimSpace(ev.Summary)
+						errText := strings.TrimSpace(ev.Error)
+						if reason == "failed" && summary == "" {
+							summary = errText
+						}
+						if summary == "" {
+							summary = strings.TrimSpace(ev.Output)
+						}
+						runtime.setTerminalOutcome(summary, errText)
+					}
+					closeSession(reason, false, "", nil)
+					return
 				}
 			case EventOutputText, EventOutputAudio:
 				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
@@ -595,11 +643,20 @@ func (m *Manager) Interrupt(sessionID string) error {
 	if active == nil {
 		return ErrNotFound
 	}
+	ack := make(chan error, 1)
 	select {
-	case active.interruptCh <- struct{}{}:
-	default:
+	case active.interruptCh <- ack:
+	case <-active.ctx.Done():
+		return ErrNotFound
 	}
-	return nil
+	select {
+	case err := <-ack:
+		return err
+	case <-active.ctx.Done():
+		return ErrNotFound
+	case <-time.After(interruptAckTimeout):
+		return nil
+	}
 }
 
 func (m *Manager) Stop(sessionID string) error {

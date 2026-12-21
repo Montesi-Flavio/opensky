@@ -14,7 +14,12 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 )
 
-const DefaultActionSettle = 150 * time.Millisecond
+const (
+	DefaultActionSettle = 150 * time.Millisecond
+	// PointerGlideDurationMs is shared by the desktop cursor animation and the
+	// overlay AI cursor animation so both finish together.
+	PointerGlideDurationMs = 180
+)
 
 func decodeInput(call model.ToolCall, dst any) error {
 	if len(call.Input) == 0 {
@@ -79,7 +84,17 @@ func sleepContext(ctx context.Context, delay time.Duration) error {
 }
 
 func executeAndObserve(ctx context.Context, env ToolEnv, action desktop.Action, actionDescription string) ToolResult {
-	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay)
+	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay, nil)
+}
+
+func executeAndObserveReported(
+	ctx context.Context,
+	env ToolEnv,
+	action desktop.Action,
+	actionDescription string,
+	report ActionReport,
+) ToolResult {
+	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay, &report)
 }
 
 func executeAndObserveWithDelay(
@@ -88,6 +103,7 @@ func executeAndObserveWithDelay(
 	action desktop.Action,
 	actionDescription string,
 	settle time.Duration,
+	report *ActionReport,
 ) ToolResult {
 	if err := ctx.Err(); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
@@ -97,9 +113,36 @@ func executeAndObserveWithDelay(
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 
+	if report != nil {
+		rect := window.Rect
+		report.WindowID = window.ID
+		report.WindowRect = &rect
+		if locator, ok := env.Desktop.(desktop.CursorLocator); ok {
+			if cx, cy, ok := locator.CursorPosition(ctx); ok && window.Rect.Width > 1 && window.Rect.Height > 1 {
+				normX := int(math.Round(float64(cx-window.Rect.X) * float64(desktop.MaxNormalizedCoordinate) / float64(window.Rect.Width-1)))
+				normY := int(math.Round(float64(cy-window.Rect.Y) * float64(desktop.MaxNormalizedCoordinate) / float64(window.Rect.Height-1)))
+				report.CursorStart = &ActionPoint{X: normX, Y: normY}
+			}
+		}
+		env.reportAction(*report)
+	}
+
+	// Capture the pre-action baseline before execution so a concurrent frame
+	// scheduler update cannot turn the post-action diff into a false no-change.
+	var baseline *desktop.Thumbnail
+	if env.State != nil {
+		baseline = env.State.Thumbnail()
+	}
 	action.WindowID = window.ID
 	result, err := env.Desktop.Execute(ctx, action)
 	if err != nil {
+		if errors.Is(err, desktop.ErrUserTakeover) {
+			return ToolResult{
+				OK:     false,
+				Status: StatusCancelled,
+				Error:  "cancelled: user took over input; stop and wait for the user's next instruction",
+			}
+		}
 		return ToolResult{OK: false, Error: fmt.Sprintf("execute: %v", err)}
 	}
 	if !result.OK {
@@ -120,7 +163,7 @@ func executeAndObserveWithDelay(
 		}
 	}
 
-	outcome, err := captureFrame(ctx, env)
+	outcome, err := captureFrameWithBaseline(ctx, env, baseline)
 	if err != nil {
 		return ToolResult{
 			OK:     true,
@@ -128,11 +171,18 @@ func executeAndObserveWithDelay(
 			Window: &window,
 		}
 	}
+	snapshot := desktop.ObservationSnapshot{
+		Window:     outcome.Window,
+		Frame:      outcome.Frame,
+		Thumbnail:  outcome.Thumb,
+		CapturedAt: time.Now().UTC(),
+	}
 	toolResult := ToolResult{
-		OK:     true,
-		Text:   fmt.Sprintf("%s Observed frame %s.", actionDescription, outcome.Frame.ID),
-		Frame:  &outcome.Frame,
-		Window: &outcome.Window,
+		OK:       true,
+		Text:     fmt.Sprintf("%s Observed frame %s.", actionDescription, outcome.Frame.ID),
+		Frame:    &outcome.Frame,
+		Window:   &outcome.Window,
+		Snapshot: &snapshot,
 	}
 	if outcome.Diff != nil {
 		changed := outcome.Diff.Changed
@@ -243,13 +293,21 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		verb = "Double-clicked"
 	}
 	description := fmt.Sprintf("%s %s at (%d, %d).", verb, button, normX, normY)
-	result := executeAndObserve(ctx, env, desktop.Action{
-		Type:   "click",
-		NormX:  normX,
-		NormY:  normY,
-		Button: button,
-		Count:  count,
-	}, description)
+	action := desktop.Action{
+		Type:       "click",
+		NormX:      normX,
+		NormY:      normY,
+		Button:     button,
+		Count:      count,
+		DurationMs: PointerGlideDurationMs,
+	}
+	result := executeAndObserveReported(ctx, env, action, description, ActionReport{
+		Target:     &ActionPoint{X: normX, Y: normY},
+		Bounds:     resolved.Bounds,
+		Button:     button,
+		Count:      count,
+		DurationMs: PointerGlideDurationMs,
+	})
 	if result.OK {
 		result.TargetROI = resolved.ROI
 		result.Target = targetOutcome(resolved)
@@ -301,10 +359,10 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	}
 	text := *in.Text
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
-	return executeAndObserve(ctx, env, desktop.Action{
+	return executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "type",
 		Text: text,
-	}, description)
+	}, description, ActionReport{Text: text})
 }
 
 type PressTool struct{}
@@ -363,10 +421,10 @@ func (PressTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		keys = append(keys, normalized)
 	}
 	description := fmt.Sprintf("Pressed %s.", strings.Join(keys, "+"))
-	return executeAndObserve(ctx, env, desktop.Action{
+	return executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "press",
 		Keys: keys,
-	}, description)
+	}, description, ActionReport{Keys: append([]string(nil), keys...)})
 }
 
 type ScrollTool struct{}
@@ -393,7 +451,7 @@ func (ScrollTool) DescriptionWithOptions(opts DefinitionOptions) string {
 		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	if opts.Grounding {
-		return "Scroll a target in the active window. For scrolling the main page or a whole window, prefer target.point with normalized 0-1000 coordinates near the center (for example {\"x\":500,\"y\":500}); no grounding round-trip is needed. A grounding model is configured: use target.query with a short 2-4 word visible label (for example, \"scroll area\" or \"Launch button\") when you need to scroll a specific labeled pane; use target.bounds (desktop pixels) only when the position is unlabeled or already known. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. For scrolling a whole page or a main pane, ALWAYS use target.point with normalized 0-1000 coordinates near its center (for example {\"x\":500,\"y\":500}, or {\"x\":250,\"y\":500} for the left half of a split window); this is immediate and avoids a slow grounding call. A grounding model is configured: use target.query only for a specific small labeled scrollable control or pane when you are unsure where it is. Use target.bounds (desktop pixels) only when the position is already known. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	return "Scroll a target in the active window. Use target.point (normalized 0-1000) or target.bounds (desktop pixels); target.query requires a configured grounding model. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 }
@@ -455,14 +513,27 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
 	normX, normY := resolved.NormX, resolved.NormY
+	if resolved.Bounds != nil && env.State != nil {
+		if window, _ := env.State.Observation(); window != nil {
+			normX, normY = boundsCenterNormalized(*resolved.Bounds, window.Rect)
+		}
+	}
 	description := fmt.Sprintf("Scrolled %s by %d at (%d, %d).", direction, amount, normX, normY)
-	result := executeAndObserve(ctx, env, desktop.Action{
-		Type:      "scroll",
-		NormX:     normX,
-		NormY:     normY,
-		Direction: direction,
-		Amount:    amount,
-	}, description)
+	action := desktop.Action{
+		Type:       "scroll",
+		NormX:      normX,
+		NormY:      normY,
+		Direction:  direction,
+		Amount:     amount,
+		DurationMs: PointerGlideDurationMs,
+	}
+	result := executeAndObserveReported(ctx, env, action, description, ActionReport{
+		Target:     &ActionPoint{X: normX, Y: normY},
+		Bounds:     resolved.Bounds,
+		Direction:  direction,
+		Amount:     amount,
+		DurationMs: PointerGlideDurationMs,
+	})
 	if result.OK {
 		result.TargetROI = resolved.ROI
 		result.Target = targetOutcome(resolved)

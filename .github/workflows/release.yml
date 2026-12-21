@@ -88,6 +88,21 @@ jobs:
           name: macos-arm64-installer
           path: release-assets/macos-arm64
 
+      - name: Install metadata tooling
+        run: |
+          set -euo pipefail
+          cd desktop
+          npm ci --ignore-scripts --omit=dev
+
+      - name: Assemble update metadata
+        run: |
+          set -euo pipefail
+          node desktop/scripts/merge-update-metadata.cjs \
+            --root release-assets --output release-assets/metadata
+          test -s release-assets/metadata/latest.yml
+          test -s release-assets/metadata/latest-linux.yml
+          test -s release-assets/metadata/latest-mac.yml
+
       - name: Publish installers
         env:
           GH_TOKEN: ${{ github.token }}
@@ -96,9 +111,13 @@ jobs:
           set -euo pipefail
           mapfile -d '' assets < <(
             find release-assets -type f \
-              \( -name '*.exe' -o -name '*.blockmap' -o -name '*.AppImage' -o -name '*.dmg' -o -name 'smoke-bar*.png' \) \
+              \( -name '*.exe' -o -name '*.blockmap' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.zip' -o -name 'smoke-bar*.png' \) \
+              -not -path 'release-assets/metadata/*' \
               -print0 | sort -z
           )
+          while IFS= read -r -d '' file; do
+            assets+=("$file")
+          done < <(find release-assets/metadata -type f -name '*.yml' -print0 | sort -z)
           if [ "${#assets[@]}" -eq 0 ]; then
             echo "::error::no installer artifacts were produced"
             exit 1
@@ -119,6 +138,17 @@ jobs:
             echo "::error::expected macOS arm64 DMG is missing"
             exit 1
           fi
+          if [ "$(find release-assets/macos-x64 -type f -name '*-mac-x64.zip' | wc -l)" -eq 0 ] ||
+             [ "$(find release-assets/macos-arm64 -type f -name '*-mac-arm64.zip' | wc -l)" -eq 0 ]; then
+            echo "::error::expected macOS update zip is missing"
+            exit 1
+          fi
+          for name in latest.yml latest-linux.yml latest-mac.yml; do
+            if [ ! -s "release-assets/metadata/$name" ]; then
+              echo "::error::expected update metadata is missing: $name"
+              exit 1
+            fi
+          done
 
           prerelease=false
           case "$TAG" in
