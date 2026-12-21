@@ -1,8 +1,9 @@
-# desktop-go — MyGo Phase 0 probe
+# desktop-go — MyGo migration workspace
 
-This module is the Phase 0 capability probe for evaluating a full MyGo migration
-of the iCode Dive desktop shell. It is standalone and does not modify the
-Electron `desktop/` app, the sidecar protocol, or release packaging.
+This module holds the standalone Phase 0 capability probes and the Phase 1 Go
+host skeleton for evaluating a full MyGo migration of the iCode Dive desktop
+shell. It does not modify the Electron `desktop/` app, the sidecar protocol, or
+release packaging.
 
 - MyGo version: `github.com/egoist/mygo v1.0.0-beta.14` (MIT)
 - Go version: `1.27.3+` (MyGo minimum)
@@ -48,6 +49,30 @@ go run ./cmd/dive-probe audio --duration 3s --play
 (cd ../sidecar && go build -o bin/icode-dive-sidecar ./cmd/sidecar)
 go run ./cmd/dive-probe sidecar --binary ../sidecar/bin/icode-dive-sidecar --bridge mock
 ```
+
+## Phase 1 host core
+
+`cmd/icode-dive` is the minimal Go host skeleton:
+
+- Electron-compatible userData paths (`icode-dive-desktop`), `settings.json`
+  normalization/validation/atomic save, and `secrets.json` legacy detection
+- OS credential store wrapper (`MyGo.Secrets`) plus memory store for tests
+- Sidecar supervisor: process launch, `ICODE_DIVE_LIVE_API_KEY` injection,
+  log file, status callbacks, ping/config refresh, restart, live-event
+  forwarding and clean shutdown
+- Minimal native status window in default mode
+
+Headless host smoke (works without GTK/audio hardware):
+
+```bash
+cd desktop-go
+(cd ../sidecar && go build -o /tmp/icode-dive-sidecar ./cmd/sidecar)
+go run ./cmd/icode-dive --smoke --sidecar /tmp/icode-dive-sidecar --ping-timeout 10s
+```
+
+The smoke report verifies `ping`, `config.get`, `window.active`, settings
+snapshot and clean sidecar shutdown. `go test -race ./...` covers paths,
+settings compatibility, secret detection, supervisor lifecycle and probes.
 
 ## Phase 0 manual checks
 
