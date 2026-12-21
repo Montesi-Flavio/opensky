@@ -328,6 +328,7 @@ class LiveStartParams {
     this.instructions,
     this.vadMode,
     this.outputAudio = false,
+    this.fileSearch = false,
     this.video,
   });
 
@@ -340,6 +341,9 @@ class LiveStartParams {
   /// `manual` for typed sessions that share the screen.
   final String? vadMode;
   final bool outputAudio;
+
+  /// Enables the sidecar's `find_files` tool for this session.
+  final bool fileSearch;
   final LiveVideoConfig? video;
 
   /// Like the Electron LIVE_START handler: strings trimmed, empty values left out.
@@ -357,6 +361,7 @@ class LiveStartParams {
       'instructions': ?instructions,
       'vadMode': ?vadMode,
       'outputAudio': outputAudio,
+      if (fileSearch) 'fileSearch': true,
       'video': ?video?.toJson(),
     };
   }

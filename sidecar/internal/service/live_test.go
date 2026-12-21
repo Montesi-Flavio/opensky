@@ -1,6 +1,8 @@
 package service
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,5 +119,59 @@ func TestServiceLiveMockFlow(t *testing.T) {
 		t.Fatal("StartLive unknown provider should fail")
 	} else {
 		assertServiceErrorCode(t, err, CodeInvalidParams)
+	}
+}
+
+// configCaptureAdapter records the config each session is opened with.
+type configCaptureAdapter struct {
+	*live.MockAdapter
+	configs chan live.Config
+}
+
+func (a configCaptureAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sink) (live.Session, error) {
+	a.configs <- cfg
+	return a.MockAdapter.Open(ctx, cfg, sink)
+}
+
+func TestStartLiveDeclaresFindFilesOnlyWhenAllowed(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	svc := New(cfg, desktop.NewMockBridge())
+	adapter := configCaptureAdapter{MockAdapter: live.NewMockAdapter(), configs: make(chan live.Config, 2)}
+	svc.RegisterLiveAdapter(adapter)
+	svc.SetLiveSink(func(live.Event) error { return nil })
+	defer func() { _ = svc.Shutdown(2 * time.Second) }()
+
+	declared := func(c live.Config, name string) bool {
+		for _, def := range c.Tools {
+			if def.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	for _, allowed := range []bool{false, true} {
+		start, err := svc.StartLive(live.Config{Provider: "mock", FileSearch: allowed})
+		if err != nil {
+			t.Fatalf("StartLive(fileSearch=%v): %v", allowed, err)
+		}
+		var opened live.Config
+		select {
+		case opened = <-adapter.configs:
+		case <-time.After(2 * time.Second):
+			t.Fatal("session was not opened")
+		}
+		if got := declared(opened, "find_files"); got != allowed {
+			t.Fatalf("fileSearch=%v: find_files declared=%v", allowed, got)
+		}
+		if !declared(opened, "open_app") {
+			t.Fatal("open_app missing")
+		}
+		if got := strings.Contains(opened.Instructions, "find_files"); got != allowed {
+			t.Fatalf("fileSearch=%v: instructions mention find_files=%v", allowed, got)
+		}
+		if _, err := svc.StopLive(start.SessionID); err != nil {
+			t.Fatalf("StopLive: %v", err)
+		}
 	}
 }

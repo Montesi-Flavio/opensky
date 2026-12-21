@@ -44,6 +44,7 @@ class AppSettings {
     this.liveFps = 1,
     this.policy = 'review',
     this.contentProtection = true,
+    this.fileSearch = false,
     this.actionFeedback = 'auto',
     this.onboardingComplete = false,
     this.language = 'system',
@@ -79,6 +80,7 @@ class AppSettings {
       liveFps: fps > 0 ? fps : d.liveFps,
       policy: policy is String && policyModes.contains(policy) ? policy : d.policy,
       contentProtection: flag('contentProtection', d.contentProtection),
+      fileSearch: flag('fileSearch', d.fileSearch),
       actionFeedback: parseActionFeedback(input['actionFeedback']) ?? d.actionFeedback,
       onboardingComplete: flag('onboardingComplete', d.onboardingComplete),
       language: isLanguageSetting(input['language']) ? input['language'] as String : d.language,
@@ -110,6 +112,10 @@ class AppSettings {
   /// Keeps the app's windows out of screenshots and screen sharing.
   final bool contentProtection;
 
+  /// Lets the model search file and folder names on the local disks
+  /// (`find_files`). Off until the user turns it on.
+  final bool fileSearch;
+
   /// Overlay feedback for AI actions: `auto`, `full`, `subtle` or `off`.
   final String actionFeedback;
 
@@ -131,6 +137,7 @@ class AppSettings {
         'liveFps': liveFps,
         'policy': policy,
         'contentProtection': contentProtection,
+        'fileSearch': fileSearch,
         'actionFeedback': actionFeedback,
         'onboardingComplete': onboardingComplete,
         'language': language,
@@ -147,6 +154,7 @@ class AppSettings {
     int? liveFps,
     String? policy,
     bool? contentProtection,
+    bool? fileSearch,
     String? actionFeedback,
     bool? onboardingComplete,
     String? language,
@@ -162,6 +170,7 @@ class AppSettings {
         liveFps: liveFps ?? this.liveFps,
         policy: policy ?? this.policy,
         contentProtection: contentProtection ?? this.contentProtection,
+        fileSearch: fileSearch ?? this.fileSearch,
         actionFeedback: actionFeedback ?? this.actionFeedback,
         onboardingComplete: onboardingComplete ?? this.onboardingComplete,
         language: language ?? this.language,

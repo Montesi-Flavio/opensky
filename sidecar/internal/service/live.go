@@ -6,6 +6,7 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
+	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
 
 // RegisterLiveAdapter adds a realtime provider adapter. Real providers are
@@ -45,13 +46,21 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
 	}
 	grounder, definitionOptions := s.groundingForSession(cfg)
+	definitionOptions.FileSearch = cfg.FileSearch
 	cfg.Grounder = grounder
 	cfg.DefinitionOptions = definitionOptions
 	if len(cfg.Tools) == 0 && s.registry != nil {
-		cfg.Tools = s.registry.Definitions(definitionOptions)
+		registry := s.registry
+		if !cfg.FileSearch {
+			registry = registry.Without(tools.FindFilesToolName)
+		}
+		cfg.Tools = registry.Definitions(definitionOptions)
 	}
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."
+		if cfg.FileSearch {
+			cfg.Instructions += "\nTo open a program, document or folder whose exact path you do not know, call find_files with part of its name first and use a path it returns; never guess a path."
+		}
 		if grounder != nil {
 			cfg.Instructions += "\nA grounding model is available: for click/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
 		}

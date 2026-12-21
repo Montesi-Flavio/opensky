@@ -34,7 +34,7 @@ const groupFields = {
   SettingsGroup.model: liveSettingFields,
   SettingsGroup.approval: ['policy'],
   SettingsGroup.desktop: ['actionFeedback'],
-  SettingsGroup.privacy: ['contentProtection'],
+  SettingsGroup.privacy: ['contentProtection', 'fileSearch'],
   SettingsGroup.about: ['language'],
 };
 

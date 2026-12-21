@@ -23,6 +23,28 @@ func NewRegistry(items ...Tool) *Registry {
 	return r
 }
 
+// Without returns a copy of the registry minus the named tools, keeping the
+// order and definition options. Removed tools are neither declared to the
+// model nor executable through the copy.
+func (r *Registry) Without(names ...string) *Registry {
+	if r == nil {
+		return nil
+	}
+	drop := make(map[string]bool, len(names))
+	for _, name := range names {
+		drop[name] = true
+	}
+	out := &Registry{items: make(map[string]Tool, len(r.items)), options: r.options}
+	for _, name := range r.order {
+		if drop[name] {
+			continue
+		}
+		out.order = append(out.order, name)
+		out.items[name] = r.items[name]
+	}
+	return out
+}
+
 func (r *Registry) Get(name string) (Tool, bool) {
 	if r == nil {
 		return nil, false

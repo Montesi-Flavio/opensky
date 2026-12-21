@@ -27,6 +27,7 @@ func registerLive(srv *rpc.Server, svc *service.Service) {
 			Instructions: p.Instructions,
 			VADMode:      p.VADMode,
 			OutputAudio:  p.OutputAudio,
+			FileSearch:   p.FileSearch,
 			Video:        p.Video,
 		})
 		if err != nil {

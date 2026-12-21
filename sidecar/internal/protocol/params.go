@@ -79,7 +79,10 @@ type LiveStartParams struct {
 	Instructions string           `json:"instructions,omitempty"`
 	VADMode      string           `json:"vadMode,omitempty"`
 	OutputAudio  bool             `json:"outputAudio,omitempty"`
-	Video        live.VideoConfig `json:"video,omitempty"`
+	// FileSearch enables the find_files tool (search file and folder names on
+	// the local disks) for this session. Off unless the user turned it on.
+	FileSearch bool             `json:"fileSearch,omitempty"`
+	Video      live.VideoConfig `json:"video,omitempty"`
 }
 
 // LiveStartResult is returned by live.start.

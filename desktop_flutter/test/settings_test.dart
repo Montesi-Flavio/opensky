@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:icode_dive_desktop/src/i18n/i18n.dart';
+import 'package:icode_dive_desktop/src/models.dart';
 import 'package:icode_dive_desktop/src/paths.dart';
 import 'package:icode_dive_desktop/src/secrets.dart';
 import 'package:icode_dive_desktop/src/settings.dart';
@@ -60,6 +61,17 @@ void main() {
       expect(AppSettings.fromJson(settings.toJson()).toJson(), settings.toJson());
       expect(settings.toJson()['version'], 1);
     });
+  });
+
+  test('file search is off by default and round-trips', () {
+    expect(const AppSettings().fileSearch, isFalse);
+    expect(AppSettings.fromJson(const {}).fileSearch, isFalse);
+    expect(AppSettings.fromJson(const {'fileSearch': 'yes'}).fileSearch, isFalse);
+    final on = const AppSettings().copyWith(fileSearch: true);
+    expect(on.toJson()['fileSearch'], isTrue);
+    expect(AppSettings.fromJson(on.toJson()).fileSearch, isTrue);
+    expect(const LiveStartParams(provider: 'gemini').toJson().containsKey('fileSearch'), isFalse);
+    expect(const LiveStartParams(provider: 'gemini', fileSearch: true).toJson()['fileSearch'], isTrue);
   });
 
   test('validate matches the Electron rules', () {

@@ -52,6 +52,11 @@ type consoleEvent struct {
 func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionRuntime {
 	runtime := &sessionRuntime{}
 	deps := m.deps.withDefaults()
+	if !sess.cfg.FileSearch {
+		// Searching the disks is opt-in: without the setting the tool can be
+		// neither declared nor executed in this session.
+		deps.Tools = deps.Tools.Without(tools.FindFilesToolName)
+	}
 	state := tools.NewRunState()
 	grounder := deps.Grounder
 	if sess.cfg.Grounder != nil {

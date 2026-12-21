@@ -181,6 +181,7 @@ type Config struct {
 	DefinitionOptions tools.DefinitionOptions `json:"-"`
 	VADMode           string                  `json:"vadMode,omitempty"`
 	OutputAudio       bool                    `json:"outputAudio,omitempty"`
+	FileSearch        bool                    `json:"fileSearch,omitempty"`
 	Video             VideoConfig             `json:"video,omitempty"`
 	MaxDuration       time.Duration           `json:"-"`
 }

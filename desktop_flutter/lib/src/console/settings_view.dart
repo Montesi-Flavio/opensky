@@ -447,6 +447,14 @@ class SettingsViewState extends State<SettingsView> {
               (v) => _update(_form.copyWith(contentProtection: v)),
             ),
           ]),
+          _Card(t('settings.privacy.fileSearchTitle'), [
+            _toggle(
+              'fileSearch',
+              t('settings.privacy.fileSearchLabel'),
+              t('settings.privacy.fileSearchHint'),
+              (v) => _update(_form.copyWith(fileSearch: v)),
+            ),
+          ]),
           _Card(t('settings.privacy.dataTitle'), [
             Text(
               t('settings.privacy.dataDir'),

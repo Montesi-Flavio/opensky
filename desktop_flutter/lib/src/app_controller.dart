@@ -229,6 +229,7 @@ class AppController extends ChangeNotifier {
           workspaceId: s.liveWorkspaceId,
           vadMode: !captureAudio && s.liveVideoEnabled ? 'manual' : null,
           outputAudio: s.liveSpeakReplies,
+          fileSearch: s.fileSearch,
           video: LiveVideoConfig(enabled: s.liveVideoEnabled, fps: s.liveFps),
         ),
         captureAudio: captureAudio,

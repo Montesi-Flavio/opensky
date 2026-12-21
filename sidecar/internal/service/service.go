@@ -65,6 +65,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		tools.ObserveRegionTool{},
 		tools.OpenURLTool{},
 		tools.OpenAppTool{},
+		tools.FindFilesTool{},
 		tools.AskClarificationTool{},
 		tools.DoneTool{},
 		tools.FailTool{},

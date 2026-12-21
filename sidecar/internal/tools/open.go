@@ -83,7 +83,18 @@ func (OpenAppTool) Name() string {
 }
 
 func (OpenAppTool) Description() string {
-	return "Open an existing executable by absolute path."
+	return "Open an existing executable by absolute path. If the exact path is unknown, open the program from the Start menu or ask the user for it; never guess a path."
+}
+
+func (t OpenAppTool) DescriptionWithOptions(opts DefinitionOptions) string {
+	if !opts.FileSearch {
+		return t.Description()
+	}
+	return "Open an existing executable by absolute path. If the exact path is unknown, use find_files first; a failed call also lists matching executables found in the named folder and in the usual install, Desktop and Downloads folders. Never guess a path."
+}
+
+func (t OpenAppTool) InputSchemaWithOptions(DefinitionOptions) map[string]any {
+	return t.InputSchema()
 }
 
 func (OpenAppTool) InputSchema() map[string]any {
@@ -115,14 +126,23 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	if rawPath == "" {
 		return ToolResult{OK: false, Error: "path is required"}
 	}
+	hint := func(message string) string {
+		if !env.DefinitionOptions.FileSearch {
+			return message + ". Do not guess another path: open the program from the Start menu (press Win, type its name, press Enter) or ask the user for the exact path."
+		}
+		return withExecutableSuggestions(ctx, message, rawPath)
+	}
 	if !filepath.IsAbs(rawPath) {
-		return ToolResult{OK: false, Error: "path must be absolute"}
+		return ToolResult{OK: false, Error: hint("path must be absolute")}
 	}
 	info, err := os.Stat(rawPath)
 	if err != nil {
-		return ToolResult{OK: false, Error: fmt.Sprintf("path is not accessible: %v", err)}
+		return ToolResult{OK: false, Error: hint(fmt.Sprintf("path is not accessible: %v", err))}
 	}
 	if err := validateOpenAppPath(rawPath, info); err != nil {
+		if info.IsDir() {
+			return ToolResult{OK: false, Error: hint(err.Error())}
+		}
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 	if len(in.Args) > maxOpenAppArgs {

@@ -108,6 +108,9 @@ type Tool interface {
 type DefinitionOptions struct {
 	Grounding             bool
 	GroundingRequireQuery bool
+	// FileSearch is set when the user allowed the model to search file and
+	// folder names on the local disks (find_files, open_app path hints).
+	FileSearch bool
 }
 
 // ToolOptionsProvider is implemented by tools whose description/schema wording

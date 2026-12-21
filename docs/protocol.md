@@ -57,7 +57,7 @@ plus application errors:
 | `window.active` | Query the current active-window observation/bounds used by the desktop bridge. |
 | `window.focus` | Return focus to the target window before an approval resumes. |
 | `live.providers.list` | List registered realtime providers (`qwen`, `gemini`, `doubao`, `glm`; plus `mock` with `--enable-mock-provider`), their models, regions and capabilities. |
-| `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
+| `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `fileSearch` (opt-in; declares and allows the `find_files` tool for this session), `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
 | `live.audio` | Append a microphone chunk to the active session: `sessionId`, `seq`, base64 16 kHz mono PCM16 `pcm`, `sampleRate`, `timestampMs`. |
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
 | `live.interrupt` | Interrupt the current model response/playback: `sessionId`. |

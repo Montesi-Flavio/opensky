@@ -29,7 +29,8 @@ is JSON-RPC 2.0 over NDJSON stdio.
 │                     wait_for_change, plan,   │
 │                     mark, click, type, press,│
 │                     scroll, drag, open_url,  │
-│                     open_app, done, fail     │
+│                     open_app, find_files     │
+│                     (opt-in), done, fail     │
 │  policy             dry-run / review / auto, │
 │                     limits, guards, approvals│
 │  desktop bridge     native capture and input │
@@ -276,7 +277,28 @@ artifacts in CI.
 - Run folders and frame reads stay inside the local data directory; frame paths
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen
-  capture.
+  capture. On Windows the sidecar also never treats a window of the app or of
+  its child processes (the Flutter shell's Dive Bar, Overlay and Confirm Pill
+  popups) as the active window to capture or act on.
+- File search is opt-in (Settings → Privacy → File search, sent as
+  `live.start` `fileSearch`; off by default). Without it the session neither
+  declares nor executes `find_files`, and a failed `open_app` only tells the
+  model not to guess a path. With it:
+  - `find_files` searches file and folder names, never contents, and returns
+    matching paths with size and date. By default it walks the user's profile
+    (six levels, skipping hidden folders and `AppData`) and the program install
+    folders (Program Files, `AppData\Local\Programs`; `/Applications` on
+    macOS, `/opt` and `/usr/share/applications` on Linux); with `folder` it
+    walks only that absolute folder, a drive root included. Symlinks and
+    junctions are not followed, and each search is bounded to 300,000 entries
+    and 6 seconds. It is read-only in policy, so it runs without approval; the
+    names and paths it returns are sent to the model provider.
+  - A failed `open_app` (relative, missing or folder path) lists up to five
+    `.exe` paths whose name matches, from the named folder (or its parent,
+    never a drive root), Program Files, `AppData\Local\Programs`, Desktop and
+    Downloads.
+  - Launching a found program still goes through `open_app`, policy and
+    approval.
 - The `action` live event carries the coordinates, button/direction/keys and
   text needed for the overlay HUD, reusing arguments already present in the
   `tool_call`. It is emitted only on local stdio/IPC after validation,
