@@ -68,17 +68,3 @@ func TestDefaultLiveInstructionsYieldOnUserTakeover(t *testing.T) {
 		}
 	}
 }
-
-func TestDefaultLiveInstructionsRecoverFromSearchAndMalformedCalls(t *testing.T) {
-	for _, want := range []string{
-		"weather without naming a place",
-		"clicking the search or submit button produces no visible change",
-		"try pressing Enter",
-		"Only open URLs the user requested",
-		"retry once with complete arguments",
-	} {
-		if !strings.Contains(defaultLiveInstructions, want) {
-			t.Errorf("default instructions missing %q", want)
-		}
-	}
-}

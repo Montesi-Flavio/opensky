@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version       = "0.5.4"
+	Version       = "0.5.5"
 	BridgeAuto    = "auto"
 	BridgeMock    = "mock"
 	BridgeFixture = "fixture"
