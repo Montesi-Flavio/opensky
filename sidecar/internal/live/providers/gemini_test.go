@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -142,6 +143,10 @@ func TestGeminiHandshakeAudioFrameAndEvents(t *testing.T) {
 	}
 	if _, ok := setupCfg["outputAudioTranscription"]; !ok {
 		t.Fatalf("missing outputAudioTranscription: %#v", setupCfg)
+	}
+	compression, _ := setupCfg["contextWindowCompression"].(map[string]any)
+	if _, ok := compression["slidingWindow"].(map[string]any); !ok {
+		t.Fatalf("missing contextWindowCompression.slidingWindow: %#v", setupCfg)
 	}
 	tools, _ := setupCfg["tools"].([]any)
 	if len(tools) != 1 {
@@ -331,5 +336,213 @@ func TestGeminiRuntimeError(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for error")
+	}
+}
+
+// geminiResumeServer runs script for each WebSocket connection in turn and
+// reports every client message, tagged with the connection's index.
+type geminiResumeMsg struct {
+	conn int
+	msg  map[string]any
+}
+
+func newGeminiResumeServer(t *testing.T, scripts ...func(conn *websocket.Conn)) (string, <-chan geminiResumeMsg) {
+	t.Helper()
+	msgs := make(chan geminiResumeMsg, 64)
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	var mu sync.Mutex
+	next := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		index := next
+		next++
+		mu.Unlock()
+		if index >= len(scripts) {
+			http.Error(w, "no more connections", http.StatusServiceUnavailable)
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, data, err := conn.ReadMessage()
+		if err != nil {
+			return
+		}
+		var setup map[string]any
+		_ = json.Unmarshal(data, &setup)
+		msgs <- geminiResumeMsg{conn: index, msg: setup}
+		_ = conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}})
+		scripts[index](conn)
+		for {
+			_, data, err := conn.ReadMessage()
+			if err != nil {
+				return
+			}
+			var msg map[string]any
+			if json.Unmarshal(data, &msg) == nil {
+				msgs <- geminiResumeMsg{conn: index, msg: msg}
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return "ws" + strings.TrimPrefix(server.URL, "http") + "/live", msgs
+}
+
+func nextGeminiResumeMsg(t *testing.T, msgs <-chan geminiResumeMsg) geminiResumeMsg {
+	t.Helper()
+	select {
+	case m := <-msgs:
+		return m
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for a client message")
+		return geminiResumeMsg{}
+	}
+}
+
+func geminiSetupResumption(t *testing.T, m geminiResumeMsg) map[string]any {
+	t.Helper()
+	setup, _ := m.msg["setup"].(map[string]any)
+	resumption, ok := setup["sessionResumption"].(map[string]any)
+	if !ok {
+		t.Fatalf("connection %d: setup without sessionResumption: %#v", m.conn, m.msg)
+	}
+	return resumption
+}
+
+func TestGeminiResumesAfterGoAway(t *testing.T) {
+	wsURL, msgs := newGeminiResumeServer(t,
+		func(conn *websocket.Conn) {
+			_ = conn.WriteJSON(map[string]any{
+				"sessionResumptionUpdate": map[string]any{"newHandle": "handle-1", "resumable": true},
+			})
+			_ = conn.WriteJSON(map[string]any{"goAway": map[string]any{"timeLeft": "30s"}})
+		},
+		func(*websocket.Conn) {},
+	)
+	session, err := NewGeminiAdapter().Open(context.Background(), live.Config{
+		Provider: "gemini", APIKey: "k", BaseURL: wsURL,
+	}, live.SinkFunc(func(live.Event) {}))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	first := nextGeminiResumeMsg(t, msgs)
+	if resumption := geminiSetupResumption(t, first); first.conn != 0 || resumption["handle"] != nil {
+		t.Fatalf("first setup should start a new session: %#v", first.msg)
+	}
+	second := nextGeminiResumeMsg(t, msgs)
+	if resumption := geminiSetupResumption(t, second); second.conn != 1 || resumption["handle"] != "handle-1" {
+		t.Fatalf("second setup should resume handle-1: conn=%d %#v", second.conn, second.msg)
+	}
+	if err := session.SendText(context.Background(), "after resume"); err != nil {
+		t.Fatalf("SendText: %v", err)
+	}
+	text := nextGeminiResumeMsg(t, msgs)
+	rt, _ := text.msg["realtimeInput"].(map[string]any)
+	if text.conn != 1 || rt["text"] != "after resume" {
+		t.Fatalf("text should go to the new connection: conn=%d %#v", text.conn, text.msg)
+	}
+}
+
+func TestGeminiResumesAfterDropAndCancelsLostCalls(t *testing.T) {
+	wsURL, msgs := newGeminiResumeServer(t,
+		func(conn *websocket.Conn) {
+			_ = conn.WriteJSON(map[string]any{
+				"sessionResumptionUpdate": map[string]any{"newHandle": "handle-1", "resumable": true},
+			})
+			_ = conn.WriteJSON(map[string]any{
+				"toolCall": map[string]any{
+					"functionCalls": []map[string]any{{"id": "call_9", "name": "click"}},
+				},
+			})
+			_ = conn.WriteJSON(map[string]any{
+				"sessionResumptionUpdate": map[string]any{"newHandle": "", "resumable": false},
+			})
+			_ = conn.Close() // unannounced drop
+		},
+		func(*websocket.Conn) {},
+	)
+	events := make(chan live.Event, 16)
+	session, err := NewGeminiAdapter().Open(context.Background(), live.Config{
+		Provider: "gemini", APIKey: "k", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+
+	_ = nextGeminiResumeMsg(t, msgs) // first setup
+	second := nextGeminiResumeMsg(t, msgs)
+	if resumption := geminiSetupResumption(t, second); second.conn != 1 || resumption["handle"] != "handle-1" {
+		t.Fatalf("second setup should resume the last resumable handle: conn=%d %#v", second.conn, second.msg)
+	}
+
+	wantTypes := []string{live.EventToolCall, live.EventToolCancelled, live.EventTurnEnd}
+	for i, want := range wantTypes {
+		select {
+		case ev := <-events:
+			if ev.Type != want {
+				t.Fatalf("event %d = %+v, want %s", i, ev, want)
+			}
+			if ev.Type == live.EventToolCancelled && (len(ev.CallIDs) != 1 || ev.CallIDs[0] != "call_9") {
+				t.Fatalf("unexpected cancelled calls: %+v", ev)
+			}
+			if ev.Type == live.EventTurnEnd && ev.Reason != "interrupted" {
+				t.Fatalf("unexpected turn end: %+v", ev)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatalf("timed out waiting for event %d (%s)", i, want)
+		}
+	}
+
+	// The lost call's late result is dropped; the next message is the text.
+	if err := session.SendToolResult(context.Background(), live.ToolResult{CallID: "call_9", Name: "click", OK: true}); err != nil {
+		t.Fatalf("SendToolResult: %v", err)
+	}
+	if err := session.SendText(context.Background(), "still here"); err != nil {
+		t.Fatalf("SendText: %v", err)
+	}
+	text := nextGeminiResumeMsg(t, msgs)
+	rt, _ := text.msg["realtimeInput"].(map[string]any)
+	if text.conn != 1 || rt["text"] != "still here" {
+		t.Fatalf("expected only the text on the new connection: conn=%d %#v", text.conn, text.msg)
+	}
+}
+
+func TestGeminiDropWithoutHandleEndsSession(t *testing.T) {
+	wsURL, _ := newGeminiResumeServer(t, func(conn *websocket.Conn) { _ = conn.Close() })
+	events := make(chan live.Event, 4)
+	session, err := NewGeminiAdapter().Open(context.Background(), live.Config{
+		Provider: "gemini", APIKey: "k", BaseURL: wsURL,
+	}, live.SinkFunc(func(ev live.Event) { events <- ev }))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	defer func() { _ = session.Close(context.Background()) }()
+	select {
+	case ev := <-events:
+		if ev.Type != live.EventError || ev.Code != live.ErrorNetwork {
+			t.Fatalf("unexpected event: %+v", ev)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for the connection error")
+	}
+}
+
+func TestParseGeminiTimeLeft(t *testing.T) {
+	cases := map[string]time.Duration{
+		"10s":  10 * time.Second,
+		"1.5s": 1500 * time.Millisecond,
+		"2m":   2 * time.Minute,
+		"":     geminiDefaultGoAway,
+		"soon": geminiDefaultGoAway,
+	}
+	for in, want := range cases {
+		if got := parseGeminiTimeLeft(in); got != want {
+			t.Errorf("parseGeminiTimeLeft(%q) = %s, want %s", in, got, want)
+		}
 	}
 }

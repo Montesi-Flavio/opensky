@@ -108,6 +108,8 @@ type Config struct {
 	ClarifyModel     string        `json:"-"`
 	ClarifyAPIKeyEnv string        `json:"-"`
 	ClarifyTimeout   time.Duration `json:"-"`
+	ClarifyLogprobs  bool          `json:"-"`
+	ClarifyThreshold float64       `json:"-"`
 }
 
 func featureDefaults() *Features {

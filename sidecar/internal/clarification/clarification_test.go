@@ -147,3 +147,90 @@ func TestOpenAIAnalyzerErrors(t *testing.T) {
 type analyzerFunc func(context.Context, Input) (Decision, error)
 
 func (f analyzerFunc) Assess(ctx context.Context, in Input) (Decision, error) { return f(ctx, in) }
+
+func TestOpenAIAnalyzerLogprobs(t *testing.T) {
+	// Tokens as Ollama returns them: the value token follows `":`.
+	tokens := []map[string]any{
+		{"token": `{"`, "logprob": 0.0},
+		{"token": "needs", "logprob": 0.0},
+		{"token": "_clarification", "logprob": 0.0},
+		{"token": `":`, "logprob": 0.0},
+		{"token": " false", "logprob": -0.4, "top_logprobs": []map[string]any{
+			{"token": " false", "logprob": -0.4},
+			{"token": " true", "logprob": -1.1},
+			{"token": "false", "logprob": -6.0},
+		}},
+		{"token": "}", "logprob": 0.0},
+	}
+	var sawBody map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sawBody)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{
+				// Generation stops after the value (max_tokens), so the
+				// object is incomplete.
+				"message":  map[string]any{"content": `{"needs_clarification": false`},
+				"logprobs": map[string]any{"content": tokens},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	for _, tc := range []struct {
+		threshold float64
+		want      bool
+	}{{0.5, false}, {0.3, true}} {
+		analyzer, err := NewOpenAI(OpenAIConfig{BaseURL: server.URL, Model: "m", Logprobs: true, Threshold: tc.threshold})
+		if err != nil {
+			t.Fatal(err)
+		}
+		decision, err := analyzer.Assess(context.Background(), Input{UserText: "click it", ToolName: "click"})
+		if err != nil {
+			t.Fatalf("Assess: %v", err)
+		}
+		if decision.Probability == nil {
+			t.Fatalf("missing probability: %+v", decision)
+		}
+		// P(true) = e^-1.1 / (e^-1.1 + e^-0.4 + e^-6.0) ≈ 0.33
+		if p := *decision.Probability; p < 0.32 || p > 0.34 {
+			t.Fatalf("probability = %v, want about 0.33", p)
+		}
+		if decision.NeedsClarification != tc.want {
+			t.Fatalf("threshold %v: needs = %v, want %v", tc.threshold, decision.NeedsClarification, tc.want)
+		}
+		if decision.NeedsClarification && decision.Question == "" {
+			t.Fatalf("a clarification needs a question: %+v", decision)
+		}
+	}
+	if sawBody["logprobs"] != true || sawBody["max_tokens"] != float64(logprobsMaxTokens) {
+		t.Fatalf("request did not ask for a short answer with logprobs: %#v", sawBody)
+	}
+}
+
+func TestOpenAIAnalyzerWithoutLogprobsInResponse(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []any{map[string]any{"message": map[string]any{"content": `{"needs_clarification": true, "question": "Which one?"}`}}},
+		})
+	}))
+	defer server.Close()
+	analyzer, err := NewOpenAI(OpenAIConfig{BaseURL: server.URL, Model: "m", Logprobs: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decision, err := analyzer.Assess(context.Background(), Input{UserText: "click it", ToolName: "click"})
+	if err != nil {
+		t.Fatalf("Assess: %v", err)
+	}
+	if decision.Probability != nil || !decision.NeedsClarification {
+		t.Fatalf("without logprobs the generated value decides: %+v", decision)
+	}
+}
+
+func TestOpenAIAnalyzerRejectsBadThreshold(t *testing.T) {
+	for _, threshold := range []float64{-0.1, 1.5} {
+		if _, err := NewOpenAI(OpenAIConfig{BaseURL: "http://127.0.0.1:1", Model: "m", Threshold: threshold}); err == nil {
+			t.Fatalf("threshold %v accepted", threshold)
+		}
+	}
+}

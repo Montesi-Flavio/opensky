@@ -71,6 +71,22 @@ Useful evaluation flags:
 - `--clarify-gate off|shadow|enforce` — clarification gate mode for the sidecar.
 - `--sidecar-arg=--grounding-url=...` / `--sidecar-arg=--grounding-model=...` — pass optional grounding configuration to the sidecar. Credentials stay in environment variables.
 - `--sidecar-arg=--clarify-url=...` / `--sidecar-arg=--clarify-model=...` — enable model-assisted clarification analysis.
+- `--sidecar-arg=--clarify-logprobs` / `--sidecar-arg=--clarify-threshold=0.5` — decide from the model's token log-probabilities instead of its generated JSON; the endpoint must return `logprobs` (Ollama and llama.cpp do).
+
+## 2b. Clarification gate benchmark (offline)
+
+`dive-bench clarify` scores the pre-action clarification gate on the labelled commands in [`clarify/cases.jsonl`](clarify/cases.jsonl) (English, Italian and Chinese; `ambiguous` = a careful assistant must ask before acting, `clear` = it should act). No realtime provider, desktop or fixture is involved, so a run costs nothing beyond the analyzer endpoint.
+
+```bash
+cd sidecar
+# Rules only
+go run ./cmd/dive-bench clarify
+# Rules vs a local open-weight model (Ollama), decided from log-probabilities
+ollama pull qwen3:4b-instruct
+go run ./cmd/dive-bench clarify --url http://127.0.0.1:11434/v1 --model qwen3:4b-instruct --logprobs --out clarify-report.json
+```
+
+It reports, for `rules`, `model` and `rules+model` (the sidecar's composition): ambiguous commands caught (recall), clear commands wrongly blocked, per-language counts, the cases each variant got wrong, model latency (p50/p95; the sidecar's default timeout is 3 s and a timed-out call fails open) and, with `--logprobs`, a threshold sweep. `--timeout`, `--repeat` and `--key-env` (an environment variable name; the key is never printed or written) mirror the sidecar flags. The cases are synthetic and hand-labelled: review the labels before drawing conclusions.
 
 ## 3. Fixture server standalone
 

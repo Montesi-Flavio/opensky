@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -27,6 +30,17 @@ const (
 	geminiWriteTimeout     = 5 * time.Second
 	geminiMaxMessageBytes  = 4 << 20
 	geminiInputAudioRate   = 16000
+
+	// Session resumption: a GoAway announces the end of the connection;
+	// the session moves to a new one this long before the deadline at the
+	// latest, sooner when the server reports a resumable point.
+	geminiResumeMargin   = 2 * time.Second
+	geminiDefaultGoAway  = 10 * time.Second
+	geminiResumeAttempts = 3
+	geminiResumeBackoff  = 500 * time.Millisecond
+	// An unannounced drop is resumed at most once per cooldown, so a server
+	// that keeps closing the connection ends the session instead of looping.
+	geminiResumeCooldown = 30 * time.Second
 )
 
 var geminiModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
@@ -72,6 +86,31 @@ func (a *GeminiAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sin
 	if err != nil {
 		return nil, err
 	}
+	sessCtx, cancel := context.WithCancel(ctx)
+	session := &geminiSession{
+		cfg:            cfg,
+		model:          model,
+		endpoint:       endpoint,
+		ctx:            sessCtx,
+		cancel:         cancel,
+		sink:           sink,
+		toolNames:      make(map[string]string),
+		pendingCalls:   make(map[string]struct{}),
+		abandonedCalls: make(map[string]struct{}),
+		done:           make(chan struct{}),
+	}
+	conn, err := session.connect("")
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	session.conn.Store(conn)
+	go session.readLoop()
+	return session, nil
+}
+
+// dialGemini opens the WebSocket and maps failures to an OpenError.
+func dialGemini(ctx context.Context, endpoint string) (*websocket.Conn, error) {
 	dialer := *websocket.DefaultDialer
 	dialer.HandshakeTimeout = geminiHandshakeTimeout
 	conn, resp, err := dialer.DialContext(ctx, endpoint, http.Header{})
@@ -102,30 +141,26 @@ func (a *GeminiAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sin
 		}
 	}
 	conn.SetReadLimit(geminiMaxMessageBytes)
+	return conn, nil
+}
 
-	sessCtx, cancel := context.WithCancel(ctx)
-	session := &geminiSession{
-		cfg:       cfg,
-		model:     model,
-		ctx:       sessCtx,
-		cancel:    cancel,
-		conn:      conn,
-		sink:      sink,
-		toolNames: make(map[string]string),
-		done:      make(chan struct{}),
+// connect dials and completes the setup handshake. An empty handle starts a
+// new conversation; otherwise the server resumes the one the handle names.
+func (s *geminiSession) connect(handle string) (*websocket.Conn, error) {
+	conn, err := dialGemini(s.ctx, s.endpoint)
+	if err != nil {
+		return nil, err
 	}
-	watchStop := context.AfterFunc(sessCtx, func() {
+	watchStop := context.AfterFunc(s.ctx, func() {
 		_ = conn.Close()
 	})
-	handshakeErr := session.handshake()
+	err = s.handshake(conn, handle)
 	watchStop()
-	if handshakeErr != nil {
-		session.cancel()
+	if err != nil {
 		_ = conn.Close()
-		return nil, handshakeErr
+		return nil, err
 	}
-	go session.readLoop()
-	return session, nil
+	return conn, nil
 }
 
 func geminiEndpoint(cfg live.Config) (string, string, error) {
@@ -158,31 +193,58 @@ func geminiEndpoint(cfg live.Config) (string, string, error) {
 }
 
 type geminiSession struct {
-	cfg    live.Config
-	model  string
-	ctx    context.Context
-	cancel context.CancelFunc
-	conn   *websocket.Conn
-	sink   live.Sink
+	cfg      live.Config
+	model    string
+	endpoint string
+	ctx      context.Context
+	cancel   context.CancelFunc
+	// conn is replaced when the session resumes on a new connection.
+	conn atomic.Pointer[websocket.Conn]
+	sink live.Sink
 
+	// Read-loop state (also touched by the handshake that precedes it).
 	lastInputText  string
 	lastOutputText string
-	toolNames      map[string]string
 	toolSeq        int
+	turnActive     bool
+	resumeHandle   string
+	resumable      bool
+	goAwayAt       time.Time
+	lastResume     time.Time
+
+	callsMu   sync.Mutex
+	toolNames map[string]string
+	// Calls sent to the model and not yet answered; on a resume that loses
+	// them they move to abandonedCalls, whose late results are dropped.
+	pendingCalls   map[string]struct{}
+	abandonedCalls map[string]struct{}
 
 	writeMu sync.Mutex
-	closing atomic.Bool
-	once    sync.Once
-	done    chan struct{}
+	// resuming is non-nil while the read loop moves to a new connection,
+	// and closed when it is done. Guarded by writeMu.
+	resuming chan struct{}
+	closing  atomic.Bool
+	once     sync.Once
+	done     chan struct{}
 }
 
 type geminiServerMessage struct {
-	SetupComplete        *struct{}                   `json:"setupComplete,omitempty"`
-	ServerContent        *geminiContent              `json:"serverContent,omitempty"`
-	ToolCall             *geminiToolCall             `json:"toolCall,omitempty"`
-	ToolCallCancellation *geminiToolCallCancellation `json:"toolCallCancellation,omitempty"`
-	GoAway               json.RawMessage             `json:"goAway,omitempty"`
-	Error                *geminiError                `json:"error,omitempty"`
+	SetupComplete           *struct{}                      `json:"setupComplete,omitempty"`
+	ServerContent           *geminiContent                 `json:"serverContent,omitempty"`
+	ToolCall                *geminiToolCall                `json:"toolCall,omitempty"`
+	ToolCallCancellation    *geminiToolCallCancellation    `json:"toolCallCancellation,omitempty"`
+	SessionResumptionUpdate *geminiSessionResumptionUpdate `json:"sessionResumptionUpdate,omitempty"`
+	GoAway                  *geminiGoAway                  `json:"goAway,omitempty"`
+	Error                   *geminiError                   `json:"error,omitempty"`
+}
+
+type geminiSessionResumptionUpdate struct {
+	NewHandle string `json:"newHandle"`
+	Resumable bool   `json:"resumable"`
+}
+
+type geminiGoAway struct {
+	TimeLeft string `json:"timeLeft"`
 }
 
 type geminiToolCallCancellation struct {
@@ -228,7 +290,14 @@ type geminiError struct {
 	Status  string `json:"status"`
 }
 
-func (s *geminiSession) handshake() error {
+func (s *geminiSession) handshake(conn *websocket.Conn, handle string) error {
+	// Asking for resumption makes the server send SessionResumptionUpdate
+	// handles; with one, a new connection continues the same conversation
+	// when the server ends this one (GoAway) or the network drops it.
+	resumption := map[string]any{}
+	if handle != "" {
+		resumption["handle"] = handle
+	}
 	setup := map[string]any{
 		"model": "models/" + s.model,
 		"generationConfig": map[string]any{
@@ -236,6 +305,14 @@ func (s *geminiSession) handshake() error {
 		},
 		"inputAudioTranscription":  map[string]any{},
 		"outputAudioTranscription": map[string]any{},
+		// Audio and screen frames fill the context quickly. With a sliding
+		// window the server drops the oldest turns when the context nears
+		// its limit (server defaults for trigger and target), instead of
+		// ending the session.
+		"contextWindowCompression": map[string]any{
+			"slidingWindow": map[string]any{},
+		},
+		"sessionResumption": resumption,
 	}
 	if strings.TrimSpace(s.cfg.Instructions) != "" {
 		setup["systemInstruction"] = map[string]any{
@@ -257,7 +334,7 @@ func (s *geminiSession) handshake() error {
 		}
 		setup["tools"] = []map[string]any{{"functionDeclarations": declarations}}
 	}
-	if err := s.sendJSON(map[string]any{"setup": setup}); err != nil {
+	if err := writeGeminiJSON(conn, map[string]any{"setup": setup}); err != nil {
 		return &live.OpenError{
 			Code:      live.ErrorNetwork,
 			Message:   "gemini setup failed: " + sanitizeGeminiMessage(err.Error()),
@@ -266,8 +343,8 @@ func (s *geminiSession) handshake() error {
 	}
 	deadline := time.Now().Add(geminiHandshakeTimeout)
 	for {
-		_ = s.conn.SetReadDeadline(deadline)
-		_, data, err := s.conn.ReadMessage()
+		_ = conn.SetReadDeadline(deadline)
+		_, data, err := conn.ReadMessage()
 		if err != nil {
 			code := live.ErrorNetwork
 			var netErr net.Error
@@ -285,7 +362,7 @@ func (s *geminiSession) handshake() error {
 			return &live.OpenError{Code: live.ErrorProtocol, Message: "gemini returned invalid setup JSON"}
 		}
 		if msg.SetupComplete != nil {
-			_ = s.conn.SetReadDeadline(time.Time{})
+			_ = conn.SetReadDeadline(time.Time{})
 			return nil
 		}
 		if msg.Error != nil {
@@ -298,8 +375,19 @@ func (s *geminiSession) handshake() error {
 func (s *geminiSession) readLoop() {
 	defer close(s.done)
 	for {
-		_, data, err := s.conn.ReadMessage()
+		conn := s.conn.Load()
+		if !s.goAwayAt.IsZero() {
+			// Wake up before the server's deadline even if it sends nothing.
+			_ = conn.SetReadDeadline(s.goAwayAt.Add(-geminiResumeMargin))
+		}
+		_, data, err := conn.ReadMessage()
 		if err != nil {
+			if s.closing.Load() || s.ctx.Err() != nil {
+				return
+			}
+			if s.canResume() && s.resume() {
+				continue
+			}
 			if s.closing.Load() || s.ctx.Err() != nil {
 				return
 			}
@@ -312,6 +400,94 @@ func (s *geminiSession) readLoop() {
 			return
 		}
 		s.handleEventData(data)
+		// After a GoAway, move at the first point the server reports as
+		// resumable, so no turn or tool call is lost. If the move fails, the
+		// old connection still works until the deadline.
+		if !s.goAwayAt.IsZero() && s.resumable && !s.turnActive {
+			s.resume()
+		}
+	}
+}
+
+// canResume reports whether a dropped connection may be resumed.
+func (s *geminiSession) canResume() bool {
+	if s.resumeHandle == "" {
+		return false
+	}
+	return !s.goAwayAt.IsZero() || time.Since(s.lastResume) >= geminiResumeCooldown
+}
+
+// resume moves the session to a new connection with the latest resumption
+// handle. It runs on the read loop. Meanwhile audio and frames are dropped and
+// other sends wait for the new connection.
+func (s *geminiSession) resume() bool {
+	s.goAwayAt = time.Time{}
+	s.lastResume = time.Now()
+	resumed := make(chan struct{})
+	s.writeMu.Lock()
+	s.resuming = resumed
+	s.writeMu.Unlock()
+	defer func() {
+		s.writeMu.Lock()
+		s.resuming = nil
+		s.writeMu.Unlock()
+		close(resumed)
+	}()
+
+	var conn *websocket.Conn
+	var err error
+	for attempt := 0; attempt < geminiResumeAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-s.ctx.Done():
+				return false
+			case <-time.After(time.Duration(attempt) * geminiResumeBackoff):
+			}
+		}
+		conn, err = s.connect(s.resumeHandle)
+		if err == nil {
+			break
+		}
+		var openErr *live.OpenError
+		if s.ctx.Err() != nil || (errors.As(err, &openErr) && !openErr.Retryable) {
+			break
+		}
+	}
+	if err != nil {
+		log.Printf("gemini session resumption failed: %s", sanitizeGeminiMessage(err.Error()))
+		return false
+	}
+	old := s.conn.Swap(conn)
+	// Close may have run between the swap and here; it then closed the old
+	// connection, so close the new one too.
+	if s.closing.Load() || s.ctx.Err() != nil {
+		_ = conn.Close()
+		return false
+	}
+	_ = old.Close()
+	s.resumable = false
+	s.abandonInFlight()
+	log.Printf("gemini session resumed on a new connection")
+	return true
+}
+
+// abandonInFlight ends the turn and the tool calls that a resume from an
+// earlier point lost: the new connection will not continue them.
+func (s *geminiSession) abandonInFlight() {
+	s.callsMu.Lock()
+	ids := make([]string, 0, len(s.pendingCalls))
+	for id := range s.pendingCalls {
+		ids = append(ids, id)
+		s.abandonedCalls[id] = struct{}{}
+	}
+	clear(s.pendingCalls)
+	s.callsMu.Unlock()
+	if len(ids) > 0 {
+		sort.Strings(ids)
+		s.emit(live.Event{Type: live.EventToolCancelled, CallIDs: ids})
+	}
+	if s.turnActive {
+		s.finishTurn("interrupted")
 	}
 }
 
@@ -331,12 +507,29 @@ func (s *geminiSession) handleEventData(data []byte) {
 		s.emit(live.Event{Type: live.EventError, Code: code, Message: message, Retryable: retryable})
 		return
 	}
+	if update := msg.SessionResumptionUpdate; update != nil {
+		s.resumable = update.Resumable && update.NewHandle != ""
+		if s.resumable {
+			s.resumeHandle = update.NewHandle
+		}
+	}
+	if msg.GoAway != nil {
+		timeLeft := parseGeminiTimeLeft(msg.GoAway.TimeLeft)
+		s.goAwayAt = time.Now().Add(timeLeft)
+		log.Printf("gemini goAway: connection ends in %s", timeLeft)
+	}
 	if msg.ToolCallCancellation != nil {
 		ids := append([]string(nil), msg.ToolCallCancellation.IDs...)
+		s.callsMu.Lock()
+		for _, id := range ids {
+			delete(s.pendingCalls, id)
+		}
+		s.callsMu.Unlock()
 		s.emit(live.Event{Type: live.EventToolCancelled, CallIDs: ids})
 		return
 	}
 	if msg.ToolCall != nil {
+		s.turnActive = true
 		batchSize := len(msg.ToolCall.FunctionCalls)
 		batchID := ""
 		if batchSize > 1 {
@@ -353,7 +546,10 @@ func (s *geminiSession) handleEventData(data []byte) {
 			if name == "" {
 				name = "tool"
 			}
+			s.callsMu.Lock()
 			s.toolNames[id] = name
+			s.pendingCalls[id] = struct{}{}
+			s.callsMu.Unlock()
 			args := call.Args
 			if len(args) == 0 {
 				args = json.RawMessage("{}")
@@ -377,6 +573,9 @@ func (s *geminiSession) handleEventData(data []byte) {
 		return
 	}
 	content := msg.ServerContent
+	if content.ModelTurn != nil || (content.OutputTranscription != nil && content.OutputTranscription.Text != "") {
+		s.turnActive = true
+	}
 	if content.InputTranscription != nil && content.InputTranscription.Text != "" {
 		full, delta := mergeGeminiTranscript(s.lastInputText, content.InputTranscription.Text)
 		s.lastInputText = full
@@ -415,25 +614,44 @@ func (s *geminiSession) handleEventData(data []byte) {
 		}
 	}
 	if content.TurnComplete {
-		if s.lastInputText != "" {
-			s.emit(live.Event{
-				Type:  live.EventInputTranscript,
-				Role:  "user",
-				Text:  s.lastInputText,
-				Final: true,
-			})
-			s.lastInputText = ""
-		}
-		if s.lastOutputText != "" {
-			s.emit(live.Event{
-				Type:  live.EventOutputText,
-				Text:  s.lastOutputText,
-				Final: true,
-			})
-			s.lastOutputText = ""
-		}
-		s.emit(live.Event{Type: live.EventTurnEnd, Reason: "completed"})
+		s.finishTurn("completed")
 	}
+}
+
+// finishTurn emits the final transcripts and the end of the turn.
+func (s *geminiSession) finishTurn(reason string) {
+	s.turnActive = false
+	if s.lastInputText != "" {
+		s.emit(live.Event{
+			Type:  live.EventInputTranscript,
+			Role:  "user",
+			Text:  s.lastInputText,
+			Final: true,
+		})
+		s.lastInputText = ""
+	}
+	if s.lastOutputText != "" {
+		s.emit(live.Event{
+			Type:  live.EventOutputText,
+			Text:  s.lastOutputText,
+			Final: true,
+		})
+		s.lastOutputText = ""
+	}
+	s.emit(live.Event{Type: live.EventTurnEnd, Reason: reason})
+}
+
+// parseGeminiTimeLeft reads a GoAway's protobuf duration such as "10s" or
+// "1.5s", with a default when it is missing or unreadable.
+func parseGeminiTimeLeft(value string) time.Duration {
+	value = strings.TrimSpace(value)
+	if seconds, err := strconv.ParseFloat(strings.TrimSuffix(value, "s"), 64); err == nil && seconds >= 0 {
+		return time.Duration(seconds * float64(time.Second))
+	}
+	if d, err := time.ParseDuration(value); err == nil && d >= 0 {
+		return d
+	}
+	return geminiDefaultGoAway
 }
 
 func mergeGeminiTranscript(previous, chunk string) (string, string) {
@@ -449,7 +667,10 @@ func mergeGeminiTranscript(previous, chunk string) (string, string) {
 	return previous + chunk, chunk
 }
 
-func (s *geminiSession) sendJSON(v any) error {
+// sendJSON writes one client message. While the session resumes on a new
+// connection, a droppable message (live audio or a frame) is dropped and any
+// other waits for the new connection.
+func (s *geminiSession) sendJSON(v any, droppable bool) error {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
@@ -457,13 +678,41 @@ func (s *geminiSession) sendJSON(v any) error {
 	if err != nil {
 		return err
 	}
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	if s.closing.Load() {
-		return live.ErrClosed
+	for {
+		s.writeMu.Lock()
+		if s.closing.Load() {
+			s.writeMu.Unlock()
+			return live.ErrClosed
+		}
+		resuming := s.resuming
+		if resuming == nil {
+			break
+		}
+		s.writeMu.Unlock()
+		if droppable {
+			return nil
+		}
+		select {
+		case <-resuming:
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		}
 	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(geminiWriteTimeout))
-	if err := s.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+	defer s.writeMu.Unlock()
+	return writeGeminiData(s.conn.Load(), data)
+}
+
+func writeGeminiJSON(conn *websocket.Conn, v any) error {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+	return writeGeminiData(conn, data)
+}
+
+func writeGeminiData(conn *websocket.Conn, data []byte) error {
+	_ = conn.SetWriteDeadline(time.Now().Add(geminiWriteTimeout))
+	if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
 		return fmt.Errorf("write gemini event: %w", err)
 	}
 	return nil
@@ -483,7 +732,7 @@ func (s *geminiSession) SendAudio(_ context.Context, frame live.AudioFrame) erro
 				"mimeType": fmt.Sprintf("audio/pcm;rate=%d", geminiInputAudioRate),
 			},
 		},
-	})
+	}, true)
 }
 
 func (s *geminiSession) SendFrame(_ context.Context, frame live.ImageFrame) error {
@@ -497,7 +746,7 @@ func (s *geminiSession) SendFrame(_ context.Context, frame live.ImageFrame) erro
 				"mimeType": "image/jpeg",
 			},
 		},
-	})
+	}, true)
 }
 
 func (s *geminiSession) SendText(_ context.Context, text string) error {
@@ -507,14 +756,24 @@ func (s *geminiSession) SendText(_ context.Context, text string) error {
 	}
 	return s.sendJSON(map[string]any{
 		"realtimeInput": map[string]any{"text": text},
-	})
+	}, false)
 }
 
 func (s *geminiSession) SendToolResult(_ context.Context, result live.ToolResult) error {
+	s.callsMu.Lock()
+	if _, ok := s.abandonedCalls[result.CallID]; ok {
+		// The call was lost in a resume and reported cancelled; the new
+		// connection does not know it.
+		delete(s.abandonedCalls, result.CallID)
+		s.callsMu.Unlock()
+		return nil
+	}
+	delete(s.pendingCalls, result.CallID)
 	name := result.Name
 	if name == "" {
 		name = s.toolNames[result.CallID]
 	}
+	s.callsMu.Unlock()
 	response := map[string]any{}
 	payload := strings.TrimSpace(result.ResultJSON)
 	if result.OK {
@@ -538,7 +797,7 @@ func (s *geminiSession) SendToolResult(_ context.Context, result live.ToolResult
 				"response": response,
 			}},
 		},
-	})
+	}, false)
 }
 
 func (s *geminiSession) Interrupt(_ context.Context) error {
@@ -550,12 +809,13 @@ func (s *geminiSession) Close(ctx context.Context) error {
 	s.once.Do(func() {
 		s.closing.Store(true)
 		s.cancel()
-		_ = s.conn.WriteControl(
+		conn := s.conn.Load()
+		_ = conn.WriteControl(
 			websocket.CloseMessage,
 			websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
 			time.Now().Add(time.Second),
 		)
-		_ = s.conn.Close()
+		_ = conn.Close()
 	})
 	if ctx == nil {
 		ctx = context.Background()

@@ -36,6 +36,8 @@ func run(args []string) int {
 		return runBenchmark(args[1:])
 	case "fixture":
 		return runFixture(args[1:])
+	case "clarify":
+		return runClarify(args[1:])
 	case "-h", "--help", "help":
 		usage()
 		return 0
@@ -55,6 +57,11 @@ Usage:
 
   dive-bench fixture [--addr 127.0.0.1:9777] [--open-browser]
       Serve the deterministic fixture web page used for visual-grounding tasks.
+
+  dive-bench clarify [--cases FILE] [--url URL --model ID] [--logprobs] [--out FILE]
+      Score the clarification gate offline on labelled commands: rules alone
+      and, with an OpenAI-compatible endpoint (e.g. Ollama), the model alone
+      and composed with the rules. No realtime provider is used.
 
   dive-bench run --tasks eval/tasks-voice.json --out eval-results/qwen [flags]
       Run tasks against a provider. For real providers, set

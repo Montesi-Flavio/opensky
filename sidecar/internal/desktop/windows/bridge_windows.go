@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -166,7 +165,6 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 	if err := ctx.Err(); err != nil {
 		return 0, desktop.WindowInfo{}, err
 	}
-	ownPID := uint32(os.Getppid())
 	foreground, _, _ := procGetForegroundWindow.Call()
 	if foreground == 0 {
 		return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
@@ -175,7 +173,7 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 		return 0, desktop.WindowInfo{}, errors.New("desktop: foreground window is a shell window")
 	}
 	info, err := windowInfoFromHandle(foreground)
-	if err == nil && !isWindowCloaked(foreground) && (ownPID == 0 || info.ProcessID != ownPID) {
+	if err == nil && !isWindowCloaked(foreground) && !appProcesses.contains(info.ProcessID) {
 		return foreground, info, nil
 	}
 	foregroundErr := err
@@ -187,7 +185,7 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 	// SetForegroundWindow for shell surfaces such as the Alt+Tab switcher,
 	// Start menu, taskbar or Task View: polling must stay read-only there or
 	// it cancels the user's window switch.
-	if fallback, fallbackInfo, ok := findFallbackWindow(ownPID); ok {
+	if fallback, fallbackInfo, ok := findFallbackWindow(appProcesses); ok {
 		if err := focusWindowHandle(fallback); err != nil {
 			return 0, desktop.WindowInfo{}, err
 		}
@@ -232,12 +230,12 @@ func isWindowCloaked(hwnd uintptr) bool {
 	return result == 0 && cloaked != 0
 }
 
-func usableFallbackWindow(hwnd uintptr, ownPID uint32) (desktop.WindowInfo, bool) {
+func usableFallbackWindow(hwnd uintptr, own *ownProcesses) (desktop.WindowInfo, bool) {
 	info, err := windowInfoFromHandle(hwnd)
 	if err != nil || isWindowCloaked(hwnd) || isShellWindowClass(windowClassName(hwnd)) {
 		return desktop.WindowInfo{}, false
 	}
-	if ownPID != 0 && info.ProcessID == ownPID {
+	if own.contains(info.ProcessID) {
 		return desktop.WindowInfo{}, false
 	}
 	if strings.TrimSpace(info.Title) == "" || info.Rect.Width < 160 || info.Rect.Height < 90 {
@@ -246,11 +244,11 @@ func usableFallbackWindow(hwnd uintptr, ownPID uint32) (desktop.WindowInfo, bool
 	return info, true
 }
 
-func findFallbackWindow(ownPID uint32) (uintptr, desktop.WindowInfo, bool) {
+func findFallbackWindow(own *ownProcesses) (uintptr, desktop.WindowInfo, bool) {
 	hwnd, _, _ := procGetTopWindow.Call(0)
 	for hwnd != 0 {
 		next, _, _ := procGetWindow.Call(hwnd, gwHwndNext)
-		if info, ok := usableFallbackWindow(hwnd, ownPID); ok {
+		if info, ok := usableFallbackWindow(hwnd, own); ok {
 			return hwnd, info, true
 		}
 		hwnd = next

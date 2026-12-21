@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,20 +16,34 @@ import (
 
 const defaultClarifyTimeout = 3 * time.Second
 
+// logprobsMaxTokens covers `{"needs_clarification": true` in any common
+// tokenizer, with room for a code fence before it.
+const logprobsMaxTokens = 16
+
 type OpenAIConfig struct {
 	BaseURL string
 	Model   string
 	APIKey  string
 	Timeout time.Duration
+	// Logprobs asks the endpoint for token log-probabilities and decides
+	// from the probability of needs_clarification=true instead of the
+	// generated value. Not every endpoint supports it; without them the
+	// generated value is used.
+	Logprobs bool
+	// Threshold is the probability at or above which a decision with
+	// Logprobs asks for clarification. Zero means 0.5.
+	Threshold float64
 }
 
 // OpenAI asks a text model whether the proposed side-effect matches an
 // unambiguous user intent. Credentials are passed in memory only.
 type OpenAI struct {
-	endpoint string
-	model    string
-	apiKey   string
-	client   *http.Client
+	endpoint  string
+	model     string
+	apiKey    string
+	client    *http.Client
+	logprobs  bool
+	threshold float64
 }
 
 func NewOpenAI(cfg OpenAIConfig) (*OpenAI, error) {
@@ -48,15 +63,24 @@ func NewOpenAI(cfg OpenAIConfig) (*OpenAI, error) {
 	if timeout <= 0 {
 		timeout = defaultClarifyTimeout
 	}
+	threshold := cfg.Threshold
+	if threshold == 0 {
+		threshold = 0.5
+	}
+	if math.IsNaN(threshold) || threshold <= 0 || threshold > 1 {
+		return nil, fmt.Errorf("clarification: threshold must be in (0, 1], got %v", cfg.Threshold)
+	}
 	endpoint := strings.TrimRight(base, "/")
 	if !strings.HasSuffix(endpoint, "/chat/completions") {
 		endpoint += "/chat/completions"
 	}
 	return &OpenAI{
-		endpoint: endpoint,
-		model:    model,
-		apiKey:   strings.TrimSpace(cfg.APIKey),
-		client:   &http.Client{Timeout: timeout},
+		endpoint:  endpoint,
+		model:     model,
+		apiKey:    strings.TrimSpace(cfg.APIKey),
+		client:    &http.Client{Timeout: timeout},
+		logprobs:  cfg.Logprobs,
+		threshold: threshold,
 	}, nil
 }
 
@@ -79,6 +103,15 @@ func (a *OpenAI) Assess(ctx context.Context, in Input) (Decision, error) {
 			{"role": "system", "content": clarifySystemPrompt},
 			{"role": "user", "content": buildClarifyPrompt(in)},
 		},
+	}
+	if a.logprobs {
+		payload["logprobs"] = true
+		payload["top_logprobs"] = 5
+		// The decision is the value right after the first key: stop there
+		// instead of generating the question and reason, which takes most
+		// of the time on a local model. The gate's caller asks the realtime
+		// model to phrase its own question.
+		payload["max_tokens"] = logprobsMaxTokens
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -117,17 +150,33 @@ func (a *OpenAI) Assess(ctx context.Context, in Input) (Decision, error) {
 		Question           string `json:"question"`
 		Reason             string `json:"reason"`
 	}
-	if err := unmarshalObject(text, &wire); err != nil {
-		return Decision{}, err
+	parseErr := unmarshalObject(text, &wire)
+	decision := Decision{Source: "model"}
+	if a.logprobs {
+		if p, ok := clarificationProbability(body); ok {
+			// The output may stop mid-object (see logprobsMaxTokens); the
+			// probability alone decides.
+			decision.Probability = &p
+			decision.NeedsClarification = p >= a.threshold
+			if decision.NeedsClarification {
+				decision.Reason = fmt.Sprintf("model probability %.2f", p)
+			}
+		}
 	}
-	if wire.NeedsClarification == nil {
-		return Decision{}, errors.New("clarification: response missing needs_clarification")
+	if decision.Probability == nil {
+		if parseErr != nil {
+			return Decision{}, parseErr
+		}
+		if wire.NeedsClarification == nil {
+			return Decision{}, errors.New("clarification: response missing needs_clarification")
+		}
+		decision.NeedsClarification = *wire.NeedsClarification
 	}
-	decision := Decision{
-		NeedsClarification: *wire.NeedsClarification,
-		Question:           strings.TrimSpace(wire.Question),
-		Reason:             strings.TrimSpace(wire.Reason),
-		Source:             "model",
+	if parseErr == nil {
+		decision.Question = strings.TrimSpace(wire.Question)
+		if reason := strings.TrimSpace(wire.Reason); reason != "" {
+			decision.Reason = reason
+		}
 	}
 	if decision.NeedsClarification && decision.Question == "" {
 		decision.Question = "Could you clarify what you want me to do?"
@@ -200,6 +249,75 @@ func extractContent(body []byte) (string, error) {
 		}
 	}
 	return "", errors.New("clarification: response content is not text")
+}
+
+// clarificationProbability reads P(needs_clarification = true) from the
+// response's token log-probabilities: at the token that holds the value after
+// the "needs_clarification" key, it compares the alternatives that spell true
+// and false. ok is false when the response has no usable log-probabilities.
+func clarificationProbability(body []byte) (float64, bool) {
+	type alternative struct {
+		Token   string  `json:"token"`
+		Logprob float64 `json:"logprob"`
+	}
+	var payload struct {
+		Choices []struct {
+			Logprobs *struct {
+				Content []struct {
+					alternative
+					TopLogprobs []alternative `json:"top_logprobs"`
+				} `json:"content"`
+			} `json:"logprobs"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil || len(payload.Choices) == 0 || payload.Choices[0].Logprobs == nil {
+		return 0, false
+	}
+	const key = `"needs_clarification"`
+	var text strings.Builder
+	for _, item := range payload.Choices[0].Logprobs.Content {
+		seen := text.String()
+		text.WriteString(item.Token)
+		at := strings.Index(seen, key)
+		if at < 0 {
+			continue
+		}
+		// The value token follows the key, the colon and any spaces.
+		rest := strings.TrimSpace(seen[at+len(key):])
+		if rest != ":" {
+			continue
+		}
+		value := strings.ToLower(strings.TrimSpace(item.Token))
+		if value == "" {
+			continue
+		}
+		if !strings.HasPrefix("true", value) && !strings.HasPrefix("false", value) &&
+			!strings.HasPrefix(value, "true") && !strings.HasPrefix(value, "false") {
+			return 0, false
+		}
+		alternatives := item.TopLogprobs
+		if len(alternatives) == 0 {
+			alternatives = []alternative{item.alternative}
+		}
+		var pTrue, pFalse float64
+		for _, alt := range alternatives {
+			token := strings.ToLower(strings.TrimSpace(alt.Token))
+			if token == "" || math.IsNaN(alt.Logprob) {
+				continue
+			}
+			switch {
+			case strings.HasPrefix("true", token) || strings.HasPrefix(token, "true"):
+				pTrue += math.Exp(alt.Logprob)
+			case strings.HasPrefix("false", token) || strings.HasPrefix(token, "false"):
+				pFalse += math.Exp(alt.Logprob)
+			}
+		}
+		if pTrue+pFalse == 0 {
+			return 0, false
+		}
+		return pTrue / (pTrue + pFalse), true
+	}
+	return 0, false
 }
 
 func unmarshalObject(text string, out any) error {

@@ -55,6 +55,8 @@ type Decision struct {
 	Question           string `json:"question,omitempty"`
 	Reason             string `json:"reason,omitempty"`
 	Source             string `json:"source,omitempty"`
+	// Probability is P(needs clarification) when the analyzer measured it.
+	Probability *float64 `json:"probability,omitempty"`
 }
 
 type Analyzer interface {

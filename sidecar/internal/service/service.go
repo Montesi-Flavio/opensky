@@ -100,6 +100,9 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			Model:   cfg.ClarifyModel,
 			APIKey:  os.Getenv(cfg.ClarifyAPIKeyEnv),
 			Timeout: cfg.ClarifyTimeout,
+
+			Logprobs:  cfg.ClarifyLogprobs,
+			Threshold: cfg.ClarifyThreshold,
 		}); err == nil {
 			analyzer = clarification.NewComposite(clarification.Rules{}, modelAnalyzer)
 		}

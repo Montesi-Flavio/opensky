@@ -60,6 +60,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	clarifyModel := fs.String("clarify-model", envOrDefault("ICODE_DIVE_CLARIFY_MODEL", ""), "text model id for model-assisted clarification")
 	clarifyKeyEnv := fs.String("clarify-key-env", envOrDefault("ICODE_DIVE_CLARIFY_KEY_ENV", defaults.ClarifyAPIKeyEnv), "environment variable holding the clarification API key")
 	clarifyTimeout := fs.Duration("clarify-timeout", defaults.ClarifyTimeout, "clarification analyzer timeout")
+	clarifyLogprobs := fs.Bool("clarify-logprobs", envBool("ICODE_DIVE_CLARIFY_LOGPROBS"), "decide model-assisted clarification from token log-probabilities (endpoint must support logprobs)")
+	clarifyThreshold := fs.Float64("clarify-threshold", 0.5, "probability at or above which --clarify-logprobs asks for clarification (0-1)")
 	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (evaluation/conformance only)")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
@@ -87,6 +89,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	if *groundingTimeout <= 0 || *clarifyTimeout <= 0 {
 		fmt.Fprintln(stderr, "model request timeouts must be positive")
+		return 2
+	}
+	if *clarifyThreshold <= 0 || *clarifyThreshold > 1 {
+		fmt.Fprintln(stderr, "clarification threshold must be in (0, 1]")
 		return 2
 	}
 	if *groundingMinConfidence <= 0 || *groundingMinConfidence > 1 {
@@ -130,6 +136,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.ClarifyModel = strings.TrimSpace(*clarifyModel)
 	cfg.ClarifyAPIKeyEnv = strings.TrimSpace(*clarifyKeyEnv)
 	cfg.ClarifyTimeout = *clarifyTimeout
+	cfg.ClarifyLogprobs = *clarifyLogprobs
+	cfg.ClarifyThreshold = *clarifyThreshold
 	if dir := strings.TrimSpace(*dataDir); dir != "" {
 		cfg.DataDir = dir
 	}
