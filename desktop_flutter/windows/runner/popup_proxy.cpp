@@ -2,8 +2,12 @@
 
 #include <flutter_windows.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <cwchar>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "popup_process.h"
 #include "window_util.h"
@@ -32,6 +36,67 @@ std::string RectText(const RECT& rect) {
 
 std::string HandleText(HANDLE handle) {
   return std::to_string(reinterpret_cast<uintptr_t>(handle));
+}
+
+// The environment for a popup process: ours, minus the engine's start-paused
+// switch. A debug run from an IDE (`flutter run --start-paused`) passes its
+// engine switches in FLUTTER_ENGINE_SWITCH_<n>; a popup would inherit them,
+// and no debugger ever resumes its isolate, so its window would stay empty
+// (an invisible Dive Bar). The other switches are kept and renumbered. The
+// engine reads them when it loads, so the popup cannot drop them itself.
+std::wstring PopupEnvironment() {
+  constexpr wchar_t kCount[] = L"FLUTTER_ENGINE_SWITCHES=";
+  constexpr wchar_t kSwitch[] = L"FLUTTER_ENGINE_SWITCH_";
+  auto starts_with = [](const std::wstring& text, const wchar_t* prefix) {
+    return _wcsnicmp(text.c_str(), prefix, wcslen(prefix)) == 0;
+  };
+  std::vector<std::wstring> others;
+  std::vector<std::pair<int, std::wstring>> switches;
+  wchar_t* block = GetEnvironmentStringsW();
+  if (!block) {
+    return std::wstring();
+  }
+  for (const wchar_t* entry = block; *entry; entry += wcslen(entry) + 1) {
+    std::wstring text(entry);
+    if (starts_with(text, kCount)) {
+      continue;
+    }
+    if (starts_with(text, kSwitch)) {
+      const size_t equals = text.find(L'=');
+      const std::wstring index = text.substr(wcslen(kSwitch), equals - wcslen(kSwitch));
+      const std::wstring value = equals == std::wstring::npos ? L"" : text.substr(equals + 1);
+      int number = 0;
+      try {
+        number = std::stoi(index);
+      } catch (...) {
+        continue;
+      }
+      if (value.rfind(L"start-paused", 0) != 0) {
+        switches.emplace_back(number, value);
+      }
+      continue;
+    }
+    others.push_back(std::move(text));
+  }
+  FreeEnvironmentStringsW(block);
+  std::sort(switches.begin(), switches.end());
+  if (!switches.empty()) {
+    others.push_back(kCount + std::to_wstring(switches.size()));
+    for (size_t i = 0; i < switches.size(); ++i) {
+      others.push_back(kSwitch + std::to_wstring(i + 1) + L"=" + switches[i].second);
+    }
+  }
+  // CreateProcess wants the block sorted by name, case-insensitively.
+  std::sort(others.begin(), others.end(), [](const std::wstring& a, const std::wstring& b) {
+    return _wcsicmp(a.c_str(), b.c_str()) < 0;
+  });
+  std::wstring result;
+  for (const std::wstring& entry : others) {
+    result += entry;
+    result += L'\0';
+  }
+  result += L'\0';
+  return result;
 }
 
 int NextSerial() {
@@ -107,8 +172,11 @@ bool PopupProxy::Start(bool content_protection, HANDLE job,
     STARTUPINFOEX startup{};
     startup.StartupInfo.cb = sizeof(startup);
     startup.lpAttributeList = attributes;
+    std::wstring environment = PopupEnvironment();
     ok = CreateProcess(exe, command_line.data(), nullptr, nullptr, TRUE,
-                       EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED, nullptr,
+                       EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED |
+                           CREATE_UNICODE_ENVIRONMENT,
+                       environment.empty() ? nullptr : environment.data(),
                        nullptr, &startup.StartupInfo, &info) != 0;
     DeleteProcThreadAttributeList(attributes);
   }

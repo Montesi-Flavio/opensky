@@ -152,6 +152,38 @@ void main() {
     expect(_bar(tester).typing, isFalse);
   });
 
+  testWidgets('a window resize reports the clickable regions again', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(292, 329);
+    addTearDown(tester.view.reset);
+    final channel = _FakeChannel();
+    await tester.pumpWidget(MaterialApp(
+      home: Material(type: MaterialType.transparency, child: BarApp(channel: channel)),
+    ));
+    channel.state();
+    await tester.pump(const Duration(milliseconds: 50));
+    _bar(tester).toggleMenu();
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('orb-menu-type')));
+    await _settle(tester);
+    expect(_bar(tester).typing, isTrue);
+    List<Object?> lastRegions() =>
+        channel.sent.lastWhere((m) => m.type == 'setClickThrough').fields['regions']! as List<Object?>;
+    final before = lastRegions();
+
+    // The main engine sizes the window to the stage; the text field moves.
+    final stage = channel.sent.lastWhere((m) => m.type == 'resize').fields;
+    tester.view.physicalSize = Size((stage['width']! as int).toDouble(), (stage['height']! as int).toDouble());
+    await tester.pump();
+    await tester.pump();
+    final after = lastRegions();
+    expect(after, isNot(equals(before)));
+    final field = tester.getRect(find.byKey(const ValueKey('bar-input')));
+    final slot = after.cast<Map<String, int>>().firstWhere((r) => r['width']! > 68);
+    expect(Rect.fromLTWH(slot['x']!.toDouble(), slot['y']!.toDouble(), slot['width']!.toDouble(), slot['height']!.toDouble())
+        .contains(field.center), isTrue);
+  });
+
   testWidgets('dragging the orb starts the native move loop', (tester) async {
     final channel = await _pumpBar(tester);
     await tester.drag(find.byKey(const ValueKey('orb')), const Offset(40, -30));

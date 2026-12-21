@@ -590,6 +590,12 @@ class BarAppState extends State<BarApp> {
 
   @override
   Widget build(BuildContext context) {
+    // The window follows the stage's size and grows towards the screen's
+    // center, which moves the orb and the slot inside it. Depend on the
+    // window's size so a resize rebuilds and reports the regions again:
+    // otherwise they stay where the previous window put them, and clicks on
+    // the text field fall through to the app behind (the Bar looked frozen).
+    MediaQuery.sizeOf(context);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _reportHitRegions();
     });
