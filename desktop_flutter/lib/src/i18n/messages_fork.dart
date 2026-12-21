@@ -1,5 +1,5 @@
 // Messages for features only this fork has (the experimental Claude provider,
-// the Italian UI).
+// the Italian UI, typed turns from the Dive orb's menu).
 // They are not in the Electron catalogs, so tool/gen_i18n.mjs does not touch
 // this file; i18n.dart merges it over the generated catalogs. Keys that also
 // exist upstream (e.g. settings.mockNoCreds) override the upstream text.
@@ -8,6 +8,7 @@ const Map<String, String> forkMessagesEn = {
   'flutter.onboarding.micPermissionDenied': 'permission denied',
   'flutter.onboarding.micNoInputDevice': 'no input device found',
   'flutter.onboarding.micCheckTimedOut': 'microphone check timed out',
+  'flutter.bar.menu.type': 'Type a message',
   'settings.about.languageIt': 'Italiano',
   'provider.summary.claude': 'Anthropic Console · API key · turn-based, voice via local Whisper',
   'settings.mockNoCreds':
@@ -27,6 +28,7 @@ const Map<String, String> forkMessagesZhCn = {
   'flutter.onboarding.micPermissionDenied': '权限被拒绝',
   'flutter.onboarding.micNoInputDevice': '未找到输入设备',
   'flutter.onboarding.micCheckTimedOut': '麦克风检查超时',
+  'flutter.bar.menu.type': '输入消息',
   'settings.about.languageIt': 'Italiano',
   'provider.summary.claude': 'Anthropic Console · API 密钥 · 轮流对话，语音经本地 Whisper',
   'settings.mockNoCreds': 'Mock Live 无需任何凭据。准备好连接真实模型时，请选择 Qwen、Gemini 或 Claude。',
@@ -45,6 +47,7 @@ const Map<String, String> forkMessagesIt = {
   'flutter.onboarding.micPermissionDenied': 'permesso negato',
   'flutter.onboarding.micNoInputDevice': 'nessun dispositivo di input trovato',
   'flutter.onboarding.micCheckTimedOut': 'verifica del microfono scaduta',
+  'flutter.bar.menu.type': 'Scrivi un messaggio',
   'settings.about.languageIt': 'Italiano',
   'provider.summary.claude': 'Anthropic Console · chiave API · a turni, voce con Whisper locale',
   'settings.mockNoCreds':

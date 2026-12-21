@@ -5,9 +5,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../shell/popup_channel.dart';
 import '../shell/protocol.dart';
+import 'overlay_action_item.dart';
 import 'popup_common.dart';
 
 // Port of desktop/src/renderer/OverlayApp.tsx and overlay.css.
+
+const _actionFeedbackModes = {'auto', 'full', 'subtle', 'off'};
 
 const _toneColors = {
   OverlayTone.action: Color(0xFF7DD3FC),
@@ -28,6 +31,11 @@ class _OverlayAppState extends State<OverlayApp> {
   final List<OverlayMark> _marks = [];
   final Set<String> _leaving = {};
   final Map<String, Timer> _removalTimers = {};
+  final List<OverlayAction> _actions = [];
+  final Map<String, OverlayActionResult> _results = {};
+
+  /// The `actionFeedback` setting: auto, full, subtle or off.
+  String _feedback = 'auto';
   StreamSubscription<Map<String, dynamic>>? _subscription;
 
   @override
@@ -58,8 +66,56 @@ class _OverlayAppState extends State<OverlayApp> {
                   if (id is String) id,
               ];
         _scheduleRemove(ids);
+      case 'action':
+        final raw = message['action'];
+        if (raw is! Map) return;
+        final action = OverlayAction.fromJson(raw.cast<String, dynamic>());
+        setState(() {
+          _actions
+            ..removeWhere((item) => item.id == action.id)
+            ..add(action);
+          _results.remove(action.id);
+        });
+      case 'actionResult':
+        final raw = message['result'];
+        if (raw is! Map) return;
+        final result = OverlayActionResult.fromJson(raw.cast<String, dynamic>());
+        setState(() => _results[result.id] = result);
+      case 'actionClear':
+        if (message['all'] == true) {
+          setState(() {
+            _actions.clear();
+            _results.clear();
+          });
+          return;
+        }
+        final ids = {
+          for (final id in (message['ids'] as List?) ?? const [])
+            if (id is String) id,
+        };
+        if (ids.isEmpty) return;
+        setState(() {
+          _actions.removeWhere((action) => ids.contains(action.id));
+          _results.removeWhere((id, _) => ids.contains(id));
+        });
+      case 'actionFeedback':
+        final mode = message['mode'];
+        if (mode is String && _actionFeedbackModes.contains(mode)) {
+          setState(() => _feedback = mode);
+        }
     }
   }
+
+  /// The motion the action layer uses; null hides it (`off`). `auto` follows
+  /// the OS animation setting like prefers-reduced-motion.
+  OverlayMotion? _motion(BuildContext context) => switch (_feedback) {
+        'off' => null,
+        'full' => OverlayMotion.full,
+        'subtle' => OverlayMotion.subtle,
+        _ => (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+            ? OverlayMotion.subtle
+            : OverlayMotion.full,
+      };
 
   void _scheduleRemove(List<String> ids) {
     if (ids.isEmpty) return;
@@ -92,6 +148,7 @@ class _OverlayAppState extends State<OverlayApp> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final viewport = constraints.biggest;
+          final motion = _motion(context);
           return Stack(
             clipBehavior: Clip.hardEdge,
             children: [
@@ -103,6 +160,17 @@ class _OverlayAppState extends State<OverlayApp> {
                       ? _DragMark(mark: mark, viewport: viewport)
                       : _PointMark(mark: mark, viewport: viewport),
                 ),
+              if (motion != null)
+                for (final action in _actions)
+                  Positioned.fill(
+                    key: ValueKey('action:${action.id}'),
+                    child: OverlayActionItem(
+                      action: action,
+                      result: _results[action.id],
+                      viewport: viewport,
+                      motion: motion,
+                    ),
+                  ),
             ],
           );
         },

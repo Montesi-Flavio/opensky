@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:io' show File, stderr, stdout;
 import 'dart:math' as math;
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../app_controller.dart';
+import '../approval_voice.dart';
 import '../console/title_bar.dart';
 import '../i18n/errors.dart';
 import '../i18n/i18n.dart';
@@ -13,11 +16,14 @@ import '../onboarding/onboarding_host.dart';
 import '../run_model.dart';
 import '../settings.dart';
 import '../sidecar_client.dart';
+import 'action_visuals.dart';
 import 'confirm_pill_manager.dart';
 import 'displays.dart';
+import 'geometry.dart';
 import 'native_shell.dart';
 import 'overlay_manager.dart';
 import 'protocol.dart';
+import 'ui_state.dart';
 
 /// A request for the Console window.
 sealed class ConsoleCommand {
@@ -55,21 +61,40 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     required this.app,
     required this.shell,
     Map<String, String>? environment,
-  }) : _env = environment ?? app.env {
+    String? uiStatePath,
+  })  : _env = environment ?? app.env,
+        uiStatePath = uiStatePath ??
+            (app.settingsPath == null ? null : p.join(p.dirname(app.settingsPath!), 'ui-state.json')) {
     displays = Displays();
-    overlays = OverlayManager(shell: shell, displays: displays, locale: () => app.locale.value);
+    overlays = OverlayManager(
+      shell: shell,
+      displays: displays,
+      locale: () => app.locale.value,
+      actionFeedback: app.settings.actionFeedback,
+    );
     pill = ConfirmPillManager(shell: shell, displays: displays, locale: () => app.locale.value);
+    final path = this.uiStatePath;
+    final placement = path == null ? null : loadBarPlacement(path);
+    if (placement != null) {
+      barAnchor = placement.anchor;
+      savedPlacement = placement;
+    }
   }
 
   static const barId = 'bar';
-  static const barWidth = 560.0;
-  static const barInitialHeight = 132.0;
+  // The Dive orb's window, in logical pixels (windowManager.ts).
+  static const barInitialWidth = 132.0;
+  static const barInitialHeight = 122.0;
+  static const barMinWidth = 120.0;
   static const barMinHeight = 64.0;
-  static const barMaxHeight = 360.0;
+  static const barMaxWidth = 560.0;
+  static const barMaxHeight = 760.0;
   static const activeWindowPoll = Duration(milliseconds: 180);
   static const showBarHotkeyId = 1;
+  static const listenHotkeyId = 2;
   static const _modControl = 0x0002;
   static const _modAlt = 0x0001;
+  static const _modShift = 0x0004;
   static const _vkSpace = 0x20;
   static const consoleWidth = 1080.0;
   static const consoleHeight = 800.0;
@@ -80,6 +105,9 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   final AppController app;
   final DesktopShell shell;
   final Map<String, String> _env;
+
+  /// ui-state.json (the orb's placement); null keeps it in memory only.
+  final String? uiStatePath;
   late final Displays displays;
   late final OverlayManager overlays;
   late final ConfirmPillManager pill;
@@ -109,6 +137,9 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   String? approvalRequestId;
   String? approvalCallId;
 
+  /// The approval a spoken "approve"/"deny" already answered.
+  String? voiceApprovalRequestId;
+
   // Windows.
   bool consoleVisible = false;
   bool barCreated = false;
@@ -116,15 +147,25 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   bool barFocused = false;
   bool barReady = false;
   ScreenRect? barBounds;
+  BarAnchor barAnchor = BarAnchor.bottomRight;
+  BarPlacement? savedPlacement;
+
+  /// The orb stage's last reported size in logical pixels.
+  Size? _barLogicalSize;
+
+  /// The bar is being moved by the native move loop; resizes wait for the drop.
+  bool _barDragging = false;
+  bool _pendingListeningToggle = false;
   bool barClickThrough = false;
   Timer? _pollTimer;
   Timer? _hotkeyRetry;
   bool _pollInFlight = false;
   String? previousWindowId;
   WindowInfo? activeWindowInfo;
-  int _overlayMarkCounter = 0;
-  final Map<String, String> _toolOverlayMarks = {};
-  final Map<String, Timer> _overlayClearTimers = {};
+  int _overlayActionCounter = 0;
+
+  /// The overlay's "waiting for approval" action and the tool call it is for.
+  ({String id, String? callId})? _approvalOverlay;
   final Map<String, Future<void>> _confirmRequests = {};
   bool _trayHintShown = false;
   bool quitting = false;
@@ -179,24 +220,53 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   /// until the first-run guide is finished.
   Future<void> startDesktopUi() async {
     updateTrayMenu();
-    showBarFocus();
+    if (!barCreated) await createBarWindow();
+    showBarInactive();
     startActiveWindowPolling();
     if (_desktopUiStarted) return;
     _desktopUiStarted = true;
-    await _registerShowBarHotkey();
+    await _registerHotkeys();
   }
 
-  /// Registers Ctrl+Alt+Space. Windows refuses it while another program (or a
-  /// second copy of iCode Dive) holds it, and upstream then leaves the shortcut
-  /// dead for the whole session: keep retrying until it is free.
-  Future<void> _registerShowBarHotkey() async {
+  final Set<int> _hotkeysRegistered = {};
+
+  /// Registers Ctrl+Shift+Space (toggle listening) and Ctrl+Alt+Space (show
+  /// the Dive Bar). Windows refuses a shortcut while another program (or a
+  /// second copy of iCode Dive) holds it, and upstream then leaves it dead for
+  /// the whole session: keep retrying until it is free.
+  Future<void> _registerHotkeys() async {
     _hotkeyRetry?.cancel();
     _hotkeyRetry = null;
     if (quitting) return;
-    final ok =
-        await shell.registerHotkey(showBarHotkeyId, modifiers: _modControl | _modAlt, key: _vkSpace);
-    if (ok || quitting) return;
-    _hotkeyRetry = Timer(const Duration(seconds: 5), () => unawaited(_registerShowBarHotkey()));
+    for (final (id, modifiers) in [(listenHotkeyId, _modControl | _modShift), (showBarHotkeyId, _modControl | _modAlt)]) {
+      if (_hotkeysRegistered.contains(id)) continue;
+      if (await shell.registerHotkey(id, modifiers: modifiers, key: _vkSpace)) _hotkeysRegistered.add(id);
+      if (quitting) return;
+    }
+    if (_hotkeysRegistered.length == 2) return;
+    _hotkeyRetry = Timer(const Duration(seconds: 5), () => unawaited(_registerHotkeys()));
+  }
+
+  /// The global Ctrl+Shift+Space: the Bar starts or stops listening without
+  /// taking the focus from the target window (toggleListeningFromShortcut).
+  void toggleListeningFromShortcut() {
+    if (!barCreated || !barReady) {
+      _pendingListeningToggle = true;
+      if (!barCreated) unawaited(createBarWindow());
+      return;
+    }
+    _sendListeningToggle();
+  }
+
+  void _flushPendingListeningToggle() {
+    if (!_pendingListeningToggle || !barCreated || !barReady) return;
+    _pendingListeningToggle = false;
+    _sendListeningToggle();
+  }
+
+  void _sendListeningToggle() {
+    if (!consoleVisible) showBarInactive();
+    _sendToBar('toggleListening');
   }
 
   Future<void> _layoutConsole() => shell.layoutMain(
@@ -384,15 +454,13 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       model: nonEmpty(settings.liveModel) ?? nonEmpty(settings.liveProvider) ?? 'realtime',
       policy: nonEmpty(config?.policy) ?? settings.policy,
       liveState: app.liveState.name,
+      anchor: barAnchor,
     );
   }
 
   void sendBarState({bool force = false}) {
     if (!barCreated) return;
     final state = buildBarState();
-    if (!liveActive && barClickThrough) {
-      setBarClickThrough(false);
-    }
     final json = encodeMessage('state', {'state': state.toJson()});
     if (!force && json == _lastBarStateJson) return;
     _lastBarStateJson = json;
@@ -408,71 +476,111 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
 
   Future<void> createBarWindow() async {
     if (barCreated) return;
-    final display = displays.primary;
-    final scale = display?.scale ?? 1;
-    final area = display?.workArea ?? const ScreenRect(0, 0, 1280, 720);
-    final width = (barWidth * scale).roundToDouble();
-    final bounds = ScreenRect(
-      (area.x + (area.width - width) / 2).roundToDouble(),
-      area.y + (12 * scale).roundToDouble(),
-      width,
-      (barInitialHeight * scale).roundToDouble(),
-    );
+    final ScreenRect bounds;
+    final saved = savedPlacement;
+    if (saved != null) {
+      final display = displays.nearestPoint(saved.x, saved.y);
+      final scale = display?.scale ?? 1;
+      bounds = boundsForOrbCenter(
+        display?.workArea ?? const ScreenRect(0, 0, 1280, 720),
+        saved.anchor,
+        (barInitialWidth * scale).roundToDouble(),
+        (barInitialHeight * scale).roundToDouble(),
+        (x: saved.x, y: saved.y),
+        scale,
+      );
+    } else {
+      final display = displays.primary;
+      final scale = display?.scale ?? 1;
+      bounds = cornerBounds(
+        display?.workArea ?? const ScreenRect(0, 0, 1280, 720),
+        barAnchor,
+        (barInitialWidth * scale).roundToDouble(),
+        (barInitialHeight * scale).roundToDouble(),
+      );
+    }
     barCreated = await shell.createPopup(id: barId, entrypoint: 'barMain', bounds: bounds);
     if (barCreated) barBounds = bounds;
   }
 
   double _scaleFor(ScreenRect rect) => displays.matching(rect)?.scale ?? 1;
 
-  ScreenRect _clampToWorkArea(ScreenRect bounds) {
-    final area = displays.matching(bounds)?.workArea;
-    if (area == null) return bounds;
-    final maxX = math.max(area.x, area.right - bounds.width);
-    final maxY = math.max(area.y, area.bottom - bounds.height);
-    return ScreenRect(
-      clampDouble(bounds.x, area.x, maxX),
-      clampDouble(bounds.y, area.y, maxY),
-      bounds.width,
-      bounds.height,
-    );
+  ScreenRect? _workAreaFor(ScreenRect rect) => displays.matching(rect)?.workArea;
+
+  /// The bar's physical size for its logical stage size on a display with
+  /// [scale].
+  (double, double) _barPhysicalSize(Size logical, double scale) => (
+        (clampDouble(logical.width.ceilToDouble(), barMinWidth, barMaxWidth) * scale).roundToDouble(),
+        (clampDouble(logical.height.ceilToDouble(), barMinHeight, barMaxHeight) * scale).roundToDouble(),
+      );
+
+  void _setBarBounds(ScreenRect next) {
+    if (next == barBounds) return;
+    barBounds = next;
+    unawaited(shell.setPopupBounds(barId, next));
   }
 
   void clampBarToDisplays() {
     final bounds = barBounds;
     if (!barCreated || bounds == null) return;
-    final next = _clampToWorkArea(bounds);
+    final area = _workAreaFor(bounds);
+    if (area == null) return;
+    final next = resizeBoundsKeepingAnchor(area, bounds, barAnchor, bounds.width, bounds.height);
     if (next != bounds) {
-      barBounds = next;
-      unawaited(shell.setPopupBounds(barId, next));
+      _setBarBounds(next);
+      _persistBarPlacement(next);
     }
   }
 
-  /// [logicalHeight] is the bar's content height in logical pixels.
-  void resizeBar(double logicalHeight) {
+  /// The orb stage's size in logical pixels; the window grows or shrinks
+  /// towards the screen's center so the orb stays where it is.
+  void resizeBar(double logicalWidth, double logicalHeight) {
     final bounds = barBounds;
-    if (!barCreated || bounds == null || !logicalHeight.isFinite) return;
-    final scale = _scaleFor(bounds);
-    final height = (clampDouble(logicalHeight.ceilToDouble(), barMinHeight, barMaxHeight) * scale)
-        .roundToDouble();
-    final width = (barWidth * scale).roundToDouble();
-    if (bounds.height == height && bounds.width == width) return;
-    final next = _clampToWorkArea(ScreenRect(bounds.x, bounds.y, width, height));
-    barBounds = next;
-    unawaited(shell.setPopupBounds(barId, next));
+    if (!barCreated || bounds == null || !logicalWidth.isFinite || !logicalHeight.isFinite) return;
+    _barLogicalSize = Size(logicalWidth, logicalHeight);
+    if (_barDragging) return;
+    final (width, height) = _barPhysicalSize(_barLogicalSize!, _scaleFor(bounds));
+    if (bounds.width == width && bounds.height == height) return;
+    final area = _workAreaFor(bounds);
+    if (area == null) return;
+    _setBarBounds(resizeBoundsKeepingAnchor(area, bounds, barAnchor, width, height));
   }
 
+  /// The native move loop ended (endBarDrag): keep the drop position, pick the
+  /// anchor from the screen quadrant the orb is in, apply any deferred resize
+  /// and remember the placement.
   Future<void> _onBarMoved() async {
+    _barDragging = false;
     final info = await shell.popupInfo(barId);
     if (info == null) return;
-    barBounds = info.bounds;
-    // Keep the logical width when the bar lands on a display with another scale.
-    final width = (barWidth * _scaleFor(info.bounds)).roundToDouble();
-    if (width != info.bounds.width) {
-      final next = _clampToWorkArea(
-        ScreenRect(info.bounds.x, info.bounds.y, width, info.bounds.height),
-      );
-      barBounds = next;
-      unawaited(shell.setPopupBounds(barId, next));
+    final bounds = info.bounds;
+    final oldScale = info.scale > 0 ? info.scale : _scaleFor(bounds);
+    final center = orbCenterForBounds(bounds, barAnchor, oldScale);
+    final display = displays.nearestPoint(center.x, center.y);
+    final area = display?.workArea ?? _workAreaFor(bounds);
+    if (area == null) return;
+    final scale = display?.scale ?? oldScale;
+    final logical = _barLogicalSize ?? Size(bounds.width / oldScale, bounds.height / oldScale);
+    final (width, height) = _barPhysicalSize(logical, scale);
+    final anchor = anchorForPoint(area, center);
+    barAnchor = anchor;
+    barBounds = bounds;
+    final next = boundsForOrbCenter(area, anchor, width, height, center, scale);
+    _setBarBounds(next);
+    _persistBarPlacement(next);
+    sendBarState();
+  }
+
+  void _persistBarPlacement(ScreenRect bounds) {
+    final center = orbCenterForBounds(bounds, barAnchor, _scaleFor(bounds));
+    final placement = BarPlacement(anchor: barAnchor, x: center.x.roundToDouble(), y: center.y.roundToDouble());
+    savedPlacement = placement;
+    final path = uiStatePath;
+    if (path == null) return;
+    try {
+      saveBarPlacement(path, placement);
+    } on Object {
+      // Best effort; the in-memory placement still applies.
     }
   }
 
@@ -552,86 +660,260 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
 
   static double? _num(Object? value) => value is num && value.isFinite ? value.toDouble() : null;
 
-  /// The click/scroll point or both drag ends of a live tool call.
-  ({ScreenPoint start, ScreenPoint? end})? targetOf(LiveEvent event) {
+  static Map<String, dynamic>? _map(Object? value) => value is Map ? value.cast<String, dynamic>() : null;
+
+  /// A grounded target's `bounds` (physical desktop pixels).
+  static ScreenRect? _rect(Object? raw) {
+    final map = _map(raw);
+    if (map == null) return null;
+    final x = _num(map['x']), y = _num(map['y']), w = _num(map['width']), h = _num(map['height']);
+    if (x == null || y == null || w == null || h == null || w <= 0 || h <= 0) return null;
+    return ScreenRect(x, y, w, h);
+  }
+
+  /// A grounded tool target (`{point: {x, y}, bounds}`): its normalized point,
+  /// else the center of its bounds (inputTargetPoint in liveController.ts).
+  ({ScreenPoint? point, ScreenRect? bounds}) _targetPoint(WindowInfo window, Map<String, dynamic>? target) {
+    final point = _map(target?['point']);
+    final px = _num(point?['x']), py = _num(point?['y']);
+    var at = px != null && py != null ? normalizedPoint(window, px, py) : null;
+    final bounds = _rect(target?['bounds']);
+    if (at == null && bounds != null) {
+      at = (x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2);
+    }
+    return (point: at, bounds: bounds);
+  }
+
+  ScreenPoint _primaryCenter() {
+    final area = displays.primary?.workArea ?? const ScreenRect(0, 0, 1280, 720);
+    return (x: area.x + area.width / 2, y: area.y + area.height / 2);
+  }
+
+  /// Where an approval points: the click/scroll target, the middle of a drag,
+  /// else the target window's center or the primary screen's center
+  /// (liveApprovalAnchor and showApprovalOverlay in liveController.ts).
+  ({ScreenPoint point, ScreenRect? bounds}) approvalTargetFor(LiveEvent event) {
     final window = activeWindowInfo;
     final input = event.toolInput;
-    if (window == null || !window.hasRect || input == null) return null;
     final name = (event.name ?? '').trim().toLowerCase();
-    if (name == 'click' || name == 'scroll') {
-      final x = _num(input['x']);
-      final y = _num(input['y']);
-      if (x == null || y == null) return null;
-      final point = normalizedPoint(window, x, y);
-      return point == null ? null : (start: point, end: null);
+    if (window != null && window.hasRect && input != null) {
+      ScreenPoint? point;
+      ScreenRect? bounds;
+      if (name == 'click' || name == 'scroll') {
+        final target = _targetPoint(window, _map(input['target']));
+        point = target.point;
+        bounds = target.bounds;
+        if (point == null) {
+          final x = _num(input['x']), y = _num(input['y']);
+          if (x != null && y != null) point = normalizedPoint(window, x, y);
+        }
+      } else if (name == 'drag') {
+        final fromX = _num(input['from_x']), fromY = _num(input['from_y']);
+        final toX = _num(input['to_x']), toY = _num(input['to_y']);
+        ScreenPoint? start;
+        ScreenPoint? end;
+        if (fromX != null && fromY != null && toX != null && toY != null) {
+          start = normalizedPoint(window, fromX, fromY);
+          end = normalizedPoint(window, toX, toY);
+        }
+        if (start == null || end == null) {
+          final from = _targetPoint(window, _map(input['from']));
+          final to = _targetPoint(window, _map(input['to']));
+          start = from.point;
+          end = to.point;
+          bounds = from.bounds ?? to.bounds;
+        }
+        point = start != null && end != null ? (x: (start.x + end.x) / 2, y: (start.y + end.y) / 2) : start ?? end;
+      }
+      point ??= normalizedPoint(window, 500, 500);
+      if (point != null) return (point: point, bounds: bounds);
     }
-    if (name == 'drag') {
-      final fromX = _num(input['from_x']);
-      final fromY = _num(input['from_y']);
-      final toX = _num(input['to_x']);
-      final toY = _num(input['to_y']);
-      if (fromX == null || fromY == null || toX == null || toY == null) return null;
-      final start = normalizedPoint(window, fromX, fromY);
-      final end = normalizedPoint(window, toX, toY);
-      if (start == null || end == null) return null;
-      return (start: start, end: end);
-    }
-    return null;
+    return (point: _primaryCenter(), bounds: null);
   }
 
-  /// Where the Confirm Pill points (liveApprovalAnchor in main.ts).
-  ScreenPoint? approvalAnchorFor(LiveEvent event) {
-    final target = targetOf(event);
-    if (target == null) return null;
-    final end = target.end;
-    if (end == null) return target.start;
-    return (x: (target.start.x + end.x) / 2, y: (target.start.y + end.y) / 2);
-  }
+  /// Where the Confirm Pill points.
+  ScreenPoint approvalAnchorFor(LiveEvent event) => approvalTargetFor(event).point;
 
   // ---------------------------------------------------------------------------
-  // Overlay marks
+  // Overlay AI action layer
 
   void clearOverlayMarks({bool immediate = false}) {
-    for (final timer in _overlayClearTimers.values) {
-      timer.cancel();
-    }
-    _overlayClearTimers.clear();
-    _toolOverlayMarks.clear();
+    _approvalOverlay = null;
     overlays.clearAll(immediate: immediate);
   }
 
-  void _showOverlayForToolCall(LiveEvent event) {
-    final name = (event.name ?? '').trim().toLowerCase();
-    if (name != 'click' && name != 'scroll' && name != 'drag') return;
-    final target = targetOf(event);
-    if (target == null) return;
+  void _showApprovalOverlay(LiveEvent event, String requestId, String actionLabel) {
+    final pending = _approvalOverlay;
+    if (pending != null) {
+      overlays.clearAction(pending.id);
+      _approvalOverlay = null;
+    }
+    final target = approvalTargetFor(event);
     final callId = (event.callId ?? '').trim();
-    final toolKey = callId.isNotEmpty ? callId : 'overlay-${++_overlayMarkCounter}';
-    final markId = 'tool:$toolKey';
-    overlays.showMark(OverlayMarkSpec(
-      id: markId,
-      kind: OverlayMarkKind.values.byName(name),
-      screenX: target.start.x,
-      screenY: target.start.y,
-      toScreenX: target.end?.x,
-      toScreenY: target.end?.y,
-      label: describeApprovalAction(name, event.toolInput, app.locale.value),
-      tone: OverlayTone.action,
-      ttl: const Duration(milliseconds: 15000),
+    final id = 'approval:${callId.isNotEmpty ? callId : requestId}';
+    overlays.showAction(OverlayActionSpec(
+      id: id,
+      kind: OverlayActionKind.approval,
+      label: app.t('overlay.action.waiting', {'action': actionLabel}),
+      screenX: target.point.x,
+      screenY: target.point.y,
+      boundsScreen: target.bounds,
+      ttl: const Duration(minutes: 2),
     ));
-    _toolOverlayMarks[toolKey] = markId;
+    _approvalOverlay = (id: id, callId: callId.isEmpty ? null : callId);
   }
 
-  void _scheduleOverlayClearForTool(LiveEvent event) {
-    final key = (event.callId ?? '').trim();
-    if (key.isEmpty) return;
-    final markId = _toolOverlayMarks.remove(key);
-    if (markId == null) return;
-    _overlayClearTimers.remove(key)?.cancel();
-    _overlayClearTimers[key] = Timer(const Duration(milliseconds: 650), () {
-      _overlayClearTimers.remove(key);
-      overlays.clearMark(markId);
-    });
+  /// An `action` event: the sidecar is about to run a grounded, approved
+  /// tool call (showOverlayAction in liveController.ts).
+  void _showOverlayAction(LiveEvent event) {
+    final report = event.action;
+    final name = (event.name ?? report?['name'] as String? ?? '').trim().toLowerCase();
+    final kind = overlayActionKindForTool(name);
+    if (report == null || kind == null || kind == OverlayActionKind.approval) return;
+    final rect = _rect(report['windowRect']);
+    final window = rect != null && rect.width > 1 && rect.height > 1
+        ? WindowInfo(
+            id: report['windowId'] as String? ?? '',
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+          )
+        : activeWindowInfo;
+    if (window == null || !window.hasRect) return;
+    ScreenPoint? point(Object? raw) {
+      final map = _map(raw);
+      final x = _num(map?['x']), y = _num(map?['y']);
+      return x == null || y == null ? null : normalizedPoint(window, x, y);
+    }
+
+    final label = overlayActionLabel(name, event.toolInput ?? const {}, report, app.locale.value);
+    final target = point(report['target']);
+    final to = point(report['to']);
+    final cursor = point(report['cursorStart']);
+    final center = normalizedPoint(window, 500, 500);
+    final bounds = _rect(report['bounds']);
+    final durationMs = _num(report['durationMs'])?.round() ?? 0;
+    final callId = (event.callId ?? '').trim();
+    final id = callId.isNotEmpty ? callId : 'action-${++_overlayActionCounter}';
+    final button = (report['button'] as String? ?? '').isEmpty ? 'left' : (report['button'] as String).toLowerCase();
+    final OverlayActionSpec spec;
+    switch (kind) {
+      case OverlayActionKind.drag:
+        if (target == null || to == null) return;
+        spec = OverlayActionSpec(
+          id: id,
+          kind: kind,
+          label: label,
+          screenX: to.x,
+          screenY: to.y,
+          fromScreenX: target.x,
+          fromScreenY: target.y,
+          toScreenX: to.x,
+          toScreenY: to.y,
+          cursorScreenX: cursor?.x,
+          cursorScreenY: cursor?.y,
+          button: button,
+          durationMs: math.max(50, durationMs > 0 ? durationMs : 400),
+          glideMs: _num(report['glideMs'])?.round() ?? 0,
+          boundsScreen: bounds,
+        );
+      case OverlayActionKind.click:
+        if (target == null) return;
+        final count = _num(report['count'])?.round() ?? 0;
+        spec = OverlayActionSpec(
+          id: id,
+          kind: kind,
+          label: label,
+          screenX: target.x,
+          screenY: target.y,
+          cursorScreenX: cursor?.x,
+          cursorScreenY: cursor?.y,
+          button: button,
+          count: count > 0 ? count : 1,
+          durationMs: cursor != null ? (durationMs > 0 ? durationMs : 180) : 0,
+          boundsScreen: bounds,
+        );
+      case OverlayActionKind.scroll:
+        if (target == null) return;
+        final amount = _num(report['amount'])?.round() ?? 0;
+        final direction = report['direction'] as String? ?? '';
+        spec = OverlayActionSpec(
+          id: id,
+          kind: kind,
+          label: label,
+          screenX: target.x,
+          screenY: target.y,
+          cursorScreenX: cursor?.x,
+          cursorScreenY: cursor?.y,
+          direction: direction.isEmpty ? 'down' : direction.toLowerCase(),
+          amount: amount > 0 ? amount : 3,
+          durationMs: cursor != null ? (durationMs > 0 ? durationMs : 180) : 0,
+          boundsScreen: bounds,
+        );
+      case OverlayActionKind.type:
+        final focus = target ?? cursor ?? center;
+        if (focus == null) return;
+        final text = report['text'] as String? ?? '';
+        spec = OverlayActionSpec(
+          id: id,
+          kind: kind,
+          label: label,
+          screenX: focus.x,
+          screenY: focus.y,
+          text: text,
+          durationMs: clampDouble(text.runes.length * 36.0, 450, 1800).round(),
+        );
+      case OverlayActionKind.press:
+        final focus = target ?? cursor ?? center;
+        if (focus == null) return;
+        final rawKeys = report['keys'];
+        final keys = rawKeys is List ? [for (final key in rawKeys) '$key'] : <String>[];
+        spec = OverlayActionSpec(
+          id: id,
+          kind: kind,
+          label: label,
+          screenX: focus.x,
+          screenY: focus.y,
+          keys: keys,
+          durationMs: clampDouble(keys.length * 170.0, 350, 1400).round(),
+        );
+      case OverlayActionKind.open:
+        final focus = target ?? center;
+        if (focus == null) return;
+        spec = OverlayActionSpec(id: id, kind: kind, label: label, screenX: focus.x, screenY: focus.y);
+      case OverlayActionKind.approval:
+        return;
+    }
+    _clearApprovalOverlay(callId.isEmpty ? null : callId);
+    overlays.showAction(spec);
+  }
+
+  void _clearApprovalOverlay(String? callId) {
+    final pending = _approvalOverlay;
+    if (pending == null) return;
+    if (callId != null && pending.callId != null && pending.callId != callId) return;
+    overlays.clearAction(pending.id);
+    _approvalOverlay = null;
+  }
+
+  /// A `tool_result`: the action's (and a pending approval's) visual shows how
+  /// it ended.
+  void _finishOverlayActions(LiveEvent event) {
+    final callId = (event.callId ?? '').trim();
+    final locale = app.locale.value;
+    Duration? hold(OverlayActionResult result) =>
+        result.outcome == OverlayActionOutcome.takeover ? const Duration(milliseconds: 2200) : null;
+    if (callId.isNotEmpty) {
+      final result = classifyOverlayResult(callId, event, locale);
+      overlays.finishAction(result, hold: hold(result));
+    }
+    final pending = _approvalOverlay;
+    if (pending == null) return;
+    if (callId.isNotEmpty && pending.callId != null && pending.callId != callId) return;
+    final result = classifyOverlayResult(pending.id, event, locale);
+    overlays.finishAction(result, hold: hold(result));
+    _approvalOverlay = null;
   }
 
   // ---------------------------------------------------------------------------
@@ -694,6 +976,8 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       final wasVisible = barVisible;
       barCreated = false;
       barReady = false;
+      _barDragging = false;
+      barClickThrough = false;
       barVisible = false;
       barFocused = false;
       unawaited(createBarWindow().then((_) {
@@ -839,6 +1123,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     }
     await app.saveSettings(next, secret: secret, onProgress: onProgress);
     await shell.setContentProtection(contentProtectionEnabled);
+    overlays.setActionFeedback(app.settings.actionFeedback);
   }
 
   // ---------------------------------------------------------------------------
@@ -850,6 +1135,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     _confirmRequests.clear();
     approvalRequestId = null;
     approvalCallId = null;
+    voiceApprovalRequestId = null;
     if (message != null) sidecarMessage = message;
     sendBarState();
     updateTrayMenu();
@@ -881,6 +1167,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       _confirmRequests.clear();
       approvalRequestId = null;
       approvalCallId = null;
+      voiceApprovalRequestId = null;
     }
     updateTrayMenu();
     sendBarState();
@@ -893,25 +1180,30 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   void onLiveError(String message) => _sendToBar('error', {'message': message});
 
   /// handleLiveEvent in main.ts: the Bar gets every event (audio stays here),
-  /// tool calls mark the overlay, approvals show the Confirm Pill.
+  /// `action` events drive the overlay, approvals show the overlay's waiting
+  /// target and the Confirm Pill, and a short spoken "approve"/"deny" answers
+  /// a pending approval.
   @override
   void onLiveEvent(LiveEvent event) {
     if (event.type != 'output_audio') {
       _sendToBar('live', {'event': event.withoutAudio});
     }
     switch (event.type) {
+      case 'input_transcript':
+        _answerByVoice(event);
       case 'state':
         sendBarState();
-      case 'tool_call':
-        _showOverlayForToolCall(event);
+      case 'action':
+        _showOverlayAction(event);
       case 'tool_result':
-        _scheduleOverlayClearForTool(event);
+        _finishOverlayActions(event);
         final callId = event.callId;
         if (callId != null && callId == approvalCallId) {
           final requestId = approvalRequestId;
           if (requestId != null) pill.hideForRequest(requestId);
           approvalRequestId = null;
           approvalCallId = null;
+          voiceApprovalRequestId = null;
           pill.hide();
         }
       case 'approval_request':
@@ -920,32 +1212,28 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
             rawId.isNotEmpty ? rawId : 'approval-${DateTime.now().millisecondsSinceEpoch}';
         approvalRequestId = requestId;
         approvalCallId = event.callId;
+        voiceApprovalRequestId = null;
         final action = describeApprovalAction(event.name ?? '', event.toolInput, app.locale.value);
+        _showApprovalOverlay(event, requestId, action);
         if (!consoleVisible) {
           showBarInactive();
-          final anchor = approvalAnchorFor(event);
-          if (anchor != null) {
-            unawaited(shell.flashMain(true));
-            pill.show(
-              PillApproval(
-                requestId: requestId,
-                action: action,
-                reason: event.reason == null ? null : localizeSidecarMessage(event.reason!, app.locale.value),
-                countdownMs: confirmCountdownMs,
-              ),
-              anchor,
-            );
-          } else {
-            pill.hide();
-          }
-        } else {
-          pill.hide();
+          unawaited(shell.flashMain(true));
         }
+        pill.show(
+          PillApproval(
+            requestId: requestId,
+            action: action,
+            reason: event.reason == null ? null : localizeSidecarMessage(event.reason!, app.locale.value),
+            countdownMs: confirmCountdownMs,
+          ),
+          approvalAnchorFor(event),
+        );
       case 'error':
         if (!event.retryable) pill.hide();
       case 'closed':
         approvalRequestId = null;
         approvalCallId = null;
+        voiceApprovalRequestId = null;
         clearOverlayMarks();
         pill.hide();
         _confirmRequests.clear();
@@ -953,6 +1241,21 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         sendBarState();
         updateTrayMenu();
     }
+  }
+
+  /// A final transcript that is only "approve"/"deny" (or the Chinese and
+  /// Italian equivalents) answers the pending approval once, through the same
+  /// single-use path as the Allow/Deny buttons.
+  void _answerByVoice(LiveEvent event) {
+    final requestId = approvalRequestId;
+    if (!event.isFinal || requestId == null || voiceApprovalRequestId == requestId) return;
+    final text = (event.text ?? event.delta ?? '').trim();
+    final decision = text.isEmpty ? null : parseVoiceApproval(text);
+    if (decision == null) return;
+    voiceApprovalRequestId = requestId;
+    unawaited(confirm(requestId, decision == VoiceApprovalDecision.allow).catchError((Object _) {
+      if (voiceApprovalRequestId == requestId) voiceApprovalRequestId = null;
+    }));
   }
 
   // ---------------------------------------------------------------------------
@@ -980,6 +1283,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         if (id == barId) {
           barFocused = focused;
           if (!focused) {
+            _sendToBar('blur');
             Timer(const Duration(milliseconds: 80), () => unawaited(captureActiveWindow()));
           }
         } else if (id == ConfirmPillManager.id) {
@@ -1006,6 +1310,10 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         }
       case 'hotkey':
         if (onboardingActive) return;
+        if (event['id'] == listenHotkeyId) {
+          toggleListeningFromShortcut();
+          return;
+        }
         if (event['id'] != showBarHotkeyId) return;
         // Upstream ignores the shortcut while the console is open; a console
         // hidden behind other windows then looks like a dead shortcut, so
@@ -1045,12 +1353,19 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         barReady = true;
         _sendToBar('locale', {'locale': app.locale.value.code});
         sendBarState(force: true);
+        _flushPendingListeningToggle();
       case 'captured':
         final capture = _barCapture;
         if (capture != null && !capture.isCompleted) capture.complete(message);
       case 'resize':
+        final width = message['width'];
         final height = message['height'];
-        if (height is num) resizeBar(height.toDouble());
+        if (width is num && height is num) resizeBar(width.toDouble(), height.toDouble());
+      case 'dragStart':
+        // The Bar runs the native move loop next; popupMoved ends it.
+        _barDragging = true;
+      case 'quit':
+        unawaited(shutdownAndQuit());
       case 'hide':
         hideBarWindow();
       case 'focus':

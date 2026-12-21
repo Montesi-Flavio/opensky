@@ -65,14 +65,37 @@ Console. Electron uses a separate window for the guide; here it takes over the
 main window (520×600, not resizable) because the main engine already owns the
 sidecar and the realtime session.
 
-After that, like the Electron shell, the app starts with the **Dive Bar** at the
-top of the primary screen. The mic button (or typing in the bar) opens a realtime
-session; the bar shows the transcript, the model's state, **Interrupt**/**Stop**
-and the approval card, and `Esc` stops the session. The **Console** window opens
-from the bar (History, Settings), from the tray icon, or with a second launch of
-the exe. Closing the
-Console hides it to the tray; **Quit** in the tray menu exits. `Ctrl+Alt+Space`
-shows and focuses the Dive Bar, and only one instance runs at a time.
+After that, like the Electron shell (upstream v0.5), the app starts with the
+**Dive Bar**: a single orb in the bottom-right corner of the primary screen.
+Click the orb to start listening, click again to stop (or to interrupt a reply
+while the model thinks, acts or speaks); `Ctrl+Shift+Space` does the same from
+any app without taking the focus, and `Esc` stops the session. A caption next to
+the orb shows the state, the transcript, the reply and the tool status. Drag the
+orb anywhere: it stays where it is dropped (saved in `ui-state.json`), and the
+corner it is closest to decides which way captions and the menu open.
+Right-click (or `Shift+F10`) opens the menu: start/stop listening, **Type a
+message** (fork addition: typed turns, needed for the Claude provider without a
+local whisper.cpp), History, Settings and Quit. The **Console** window also opens
+from the tray icon or with a second launch of the exe. Closing the Console hides
+it to the tray; **Quit** in the tray or orb menu exits. `Ctrl+Alt+Space` shows
+and focuses the Dive Bar, and only one instance runs at a time.
+
+While an approval is pending, the orb shows a badge and the overlay rings the
+target. Besides Allow/Deny in the Confirm Pill (or Enter/Esc), a short spoken
+answer resolves it through the same single-use `confirm.response` path:
+"approve"/"yes"/"deny"/"no"… and the Chinese words, like upstream, plus
+Italian ("approva", "sì", "va bene", "nega", "no", "annulla"…; fork addition,
+`src/approval_voice.dart`). Questions, negated approvals and longer sentences
+never match. While a spoken reply plays, the microphone upload is gated so the
+reply's echo is not transcribed; talking over it (or over the model while it
+thinks or acts) interrupts it (`src/barge_in.dart`, port of `bargeIn.ts`).
+
+Right before the sidecar runs a click, scroll, drag, type, press or open action
+it sends an `action` event; the overlay draws a halo along the real cursor's
+path, click ripples, the drag path (on every display it crosses), the typed text
+or pressed keys, and then the result (done, unconfirmed, failed, you took over).
+**Settings → Desktop & Bridge → AI action feedback** picks Full, Subtle (no
+motion), Off or Follow system (Windows' "Show animations").
 
 The Dive Bar, the Confirm Pill and the Dive Overlay (one per display) each run
 in **their own process**: the main process starts the same exe again with
@@ -142,7 +165,7 @@ powershell -ExecutionPolicy Bypass -File tool\smoke.ps1
 **Settings** in the Console has the groups Model (provider, API key, Qwen
 workspace ID, readiness line, advanced model/region, spoken replies, screen
 sharing), Approval & Safety, Desktop & Bridge, Privacy & Logs and About, and
-saves to `settings.json`; saving restarts the sidecar with the new flags
+saves to `settings.json` (the orb's placement goes to `ui-state.json`); saving restarts the sidecar with the new flags
 (`--policy`, `--data-dir`, `--bridge`). It is refused while a realtime session
 is active.
 
@@ -169,7 +192,7 @@ step, pause/stop, click a step to jump) and rings each click target on its frame
 nothing is clicked or typed.
 
 Everything lives in `%APPDATA%\dev.opensky\icode_dive_desktop\`: `settings.json`,
-`secrets.json`, `data/` (runs and frames) and `logs/sidecar.log`. It is separate from the
+`secrets.json`, `ui-state.json`, `data/` (runs and frames) and `logs/sidecar.log`. It is separate from the
 Electron shell's `%APPDATA%\icode-dive-desktop\`. **Export logs** in Settings →
 Privacy & Logs joins every file in `logs/` into one `icode-dive-logs-<time>.log`
 saved where you pick (Save As starts in Documents), to attach to a bug report;
@@ -188,6 +211,15 @@ tool arguments may appear in it.
   instead of Web Audio.
 - The realtime session lives in the main engine, not in the Dive Bar (see
   above).
+- The orb's hover hint is drawn inside the bar window, which keeps room for
+  it while idle; everything but the orb and the open menu lets clicks through
+  (hit regions). Electron uses a separate tooltip window instead. The orb is
+  moved by the native move loop, so the drop is settled when it ends.
+- No auto-update: upstream's `electron-updater` flow (Settings → About → Auto
+  update, the Console banner) has no counterpart without an installer. Its
+  texts are translated but not shown.
+- The tray menu is the native Win32 popup menu, which already stays inside the
+  work area (upstream's tray anchoring fix is Electron-only).
 - Only the Windows runner is generated. `flutter create --platforms=linux,macos .`
   adds the others; macOS also needs the microphone entitlement, and the popup
   windows, tray and hotkey are Windows-only.

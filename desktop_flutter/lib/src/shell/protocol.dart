@@ -6,13 +6,35 @@ import 'dart:convert';
 // get a `{type: 'reply', reqId, ok, error?}` back.
 //
 // Main → Bar: `state` {state}, `live` {event} (live events without audio),
-// `error` {message}, `focusInput`, `capture` {path}.
-// Bar → Main: `ready`, `resize` {height}, `hide`, `focus`, `openConsole`
-// {section}, `setClickThrough` {enabled, regions}, `captured`, and the requests
-// `liveMic`, `liveText` {text}, `liveStop`, `liveInterrupt`, `confirm`
-// {requestId, allow}.
+// `error` {message}, `focusInput`, `toggleListening`, `capture` {path}.
+// Bar → Main: `ready`, `resize` {width, height}, `dragStart`, `hide`, `focus`,
+// `openConsole` {section}, `quit`, `setClickThrough` {enabled, regions},
+// `captured`, and the requests `liveMic`, `liveText` {text}, `liveStart`,
+// `liveStop`, `liveInterrupt`, `confirm` {requestId, allow}.
 
 enum ConsoleSection { task, history, settings }
+
+/// The screen corner the Dive orb is anchored to; captions and the menu open
+/// towards the screen's center (BarAnchor in desktop/src/shared/bar.ts).
+enum BarAnchor {
+  bottomRight('bottom-right'),
+  bottomLeft('bottom-left'),
+  topRight('top-right'),
+  topLeft('top-left');
+
+  const BarAnchor(this.wire);
+
+  final String wire;
+
+  bool get right => this == bottomRight || this == topRight;
+  bool get bottom => this == bottomRight || this == bottomLeft;
+
+  static BarAnchor? parse(Object? value) => values.where((a) => a.wire == value).firstOrNull;
+
+  static BarAnchor of({required bool bottom, required bool right}) => bottom
+      ? (right ? bottomRight : bottomLeft)
+      : (right ? topRight : topLeft);
+}
 
 /// What the Dive Bar needs from the main engine besides the realtime session's
 /// events (BarState in desktop/src/shared/bar.ts).
@@ -23,6 +45,7 @@ class BarState {
     this.model,
     this.policy,
     this.liveState = 'idle',
+    this.anchor = BarAnchor.bottomRight,
   });
 
   factory BarState.fromJson(Map<String, dynamic> json) => BarState(
@@ -31,6 +54,7 @@ class BarState {
         model: json['model'] as String?,
         policy: json['policy'] as String?,
         liveState: json['liveState'] as String? ?? 'idle',
+        anchor: BarAnchor.parse(json['anchor']) ?? BarAnchor.bottomRight,
       );
 
   final bool sidecarAlive;
@@ -42,12 +66,16 @@ class BarState {
   /// LiveController; here the main engine does and reports its state.
   final String liveState;
 
+  /// Which corner the orb sits in; captions and the menu open away from it.
+  final BarAnchor anchor;
+
   Map<String, Object?> toJson() => {
         'sidecarAlive': sidecarAlive,
         'sidecarMessage': ?sidecarMessage,
         'model': ?model,
         'policy': ?policy,
         'liveState': liveState,
+        'anchor': anchor.wire,
       };
 }
 
@@ -130,6 +158,164 @@ class OverlayMark {
         'label': ?label,
         'tone': tone.name,
       };
+}
+
+// ---------------------------------------------------------------------------
+// AI action layer (OverlayAction* in desktop/src/shared/overlay.ts)
+//
+// Main → Overlay: `action` {action}, `actionResult` {result}, `actionClear`
+// {ids?, all?}, `actionFeedback` {mode}.
+
+enum OverlayActionKind { click, scroll, drag, type, press, open, approval }
+
+enum OverlayActionOutcome { success, warning, error, cancelled, takeover }
+
+/// A rectangle in overlay-local logical pixels.
+class OverlayRect {
+  const OverlayRect(this.x, this.y, this.width, this.height);
+
+  static OverlayRect? tryParse(Object? raw) {
+    if (raw is! Map) return null;
+    double? n(String key) => raw[key] is num && (raw[key] as num).isFinite ? (raw[key] as num).toDouble() : null;
+    final x = n('x'), y = n('y'), w = n('width'), h = n('height');
+    if (x == null || y == null || w == null || h == null || w <= 0 || h <= 0) return null;
+    return OverlayRect(x, y, w, h);
+  }
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  Map<String, Object> toJson() => {'x': x, 'y': y, 'width': width, 'height': height};
+}
+
+/// An in-flight AI action in overlay-local logical pixels. The real system
+/// cursor performs the input; the overlay adds the halo, trail, ripples,
+/// labels and the keyboard/scroll HUD around it.
+class OverlayAction {
+  const OverlayAction({
+    required this.id,
+    required this.kind,
+    required this.label,
+    required this.x,
+    required this.y,
+    this.fromX,
+    this.fromY,
+    this.toX,
+    this.toY,
+    this.cursorX,
+    this.cursorY,
+    this.bounds,
+    this.button,
+    this.count,
+    this.direction,
+    this.amount,
+    this.keys,
+    this.text,
+    this.durationMs,
+    this.glideMs,
+    this.primary = true,
+    this.createdAt = 0,
+  });
+
+  factory OverlayAction.fromJson(Map<String, dynamic> json) {
+    double? n(String key) => json[key] is num ? (json[key] as num).toDouble() : null;
+    int? i(String key) => json[key] is num ? (json[key] as num).round() : null;
+    final keys = json['keys'];
+    return OverlayAction(
+      id: json['id'] as String? ?? '',
+      kind: OverlayActionKind.values.where((k) => k.name == json['kind']).firstOrNull ??
+          OverlayActionKind.click,
+      label: json['label'] as String? ?? '',
+      x: n('x') ?? 0,
+      y: n('y') ?? 0,
+      fromX: n('fromX'),
+      fromY: n('fromY'),
+      toX: n('toX'),
+      toY: n('toY'),
+      cursorX: n('cursorX'),
+      cursorY: n('cursorY'),
+      bounds: OverlayRect.tryParse(json['bounds']),
+      button: json['button'] as String?,
+      count: i('count'),
+      direction: json['direction'] as String?,
+      amount: i('amount'),
+      keys: keys is List ? [for (final key in keys) '$key'] : null,
+      text: json['text'] as String?,
+      durationMs: i('durationMs'),
+      glideMs: i('glideMs'),
+      primary: json['primary'] != false,
+      createdAt: i('createdAt') ?? 0,
+    );
+  }
+
+  final String id;
+  final OverlayActionKind kind;
+  final String label;
+  final double x;
+  final double y;
+  final double? fromX;
+  final double? fromY;
+  final double? toX;
+  final double? toY;
+  final double? cursorX;
+  final double? cursorY;
+  final OverlayRect? bounds;
+  final String? button;
+  final int? count;
+  final String? direction;
+  final int? amount;
+  final List<String>? keys;
+  final String? text;
+  final int? durationMs;
+  final int? glideMs;
+
+  /// True on the display that owns the label and result of a split drag.
+  final bool primary;
+  final int createdAt;
+
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'kind': kind.name,
+        'label': label,
+        'x': x,
+        'y': y,
+        'fromX': ?fromX,
+        'fromY': ?fromY,
+        'toX': ?toX,
+        'toY': ?toY,
+        'cursorX': ?cursorX,
+        'cursorY': ?cursorY,
+        'bounds': ?bounds?.toJson(),
+        'button': ?button,
+        'count': ?count,
+        'direction': ?direction,
+        'amount': ?amount,
+        'keys': ?keys,
+        'text': ?text,
+        'durationMs': ?durationMs,
+        'glideMs': ?glideMs,
+        'primary': primary,
+        'createdAt': createdAt,
+      };
+}
+
+class OverlayActionResult {
+  const OverlayActionResult({required this.id, required this.outcome, required this.label});
+
+  factory OverlayActionResult.fromJson(Map<String, dynamic> json) => OverlayActionResult(
+        id: json['id'] as String? ?? '',
+        outcome: OverlayActionOutcome.values.where((o) => o.name == json['outcome']).firstOrNull ??
+            OverlayActionOutcome.error,
+        label: json['label'] as String? ?? '',
+      );
+
+  final String id;
+  final OverlayActionOutcome outcome;
+  final String label;
+
+  Map<String, Object> toJson() => {'id': id, 'outcome': outcome.name, 'label': label};
 }
 
 String encodeMessage(String type, [Map<String, Object?> fields = const {}]) =>

@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io' show File;
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/rendering.dart' show RenderProxyBox, RenderRepaintBoundary;
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,25 +12,39 @@ import '../i18n/errors.dart';
 import '../i18n/i18n.dart';
 import '../shell/popup_channel.dart';
 import '../shell/protocol.dart';
-import 'pill_app.dart' show PillButton, PillButtonKind;
 import 'popup_common.dart';
 
-// Port of desktop/src/renderer/BarApp.tsx and bar.css. Electron's Bar owns the
-// realtime LiveController; here the main engine does (it owns the sidecar and
-// the microphone), so the Bar sends `liveMic`/`liveText`/`liveStop`/
-// `liveInterrupt` requests and renders the `live` events it is sent.
+// Port of desktop/src/renderer/BarApp.tsx and bar.css: the one-orb Dive Bar.
+// Electron's Bar owns the realtime LiveController; here the main engine does
+// (it owns the sidecar and the microphone), so the Bar sends `liveMic`/
+// `liveText`/`liveStop`/`liveInterrupt` requests and renders the `live` events
+// it is sent.
+//
+// The window is sized to the orb stage and anchored to a screen corner, so the
+// orb stays put while captions and the menu grow towards the screen's center.
+// Electron shows the hover hint in a separate window to keep the bar's bounds
+// fixed while the pointer is over the orb; here the stage keeps room for the
+// hint while idle, and everything but the orb and the open menu lets clicks
+// through to the windows below (hit regions).
+//
+// Fork addition: the orb menu has "Type a message", a small text field for
+// typed turns (the Claude provider is turn-based and has no voice input
+// without a local whisper.cpp).
 
-const _surface = Color(0xF50B1322);
-const _border = Color(0xFF223352);
-const _text = Color(0xFFE8EEF8);
+const _text = Color(0xFFE6EDF7);
 const _muted = Color(0xFF8EA2C0);
-const _accent = Color(0xFF5EEAD4);
+const _panelBorder = Color(0xFF223352);
 const _blue = Color(0xFF7DD3FC);
-const _amber = Color(0xFFFBBF24);
-const _red = Color(0xFFF87171);
+const _danger = Color(0xFFFCA5A5);
+const _captionSurface = Color(0xF70B1322);
+const _menuSurface = Color(0xFB0B1322);
 
-/// The card's look (the `phase-*` classes in bar.css).
-enum BarPhase { offline, idle, listening, working, reviewing }
+/// The stage padding around the orb (bar.css `.orb-stage`).
+const _stagePadding = EdgeInsets.fromLTRB(32, 28, 32, 26);
+const _orbSize = 68.0;
+const _slotGap = 12.0;
+const _captionMaxWidth = 288.0;
+const _menuWidth = 228.0;
 
 const _activeLiveStates = {'connecting', 'ready', 'listening', 'speaking', 'thinking', 'acting', 'closing'};
 
@@ -42,6 +58,40 @@ String liveStateLabel(String state, Translator t) => switch (state) {
       _ => t('live.state.listening'),
     };
 
+/// The shortcut that toggles listening (shortcuts.ts).
+const listeningToggleLabel = 'Ctrl+Shift+Space';
+
+/// The orb's look (`data-state` in bar.css).
+enum OrbVisualState { idle, listening, thinking, acting, speaking, approval, error, offline }
+
+class _OrbStyle {
+  const _OrbStyle(this.color, this.border, this.mark, this.glow);
+
+  final Color color;
+  final Color border;
+  final List<Color> mark;
+  final Color glow;
+
+  static _OrbStyle of(OrbVisualState state) => switch (state) {
+        OrbVisualState.listening =>
+          const _OrbStyle(Color(0xFF5EEAD4), Color(0x9E5EEAD4), [Color(0xFF2DD4BF), Color(0xFF0D9488)], Color(0x612DD4BF)),
+        OrbVisualState.speaking =>
+          const _OrbStyle(Color(0xFF5EEAD4), Color(0x9E5EEAD4), [Color(0xFF2DD4BF), Color(0xFF0D9488)], Color(0x662DD4BF)),
+        OrbVisualState.thinking =>
+          const _OrbStyle(Color(0xFF7DD3FC), Color(0x947DD3FC), [Color(0xFF38BDF8), Color(0xFF2563EB)], Color(0x5C38BDF8)),
+        OrbVisualState.acting =>
+          const _OrbStyle(Color(0xFFFBBF24), Color(0xB3FBBF24), [Color(0xFFFBBF24), Color(0xFFD97706)], Color(0x61F59E0B)),
+        OrbVisualState.approval =>
+          const _OrbStyle(Color(0xFFFBBF24), Color(0xBDFBBF24), [Color(0xFFFBBF24), Color(0xFFD97706)], Color(0x6BF59E0B)),
+        OrbVisualState.error =>
+          const _OrbStyle(Color(0xFFF87171), Color(0xB3F87171), [Color(0xFFF87171), Color(0xFFDC2626)], Color(0x61DC2626)),
+        OrbVisualState.offline =>
+          const _OrbStyle(Color(0xFF8EA2C0), Color(0xFF2A3D5F), [Color(0xFF475569), Color(0xFF334155)], Color(0x59334155)),
+        OrbVisualState.idle =>
+          const _OrbStyle(Color(0xFF8EA2C0), Color(0xFF2A3D5F), [Color(0xFF3B82F6), Color(0xFF22D3EE)], Color(0x592563EB)),
+      };
+}
+
 /// An approval the realtime model is waiting for.
 class BarLiveApproval {
   const BarLiveApproval({required this.requestId, required this.name, this.callId, this.reason});
@@ -50,6 +100,25 @@ class BarLiveApproval {
   final String? callId;
   final String name;
   final String? reason;
+}
+
+/// What the slot next to the orb shows.
+class BarCaption {
+  const BarCaption({
+    required this.title,
+    this.text = '',
+    this.sub = '',
+    this.dots = false,
+    this.wave = false,
+    this.plain = false,
+  });
+
+  final String title;
+  final String text;
+  final String sub;
+  final bool dots;
+  final bool wave;
+  final bool plain;
 }
 
 class BarApp extends StatefulWidget {
@@ -64,17 +133,28 @@ class BarApp extends StatefulWidget {
 @visibleForTesting
 class BarAppState extends State<BarApp> {
   BarState? _state;
-  final _input = TextEditingController();
-  final _inputFocus = FocusNode();
-  bool _submitting = false;
-  bool _confirmingApproval = false;
   String? _localError;
   String _liveTranscript = '';
   String _liveReply = '';
   String? _liveToolStatus;
   BarLiveApproval? _liveApproval;
   String _liveInput = '';
+  bool _menuOpen = false;
+  bool _typing = false;
+  bool _submitting = false;
+  bool _hovered = false;
+  bool _pressed = false;
+  DateTime _lastToggle = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _toggleInFlight = false;
+
   final _captureKey = GlobalKey();
+  final _orbKey = GlobalKey();
+  final _slotKey = GlobalKey();
+  final _orbFocus = FocusNode(debugLabel: 'orb');
+  final _input = TextEditingController();
+  final _inputFocus = FocusNode(debugLabel: 'bar-input');
+  final List<FocusNode> _menuFocus = List.generate(5, (i) => FocusNode(debugLabel: 'orb-menu-$i'));
+  String _lastRegions = '';
   StreamSubscription<Map<String, dynamic>>? _subscription;
 
   BarState? get state => _state;
@@ -85,24 +165,82 @@ class BarAppState extends State<BarApp> {
   String? get liveToolStatus => _liveToolStatus;
   BarLiveApproval? get liveApproval => _liveApproval;
   String? get localError => _localError;
+  bool get menuOpen => _menuOpen;
+  bool get typing => _typing;
+  BarAnchor get anchor => _state?.anchor ?? BarAnchor.bottomRight;
 
   /// The popup's current translator (English without a DiveI18n ancestor).
   Translator get _t => context.t;
 
-  BarPhase get phase {
-    final state = _state;
-    if (state == null || !state.sidecarAlive) return BarPhase.offline;
-    if (_liveApproval != null) return BarPhase.reviewing;
+  bool get _offline => _state != null && !_state!.sidecarAlive;
+
+  OrbVisualState get visualState {
+    if (_offline) return OrbVisualState.offline;
+    if (_liveApproval != null) return OrbVisualState.approval;
     if (liveActive) {
-      return liveState == 'listening' || liveState == 'ready' ? BarPhase.listening : BarPhase.working;
+      return switch (liveState) {
+        'listening' || 'ready' => OrbVisualState.listening,
+        'speaking' => OrbVisualState.speaking,
+        'acting' => OrbVisualState.acting,
+        _ => OrbVisualState.thinking,
+      };
     }
-    return BarPhase.idle;
+    if (_localError != null) return OrbVisualState.error;
+    return OrbVisualState.idle;
+  }
+
+  /// The transient caption next to the orb, or null (BarApp.tsx).
+  BarCaption? get caption {
+    final t = _t;
+    if (_offline) {
+      final message = _state?.sidecarMessage ?? '';
+      return BarCaption(
+        title: t('bar.orb.state.offline'),
+        text: message.isEmpty ? '' : localizeStatusMessage(message, t.locale),
+        sub: t('bar.orb.offlineHint'),
+      );
+    }
+    final approval = _liveApproval;
+    if (approval != null) {
+      return BarCaption(
+        title: t('bar.orb.state.approval'),
+        text: approval.reason ?? t('bar.approval.title', {'name': approval.name}),
+        sub: t('bar.approval.voiceHint'),
+      );
+    }
+    if (liveActive) {
+      final status = _liveToolStatus ?? '';
+      String first(List<String> values) => values.firstWhere((v) => v.isNotEmpty, orElse: () => '');
+      return switch (liveState) {
+        'speaking' => BarCaption(
+            title: t('bar.role.dive'),
+            plain: true,
+            wave: true,
+            text: first([_liveReply, t('bar.orb.hint.speaking')]),
+          ),
+        'acting' => BarCaption(title: t('bar.caption.acting'), text: first([status, t('bar.orb.hint.acting')])),
+        'thinking' => BarCaption(
+            title: t('bar.caption.thinking'),
+            dots: true,
+            text: first([status, _liveTranscript, t('bar.orb.hint.thinking')]),
+          ),
+        'listening' || 'ready' => BarCaption(
+            title: t('bar.caption.listening'),
+            dots: true,
+            wave: true,
+            text: first([_liveTranscript, t('bar.orb.hint.listening')]),
+          ),
+        _ => BarCaption(title: liveStateLabel(liveState, t), text: first([_liveTranscript, status])),
+      };
+    }
+    final error = _localError;
+    if (error != null) return BarCaption(title: t('bar.orb.state.error'), text: error);
+    return null;
   }
 
   @override
   void initState() {
     super.initState();
-    _input.addListener(() => setState(() {}));
     _subscription = widget.channel.messages.listen(_onMessage);
     widget.channel.send('ready');
   }
@@ -110,8 +248,12 @@ class BarAppState extends State<BarApp> {
   @override
   void dispose() {
     unawaited(_subscription?.cancel());
+    _orbFocus.dispose();
     _input.dispose();
     _inputFocus.dispose();
+    for (final node in _menuFocus) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -121,7 +263,13 @@ class BarAppState extends State<BarApp> {
         final raw = message['state'];
         if (raw is Map) _applyState(BarState.fromJson(raw.cast<String, dynamic>()));
       case 'focusInput':
-        _focusInput();
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) (_typing ? _inputFocus : _orbFocus).requestFocus();
+        });
+      case 'toggleListening':
+        unawaited(toggleListening());
+      case 'blur':
+        if (_menuOpen) setState(() => _menuOpen = false);
       case 'live':
         final raw = message['event'];
         if (raw is Map) handleLiveEvent(raw.cast<String, dynamic>());
@@ -170,19 +318,19 @@ class BarAppState extends State<BarApp> {
   @visibleForTesting
   void handleLiveEvent(Map<String, dynamic> event) {
     String? str(String key) => event[key] is String ? event[key] as String : null;
-    final type = str('type');
+    String named(String fallbackKey) => (str('name') ?? '').isNotEmpty ? str('name')! : _t(fallbackKey);
     final t = _t;
     setState(() {
-      switch (type) {
+      switch (str('type')) {
         case 'input_transcript':
           final text = str('text');
           final delta = str('delta');
-          final chunk = text ?? delta ?? '';
+          final chunk = (text ?? '').isNotEmpty ? text! : (delta ?? '');
           if (event['final'] == true) {
             _liveTranscript = chunk.isNotEmpty ? chunk : _liveInput;
             _liveInput = '';
           } else if (chunk.isNotEmpty) {
-            _liveInput = delta != null && text == null ? _liveInput + chunk : chunk;
+            _liveInput = (delta ?? '').isNotEmpty && (text ?? '').isEmpty ? _liveInput + chunk : chunk;
             _liveTranscript = _liveInput;
           }
         case 'output_text':
@@ -193,7 +341,7 @@ class BarAppState extends State<BarApp> {
         case 'approval_request':
           final requestId = str('requestId');
           if (requestId == null || requestId.isEmpty) return;
-          final name = (str('name') ?? '').isNotEmpty ? str('name')! : t('bar.approval.actionFallback');
+          final name = named('bar.approval.actionFallback');
           final reason = str('reason');
           _liveApproval = BarLiveApproval(
             requestId: requestId,
@@ -201,22 +349,29 @@ class BarAppState extends State<BarApp> {
             name: name,
             reason: reason == null || reason.isEmpty ? null : localizeSidecarMessage(reason, t.locale),
           );
-          _confirmingApproval = false;
           _liveToolStatus = t('bar.tool.approvalNeeded', {'name': name});
         case 'tool_call':
-          final name = (str('name') ?? '').isNotEmpty ? str('name')! : t('bar.tool.fallback');
-          _liveToolStatus = t('bar.tool.running', {'name': name});
+          _liveToolStatus = t('bar.tool.running', {'name': named('bar.tool.fallback')});
         case 'tool_result':
           final callId = str('callId');
           final current = _liveApproval;
           if (current == null || callId == null || current.callId == callId) _liveApproval = null;
-          final name = (str('name') ?? '').isNotEmpty ? str('name')! : t('bar.tool.fallbackTitle');
-          _liveToolStatus = t(event['ok'] == true ? 'bar.tool.done' : 'bar.tool.failed', {'name': name});
+          if (str('status') == 'cancelled') {
+            final takeover = (str('error') ?? '').toLowerCase().contains('user took over');
+            _liveToolStatus = takeover ? t('bar.tool.takeover') : null;
+          } else {
+            _liveToolStatus =
+                t(event['ok'] == true ? 'bar.tool.done' : 'bar.tool.failed', {'name': named('bar.tool.fallbackTitle')});
+          }
         case 'turn_end':
           _liveToolStatus = null;
+          _liveTranscript = '';
+          _liveReply = '';
         case 'closed':
           _liveApproval = null;
           _liveToolStatus = null;
+          _liveTranscript = '';
+          _liveReply = '';
         case 'error':
           final message = (str('message') ?? '').isNotEmpty ? str('message') : str('error');
           _localError = localizeLiveEventError(str('code'), message, t.locale);
@@ -224,15 +379,7 @@ class BarAppState extends State<BarApp> {
     });
   }
 
-  void _focusInput() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _inputFocus.requestFocus();
-      _input.selection = TextSelection(baseOffset: 0, extentOffset: _input.text.length);
-    });
-  }
-
-  /// The local part of ensureSession: a new session starts with a clean panel.
+  /// The local part of ensureSession: a new session starts with a clean caption.
   bool _prepareSession() {
     final state = _state;
     if (state == null || !state.sidecarAlive) {
@@ -260,9 +407,8 @@ class BarAppState extends State<BarApp> {
     }
   }
 
-  /// The mic: interrupts a running session, otherwise starts one.
-  Future<void> _startVoice() async {
-    if (!liveActive && !_prepareSession()) return;
+  Future<void> _startSession() async {
+    if (liveActive || !_prepareSession()) return;
     await _request('liveMic');
   }
 
@@ -277,17 +423,91 @@ class BarAppState extends State<BarApp> {
 
   Future<void> _interruptLive() => _request('liveInterrupt');
 
+  /// Ctrl+Shift+Space, the menu item and the global shortcut: stop a running
+  /// session, otherwise start listening.
+  @visibleForTesting
+  Future<void> toggleListening() async {
+    final now = DateTime.now();
+    if (now.difference(_lastToggle) < const Duration(milliseconds: 250)) return;
+    _lastToggle = now;
+    if (_toggleInFlight) return;
+    _toggleInFlight = true;
+    try {
+      if (liveActive) {
+        await _stopLive();
+      } else {
+        await _startSession();
+      }
+    } finally {
+      _toggleInFlight = false;
+    }
+  }
+
+  /// A click on the orb: start, stop listening, or interrupt the reply.
+  @visibleForTesting
+  void handleOrbClick() {
+    if (_menuOpen) {
+      setState(() => _menuOpen = false);
+      return;
+    }
+    if (_liveApproval != null) return;
+    if (!liveActive) {
+      unawaited(_startSession());
+    } else if (liveState == 'listening' || liveState == 'ready') {
+      unawaited(_stopLive());
+    } else if (liveState == 'thinking' || liveState == 'acting' || liveState == 'speaking') {
+      unawaited(_interruptLive());
+    } else {
+      unawaited(_stopLive());
+    }
+  }
+
+  @visibleForTesting
+  void toggleMenu({bool focusFirst = false}) {
+    setState(() {
+      _hovered = false;
+      _pressed = false;
+      _menuOpen = !_menuOpen;
+      if (_menuOpen) _typing = false;
+    });
+    if (_menuOpen && focusFirst) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _menuFocus.first.requestFocus();
+      });
+    }
+  }
+
+  void _closeMenu() => setState(() => _menuOpen = false);
+
+  void _openConsole(ConsoleSection section) {
+    _closeMenu();
+    widget.channel.send('openConsole', {'section': section.name});
+  }
+
+  void _openTyping() {
+    setState(() {
+      _menuOpen = false;
+      _typing = true;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _inputFocus.requestFocus();
+    });
+  }
+
+  void _closeTyping() {
+    setState(() => _typing = false);
+    _orbFocus.requestFocus();
+  }
+
   Future<void> _submit() async {
     final text = _input.text.trim();
     if (text.isEmpty || _submitting) return;
-    setState(() {
-      _submitting = true;
-      _localError = null;
-    });
+    if (!_prepareSession()) return;
+    setState(() => _submitting = true);
     try {
-      if (!_prepareSession()) return;
       await widget.channel.request('liveText', {'text': text});
       _input.clear();
+      if (mounted) setState(() => _typing = false);
     } on Object catch (err) {
       if (mounted) setState(() => _localError = localizeErrorMessage(err, _t.locale));
     } finally {
@@ -295,31 +515,40 @@ class BarAppState extends State<BarApp> {
     }
   }
 
-  Future<void> _approve(bool allow) async {
-    final approval = _liveApproval;
-    if (approval == null || _confirmingApproval) return;
-    setState(() {
-      _confirmingApproval = true;
-      _localError = null;
-    });
-    try {
-      await widget.channel.request('confirm', {'requestId': approval.requestId, 'allow': allow});
-      if (mounted) {
-        setState(() {
-          _liveApproval = null;
-          _liveToolStatus = _t(allow ? 'bar.tool.approved' : 'bar.tool.denied', {'name': approval.name});
-        });
-      }
-    } on Object catch (err) {
-      if (mounted) setState(() => _localError = localizeErrorMessage(err, _t.locale));
-    } finally {
-      if (mounted) setState(() => _confirmingApproval = false);
-    }
-  }
-
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.escape) {
-      return KeyEventResult.ignored;
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final keys = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space && keys.isControlPressed && keys.isShiftPressed && !keys.isAltPressed) {
+      unawaited(toggleListening());
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.contextMenu || (key == LogicalKeyboardKey.f10 && keys.isShiftPressed)) {
+      if (!_menuOpen) toggleMenu(focusFirst: true);
+      return KeyEventResult.handled;
+    }
+    if (_menuOpen) {
+      final current = _menuFocus.indexWhere((n) => n.hasFocus);
+      final count = _menuFocus.length;
+      int? next;
+      if (key == LogicalKeyboardKey.arrowDown) next = (current + 1) % count;
+      if (key == LogicalKeyboardKey.arrowUp) next = (current - 1 + count) % count;
+      if (key == LogicalKeyboardKey.home) next = 0;
+      if (key == LogicalKeyboardKey.end) next = count - 1;
+      if (next != null) {
+        _menuFocus[next].requestFocus();
+        return KeyEventResult.handled;
+      }
+    }
+    if (key != LogicalKeyboardKey.escape) return KeyEventResult.ignored;
+    if (_menuOpen) {
+      _closeMenu();
+      _orbFocus.requestFocus();
+      return KeyEventResult.handled;
+    }
+    if (_typing) {
+      _closeTyping();
+      return KeyEventResult.handled;
     }
     if (liveActive) {
       unawaited(_stopLive());
@@ -328,51 +557,80 @@ class BarAppState extends State<BarApp> {
     return KeyEventResult.ignored;
   }
 
-  void _openConsole(ConsoleSection section) =>
-      widget.channel.send('openConsole', {'section': section.name});
+  // ---------------------------------------------------------------- layout
+
+  void _reportSize(Size size) {
+    widget.channel.send('resize', {'width': size.width.ceil(), 'height': size.height.ceil()});
+  }
+
+  /// Keeps the orb, the open menu and the text field clickable; the rest of
+  /// the window lets clicks through.
+  void _reportHitRegions() {
+    Map<String, int>? rectOf(GlobalKey key) {
+      final box = key.currentContext?.findRenderObject();
+      if (box is! RenderBox || !box.hasSize || !box.attached) return null;
+      final origin = box.localToGlobal(Offset.zero);
+      return {
+        'x': origin.dx.floor(),
+        'y': origin.dy.floor(),
+        'width': box.size.width.ceil(),
+        'height': box.size.height.ceil(),
+      };
+    }
+
+    final regions = [
+      rectOf(_orbKey),
+      if (_menuOpen || _typing) rectOf(_slotKey),
+    ].whereType<Map<String, int>>().toList();
+    final signature = regions.toString();
+    if (signature == _lastRegions) return;
+    _lastRegions = signature;
+    widget.channel.send('setClickThrough', {'enabled': true, 'regions': regions});
+  }
 
   @override
   Widget build(BuildContext context) {
-    final phase = this.phase;
-    final borderColor = switch (phase) {
-      BarPhase.listening => const Color(0x995EEAD4),
-      BarPhase.working => const Color(0x8C7DD3FC),
-      BarPhase.reviewing => const Color(0xB3FBBF24),
-      _ => _border,
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _reportHitRegions();
+    });
+    final anchor = this.anchor;
+    final alignment = switch (anchor) {
+      BarAnchor.bottomRight => Alignment.bottomRight,
+      BarAnchor.bottomLeft => Alignment.bottomLeft,
+      BarAnchor.topRight => Alignment.topRight,
+      BarAnchor.topLeft => Alignment.topLeft,
     };
-
-    return NaturalHeight(
-      boundaryKey: _captureKey,
-      onHeight: (height) => widget.channel.send('resize', {'height': height}),
-      child: Focus(
-        onKeyEvent: _onKey,
-        child: DefaultTextStyle(
-          style: const TextStyle(color: _text, fontFamilyFallback: popupFontFallback),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 6, 10, 16),
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onPanStart: (_) => widget.channel.startDrag(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: _surface,
-                  border: Border.all(color: borderColor),
-                  borderRadius: BorderRadius.circular(18),
-                  boxShadow: const [
-                    BoxShadow(color: Color(0x73000000), blurRadius: 36, offset: Offset(0, 14)),
-                    BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2)),
-                  ],
-                ),
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final visual = visualState;
+    final style = _OrbStyle.of(visual);
+    final slot = _slot(style, reduceMotion);
+    final orb = _orb(visual, style, reduceMotion);
+    final children = [
+      if (slot != null) KeyedSubtree(key: _slotKey, child: slot),
+      if (slot != null) const SizedBox(height: _slotGap),
+      orb,
+    ];
+    return Focus(
+      onKeyEvent: _onKey,
+      child: DefaultTextStyle(
+        style: const TextStyle(color: _text, fontFamilyFallback: popupFontFallback),
+        child: OverflowBox(
+          alignment: alignment,
+          minWidth: 0,
+          maxWidth: double.infinity,
+          minHeight: 0,
+          maxHeight: double.infinity,
+          child: _SizeReporter(
+            onSize: _reportSize,
+            child: RepaintBoundary(
+              key: _captureKey,
+              child: Padding(
+                padding: _stagePadding,
                 child: Column(
+                  key: const ValueKey('orb-stage'),
                   mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _gap([
-                    _composer(),
-                    _identity(phase),
-                    if (liveActive) _livePanel(),
-                    if (_localError != null) _error(_localError!),
-                  ]),
+                  crossAxisAlignment: anchor.right ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                  children: anchor.bottom ? children : children.reversed.toList(),
                 ),
               ),
             ),
@@ -382,54 +640,144 @@ class BarAppState extends State<BarApp> {
     );
   }
 
-  static List<Widget> _gap(List<Widget> children) => [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          children[i],
-        ],
-      ];
+  /// Menu, text field, caption, or the room the hover hint needs.
+  Widget? _slot(_OrbStyle style, bool reduceMotion) {
+    final fromBelow = anchor.bottom;
+    if (_menuOpen) return _PopIn(fromBelow: fromBelow, offset: 6, reduceMotion: reduceMotion, child: _menu());
+    if (_typing) return _PopIn(fromBelow: fromBelow, offset: 7, reduceMotion: reduceMotion, child: _typingPanel());
+    final caption = this.caption;
+    if (caption != null) {
+      return _PopIn(
+        key: ValueKey('caption-${caption.title}'),
+        fromBelow: fromBelow,
+        offset: 7,
+        reduceMotion: reduceMotion,
+        child: _Caption(caption: caption, style: style, visual: visualState, reduceMotion: reduceMotion),
+      );
+    }
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: _hovered ? 1 : 0,
+        duration: Duration(milliseconds: reduceMotion ? 0 : 120),
+        child: _Tooltip(text: _t('bar.orb.title')),
+      ),
+    );
+  }
 
-  Widget _composer() {
-    final state = _state;
-    final alive = state?.sidecarAlive ?? false;
-    final t = _t;
-    final hasText = _input.text.trim().isNotEmpty;
-    final placeholder = !alive
-        ? ((state?.sidecarMessage ?? '').isNotEmpty
-            ? localizeStatusMessage(state!.sidecarMessage, t.locale)
-            : t('bar.placeholder.starting'))
-        : liveActive
-            ? t('bar.placeholder.live')
-            : t('bar.placeholder.idle');
-    final goTooltip = hasText
-        ? t('bar.button.send')
-        : liveActive
-            ? t('bar.button.interrupt')
-            : t('bar.button.startSession');
-    final controlsEnabled = alive && !_submitting;
-    final goEnabled = controlsEnabled && !(liveState == 'connecting' && !hasText);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
-      child: Row(
-        children: [
-          Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [Color(0xFF3B82F6), Color(0xFF22D3EE)],
-              ),
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: const Text(
-              '↗',
-              style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w700),
+  Widget _orb(OrbVisualState visual, _OrbStyle style, bool reduceMotion) {
+    return Semantics(
+      button: true,
+      label: _t('bar.orb.aria'),
+      child: Focus(
+        focusNode: _orbFocus,
+        child: MouseRegion(
+          key: _orbKey,
+          cursor: _pressed ? SystemMouseCursors.grabbing : SystemMouseCursors.grab,
+          onEnter: (_) {
+            if (!_menuOpen) setState(() => _hovered = true);
+          },
+          onExit: (_) => setState(() => _hovered = false),
+          child: GestureDetector(
+            key: const ValueKey('orb'),
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (_) => setState(() => _pressed = true),
+            onTapCancel: () => setState(() => _pressed = false),
+            onTapUp: (_) => setState(() => _pressed = false),
+            onTap: handleOrbClick,
+            onSecondaryTapUp: (_) => toggleMenu(),
+            onPanStart: (_) {
+              setState(() {
+                _pressed = false;
+                _hovered = false;
+                _menuOpen = false;
+              });
+              widget.channel.send('dragStart');
+              widget.channel.startDrag();
+            },
+            child: _Orb(
+              visual: visual,
+              style: style,
+              hovered: _hovered && !_menuOpen,
+              pressed: _pressed,
+              reduceMotion: reduceMotion,
             ),
           ),
-          const SizedBox(width: 8),
+        ),
+      ),
+    );
+  }
+
+  Widget _menu() {
+    final t = _t;
+    var index = 0;
+    _MenuItem item(String key, IconData icon, String label, VoidCallback onPressed, {String? kbd, bool danger = false}) =>
+        _MenuItem(
+          key: ValueKey(key),
+          focusNode: _menuFocus[index++],
+          icon: icon,
+          label: label,
+          kbd: kbd,
+          danger: danger,
+          onPressed: onPressed,
+        );
+    return Semantics(
+      label: t('bar.menu.aria'),
+      child: Container(
+        width: _menuWidth,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: _menuSurface,
+          border: Border.all(color: _panelBorder),
+          borderRadius: BorderRadius.circular(13),
+          boxShadow: const [
+            BoxShadow(color: Color(0x80000000), blurRadius: 48, offset: Offset(0, 18)),
+            BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2)),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            item('orb-menu-toggle', Icons.mic_none_rounded, liveActive ? t('bar.menu.stop') : t('bar.menu.start'), () {
+              _closeMenu();
+              unawaited(toggleListening());
+            }, kbd: listeningToggleLabel),
+            item('orb-menu-type', Icons.keyboard_outlined, t('flutter.bar.menu.type'), _openTyping),
+            item('orb-menu-history', Icons.history_rounded, t('bar.button.history'),
+                () => _openConsole(ConsoleSection.history)),
+            item('orb-menu-settings', Icons.settings_outlined, t('bar.button.settings'),
+                () => _openConsole(ConsoleSection.settings)),
+            Container(
+              height: 1,
+              margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+              color: const Color(0xD9223352),
+            ),
+            item('orb-menu-quit', Icons.logout_rounded, t('bar.menu.quit'), () {
+              _closeMenu();
+              widget.channel.send('quit');
+            }, danger: true),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _typingPanel() {
+    final t = _t;
+    return Container(
+      width: _captionMaxWidth,
+      padding: const EdgeInsets.fromLTRB(12, 4, 6, 4),
+      decoration: BoxDecoration(
+        color: _captionSurface,
+        border: Border.all(color: _panelBorder),
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(color: Color(0x75000000), blurRadius: 40, offset: Offset(0, 16)),
+          BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2)),
+        ],
+      ),
+      child: Row(
+        children: [
           Expanded(
             child: Semantics(
               label: t('bar.aria.ask'),
@@ -437,465 +785,635 @@ class BarAppState extends State<BarApp> {
                 key: const ValueKey('bar-input'),
                 controller: _input,
                 focusNode: _inputFocus,
-                autofocus: true,
-                enabled: controlsEnabled,
-                onChanged: (_) => setState(() => _localError = null),
+                enabled: !_submitting,
                 onSubmitted: (_) => unawaited(_submit()),
-                cursorColor: _accent,
-                style: const TextStyle(color: _text, fontSize: 14, height: 1.4),
+                cursorColor: const Color(0xFF5EEAD4),
+                style: const TextStyle(color: _text, fontSize: 12.5, height: 1.4),
                 decoration: InputDecoration(
                   isDense: true,
                   border: InputBorder.none,
-                  hintText: placeholder,
-                  hintStyle: const TextStyle(color: _muted, fontSize: 14, height: 1.4),
+                  hintText: liveActive ? t('bar.placeholder.live') : t('bar.placeholder.idle'),
+                  hintStyle: const TextStyle(color: _muted, fontSize: 12.5, height: 1.4),
                   contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          BarIconButton(
-            tooltip: t('bar.button.history'),
-            icon: Icons.history_rounded,
-            onPressed: controlsEnabled ? () => _openConsole(ConsoleSection.history) : null,
-          ),
-          const SizedBox(width: 8),
-          BarIconButton(
-            tooltip: t('bar.button.settings'),
-            icon: Icons.tune_rounded,
-            onPressed: controlsEnabled ? () => _openConsole(ConsoleSection.settings) : null,
-          ),
-          const SizedBox(width: 8),
           Tooltip(
-            message: goTooltip,
-            child: GestureDetector(
-              key: const ValueKey('bar-go'),
-              onTap: !goEnabled
-                  ? null
-                  : hasText
-                      ? () => unawaited(_submit())
-                      : () => unawaited(_startVoice()),
-              child: _GoButton(
-                listening: liveState == 'listening',
-                hasText: hasText,
-                enabled: goEnabled,
-              ),
+            message: t('bar.button.send'),
+            child: IconButton(
+              key: const ValueKey('bar-send'),
+              iconSize: 16,
+              visualDensity: VisualDensity.compact,
+              color: _blue,
+              onPressed: _submitting ? null : () => unawaited(_submit()),
+              icon: const Icon(Icons.arrow_upward_rounded),
             ),
           ),
         ],
       ),
     );
   }
-
-  Widget _identity(BarPhase phase) {
-    final state = _state;
-    final bits = [state?.model, state?.policy].whereType<String>().where((v) => v.isNotEmpty);
-    final t = _t;
-    final identity = bits.isEmpty ? t('bar.identity.fallback') : bits.join(' · ');
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(38, 0, 2, 0),
-      child: DefaultTextStyle.merge(
-        style: const TextStyle(fontSize: 11, height: 1.2, color: _muted),
-        child: Row(
-          children: [
-            BarDot(phase: phase),
-            const SizedBox(width: 6),
-            Expanded(child: Text(identity, maxLines: 1, overflow: TextOverflow.ellipsis)),
-            const SizedBox(width: 12),
-            Text(liveActive ? liveStateLabel(liveState, t) : t('bar.identity.realtime')),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _livePanel() {
-    final t = _t;
-    final approval = _liveApproval;
-    final dotPhase =
-        liveState == 'listening' || liveState == 'ready' ? BarPhase.listening : BarPhase.working;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 2, 2, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _gap([
-          ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 40),
-            child: Row(
-              children: [
-                BarDot(phase: dotPhase),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    liveStateLabel(liveState, t),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-                const SizedBox(width: 9),
-                BarLink(
-                  key: const ValueKey('bar-interrupt'),
-                  label: t('bar.link.interrupt'),
-                  onPressed: (_state?.sidecarAlive ?? false) ? () => unawaited(_interruptLive()) : null,
-                ),
-                const SizedBox(width: 9),
-                BarStopButton(
-                  key: const ValueKey('bar-stop'),
-                  tooltip: t('bar.button.stopSession'),
-                  label: t('bar.button.stop'),
-                  onPressed: () => unawaited(_stopLive()),
-                ),
-              ],
-            ),
-          ),
-          if (_liveTranscript.isNotEmpty) _liveLine(t('bar.role.you'), _liveTranscript),
-          if (_liveReply.isNotEmpty) _liveLine(t('bar.role.dive'), _liveReply),
-          if (_liveToolStatus != null) _liveLine(t('bar.role.tool'), _liveToolStatus!),
-          if (approval != null) _approval(approval),
-        ]),
-      ),
-    );
-  }
-
-  static Widget _liveLine(String role, String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 2, 0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Text(
-                role.toUpperCase(),
-                style: const TextStyle(fontSize: 10, letterSpacing: 0.4, color: _muted),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(child: Text(text, style: const TextStyle(fontSize: 12, height: 1.35))),
-          ],
-        ),
-      );
-
-  Widget _approval(BarLiveApproval approval) {
-    final t = _t;
-    final reason = approval.reason ?? '';
-    return Padding(
-      padding: const EdgeInsets.only(top: 2),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _gap([
-          Row(
-            children: [
-              const BarDot(phase: BarPhase.reviewing),
-              const SizedBox(width: 9),
-              Expanded(
-                child: Text(
-                  t('bar.approval.title', {'name': approval.name}),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ],
-          ),
-          if (reason.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 16),
-              child: Text(reason, style: const TextStyle(fontSize: 11.5, height: 1.4, color: _muted)),
-            ),
-          Padding(
-            padding: const EdgeInsets.only(left: 16),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                PillButton(
-                  key: const ValueKey('bar-deny'),
-                  label: t('bar.approval.deny'),
-                  kind: PillButtonKind.deny,
-                  onPressed: _confirmingApproval ? null : () => _approve(false),
-                ),
-                const SizedBox(width: 8),
-                PillButton(
-                  key: const ValueKey('bar-allow'),
-                  label: _confirmingApproval ? t('bar.approval.confirming') : t('bar.approval.allow'),
-                  kind: PillButtonKind.allow,
-                  onPressed: _confirmingApproval ? null : () => _approve(true),
-                ),
-              ],
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _error(String message) => Container(
-        margin: const EdgeInsets.fromLTRB(2, 0, 2, 1),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-        decoration: BoxDecoration(
-          color: const Color(0x1FF87171),
-          border: Border.all(color: const Color(0x40F87171)),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          message,
-          style: const TextStyle(fontSize: 11.5, height: 1.4, color: Color(0xFFFECACA)),
-        ),
-      );
 }
 
-class BarDot extends StatelessWidget {
-  const BarDot({super.key, required this.phase});
+/// Reports the stage's natural size so the window can follow it (the
+/// ResizeObserver in BarApp.tsx).
+class _SizeReporter extends SingleChildRenderObjectWidget {
+  const _SizeReporter({required this.onSize, super.child});
 
-  final BarPhase phase;
+  final ValueChanged<Size> onSize;
 
   @override
-  Widget build(BuildContext context) {
-    final color = switch (phase) {
-      BarPhase.listening => _accent,
-      BarPhase.working => _blue,
-      BarPhase.reviewing => _amber,
-      BarPhase.offline => _red,
-      BarPhase.idle => _muted,
-    };
-    return PulsingDot(
-      color: color,
-      pulse: phase == BarPhase.listening || phase == BarPhase.working,
-      period: Duration(milliseconds: phase == BarPhase.working ? 1100 : 1000),
-      glow: phase == BarPhase.listening ? const Color(0xD95EEAD4) : null,
-    );
+  RenderObject createRenderObject(BuildContext context) => _RenderSizeReporter(onSize);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderSizeReporter renderObject) {
+    renderObject.onSize = onSize;
   }
 }
 
-class _Hoverable extends StatefulWidget {
-  const _Hoverable({required this.builder, this.onPressed, this.tooltip});
+class _RenderSizeReporter extends RenderProxyBox {
+  _RenderSizeReporter(this.onSize);
 
-  final Widget Function(bool hovered, bool enabled) builder;
-  final VoidCallback? onPressed;
-  final String? tooltip;
-
-  @override
-  State<_Hoverable> createState() => _HoverableState();
-}
-
-class _HoverableState extends State<_Hoverable> {
-  bool _hovered = false;
+  ValueChanged<Size> onSize;
+  Size? _last;
 
   @override
-  Widget build(BuildContext context) {
-    final enabled = widget.onPressed != null;
-    Widget child = MouseRegion(
-      cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(onTap: widget.onPressed, child: widget.builder(_hovered, enabled)),
-    );
-    final tooltip = widget.tooltip;
-    if (tooltip != null) child = Tooltip(message: tooltip, child: child);
-    return child;
+  void performLayout() {
+    super.performLayout();
+    final next = Size(size.width.ceilToDouble(), size.height.ceilToDouble());
+    if (next.width > 0 && next.height > 0 && next != _last) {
+      _last = next;
+      WidgetsBinding.instance.addPostFrameCallback((_) => onSize(next));
+    }
   }
 }
 
-class BarIconButton extends StatelessWidget {
-  const BarIconButton({super.key, required this.tooltip, this.icon, this.text, this.onPressed});
+/// Elapsed seconds for the CSS keyframe animations; frozen at 0 with reduced
+/// motion.
+class _Clock extends StatefulWidget {
+  const _Clock({required this.builder, this.running = true});
 
-  final String tooltip;
-  final IconData? icon;
-  final String? text;
-  final VoidCallback? onPressed;
+  final Widget Function(BuildContext context, double seconds) builder;
+  final bool running;
 
   @override
-  Widget build(BuildContext context) {
-    return _Hoverable(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      builder: (hovered, enabled) {
-        final color = hovered && enabled ? _text : _muted;
-        return Opacity(
-          opacity: enabled ? 1 : 0.4,
-          child: Container(
-            width: 30,
-            height: 30,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: hovered && enabled ? const Color(0x14FFFFFF) : Colors.transparent,
-              borderRadius: BorderRadius.circular(9),
-            ),
-            child: icon != null
-                ? Icon(icon, size: 18, color: color)
-                : Text(text ?? '', style: TextStyle(fontSize: 18, height: 1, color: color)),
-          ),
-        );
-      },
-    );
+  State<_Clock> createState() => _ClockState();
+}
+
+class _ClockState extends State<_Clock> with SingleTickerProviderStateMixin {
+  late final Ticker _ticker = createTicker((elapsed) {
+    setState(() => _seconds = elapsed.inMicroseconds / 1e6);
+  });
+  double _seconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.running) unawaited(_ticker.start());
   }
-}
-
-class BarLink extends StatelessWidget {
-  const BarLink({super.key, required this.label, required this.onPressed});
-
-  final String label;
-  final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) {
-    return _Hoverable(
-      onPressed: onPressed,
-      builder: (hovered, enabled) => Opacity(
-        opacity: enabled ? 1 : 0.45,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
-          decoration: BoxDecoration(
-            color: hovered && enabled ? const Color(0x1A7DD3FC) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Text(
-            label,
-            style: const TextStyle(color: _blue, fontSize: 11, fontWeight: FontWeight.w600, height: 1),
-          ),
-        ),
-      ),
-    );
+  void didUpdateWidget(_Clock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.running && !_ticker.isActive) unawaited(_ticker.start());
+    if (!widget.running && _ticker.isActive) {
+      _ticker.stop();
+      _seconds = 0;
+    }
   }
-}
-
-class BarStopButton extends StatelessWidget {
-  const BarStopButton({super.key, required this.tooltip, this.label, required this.onPressed});
-
-  final String tooltip;
-  final String? label;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final pill = label != null;
-    return _Hoverable(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      builder: (hovered, _) => Container(
-        height: pill ? 28 : 30,
-        width: pill ? null : 30,
-        padding: pill ? const EdgeInsets.symmetric(horizontal: 10) : null,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: hovered ? const Color(0x1AFFFFFF) : const Color(0x0DFFFFFF),
-          border: Border.all(color: _border),
-          borderRadius: BorderRadius.circular(pill ? 999 : 9),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: pill ? 8 : 10,
-              height: pill ? 8 : 10,
-              decoration: BoxDecoration(color: _text, borderRadius: BorderRadius.circular(2)),
-            ),
-            if (pill) ...[
-              const SizedBox(width: 6),
-              Text(label!, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, height: 1)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _GoButton extends StatefulWidget {
-  const _GoButton({required this.listening, required this.hasText, required this.enabled});
-
-  final bool listening;
-  final bool hasText;
-  final bool enabled;
-
-  @override
-  State<_GoButton> createState() => _GoButtonState();
-}
-
-class _GoButtonState extends State<_GoButton> with SingleTickerProviderStateMixin {
-  late final AnimationController _anim =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 800))..repeat();
-  bool _hovered = false;
 
   @override
   void dispose() {
-    _anim.dispose();
+    _ticker.dispose();
     super.dispose();
   }
 
   @override
+  Widget build(BuildContext context) => widget.builder(context, _seconds);
+}
+
+/// 0 → 1 → 0 over two [period]s with ease-in-out (`animation-direction:
+/// alternate`), shifted by [delay] seconds.
+double _alternate(double seconds, double period, double delay) {
+  final phase = ((seconds - delay) / period) % 2.0;
+  final x = phase < 1 ? phase : 2 - phase;
+  return Curves.easeInOut.transform(x.clamp(0.0, 1.0));
+}
+
+/// Slides and fades its child in once (orb-pop-in / orb-menu-in).
+class _PopIn extends StatelessWidget {
+  const _PopIn({super.key, required this.fromBelow, required this.offset, required this.reduceMotion, required this.child});
+
+  final bool fromBelow;
+  final double offset;
+  final bool reduceMotion;
+  final Widget child;
+
+  @override
   Widget build(BuildContext context) {
-    final listening = widget.listening && !widget.hasText;
-    final Widget content = listening
-        ? AnimatedBuilder(animation: _anim, builder: (context, _) => _wave(_anim.value))
-        : Icon(
-            widget.hasText ? Icons.arrow_upward_rounded : Icons.mic_none_rounded,
-            size: 18,
-            color: Colors.white,
-          );
-    return MouseRegion(
-      cursor: widget.enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: Opacity(
-        opacity: widget.enabled ? 1 : 0.5,
-        child: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: listening
-                  ? const [Color(0xFF2DD4BF), Color(0xFF0D9488)]
-                  : const [Color(0xFF38BDF8), Color(0xFF2563EB)],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: listening ? const Color(0x4D0D9488) : const Color(0x4D2563EB),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+    if (reduceMotion) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 170),
+      curve: const Cubic(0.2, 0.8, 0.2, 1),
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(offset: Offset(0, (1 - t) * (fromBelow ? offset : -offset)), child: child),
+      ),
+      child: child,
+    );
+  }
+}
+
+class _Tooltip extends StatelessWidget {
+  const _Tooltip({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        key: const ValueKey('orb-tooltip'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+        decoration: BoxDecoration(
+          color: _captionSurface,
+          border: Border.all(color: _panelBorder),
+          borderRadius: BorderRadius.circular(999),
+          boxShadow: const [BoxShadow(color: Color(0x73000000), blurRadius: 24, offset: Offset(0, 8))],
+        ),
+        child: Text(
+          text,
+          maxLines: 1,
+          softWrap: false,
+          style: const TextStyle(color: Color(0xFFCBD5E1), fontSize: 11, height: 1.2),
+        ),
+      );
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption({required this.caption, required this.style, required this.visual, required this.reduceMotion});
+
+  final BarCaption caption;
+  final _OrbStyle style;
+  final OrbVisualState visual;
+  final bool reduceMotion;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = style.color;
+    final pulseDot = visual == OrbVisualState.listening || visual == OrbVisualState.speaking;
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('orb-caption'),
+        constraints: const BoxConstraints(maxWidth: _captionMaxWidth),
+        padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+        decoration: BoxDecoration(
+          color: _captionSurface,
+          border: Border.all(color: _panelBorder),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [
+            BoxShadow(color: Color(0x75000000), blurRadius: 40, offset: Offset(0, 16)),
+            BoxShadow(color: Color(0x40000000), blurRadius: 8, offset: Offset(0, 2)),
+          ],
+        ),
+        child: IntrinsicWidth(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Clock(
+                running: !reduceMotion && (pulseDot || caption.dots || caption.wave),
+                builder: (context, s) => Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Opacity(
+                      opacity: pulseDot && !reduceMotion ? 0.55 + 0.45 * _alternate(s, 0.65, 0) : 1,
+                      child: Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        caption.title,
+                        maxLines: 1,
+                        softWrap: false,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: caption.plain ? _text : color,
+                        ),
+                      ),
+                    ),
+                    if (caption.dots) ...[
+                      const SizedBox(width: 8),
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 3),
+                        _bounceDot(s - i * 0.15, color),
+                      ],
+                    ],
+                    if (caption.wave) ...[
+                      const SizedBox(width: 10),
+                      SizedBox(
+                        height: 12,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final (i, (h, delay)) in const [(4.0, 0.0), (9.0, -0.25), (6.0, -0.1), (10.0, -0.4)].indexed) ...[
+                              if (i > 0) const SizedBox(width: 2),
+                              Container(
+                                width: 2,
+                                height: h * (reduceMotion ? 1 : 0.35 + 0.65 * _alternate(s, 0.7, delay)),
+                                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2)),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
               ),
+              if (caption.text.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5),
+                  child: Text(caption.text, style: const TextStyle(fontSize: 12.5, height: 1.45, color: _text)),
+                ),
+              if (caption.sub.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(caption.sub, style: const TextStyle(fontSize: 10.5, height: 1.4, color: _muted)),
+                ),
             ],
           ),
-          foregroundDecoration: _hovered && widget.enabled
-              ? const BoxDecoration(shape: BoxShape.circle, color: Color(0x14FFFFFF))
-              : null,
-          child: content,
         ),
       ),
     );
   }
 
-  /// Five bars that scale up and down (the `bar-wave` keyframes).
-  Widget _wave(double t) {
-    const heights = [12.0, 16.0, 9.0, 16.0, 12.0];
-    const delays = [0.0, -0.3, -0.5, -0.3, 0.0];
+  /// orb-dot-bounce: up 3 px at 30 % of 1.1 s.
+  Widget _bounceDot(double s, Color color) {
+    final phase = (s / 1.1) % 1.0;
+    final t = phase < 0.3 ? phase / 0.3 : (phase < 0.6 ? (0.6 - phase) / 0.3 : 0.0);
+    final eased = reduceMotion ? 0.0 : Curves.easeInOut.transform(t.clamp(0.0, 1.0));
+    return Transform.translate(
+      offset: Offset(0, -3 * eased),
+      child: Opacity(
+        opacity: reduceMotion ? 1 : 0.4 + 0.6 * eased,
+        child: Container(width: 3, height: 3, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      ),
+    );
+  }
+}
+
+class _Orb extends StatelessWidget {
+  const _Orb({
+    required this.visual,
+    required this.style,
+    required this.hovered,
+    required this.pressed,
+    required this.reduceMotion,
+  });
+
+  final OrbVisualState visual;
+  final _OrbStyle style;
+  final bool hovered;
+  final bool pressed;
+  final bool reduceMotion;
+
+  bool get _rings =>
+      visual == OrbVisualState.listening || visual == OrbVisualState.speaking || visual == OrbVisualState.approval;
+
+  bool get _animated =>
+      !reduceMotion && (_rings || visual == OrbVisualState.thinking);
+
+  @override
+  Widget build(BuildContext context) {
+    final haloColor = switch (visual) {
+      OrbVisualState.listening || OrbVisualState.speaking => const Color(0x1A5EEAD4),
+      OrbVisualState.approval => const Color(0x24FBBF24),
+      OrbVisualState.error => const Color(0x1FF87171),
+      _ => null,
+    };
+    return SizedBox(
+      width: _orbSize,
+      height: _orbSize,
+      child: _Clock(
+        running: _animated,
+        builder: (context, s) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            if (_rings && !reduceMotion) ...[
+              _ring(s),
+              _ring(s - 0.6),
+            ],
+            Positioned.fill(
+              child: AnimatedScale(
+                scale: pressed ? 0.97 : 1,
+                duration: const Duration(milliseconds: 90),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: style.border),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFC132036), Color(0xFB0A1221)],
+                    ),
+                    boxShadow: [
+                      const BoxShadow(color: Color(0x80000000), blurRadius: 40, offset: Offset(0, 16)),
+                      const BoxShadow(color: Color(0x47000000), blurRadius: 8, offset: Offset(0, 2)),
+                      if (haloColor != null) BoxShadow(color: haloColor, spreadRadius: 4),
+                    ],
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0, 0.46],
+                      colors: [Color(0x0EFFFFFF), Color(0x00FFFFFF)],
+                    ),
+                    border: hovered ? Border.all(color: style.color.withValues(alpha: 0.6)) : null,
+                  ),
+                  alignment: Alignment.center,
+                  child: _mark(s),
+                ),
+              ),
+            ),
+            if (visual == OrbVisualState.approval)
+              Positioned(
+                top: -2,
+                right: -2,
+                child: Container(
+                  key: const ValueKey('orb-badge'),
+                  constraints: const BoxConstraints(minWidth: 19),
+                  height: 19,
+                  padding: const EdgeInsets.symmetric(horizontal: 5),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Color(0xFFFDE68A), Color(0xFFF59E0B)],
+                    ),
+                    border: Border.all(color: const Color(0xFF09101D), width: 2),
+                    borderRadius: BorderRadius.circular(999),
+                    boxShadow: const [BoxShadow(color: Color(0x66000000), blurRadius: 12, offset: Offset(0, 4))],
+                  ),
+                  child: const Text(
+                    '1',
+                    style: TextStyle(color: Color(0xFF261703), fontSize: 10, fontWeight: FontWeight.w800, height: 1),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// orb-ring-pulse: scale 0.96 → 1.42 while fading out, every 1.7 s.
+  Widget _ring(double s) {
+    if (s < 0) return const SizedBox.shrink();
+    final t = const Cubic(0.2, 0.7, 0.3, 1).transform((s / 1.7) % 1.0);
+    return Positioned(
+      left: -2,
+      top: -2,
+      right: -2,
+      bottom: -2,
+      child: IgnorePointer(
+        child: Transform.scale(
+          scale: 0.96 + (1.42 - 0.96) * t,
+          child: Opacity(
+            opacity: (0.62 * (1 - t)).clamp(0.0, 1.0),
+            child: DecoratedBox(
+              decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: style.color)),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _mark(double s) {
+    final Widget glyph = switch (visual) {
+      OrbVisualState.listening => _equalizer(s, 0.78),
+      OrbVisualState.speaking => _equalizer(s, 0.62),
+      OrbVisualState.thinking => _orbit(s),
+      _ => CustomPaint(size: const Size.square(19), painter: _GlyphPainter(visual)),
+    };
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: style.mark),
+        boxShadow: [BoxShadow(color: style.glow, blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      foregroundDecoration: hovered
+          ? const BoxDecoration(shape: BoxShape.circle, color: Color(0x0FFFFFFF))
+          : null,
+      child: glyph,
+    );
+  }
+
+  Widget _equalizer(double s, double period) {
+    const bars = [(6.0, -0.4), (12.0, -0.15), (16.0, -0.55), (10.0, -0.3), (7.0, -0.05)];
     return SizedBox(
       height: 18,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (var i = 0; i < 5; i++) ...[
+          for (final (i, (h, delay)) in bars.indexed) ...[
             if (i > 0) const SizedBox(width: 2),
-            Builder(builder: (context) {
-              // 0.65 s alternate: 0.45 → 1 → 0.45.
-              final phase = ((t * 0.8 / 0.65) - delays[i] / 0.65) % 2.0;
-              final x = phase < 1 ? phase : 2 - phase;
-              final scale = 0.45 + 0.55 * Curves.easeInOut.transform(x);
-              return Container(
-                width: 2,
-                height: heights[i] * scale,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              );
-            }),
+            Container(
+              width: 2.2,
+              height: h * (reduceMotion ? 1 : 0.35 + 0.65 * _alternate(s, period, delay)),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
+            ),
           ],
         ],
+      ),
+    );
+  }
+
+  /// Three dots circling (orb-orbit, one turn per 1.9 s).
+  Widget _orbit(double s) {
+    Widget dot(double opacity) => Opacity(
+          opacity: opacity,
+          child: Container(width: 3.5, height: 3.5, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+        );
+    return Transform.rotate(
+      angle: reduceMotion ? 0 : (s / 1.9) * 2 * math.pi,
+      child: SizedBox(
+        width: 18,
+        height: 18,
+        child: Stack(
+          children: [
+            Positioned(left: 7, top: 0, child: dot(1)),
+            Positioned(right: 1, bottom: 2, child: dot(0.78)),
+            Positioned(left: 1, bottom: 2, child: dot(0.45)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The orb's static glyphs, drawn from the 24×24 SVG paths in BarApp.tsx.
+class _GlyphPainter extends CustomPainter {
+  const _GlyphPainter(this.visual);
+
+  final OrbVisualState visual;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 24, size.height / 24);
+    final stroke = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    switch (visual) {
+      case OrbVisualState.acting:
+        canvas.drawPath(
+          Path()
+            ..moveTo(6.2, 4.6)
+            ..lineTo(18.6, 10.8)
+            ..relativeLineTo(-5.3, 1.6)
+            ..relativeLineTo(-2.2, 5.2)
+            ..close(),
+          stroke,
+        );
+        canvas.drawPath(
+          Path()
+            ..moveTo(15.5, 15.5)
+            ..relativeCubicTo(1.3, 0.4, 2.2, 1.3, 2.6, 2.6),
+          Paint.from(stroke)..color = Colors.white.withValues(alpha: 0.55),
+        );
+      case OrbVisualState.approval:
+      case OrbVisualState.error:
+        canvas.drawLine(const Offset(12, 7.2), const Offset(12, 13.2), stroke);
+        canvas.drawCircle(const Offset(12, 16.6), 1, Paint()..color = Colors.white);
+      case OrbVisualState.offline:
+        canvas.drawLine(const Offset(5, 5), const Offset(19, 19), stroke);
+        canvas.drawPath(
+          Path()
+            ..moveTo(8.5, 8.5)
+            ..arcToPoint(const Offset(8.5, 15.5), radius: const Radius.circular(5), clockwise: false)
+            ..moveTo(15.5, 8.5)
+            ..arcToPoint(const Offset(15.5, 15.5), radius: const Radius.circular(5)),
+          stroke,
+        );
+      default:
+        canvas.drawPath(
+          Path()
+            ..moveTo(7.5, 16.5)
+            ..lineTo(16.5, 7.5)
+            ..moveTo(9.5, 7.5)
+            ..lineTo(16.5, 7.5)
+            ..lineTo(16.5, 14.5),
+          stroke,
+        );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_GlyphPainter oldDelegate) => oldDelegate.visual != visual;
+}
+
+class _MenuItem extends StatefulWidget {
+  const _MenuItem({
+    super.key,
+    required this.focusNode,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.kbd,
+    this.danger = false,
+  });
+
+  final FocusNode focusNode;
+  final IconData icon;
+  final String label;
+  final String? kbd;
+  final bool danger;
+  final VoidCallback onPressed;
+
+  @override
+  State<_MenuItem> createState() => _MenuItemState();
+}
+
+class _MenuItemState extends State<_MenuItem> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final active = _hovered || _focused;
+    final foreground = widget.danger ? _danger : _text;
+    final iconColor = widget.danger ? _danger : (active ? _blue : _muted);
+    final background = active
+        ? (widget.danger ? const Color(0x1AF87171) : const Color(0x1A7DD3FC))
+        : Colors.transparent;
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: FocusableActionDetector(
+        focusNode: widget.focusNode,
+        mouseCursor: SystemMouseCursors.click,
+        onShowHoverHighlight: (value) => setState(() => _hovered = value),
+        onShowFocusHighlight: (value) => setState(() => _focused = value),
+        actions: {
+          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) {
+            widget.onPressed();
+            return null;
+          }),
+        },
+        child: GestureDetector(
+          onTap: widget.onPressed,
+          child: Container(
+            height: 34,
+            padding: const EdgeInsets.symmetric(horizontal: 9),
+            decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(8)),
+            child: Row(
+              children: [
+                Icon(widget.icon, size: 15, color: iconColor),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: foreground),
+                  ),
+                ),
+                if (widget.kbd != null) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    widget.kbd!,
+                    style: const TextStyle(
+                      fontSize: 9.5,
+                      color: _muted,
+                      fontFamily: 'Consolas',
+                      fontFamilyFallback: ['Cascadia Mono', 'monospace'],
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

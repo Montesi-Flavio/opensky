@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:record/record.dart';
 
+import 'barge_in.dart';
 import 'i18n/errors.dart';
 import 'i18n/i18n.dart';
 import 'models.dart';
@@ -43,6 +44,18 @@ class MethodChannelAudioOutput implements AudioOutput {
   }
 }
 
+class _BufferedFrame {
+  _BufferedFrame(this.bytes, this.timestampMs);
+
+  final Uint8List bytes;
+  final int timestampMs;
+}
+
+bool _isInterruptedTurnReason(String? reason) {
+  final normalized = (reason ?? '').trim().toLowerCase();
+  return normalized == 'cancelled' || normalized == 'canceled' || normalized == 'interrupted';
+}
+
 /// Owner of one realtime session: opens it with `live.start`, streams 16 kHz
 /// PCM16 microphone frames as `live.audio`, plays `output_audio` and forwards
 /// the session's events.
@@ -52,6 +65,13 @@ class MethodChannelAudioOutput implements AudioOutput {
 /// microphone live there) and the Bar drives it over the popup protocol. The
 /// `record` plugin replaces getUserMedia + the PCM AudioWorklet, and
 /// [AudioOutput] replaces the Web Audio playback queue.
+///
+/// Voice barge-in (bargeIn.ts): while a spoken reply plays the microphone
+/// upload is gated so speaker echo is not transcribed; sustained speech louder
+/// than the expected echo stops playback, interrupts the turn and flushes the
+/// buffered speech. While the model thinks or acts, sustained speech over the
+/// ambient noise interrupts it. waveOut playback has no clock the Dart side can
+/// read, so the controller keeps its own playback timeline in wall-clock time.
 class LiveController {
   LiveController({
     required this._client,
@@ -61,7 +81,9 @@ class LiveController {
     AudioOutput? audioOutput,
     AudioRecorder Function()? recorderFactory,
     DiveLocale Function()? locale,
+    DateTime Function()? now,
   })  : _locale = locale ?? (() => DiveLocale.en),
+        _now = now ?? DateTime.now,
         _audio = audioOutput ?? const MethodChannelAudioOutput(),
         _recorderFactory = recorderFactory ?? AudioRecorder.new;
 
@@ -82,6 +104,9 @@ class LiveController {
   final AudioOutput _audio;
   final AudioRecorder Function() _recorderFactory;
 
+  /// The clock for frame timestamps, the playback timeline and barge-in.
+  final DateTime Function() _now;
+
   LiveState _state = LiveState.idle;
   String? _sessionId;
   AudioRecorder? _recorder;
@@ -94,6 +119,24 @@ class LiveController {
   bool _disposed = false;
   int _seq = 0;
   List<LiveEvent> _earlyEvents = [];
+
+  // Voice barge-in.
+  final _bargeIn = BargeInDetector();
+  int _micGateUntil = 0;
+  List<_BufferedFrame> _candidateFrames = [];
+  List<_BufferedFrame> _bargeInQueue = [];
+  bool _bargeInBusy = false;
+  bool _openMicInterruptInFlight = false;
+  int _bargeInCooldownUntil = 0;
+  double _ambientRms = 0;
+  bool _approvalPending = false;
+
+  /// Wall-clock end (ms) of the reply audio queued so far, and the RMS
+  /// envelope of that audio on the same timeline (in seconds).
+  double _playbackEndMs = 0;
+  final List<PlaybackEnvelopeSample> _envelope = [];
+
+  int get _nowMs => _now().millisecondsSinceEpoch;
 
   LiveState get state => _state;
   String? get sessionId => _sessionId;
@@ -120,6 +163,7 @@ class LiveController {
     _starting = true;
     _seq = 0;
     _earlyEvents = [];
+    _resetVoiceBargeIn();
     _stopPlayback();
     _setState(LiveState.connecting);
 
@@ -157,6 +201,7 @@ class LiveController {
     _starting = false;
     _earlyEvents = [];
     _stopPlayback();
+    _resetVoiceBargeIn();
     await _cleanupLocalCapture();
     if (sessionId != null) {
       try {
@@ -173,6 +218,8 @@ class LiveController {
 
   Future<void> interrupt() async {
     _stopPlayback();
+    _bargeIn.resetCandidate();
+    _bargeInCooldownUntil = _nowMs + 600;
     final sessionId = _sessionId;
     if (sessionId == null) {
       return;
@@ -203,6 +250,7 @@ class LiveController {
     _starting = false;
     _earlyEvents = [];
     _stopPlayback();
+    _resetVoiceBargeIn();
     await _cleanupLocalCapture();
     _setState(LiveState.idle);
   }
@@ -215,6 +263,7 @@ class LiveController {
     final sessionId = _sessionId;
     _sessionId = null;
     _stopPlayback();
+    _resetVoiceBargeIn();
     await _cleanupLocalCapture();
     if (sessionId != null) {
       await _stopRemote(sessionId);
@@ -241,8 +290,17 @@ class LiveController {
     }
 
     final pcm = event.pcm;
-    if (event.type == 'output_audio' && pcm != null && pcm.isNotEmpty) {
+    if (event.type == 'output_audio' && pcm != null && pcm.isNotEmpty && !_bargeInBusy) {
       _playAudio(pcm, event.sampleRate ?? 24000);
+    }
+    if (event.type == 'approval_request') {
+      _approvalPending = true;
+    } else if (event.type == 'tool_result') {
+      _approvalPending = false;
+    } else if (event.type == 'turn_end' && _isInterruptedTurnReason(event.reason)) {
+      // Provider-side barge-in or a superseded turn: drop the queued reply
+      // audio so it cannot keep playing over the user's new turn.
+      _stopPlayback();
     }
     final state = event.state;
     if (event.type == 'state' && state != null) {
@@ -253,6 +311,7 @@ class LiveController {
     } else if (event.type == 'closed') {
       _sessionId = null;
       _stopPlayback();
+      _resetVoiceBargeIn();
       unawaited(_cleanupLocalCapture());
       _setState(LiveState.idle);
     }
@@ -336,20 +395,135 @@ class LiveController {
   }
 
   void _sendFrame(String sessionId, Uint8List bytes) {
-    if (!_acceptingFrames || _sessionId != sessionId) {
+    if (!_acceptingFrames || _sessionId != sessionId || bytes.isEmpty) {
       return;
     }
+    final nowMs = _nowMs;
+    if (_bargeInBusy) {
+      // Hold frames captured while the interrupt is in flight; they are sent
+      // after the cancel so they do not race the provider.
+      _bargeInQueue.add(_BufferedFrame(Uint8List.fromList(bytes), nowMs));
+      if (_bargeInQueue.length > 100) _bargeInQueue.removeAt(0);
+      return;
+    }
+    final gateActive = nowMs < _micGateUntil;
+    if (gateActive && _approvalPending) {
+      _candidateFrames = [];
+      _bargeIn.resetCandidate();
+      return;
+    }
+    final busyState =
+        _state == LiveState.speaking || _state == LiveState.acting || _state == LiveState.thinking;
+    final monitorActive = gateActive || (busyState && !_approvalPending);
+    final micRms = pcm16Rms(bytes);
+    if (!monitorActive) {
+      _updateAmbientNoise(micRms);
+      _bargeIn.process(BargeInFrame(nowMs: nowMs.toDouble(), micRms: 0, referenceRms: 0, active: false));
+      _uploadFrame(sessionId, bytes, nowMs);
+      return;
+    }
+    final referenceRms = gateActive ? recentPlaybackRms(_envelope, nowMs / 1000) : 0.0;
+    final decision = _bargeIn.process(BargeInFrame(
+      nowMs: nowMs.toDouble(),
+      micRms: micRms,
+      referenceRms: referenceRms,
+      active: true,
+      ambientRms: _ambientRms,
+      openMic: !gateActive,
+    ));
+    if (gateActive) {
+      // Half-duplex guard: keep reply echo out of the provider stream, but
+      // watch the gated microphone for sustained speech that should barge in.
+      if (!decision.speech) {
+        _candidateFrames = [];
+        return;
+      }
+      _candidateFrames.add(_BufferedFrame(Uint8List.fromList(bytes), nowMs));
+      if (_candidateFrames.length > 100) _candidateFrames.removeAt(0);
+      if (decision.triggered) _triggerGateBargeIn(sessionId);
+      return;
+    }
+    // While the mic is open, keep streaming. Sustained speech cancels the
+    // in-flight response or tool work with live.interrupt.
+    _uploadFrame(sessionId, bytes, nowMs);
+    if (decision.triggered && !_openMicInterruptInFlight && nowMs >= _bargeInCooldownUntil) {
+      _triggerOpenMicInterrupt();
+    }
+  }
+
+  void _uploadFrame(String sessionId, Uint8List bytes, int timestampMs) {
     try {
       _client().liveAudio(
         sessionId,
         _seq++,
         base64Encode(bytes),
         sampleRate: sampleRate,
-        timestampMs: DateTime.now().millisecondsSinceEpoch,
+        timestampMs: timestampMs,
       );
     } on Object catch (error) {
       _streamFailed(sessionId, error);
     }
+  }
+
+  void _triggerGateBargeIn(String sessionId) {
+    if (_bargeInBusy || _disposed) return;
+    _bargeInBusy = true;
+    final buffered = _candidateFrames;
+    _candidateFrames = [];
+    _stopPlayback();
+    _bargeInCooldownUntil = _nowMs + 600;
+    unawaited(_finishGateBargeIn(sessionId, buffered));
+  }
+
+  Future<void> _finishGateBargeIn(String sessionId, List<_BufferedFrame> buffered) async {
+    try {
+      await interrupt();
+    } finally {
+      if (!_disposed && _sessionId == sessionId) {
+        final queued = _bargeInQueue;
+        _bargeInQueue = [];
+        for (final frame in [...buffered, ...queued]) {
+          if (_disposed || _sessionId != sessionId) break;
+          _uploadFrame(sessionId, frame.bytes, frame.timestampMs);
+        }
+      } else {
+        _bargeInQueue = [];
+      }
+      _bargeInBusy = false;
+      _bargeIn.resetCandidate();
+    }
+  }
+
+  void _triggerOpenMicInterrupt() {
+    if (_openMicInterruptInFlight || _disposed) return;
+    _openMicInterruptInFlight = true;
+    _bargeIn.resetCandidate();
+    _bargeInCooldownUntil = _nowMs + 600;
+    unawaited(interrupt().whenComplete(() => _openMicInterruptInFlight = false));
+  }
+
+  /// Background mic noise while frames stream normally. It drops quickly so
+  /// the tail of an utterance does not leave the floor high, and rises very
+  /// slowly so short speech or keyboard bursts do not inflate it.
+  void _updateAmbientNoise(double micRms) {
+    if (!micRms.isFinite || micRms <= 0) return;
+    if (_ambientRms <= 0) {
+      _ambientRms = micRms;
+      return;
+    }
+    final alpha = micRms < _ambientRms ? 0.25 : 0.002;
+    _ambientRms += (micRms - _ambientRms) * alpha;
+  }
+
+  void _resetVoiceBargeIn() {
+    _candidateFrames = [];
+    _bargeInQueue = [];
+    _bargeInBusy = false;
+    _openMicInterruptInFlight = false;
+    _bargeInCooldownUntil = 0;
+    _ambientRms = 0;
+    _approvalPending = false;
+    _bargeIn.reset();
   }
 
   void _streamFailed(String sessionId, Object error) {
@@ -386,14 +560,33 @@ class LiveController {
     if (even <= 0) {
       return;
     }
+    final pcm16 = even == bytes.length ? bytes : Uint8List.sublistView(bytes, 0, even);
+    final playRate = rate > 0 ? rate : 24000;
     _playing = true;
-    unawaited(_audio.play(
-      even == bytes.length ? bytes : Uint8List.sublistView(bytes, 0, even),
-      rate > 0 ? rate : 24000,
-    ));
+    unawaited(_audio.play(pcm16, playRate));
+
+    // The chunk plays after what is already queued.
+    final nowMs = _nowMs.toDouble();
+    final startMs = _playbackEndMs > nowMs ? _playbackEndMs : nowMs;
+    final samples = pcm16Samples(pcm16);
+    _playbackEndMs = startMs + samples.length / playRate * 1000;
+    _envelope.addAll(buildPlaybackEnvelope(samples, playRate, startMs / 1000));
+    final cutoff = nowMs / 1000 - 1;
+    var drop = 0;
+    while (drop < _envelope.length && _envelope[drop].endSec < cutoff) {
+      drop++;
+    }
+    if (drop > 0) _envelope.removeRange(0, drop);
+    final gateUntil = _playbackEndMs.ceil() + 250;
+    if (gateUntil > _micGateUntil) _micGateUntil = gateUntil;
   }
 
   void _stopPlayback() {
+    _micGateUntil = 0;
+    _candidateFrames = [];
+    _bargeIn.endPlayback();
+    _playbackEndMs = 0;
+    _envelope.clear();
     if (!_playing) {
       return;
     }
@@ -414,6 +607,12 @@ class LiveController {
       return;
     }
     _state = state;
+    if (state == LiveState.listening || state == LiveState.ready) {
+      _approvalPending = false;
+      _bargeIn.resetCandidate();
+    } else if (state == LiveState.idle || state == LiveState.closed) {
+      _resetVoiceBargeIn();
+    }
     onState(state);
   }
 

@@ -418,6 +418,16 @@ class LiveEvent {
   String? get requestId => _string(data, 'requestId');
   Object? get input => data['input'];
 
+  /// A `tool_result`'s status (`ok`, `failed`, `rejected`, `cancelled`, …).
+  String? get status => _string(data, 'status');
+
+  /// The kind of a `tool_result`'s verdict (`confirmed`, `contradicted`, …).
+  String? get verdictKind => data['verdict'] is Map ? _string(asJsonMap(data['verdict']), 'kind') : null;
+
+  /// An `action` event's ActionReport (protocol.md): window, normalized
+  /// target/to/cursorStart points, bounds and input details.
+  Map<String, dynamic>? get action => data['action'] is Map ? asJsonMap(data['action']) : null;
+
   /// The tool input: `input`, else `arguments`, decoded when it is JSON text.
   Map<String, dynamic>? get toolInput {
     final candidate = input ?? arguments;

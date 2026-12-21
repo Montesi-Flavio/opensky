@@ -12,6 +12,17 @@ import 'i18n/i18n.dart';
 
 const policyModes = ['dry-run', 'review', 'auto'];
 
+/// How much the overlay animates AI actions (ActionFeedbackMode): `auto`
+/// follows the OS animation setting.
+const actionFeedbackModes = ['auto', 'full', 'subtle', 'off'];
+
+/// The mode, or null when [value] is not one.
+String? parseActionFeedback(Object? value) {
+  if (value is! String) return null;
+  final normalized = value.trim();
+  return actionFeedbackModes.contains(normalized) ? normalized : null;
+}
+
 class SettingsException implements Exception {
   SettingsException(this.message);
 
@@ -33,6 +44,7 @@ class AppSettings {
     this.liveFps = 1,
     this.policy = 'review',
     this.contentProtection = true,
+    this.actionFeedback = 'auto',
     this.onboardingComplete = false,
     this.language = 'system',
   });
@@ -67,6 +79,7 @@ class AppSettings {
       liveFps: fps > 0 ? fps : d.liveFps,
       policy: policy is String && policyModes.contains(policy) ? policy : d.policy,
       contentProtection: flag('contentProtection', d.contentProtection),
+      actionFeedback: parseActionFeedback(input['actionFeedback']) ?? d.actionFeedback,
       onboardingComplete: flag('onboardingComplete', d.onboardingComplete),
       language: isLanguageSetting(input['language']) ? input['language'] as String : d.language,
     );
@@ -97,6 +110,9 @@ class AppSettings {
   /// Keeps the app's windows out of screenshots and screen sharing.
   final bool contentProtection;
 
+  /// Overlay feedback for AI actions: `auto`, `full`, `subtle` or `off`.
+  final String actionFeedback;
+
   /// Set when the first-run setup guide was finished.
   final bool onboardingComplete;
 
@@ -115,6 +131,7 @@ class AppSettings {
         'liveFps': liveFps,
         'policy': policy,
         'contentProtection': contentProtection,
+        'actionFeedback': actionFeedback,
         'onboardingComplete': onboardingComplete,
         'language': language,
       };
@@ -130,6 +147,7 @@ class AppSettings {
     int? liveFps,
     String? policy,
     bool? contentProtection,
+    String? actionFeedback,
     bool? onboardingComplete,
     String? language,
   }) =>
@@ -144,6 +162,7 @@ class AppSettings {
         liveFps: liveFps ?? this.liveFps,
         policy: policy ?? this.policy,
         contentProtection: contentProtection ?? this.contentProtection,
+        actionFeedback: actionFeedback ?? this.actionFeedback,
         onboardingComplete: onboardingComplete ?? this.onboardingComplete,
         language: language ?? this.language,
       );

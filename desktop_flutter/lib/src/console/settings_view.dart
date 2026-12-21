@@ -24,7 +24,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.3.8';
+const releaseLabel = 'v0.5.5';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',
@@ -424,6 +424,14 @@ class SettingsViewState extends State<SettingsView> {
               (t('settings.desktop.captureSource'), t('settings.desktop.captureSourceValue'), false),
               (t('settings.desktop.policy'), _policyLabel(widget.config?.policy ?? _form.policy, t), false),
             ]),
+          ]),
+          _Card(t('settings.desktop.actionFeedbackTitle'), [
+            _select('actionFeedback', t('settings.desktop.actionFeedbackLabel'), actionFeedbackModes, {
+              'auto': t('settings.desktop.actionFeedbackAuto'),
+              'full': t('settings.desktop.actionFeedbackFull'),
+              'subtle': t('settings.desktop.actionFeedbackSubtle'),
+              'off': t('settings.desktop.actionFeedbackOff'),
+            }, (v) => _update(_form.copyWith(actionFeedback: v)), hint: t('settings.desktop.actionFeedbackHint')),
           ]),
         ];
       case SettingsGroup.privacy:
