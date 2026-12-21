@@ -3,7 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-out_dir="${1:-${TMPDIR:-/tmp}/icode-dive-desktop-go-build}"
+out_dir="${1:-${TMPDIR:-/tmp}/icode-dive-probe-build}"
 mkdir -p "$out_dir"
 
 targets=(
@@ -15,11 +15,6 @@ targets=(
   linux/arm64
 )
 
-commands=(
-  dive-probe
-  icode-dive
-)
-
 for target in "${targets[@]}"; do
   goos="${target%/*}"
   goarch="${target#*/}"
@@ -27,12 +22,10 @@ for target in "${targets[@]}"; do
   if [ "$goos" = "windows" ]; then
     ext=".exe"
   fi
-  for command in "${commands[@]}"; do
-    echo "building $command $goos/$goarch"
-    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
-      -o "$out_dir/$command-$goos-$goarch$ext" "./cmd/$command"
-  done
+  echo "building $goos/$goarch"
+  CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" go build -trimpath \
+    -o "$out_dir/dive-probe-$goos-$goarch$ext" ./cmd/dive-probe
 done
 
-echo "built ${#commands[@]} commands x ${#targets[@]} targets in $out_dir"
+echo "built ${#targets[@]} targets in $out_dir"
 ls -lh "$out_dir"

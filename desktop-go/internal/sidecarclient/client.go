@@ -43,7 +43,7 @@ type wireMessage struct {
 
 type requestMessage struct {
 	JSONRPC string `json:"jsonrpc"`
-	ID      int64  `json:"id,omitempty"`
+	ID      int64  `json:"id"`
 	Method  string `json:"method"`
 	Params  any    `json:"params,omitempty"`
 }
@@ -154,31 +154,6 @@ func (c *Client) Call(ctx context.Context, method string, params, out any) error
 		}
 		return nil
 	}
-}
-
-// Notify sends one JSON-RPC notification (no id, no response expected).
-func (c *Client) Notify(method string, params any) error {
-	select {
-	case <-c.done:
-		return c.readFailure()
-	default:
-	}
-	data, err := json.Marshal(requestMessage{
-		JSONRPC: "2.0",
-		Method:  method,
-		Params:  params,
-	})
-	if err != nil {
-		return fmt.Errorf("encode %s notification: %w", method, err)
-	}
-	data = append(data, '\n')
-	c.writeMu.Lock()
-	_, writeErr := c.w.Write(data)
-	c.writeMu.Unlock()
-	if writeErr != nil {
-		return fmt.Errorf("write %s notification: %w", method, writeErr)
-	}
-	return nil
 }
 
 func (c *Client) readLoop() {

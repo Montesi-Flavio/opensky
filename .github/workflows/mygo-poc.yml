@@ -47,6 +47,3 @@ jobs:
         run: |
           (cd ../sidecar && go build -o "$RUNNER_TEMP/icode-dive-sidecar" ./cmd/sidecar)
           go run ./cmd/dive-probe sidecar --binary "$RUNNER_TEMP/icode-dive-sidecar" --bridge mock
-      - name: Host smoke with sidecar
-        run: |
-          go run ./cmd/icode-dive --smoke --sidecar "$RUNNER_TEMP/icode-dive-sidecar" --ping-timeout 10s
