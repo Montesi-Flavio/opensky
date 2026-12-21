@@ -13,6 +13,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
+	localgrounding "github.com/icodehq/icode-dive/sidecar/internal/grounding/local"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -28,6 +29,8 @@ type Service struct {
 	approver *approvalBroker
 	live     *live.Manager
 	grounder grounding.Grounder
+	// localGrounder finds labels with UI Automation and OCR (Windows).
+	localGrounder grounding.Grounder
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -85,14 +88,19 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			grounder = g
 		}
 	}
+	var localGrounder grounding.Grounder
+	if cfg.LocalGrounding && cfg.Bridge == config.BridgeWindows {
+		localGrounder = localgrounding.New()
+	}
 	svc := &Service{
-		cfg:        cfg,
-		registry:   registry,
-		bridge:     bridge,
-		approver:   newApprovalBroker(cfg.ApprovalTimeout),
-		baseCtx:    baseCtx,
-		baseCancel: baseCancel,
-		grounder:   grounder,
+		cfg:           cfg,
+		registry:      registry,
+		bridge:        bridge,
+		approver:      newApprovalBroker(cfg.ApprovalTimeout),
+		baseCtx:       baseCtx,
+		baseCancel:    baseCancel,
+		grounder:      grounder,
+		localGrounder: localGrounder,
 	}
 	var analyzer clarification.Analyzer = clarification.Rules{}
 	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
@@ -132,7 +140,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			},
 			DataDir:         cfg.DataDir,
 			SettleDelay:     tools.DefaultActionSettle,
-			Grounder:        grounder,
+			Grounder:        grounding.Chain(localGrounder, grounder),
 			ClarifyMode:     clarifyMode,
 			ClarifyAnalyzer: analyzer,
 			DisableStale:    !features.StaleCheck,
@@ -175,12 +183,15 @@ func (s *Service) groundingForSession(cfg live.Config) (grounding.Grounder, tool
 			}
 		}
 	}
-	if g == nil {
+	// Local grounding reads labels only, so a query-only schema
+	// (GroundingRequire) needs a vision model that can also find icons.
+	chained := grounding.Chain(s.localGrounder, g)
+	if chained == nil {
 		return nil, tools.DefinitionOptions{}
 	}
-	return g, tools.DefinitionOptions{
+	return chained, tools.DefinitionOptions{
 		Grounding:             true,
-		GroundingRequireQuery: mode == config.GroundingRequire,
+		GroundingRequireQuery: mode == config.GroundingRequire && g != nil,
 	}
 }
 

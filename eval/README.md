@@ -69,6 +69,7 @@ Useful evaluation flags:
 - `--disable-features stale,verifier,fencing,risk` — ablate harness safety mechanisms (defaults all enabled).
 - `--sidecar-arg=--grounding-mode=off|prefer|require` — with a grounder configured, `prefer` keeps point/bounds/query available while encouraging `target.query`; `require` exposes only `query` + `roi` for click/scroll/drag; `off` disables grounding. Default is `prefer`. Qwen sessions auto-enable a Qwen 3.8 Omni grounder when workspaceId and the live API key are present; use `off` to run an ungrounded control.
 - `--clarify-gate off|shadow|enforce` — clarification gate mode for the sidecar.
+- `--sidecar-arg=--local-grounding=false` — disable the local Windows grounders (UI Automation, then OCR) that resolve `target.query` before any grounding model; on by default with the Windows desktop bridge.
 - `--sidecar-arg=--grounding-url=...` / `--sidecar-arg=--grounding-model=...` — pass optional grounding configuration to the sidecar. Credentials stay in environment variables.
 - `--sidecar-arg=--clarify-url=...` / `--sidecar-arg=--clarify-model=...` — enable model-assisted clarification analysis.
 - `--sidecar-arg=--clarify-logprobs` / `--sidecar-arg=--clarify-threshold=0.5` — decide from the model's token log-probabilities instead of its generated JSON; the endpoint must return `logprobs` (Ollama and llama.cpp do).

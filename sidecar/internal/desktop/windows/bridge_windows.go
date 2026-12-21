@@ -587,6 +587,21 @@ func captureWindowPixels(hwnd uintptr, rect desktop.Rect, usePrintWindow bool) (
 	if usePrintWindow && hwnd == 0 {
 		return nil, 0, 0, errors.New("desktop: window handle is required")
 	}
+	// PrintWindow draws the whole window, invisible resize borders included,
+	// from its GetWindowRect corner, while rect is the visible DWM frame. Draw
+	// the full window and crop the frame out of it, so image pixels line up
+	// with screen pixels (they were 7-8 px off, more on a maximized window).
+	bmpWidth, bmpHeight, cropX, cropY := width, height, 0, 0
+	if usePrintWindow {
+		var full winRect
+		if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&full))); ok != 0 {
+			fw, fh := int(full.Right-full.Left), int(full.Bottom-full.Top)
+			ox, oy := rect.X-int(full.Left), rect.Y-int(full.Top)
+			if ox >= 0 && oy >= 0 && ox+width <= fw && oy+height <= fh && fw <= 16384 && fh <= 16384 {
+				bmpWidth, bmpHeight, cropX, cropY = fw, fh, ox, oy
+			}
+		}
+	}
 
 	screenDC, _, _ := procGetDC.Call(0)
 	if screenDC == 0 {
@@ -600,7 +615,7 @@ func captureWindowPixels(hwnd uintptr, rect desktop.Rect, usePrintWindow bool) (
 	}
 	defer procDeleteDC.Call(memDC)
 
-	bitmap, _, _ := procCreateCompatibleBitmap.Call(screenDC, uintptr(width), uintptr(height))
+	bitmap, _, _ := procCreateCompatibleBitmap.Call(screenDC, uintptr(bmpWidth), uintptr(bmpHeight))
 	if bitmap == 0 {
 		return nil, 0, 0, errors.New("desktop: CreateCompatibleBitmap failed")
 	}
@@ -634,19 +649,19 @@ func captureWindowPixels(hwnd uintptr, rect desktop.Rect, usePrintWindow bool) (
 	info := bitmapInfo{
 		Header: bitmapInfoHeader{
 			Size:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
-			Width:       int32(width),
-			Height:      int32(-height), // top-down DIB
+			Width:       int32(bmpWidth),
+			Height:      int32(-bmpHeight), // top-down DIB
 			Planes:      1,
 			BitCount:    32,
 			Compression: 0, // BI_RGB
 		},
 	}
-	pixels := make([]byte, width*height*4)
+	pixels := make([]byte, bmpWidth*bmpHeight*4)
 	scanLines, _, _ := procGetDIBits.Call(
 		memDC,
 		bitmap,
 		0,
-		uintptr(height),
+		uintptr(bmpHeight),
 		uintptr(unsafe.Pointer(&pixels[0])),
 		uintptr(unsafe.Pointer(&info)),
 		0, // DIB_RGB_COLORS
@@ -654,7 +669,21 @@ func captureWindowPixels(hwnd uintptr, rect desktop.Rect, usePrintWindow bool) (
 	if scanLines == 0 {
 		return nil, 0, 0, errors.New("desktop: GetDIBits failed")
 	}
-	return pixels, width, height, nil
+	return cropBGRA(pixels, bmpWidth, cropX, cropY, width, height), width, height, nil
+}
+
+// cropBGRA returns the width x height area at (x, y) of a BGRA buffer whose
+// rows are stride pixels wide; the buffer itself when nothing is cut.
+func cropBGRA(pixels []byte, stride, x, y, width, height int) []byte {
+	if x == 0 && y == 0 && stride == width && len(pixels) == width*height*4 {
+		return pixels
+	}
+	out := make([]byte, width*height*4)
+	for row := 0; row < height; row++ {
+		src := ((y+row)*stride + x) * 4
+		copy(out[row*width*4:(row+1)*width*4], pixels[src:src+width*4])
+	}
+	return out
 }
 
 // hasCaptureContent reports whether a BGRA buffer has any non-black pixel.

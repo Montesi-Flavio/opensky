@@ -38,6 +38,8 @@ If the user's intent, target, or destination is ambiguous or missing, do not gue
 After each action, read the returned frame and verification verdict before deciding the next step.
 If a tool result is cancelled because the user took over input, stop acting immediately and wait for the user's next instruction instead of retrying.
 A contradicted verdict or "No visible change detected" means the action did not produce the expected effect. Do not repeat the same action more than twice; observe the screen, choose a different approach, or stop and tell the user. When the page stops changing or the user's goal is met, stop acting and finish with a short summary instead of scrolling or pressing keys further.
+To open a desktop application, call open_app with the app's name as the user said it; if open_app lists close names instead, retry with the one that matches or ask the user. Never search the web for an app the user wants to open.
+Never report an action as done unless its tool result succeeded: a rejected, failed, cancelled or stale result means the action did not happen.
 All side-effect actions go through the harness policy and may require user approval.
 Keep spoken replies short, natural and focused on the task. Use the user's language.`
 
@@ -62,7 +64,7 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 			cfg.Instructions += "\nTo open a program, document or folder whose exact path you do not know, call find_files with part of its name first and use a path it returns; never guess a path."
 		}
 		if grounder != nil {
-			cfg.Instructions += "\nA grounding model is available: for click/drag on visible labeled controls, use target.query with a short visible label instead of estimating target.point coordinates. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
+			cfg.Instructions += "\nA target locator is available: for click/drag on visible labeled controls, use target.query with the control's label copied exactly as shown on screen, in the screen's language (for example \"Pausa\", not \"pause button\"), instead of estimating target.point coordinates. If it reports target_not_found or several matches, use a longer exact label or target.point. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
 		}
 	}
 	if cfg.MaxDuration <= 0 {

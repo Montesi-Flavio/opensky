@@ -102,6 +102,9 @@ type Config struct {
 	GroundingMinConfidence float64       `json:"-"`
 	GroundingMaxWidth      int           `json:"-"`
 	GroundingMode          string        `json:"-"`
+	// LocalGrounding locates target.query labels on this machine (Windows
+	// UI Automation, then Windows OCR) before any grounding model.
+	LocalGrounding bool `json:"-"`
 
 	ClarifyGate      string        `json:"-"`
 	ClarifyURL       string        `json:"-"`
@@ -133,6 +136,7 @@ func Default() Config {
 		GroundingMinConfidence: 0.55,
 		GroundingMaxWidth:      1280,
 		GroundingMode:          GroundingPrefer,
+		LocalGrounding:         true,
 		ClarifyGate:            ClarifyEnforce,
 		ClarifyAPIKeyEnv:       "ICODE_DIVE_CLARIFY_API_KEY",
 		ClarifyTimeout:         3 * time.Second,

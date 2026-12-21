@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -82,15 +83,17 @@ func (OpenAppTool) Name() string {
 	return "open_app"
 }
 
+const openAppDescription = "Open an application. path is either the name of an app installed for the user, as its shortcut is named in the Start menu or on the desktop (for example \"DGPresenze\" or \"Google Chrome\"), or the absolute path of an existing executable. A name that matches no shortcut exactly is not opened: the error lists the closest app names, so call open_app again with the exact one the user means, or ask the user. Never guess a path, and never press Enter in the Start menu search unless the app itself is the selected result: otherwise Windows searches the web."
+
 func (OpenAppTool) Description() string {
-	return "Open an existing executable by absolute path. If the exact path is unknown, open the program from the Start menu or ask the user for it; never guess a path."
+	return openAppDescription
 }
 
 func (t OpenAppTool) DescriptionWithOptions(opts DefinitionOptions) string {
 	if !opts.FileSearch {
 		return t.Description()
 	}
-	return "Open an existing executable by absolute path. If the exact path is unknown, use find_files first; a failed call also lists matching executables found in the named folder and in the usual install, Desktop and Downloads folders. Never guess a path."
+	return openAppDescription + " If neither the name nor the path is known, use find_files first."
 }
 
 func (t OpenAppTool) InputSchemaWithOptions(DefinitionOptions) map[string]any {
@@ -126,14 +129,33 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	if rawPath == "" {
 		return ToolResult{OK: false, Error: "path is required"}
 	}
+	if len(in.Args) > maxOpenAppArgs {
+		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
+	}
 	hint := func(message string) string {
 		if !env.DefinitionOptions.FileSearch {
-			return message + ". Do not guess another path: open the program from the Start menu (press Win, type its name, press Enter) or ask the user for the exact path."
+			return message + ". Do not guess another path: ask the user for the app's exact name or path."
 		}
 		return withExecutableSuggestions(ctx, message, rawPath)
 	}
 	if !filepath.IsAbs(rawPath) {
-		return ToolResult{OK: false, Error: hint("path must be absolute")}
+		target, errText := resolveInstalledApp(rawPath)
+		if target == nil {
+			if errText == "" {
+				return ToolResult{OK: false, Error: hint("path must be absolute or the name of an installed app")}
+			}
+			if env.DefinitionOptions.FileSearch {
+				errText += " You can also look for its executable with find_files."
+			}
+			return ToolResult{OK: false, Error: errText}
+		}
+		description := fmt.Sprintf("Opened application %s.", target.Name)
+		report := ActionReport{Text: target.Name}
+		return executeAndObserveWithDelay(ctx, env, desktop.Action{
+			Type: "open_app",
+			Text: target.Path,
+			Args: append([]string(nil), in.Args...),
+		}, description, openActionSettle(env), &report)
 	}
 	info, err := os.Stat(rawPath)
 	if err != nil {
@@ -145,9 +167,6 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		}
 		return ToolResult{OK: false, Error: err.Error()}
 	}
-	if len(in.Args) > maxOpenAppArgs {
-		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
-	}
 	args := append([]string(nil), in.Args...)
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
 	report := ActionReport{Text: filepath.Base(rawPath)}
@@ -156,6 +175,45 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		Text: rawPath,
 		Args: args,
 	}, description, openActionSettle(env), &report)
+}
+
+// installedAppRootsFunc lists the shortcut folders; tests replace it.
+var installedAppRootsFunc = installedAppRoots
+
+// resolveInstalledApp looks name up among the Start menu and desktop
+// shortcuts. It returns the app to launch, or nil and the error for the
+// model: the closest names when nothing matches, or "" when there are no
+// shortcut folders on this platform.
+func resolveInstalledApp(name string) (*installedApp, string) {
+	roots := installedAppRootsFunc()
+	if len(roots) == 0 {
+		return nil, ""
+	}
+	match := matchInstalledApp(name, listInstalledApps(roots))
+	if match.Launch != nil {
+		return match.Launch, ""
+	}
+	// A system program named by its file name ("notepad", "calc.exe")
+	// found on PATH.
+	if !strings.ContainsAny(name, ` /\`) {
+		exe := name
+		if !strings.EqualFold(filepath.Ext(exe), ".exe") {
+			exe += ".exe"
+		}
+		if found, err := exec.LookPath(exe); err == nil {
+			if abs, err := filepath.Abs(found); err == nil {
+				return &installedApp{Name: strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs)), Path: abs}, ""
+			}
+		}
+	}
+	if len(match.Close) == 0 {
+		return nil, fmt.Sprintf("no app named %q is in the Start menu or on the desktop. Ask the user for the app's exact name or path; do not search the web for it.", name)
+	}
+	names := make([]string, len(match.Close))
+	for i, app := range match.Close {
+		names[i] = fmt.Sprintf("%q", app.Name)
+	}
+	return nil, fmt.Sprintf("no app is named exactly %q. Closest installed apps: %s. If one of them is what the user asked for (speech recognition often mishears names), call open_app with that exact name; otherwise ask the user. Do not search the web for it.", name, strings.Join(names, ", "))
 }
 
 func openActionSettle(env ToolEnv) time.Duration {

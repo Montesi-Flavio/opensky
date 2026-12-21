@@ -119,7 +119,8 @@ func TestRegistryWithoutFindFiles(t *testing.T) {
 }
 
 func TestOpenAppHintsDependOnFileSearch(t *testing.T) {
-	call := model.ToolCall{Name: "open_app", Input: json.RawMessage(`{"path":"rustdesk"}`)}
+	missing, _ := json.Marshal(map[string]string{"path": filepath.Join(t.TempDir(), "rustdesk.exe")})
+	call := model.ToolCall{Name: "open_app", Input: missing}
 	off := (OpenAppTool{}).Execute(context.Background(), call, ToolEnv{})
 	if off.OK || !strings.Contains(off.Error, "Do not guess another path") || strings.Contains(off.Error, "Matching executables") {
 		t.Fatalf("hints without permission: %q", off.Error)

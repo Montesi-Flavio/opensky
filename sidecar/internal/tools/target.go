@@ -39,7 +39,7 @@ func targetSchema(opts DefinitionOptions) map[string]any {
 	if opts.Grounding && opts.GroundingRequireQuery {
 		return map[string]any{
 			"type":        "object",
-			"description": "A grounding model is required for target selection. Provide query with a short 2-4 word visible control label; the grounding model locates it. ROI optionally restricts verification to a desktop-pixel region.",
+			"description": "A grounding model is required for target selection. Provide query with the control's visible label, copied exactly as shown on screen in the screen's language (for example \"Pausa\" or \"Salva con nome\", not \"pause button\"); it is located by accessibility name, on-screen text or the grounding model. ROI optionally restricts verification to a desktop-pixel region.",
 			"properties": map[string]any{
 				"roi": rectSchema(),
 				"query": map[string]any{
@@ -55,8 +55,8 @@ func targetSchema(opts DefinitionOptions) map[string]any {
 	description := "Choose exactly one of point, bounds, or query. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle; query requires a configured grounding model (unavailable in this session). ROI optionally restricts verification to a desktop-pixel region."
 	queryDescription := "Natural-language target query; requires a configured grounding model."
 	if opts.Grounding {
-		description = "Choose exactly one of point, bounds, or query. Prefer query with a short 2-4 word visible label when the target is visible but you are not certain of exact pixels; a grounding model locates it. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
-		queryDescription = "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it."
+		description = "Choose exactly one of point, bounds, or query. Prefer query with the target's visible label, copied exactly as shown on screen in the screen's language (for example \"Pausa\" or \"Salva con nome\", not \"pause button\"), when the target is visible but you are not certain of exact pixels; it is located by accessibility name, on-screen text or a grounding model. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
+		queryDescription = "The control's visible label, 1-4 words copied exactly as shown on screen in the screen's language (for example \"Pausa\" or \"Salva con nome\", not \"pause button\"). It is matched against accessibility names and on-screen text, so never translate or describe it."
 	}
 	return map[string]any{
 		"type":        "object",

@@ -1,11 +1,13 @@
 package service
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 )
 
@@ -66,5 +68,45 @@ func TestDefaultLiveInstructionsYieldOnUserTakeover(t *testing.T) {
 		if !strings.Contains(defaultLiveInstructions, want) {
 			t.Errorf("default instructions missing %q", want)
 		}
+	}
+}
+
+func TestGroundingForSessionLocal(t *testing.T) {
+	cfg := config.Default()
+	cfg.DataDir = t.TempDir()
+	cfg.Bridge = config.BridgeWindows
+	cfg.GroundingMode = config.GroundingRequire
+	svc := New(cfg, desktop.NewMockBridge())
+	g, opts := svc.groundingForSession(live.Config{Provider: "gemini", APIKey: "test-key"})
+	if runtime.GOOS != "windows" {
+		if g != nil || opts.Grounding {
+			t.Fatalf("local grounding is Windows-only: g=%v opts=%+v", g, opts)
+		}
+		return
+	}
+	if g == nil || !opts.Grounding {
+		t.Fatalf("expected local grounding on the Windows bridge: g=%v opts=%+v", g, opts)
+	}
+	if opts.GroundingRequireQuery {
+		t.Fatal("local grounding alone must not force a query-only schema: it cannot find unlabeled icons")
+	}
+	if names := grounding.Names(g); names != "windows-ocr → ui-automation" {
+		t.Fatalf("grounders = %q", names)
+	}
+	// With a vision model too, the local grounders go first.
+	g, opts = svc.groundingForSession(live.Config{Provider: "qwen", Region: "cn-beijing", WorkspaceID: "ws-test", APIKey: "test-key"})
+	if names := grounding.Names(g); !strings.HasPrefix(names, "windows-ocr → ui-automation → ") || !opts.GroundingRequireQuery {
+		t.Fatalf("grounders = %q opts=%+v", names, opts)
+	}
+
+	cfg.LocalGrounding = false
+	cfg.GroundingMode = config.GroundingPrefer
+	if g, _ := New(cfg, desktop.NewMockBridge()).groundingForSession(live.Config{Provider: "gemini"}); g != nil {
+		t.Fatalf("--local-grounding=false must disable it: %v", grounding.Names(g))
+	}
+	cfg.LocalGrounding = true
+	cfg.Bridge = config.BridgeMock
+	if g, _ := New(cfg, desktop.NewMockBridge()).groundingForSession(live.Config{Provider: "gemini"}); g != nil {
+		t.Fatal("the mock bridge must not use local grounding")
 	}
 }

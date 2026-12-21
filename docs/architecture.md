@@ -154,6 +154,24 @@ is JSON-RPC 2.0 over NDJSON stdio.
   0–1000 coordinates from the grounder with a 20 s request timeout and accepts
   0–1 or legacy pixel fallbacks while rejecting malformed answers (which are
   not cached).
+- `sidecar/internal/grounding/local` — local `target.query` grounding on the
+  Windows desktop bridge (on by default, `--local-grounding=false` or
+  `ICODE_DIVE_LOCAL_GROUNDING=0` to disable). It is tried before any vision
+  grounder. Windows OCR (`Windows.Media.Ocr`, the user's profile languages)
+  reads the fresh window capture at about 2560 and 5120 px on the long side
+  and gives the position, because it measures where text is drawn. UI
+  Automation names and rectangles of the window's on-screen, enabled controls
+  are used to choose among several OCR matches (the nearest one wins) and,
+  alone, when OCR finds nothing (icons, unreadable text). UI Automation
+  rectangles are not trusted first: Chromium/WebView2 report them unzoomed,
+  10% off in a page zoomed to 90%. A label inside a longer OCR line, a static
+  element whose name only contains the query, or a button whose name is
+  mostly other words ("Riprendi · In pausa" for "Pausa") is not a match, and
+  several equally good places fail as `target_low_confidence` instead of
+  guessing. Matching ignores case, punctuation and role words such as
+  "button" or "pulsante", but the query must be the text shown on screen,
+  not a translation. Local grounding alone never enables the query-only
+  schema (`--grounding-mode=require`), since it cannot find unlabeled icons.
 - `sidecar/internal/clarification` — deterministic and optional model-assisted
   ambiguity detection for the pre-action clarification gate.
 - `sidecar/internal/verify` — post-action screen diff verdicts
@@ -193,6 +211,10 @@ background polling never cancels the system window switcher. Window frames are
 captured with `PrintWindow` (with a screen `BitBlt` fallback) so only the target
 window is rendered: the Dive Bar, Overlay, Confirm Pill and any overlapping
 application never appear in model screenshots or affect action verification.
+`PrintWindow` draws from the `GetWindowRect` corner, invisible resize borders
+included, so the capture is cropped to the DWM extended frame bounds that
+define the window rectangle; frame pixels then line up with screen pixels
+(they were 7-8 px off before).
 The shared pointer motion core in `internal/desktop` implements eased
 click/scroll glide, drag pre-glide, drag paths and the 12 px user-takeover
 verification for all native bridges. On Windows, keyboard takeover uses a
@@ -280,10 +302,25 @@ artifacts in CI.
   capture. On Windows the sidecar also never treats a window of the app or of
   its child processes (the Flutter shell's Dive Bar, Overlay and Confirm Pill
   popups) as the active window to capture or act on.
+- Local grounding reads the active window's accessibility tree and runs OCR on
+  a fresh capture of that window, entirely on this machine: nothing
+  is sent anywhere and nothing is stored. Only the matched label and its
+  bounds enter the tool result. It runs only after the action passed
+  validation, policy and approval, like any grounder.
+- `open_app` takes an absolute executable path or, on Windows, the name of an
+  installed app. A name is matched (case, spaces and punctuation ignored)
+  against the `.lnk`, `.url` and `.appref-ms` shortcuts of the user's and the
+  shared Start menu and desktop, then against `.exe` programs on `PATH`. Only
+  an exact name, or the single shortcut whose name contains it, is launched
+  (`ShellExecute` on the shortcut). Otherwise nothing is launched and the
+  error lists up to five similar shortcut names (edit-distance similarity),
+  so a misheard name ("DigiPresenza" for "DGPresenze") needs a second,
+  exact call. Only those matching names are disclosed to the model, and the
+  launch still goes through policy and approval.
 - File search is opt-in (Settings → Privacy → File search, sent as
   `live.start` `fileSearch`; off by default). Without it the session neither
-  declares nor executes `find_files`, and a failed `open_app` only tells the
-  model not to guess a path. With it:
+  declares nor executes `find_files`, and a failed `open_app` path only tells
+  the model not to guess. With it:
   - `find_files` searches file and folder names, never contents, and returns
     matching paths with size and date. By default it walks the user's profile
     (six levels, skipping hidden folders and `AppData`) and the program install

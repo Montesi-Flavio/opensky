@@ -54,6 +54,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	groundingTimeout := fs.Duration("grounding-timeout", defaults.GroundingTimeout, "grounding request timeout")
 	groundingMinConfidence := fs.Float64("grounding-min-confidence", defaults.GroundingMinConfidence, "minimum grounding confidence (0-1)")
 	groundingMaxWidth := fs.Int("grounding-max-width", defaults.GroundingMaxWidth, "maximum screenshot dimension sent to the grounding model")
+	localGrounding := fs.Bool("local-grounding", envBoolDefault("ICODE_DIVE_LOCAL_GROUNDING", defaults.LocalGrounding), "locate target.query labels locally with Windows UI Automation and OCR before any grounding model (Windows desktop bridge only)")
 	groundingMode := fs.String("grounding-mode", envOrDefault("ICODE_DIVE_GROUNDING_MODE", defaults.GroundingMode), "grounding target mode: prefer or require (query-only tool schema)")
 	clarifyGate := fs.String("clarify-gate", envOrDefault("ICODE_DIVE_CLARIFY_GATE", defaults.ClarifyGate), "clarification gate mode: off, shadow, or enforce")
 	clarifyURL := fs.String("clarify-url", envOrDefault("ICODE_DIVE_CLARIFY_URL", ""), "OpenAI-compatible text endpoint for model-assisted clarification (empty uses rules only)")
@@ -131,6 +132,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.GroundingMinConfidence = *groundingMinConfidence
 	cfg.GroundingMaxWidth = *groundingMaxWidth
 	cfg.GroundingMode = parsedGroundingMode
+	cfg.LocalGrounding = *localGrounding
 	cfg.ClarifyGate = string(clarifyMode)
 	cfg.ClarifyURL = strings.TrimSpace(*clarifyURL)
 	cfg.ClarifyModel = strings.TrimSpace(*clarifyModel)
@@ -196,6 +198,19 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// envBoolDefault reads a boolean environment variable, keeping fallback when
+// it is unset or not a recognized value.
+func envBoolDefault(key string, fallback bool) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func envBool(key string) bool {
