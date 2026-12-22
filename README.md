@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS%20arm64%20%7C%20x64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS%20arm64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
   <a href="#quick-start"><img alt="Quick start" src="https://img.shields.io/badge/Quick%20start-3%20minutes-08C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <sub>Prebuilt installers: Windows x64 (NSIS), macOS (DMG, arm64/x64), Linux x64 (AppImage). Unsigned builds warn on first launch — see <a href="#install">Install</a>.</sub>
+  <sub>Direct downloads: Windows x64 (NSIS), macOS arm64 (DMG; <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">Intel x64</a>), Linux x64 (AppImage). Unsigned builds warn on first launch — see <a href="#install">Install</a>; if a direct link fails, use <a href="https://github.com/icodehq/icode-dive/releases/latest">GitHub Releases</a>.</sub>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.5.7" src="https://img.shields.io/badge/version-v0.5.7-08C?style=flat">
+  <img alt="Version: v0.5.8" src="https://img.shields.io/badge/version-v0.5.8-08C?style=flat">
 </p>
 
 ## Quick start
@@ -42,13 +42,16 @@ Using Claude Code, Codex or another agent? Point it at [`skills/icode-dive/SKILL
 
 Then try the Orb for coding agents: keep the error window active, say “fix this error,” review the grounded prompt and captured visuals, confirm by voice, and hand it to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in a structured headless session.
 
-## Watch the demo
+<h2 id="demo">Watch the real-run demo</h2>
 
 <p align="center">
-  <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb preview: talk and point, see the exact prompt, confirm by voice, watch the Orb work, tap for details, Dive checks the screen" width="960" />
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">
+    <img src="docs/assets/demo/orb-agent-preview.gif" alt="Real iCode Dive run: Qwen-Omni-Realtime prepares a handoff card, Claude Code fixes the HUD, and the preview updates" width="960" />
+  </a>
 </p>
 <p align="center">
-  <sub>The Orb for coding agents: captured visuals, grounded prompt, voice confirmation. <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the browser preview</a>.</sub>
+  <sub>Real Qwen-Omni-Realtime → Handoff Card → Claude Code run on an illustrative Studio project (live text input; narration added in post).<br/>
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">Watch the 37-second narrated video (MP4)</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the browser preview</a>.</sub>
 </p>
 
 ## Highlights
@@ -72,7 +75,7 @@ Then try the Orb for coding agents: keep the error window active, say “fix thi
 
 **Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console workspace, a transparent target Overlay, a target-anchored Confirm Pill, and a single Go sidecar. Say a goal: Dive observes the active window, asks a realtime vision model what to do, checks the action against your policy, shows an AI cursor halo, click ripples, drag path and keyboard/scroll HUD on the target while gliding the real cursor, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.5.7.** One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC — while Electron is a thin shell. Download a release or build from source.
+**Status: v0.5.8.** One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC — while Electron is a thin shell. Download a release or build from source.
 
 **More than a Skydive alternative: the Orb for coding agents.** Dive sees your screen, hears you, and resolves “this” and “that” against the UI. When the work belongs in code, it turns rough speech into a grounded prompt, captures the relevant visuals — the active window, referenced UI elements, the error or screen state — shows you both, waits for your voice confirmation, and hands the prompt plus visuals to your coding agent — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi — in a structured headless session. One Orb. One active session. One local journal. <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the Orb preview</a>.
 
@@ -136,7 +139,7 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 1. **Talk and point.** Press the Orb and say what you want: "Fix this error, move that button to the right."
 2. **Dive looks.** The realtime model reads the active window, resolves "this" and "that," and drafts the exact prompt.
 3. **You see the handoff.** The original words, final prompt, referenced UI elements, and captured visuals are laid out in front of you.
-4. **Confirm by voice.** Say "confirm." Edit or cancel before anything reaches the agent.
+4. **Confirm.** Say "confirm" or click **Confirm & send**. Edit or cancel before anything reaches the agent.
 5. **Your coding agent works.** It runs in its own headless session and keeps its own loop.
 6. **Dive checks the result.** The Orb watches the screen, speaks a short summary, and records the run in the local journal. Tap the Orb to peek at the plan, tool calls, and diff.
 
@@ -154,12 +157,15 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing is sent until you confirm by voice." width="49%" />
+  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing is sent until you confirm." width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-edit.png" alt="Edit the prompt before sending." width="49%" />
 </p>
 <p align="center">
-  <sub>Nothing is sent until you confirm by voice. &nbsp;&nbsp;·&nbsp;&nbsp; Edit the prompt before sending.</sub>
+  <sub>Nothing is sent until you confirm. &nbsp;&nbsp;·&nbsp;&nbsp; Edit the prompt before sending.</sub>
+</p>
+<p align="center">
+  <sub>The handoff card and Orb states are captured from the real desktop UI over an illustrative Studio demo scene.</sub>
 </p>
 
 <p align="center">
@@ -192,12 +198,12 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-menu.png" alt="Right-click the Orb: active session, history, settings, quit." width="49%" />
+  <img src="assets/screenshots/orb-agent-menu.png" alt="Right-click the Orb: start listening, history, settings, quit." width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-onboarding.png" alt="First-run setup: model, active window, approval policy." width="49%" />
 </p>
 <p align="center">
-  <sub>Right-click the Orb: active session, history, settings, quit. &nbsp;&nbsp;·&nbsp;&nbsp; First-run setup: model, active window, approval policy.</sub>
+  <sub>Right-click the Orb: start listening, history, settings, quit. &nbsp;&nbsp;·&nbsp;&nbsp; First-run setup: model, active window, approval policy.</sub>
 </p>
 
 <p align="center">
@@ -280,7 +286,7 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 - **Eyes + voice + your agent** — the realtime model reads the active window, resolves vague references, and drafts the exact prompt; your chosen coding agent keeps its own loop.
 - **Visual context attached** — Dive captures the active window and referenced UI elements and sends them with the confirmed prompt, so your coding agent works from what is actually on screen.
 - **Harness adapter contract** — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi share one structured-session contract.
-- **You approve every prompt** — original words, final prompt, captured visuals and context are visible before anything is sent; voice confirmation is required.
+- **You approve every prompt** — original words, editable final prompt, captured visuals and context are visible before anything is sent; confirm by voice or button.
 - **Orb-only** — no Console in the live loop; tap the Orb to expand a Peek Card with plan, tool calls and diff.
 - **No TUI automation** — structured headless sessions, not terminal scraping.
 
@@ -322,7 +328,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="100%" />
 </p>
 <p align="center">
-  <sub>Architecture: the v0.5.7 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
+  <sub>Architecture: the v0.5.8 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
 </p>
 
 ```text

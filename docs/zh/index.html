@@ -42,7 +42,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.7",
+      "softwareVersion": "0.5.8",
       "dateModified": "2026-12-22"
     },
     {
@@ -79,8 +79,8 @@
     <p class="stars">语音优先的 computer-use harness · Skydive 替代 · Apache-2.0 · Windows / Linux / macOS</p>
     <h1>用嘴控制桌面和你的 coding agents</h1>
     <p class="lede"><strong>一句话，Dive 搞定。</strong> OpenAI Skydive 的开源替代——语音优先的 computer-use harness，以及给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 用的 Orb。</p>
-    <p class="hero-cta"><a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest">下载 Windows · macOS · Linux</a> <a class="btn" href="preview/dive-orb.html" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">体验 Orb 原型</a></p>
-    <p class="muted small">默认未签名，首次启动会提示。Windows x64、macOS arm64/x64 和 Linux x64 预构建安装包都在 GitHub Releases。</p>
+    <p class="hero-cta"><a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe">Windows x64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg">macOS arm64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage">Linux x64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">全部 Release</a></p>
+    <p class="muted small">默认未签名，首次启动会提示。<a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">macOS Intel x64 DMG</a> · <a href="preview/dive-orb.html">体验 Orb 原型</a></p>
     <p class="stars">一个 Orb。一个 active session。每一步都由你确认。不读终端，不选 harness。</p>
     <div class="hero-media">
       <img src="../assets/screenshots/orb-agent-handoff.png" alt="Dive Orb 展示带视觉上下文的最终 Prompt 与语音确认" width="1440" height="900" loading="eager">
@@ -94,7 +94,7 @@
   <section class="wrap" id="download">
     <h2>下载与快速开始</h2>
     <ol class="steps">
-      <li><b>下载并安装。</b>获取最新 <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows、macOS 或 Linux 构建</a>。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。</li>
+      <li><b>下载并安装。</b>获取最新 <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows、macOS 或 Linux 构建</a>（或直接点上方按钮）。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。</li>
       <li><b>连接实时模型。</b>首次启动选择 <b>Qwen-Omni-Realtime</b>（需要 Qwen Workspace ID）或 <b>Gemini Live</b>。API key 保存在系统安全存储中，只传给本地 sidecar。</li>
       <li><b>说出需求。</b>按 <code>Ctrl+Shift+Space</code>（macOS 为 <code>⌘+Shift+Space</code>），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看步骤、JSONL 和只读回放。</li>
     </ol>
@@ -124,10 +124,13 @@
       <li><b>你的 coding agent 干活。</b>它在自己的 headless session 里运行，保持自己的 loop。</li>
       <li><b>Dive 看结果。</b>Orb 看屏幕，用一句话汇报，并记录到本地 journal。点一下 Orb 可以展开 Plan、Tool calls 和 diff。</li>
     </ol>
-    <div class="hero-media">
-      <img src="../assets/demo/orb-agent-preview.gif" alt="动态预览：说话指屏幕、看到精确 Prompt、Orb 工作、点开细节、Dive 看屏幕验证" width="960" height="600" loading="lazy">
+    <div class="hero-media" style="max-width:960px">
+      <video controls muted playsinline preload="metadata" poster="../assets/demo/icode-dive-orb-real-demo-poster.jpg" width="1920" height="1080" aria-label="真实 iCode Dive 运行：Qwen-Omni-Realtime 生成 Handoff 卡片，Claude Code 修复 HUD，预览自动更新">
+        <source src="../assets/demo/icode-dive-orb-real-demo.mp4" type="video/mp4">
+        <a href="../assets/demo/icode-dive-orb-real-demo.mp4">观看真实运行演示（MP4）</a>
+      </video>
     </div>
-    <p class="muted small">五步，一个 Orb。<a href="preview/dive-orb.html">体验交互原型</a>。</p>
+    <p class="muted small">真实 Qwen-Omni-Realtime → Handoff 卡片 → Claude Code 运行，Studio 为演示项目（使用 live.text 文字输入；旁白为后期添加）。<a href="preview/dive-orb.html">体验交互原型</a>。</p>
     <h2 id="gallery">画廊</h2>
     <div class="gallery-grid">
       <figure>
@@ -139,8 +142,8 @@
         <figcaption><b>看到精确 Prompt。</b> 原话、最终 Prompt、视觉上下文。</figcaption>
       </figure>
       <figure>
-        <img src="../assets/screenshots/orb-agent-handoff-detail.png" alt="语音确认之前，什么都不会发给 coding agent。" width="1440" height="900" loading="lazy">
-        <figcaption><b>发送前确认。</b> 语音确认之前，什么都不会发给 coding agent。</figcaption>
+        <img src="../assets/screenshots/orb-agent-handoff-detail.png" alt="确认之前，什么都不会发给 coding agent。" width="1012" height="1300" loading="lazy">
+        <figcaption><b>发送前确认。</b> 确认之前，什么都不会发给 coding agent。</figcaption>
       </figure>
       <figure>
         <img src="../assets/screenshots/orb-agent-edit.png" alt="可以改最终 Prompt，也可以取消。" width="1440" height="900" loading="lazy">
@@ -163,7 +166,7 @@
         <figcaption><b>展开结果。</b> 想看 diff 和 usage 时再展开。</figcaption>
       </figure>
     </div>
-
+    <p class="muted small">Handoff 卡片与 Orb 状态截图来自真实桌面界面，Studio 窗口为演示场景。</p>
 
     <h2 id="trust">设置、审批与 Journal</h2>
     <p class="note">实时流程里只有 Orb。审批、设置和本地 Journal 只在需要时出现。</p>
@@ -178,8 +181,8 @@
         <figcaption><b>每一步都有本地 Journal。</b> 确认后的 Prompt、Tool calls、diff、结果与回放，全在一张 Orb 卡片里。</figcaption>
       </figure>
       <figure>
-        <img src="../assets/screenshots/orb-agent-menu.png" alt="当前会话、历史、设置、退出——没有 harness 选择器。" width="1440" height="900" loading="lazy">
-        <figcaption><b>右键 Orb。</b> 当前会话、历史、设置、退出——没有 harness 选择器。</figcaption>
+        <img src="../assets/screenshots/orb-agent-menu.png" alt="开始聆听、历史、设置、退出——没有 harness 选择器。" width="1440" height="900" loading="lazy">
+        <figcaption><b>右键 Orb。</b> 开始聆听、历史、设置、退出——没有 harness 选择器。</figcaption>
       </figure>
       <figure>
         <img src="../assets/screenshots/orb-agent-onboarding.png" alt="连接模型、共享活动窗口、选择审批策略。" width="1440" height="900" loading="lazy">
@@ -246,7 +249,7 @@
     <p>我们的 16 任务语音优先套件显示：今天旗舰 realtime 模型适合执行明确的短多步指令，还不能独立规划歧义或长链路任务。<a href="evaluating-realtime-models/">阅读评估框架</a>和<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告</a>。</p>
 
     <h2 id="today">当前可用：语音优先的 computer-use harness</h2>
-    <div class="note"><b>状态：</b>v0.5.5 发货语音优先的 computer-use harness 和给 coding agents 用的 Orb——<a href="preview/dive-orb.html">体验 Orb 原型</a>。</div>
+    <div class="note"><b>状态：</b>v0.5.8 发货语音优先的 computer-use harness 和给 coding agents 用的 Orb——<a href="preview/dive-orb.html">体验 Orb 原型</a>。</div>
     <p>今天的 iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console、透明目标 Overlay、锚定目标的 Confirm Pill，以及 Go sidecar 运行时。一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 承载外围 harness——桌面 bridge、策略、审批、本地 journal/历史与 JSON-RPC——Electron 只是薄壳。</p>
 
     <h2>为什么是 iCode Dive</h2>
@@ -289,7 +292,7 @@ npm start</code></pre>
     <div class="hero-media" style="max-width:100%">
       <img src="../assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="1600" height="900" loading="lazy">
     </div>
-    <p class="muted small">架构：v0.5.5 运行时加上给 coding agents 用的 Orb。</p>
+    <p class="muted small">架构：v0.5.8 运行时加上给 coding agents 用的 Orb。</p>
 
     <h2>接下来读</h2>
     <ul class="links">

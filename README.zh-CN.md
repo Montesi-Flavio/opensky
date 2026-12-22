@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20arm64%20%7C%20x64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Linux 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20arm64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage"><img alt="下载 Linux 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
   <a href="#快速开始"><img alt="快速开始" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-3%20%E5%88%86%E9%92%9F-08C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <sub>预构建安装包：Windows x64（NSIS）、macOS（DMG，arm64/x64）、Linux x64（AppImage）。默认未签名，首次启动会提示——见 <a href="#安装">安装</a>。</sub>
+  <sub>直接下载：Windows x64（NSIS）、macOS arm64（DMG；<a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">Intel x64</a>）、Linux x64（AppImage）。默认未签名，首次启动会提示——见 <a href="#安装">安装</a>；直链失效时请用 <a href="https://github.com/icodehq/icode-dive/releases/latest">GitHub Releases</a>。</sub>
 </p>
 
 <p align="center">
@@ -29,7 +29,7 @@
   <a href="LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
   <img alt="平台：Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.7" src="https://img.shields.io/badge/version-v0.5.7-08C?style=flat">
+  <img alt="版本：v0.5.8" src="https://img.shields.io/badge/version-v0.5.8-08C?style=flat">
 </p>
 
 ## 快速开始
@@ -42,13 +42,16 @@
 
 然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认，交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 在结构化 headless session 中执行。
 
-## 看演示
+<h2 id="demo">看真实运行演示</h2>
 
 <p align="center">
-  <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb 预览：说话指屏幕、看到精确 Prompt、语音确认、Orb 工作、点开细节、Dive 看屏幕验证" width="960" />
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">
+    <img src="docs/assets/demo/orb-agent-preview.gif" alt="真实 iCode Dive 运行：Qwen-Omni-Realtime 生成 Handoff 卡片，Claude Code 修复 HUD，预览自动更新" width="960" />
+  </a>
 </p>
 <p align="center">
-  <sub>The Orb for coding agents：捕获视觉上下文、grounded Prompt、语音确认。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
+  <sub>真实 Qwen-Omni-Realtime → Handoff 卡片 → Claude Code 运行，Studio 为演示项目（使用 live.text 文字输入；旁白为后期添加）。<br/>
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">观看 37 秒带旁白视频（MP4）</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
 </p>
 
 ## 核心特性
@@ -72,7 +75,7 @@
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.7。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.8。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -136,7 +139,7 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 1. **对着 Orb 说，顺便指。** 按一下 Orb：“把这个报错修一下，顺便把那个按钮移到右边。”
 2. **Dive 看。** realtime 模型读取当前窗口，理解“这个”和“那个”，生成精确 Prompt。
 3. **你看到 handoff。** 原话、最终 Prompt、引用的 UI 元素和捕获的视觉上下文全部摊开。
-4. **语音确认。** 说“确认发送”。发送前可以改，也可以取消。
+4. **确认。** 说“确认”，或点击 **确认并发送**。发送前可以改，也可以取消。
 5. **你的 coding agent 干活。** 它在自己的 headless session 里运行，保持自己的 loop。
 6. **Dive 看结果。** Orb 看屏幕，用一句话汇报，并记录到本地 journal。点一下 Orb 可以展开 Plan、Tool calls 和 diff。
 
@@ -154,12 +157,15 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="语音确认之前，什么都不会发给 coding agent。" width="49%" />
+  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="确认之前，什么都不会发给 coding agent。" width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-edit.png" alt="发送前改 Prompt 或取消 handoff。" width="49%" />
 </p>
 <p align="center">
-  <sub>语音确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
+  <sub>确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
+</p>
+<p align="center">
+  <sub>Handoff 卡片与 Orb 状态取自真实桌面界面，Studio 窗口为演示场景。</sub>
 </p>
 
 <p align="center">
@@ -192,12 +198,12 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-menu.png" alt="右键 Orb：当前会话、历史、设置、退出。" width="49%" />
+  <img src="assets/screenshots/orb-agent-menu.png" alt="右键 Orb：开始聆听、历史、设置、退出。" width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-onboarding.png" alt="首次设置：模型、活动窗口、审批策略。" width="49%" />
 </p>
 <p align="center">
-  <sub>右键 Orb：当前会话、历史、设置、退出。 &nbsp;&nbsp;·&nbsp;&nbsp; 首次设置：模型、活动窗口、审批策略。</sub>
+  <sub>右键 Orb：开始聆听、历史、设置、退出。 &nbsp;&nbsp;·&nbsp;&nbsp; 首次设置：模型、活动窗口、审批策略。</sub>
 </p>
 
 <p align="center">
@@ -280,7 +286,7 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 - **眼睛 + 嘴 + 你的 agent** — realtime 模型读取活动窗口、消解模糊指代，生成精确 Prompt；你选择的 coding agent 保持自己的 loop。
 - **附带视觉上下文** — Dive 捕获活动窗口和引用的 UI 元素，随确认后的 Prompt 一起发送，让你的 coding agent 从真实屏幕状态开始工作。
 - **Harness 适配器契约** — Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 共享一套结构化 session 契约。
-- **每个 Prompt 都由你确认** — 原话、最终 Prompt、捕获的视觉上下文在发送前全部可见；必须语音确认后才发送。
+- **每个 Prompt 都由你确认** — 原话、可编辑的最终 Prompt、捕获的视觉上下文在发送前全部可见；可用语音或按钮确认后发送。
 - **Orb-only** — 实时流程里没有 Console；点 Orb 展开 Peek Card，查看 Plan、Tool calls 和 diff。
 - **不操作 TUI** — 结构化 headless session，不读终端、不模拟按键。
 
@@ -322,7 +328,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>目标架构：v0.5.7 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.7 sidecar 运行时结构见下方。</sub>
+  <sub>目标架构：v0.5.8 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.8 sidecar 运行时结构见下方。</sub>
 </p>
 
 

@@ -39,7 +39,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.7",
+      "softwareVersion": "0.5.8",
       "featureList": [
         "Voice-first computer-use harness: realtime voice, vision, policy, approvals, Overlay, local journal and replay",
         "Orb for coding agents: captured visuals with the grounded prompt, voice confirmation, structured headless sessions",
@@ -86,8 +86,8 @@
     <p class="stars">Voice-first computer-use harness · Skydive alternative · Apache-2.0 · Windows / Linux / macOS</p>
     <h1>Voice control for your desktop and your coding agents</h1>
     <p class="lede"><strong>Say it. Dive does it.</strong> The open-source alternative to OpenAI Skydive — a voice-first computer-use harness, and the Orb for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.</p>
-    <p class="hero-cta"><a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest">Download Windows · macOS · Linux</a> <a class="btn" href="preview/dive-orb.html" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">Try the Orb preview</a></p>
-    <p class="muted small">Unsigned builds warn on first launch. Prebuilt Windows x64, macOS arm64/x64 and Linux x64 packages are on GitHub Releases.</p>
+    <p class="hero-cta"><a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe">Windows x64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg">macOS arm64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage">Linux x64</a> <a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">All releases</a></p>
+    <p class="muted small">Unsigned builds warn on first launch. <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">macOS Intel x64 DMG</a> · <a href="preview/dive-orb.html">Try the Orb preview</a></p>
     <p class="stars">One Orb. One active session. You approve every step. No terminal scraping. No harness picker.</p>
     <div class="hero-media">
       <img src="assets/screenshots/orb-agent-handoff.png" alt="Dive Orb showing a grounded prompt with visual context and voice confirmation" width="1440" height="900" loading="eager">
@@ -101,7 +101,7 @@
   <section class="wrap" id="download">
     <h2>Download &amp; quick start</h2>
     <ol class="steps">
-      <li><b>Download and install.</b> Get the latest <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows, macOS or Linux build</a>. Unsigned builds show a first-launch warning; allow Screen Recording and Accessibility permissions when asked.</li>
+      <li><b>Download and install.</b> Get the latest <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows, macOS or Linux build</a> (or use the direct buttons above). Unsigned builds show a first-launch warning; allow Screen Recording and Accessibility permissions when asked.</li>
       <li><b>Connect a realtime model.</b> On first launch, choose <b>Qwen-Omni-Realtime</b> (with a Qwen Workspace ID) or <b>Gemini Live</b>. Keys stay in OS secure storage and are passed only to the local sidecar.</li>
       <li><b>Say what you want.</b> Press <code>Ctrl+Shift+Space</code> (<code>⌘+Shift+Space</code> on macOS), speak, and approve or deny the target-anchored Confirm Pill. Open the Console to inspect steps, JSONL and renderer-only replay.</li>
     </ol>
@@ -131,10 +131,13 @@
       <li><b>Your coding agent works.</b> It runs in its own headless session and keeps its own loop.</li>
       <li><b>Dive checks the result.</b> The Orb watches the screen, speaks a short summary, and records the run in the local journal. Tap the Orb to peek at the plan, tool calls, and diff.</li>
     </ol>
-    <div class="hero-media">
-      <img src="assets/demo/orb-agent-preview.gif" alt="Animated preview: talk and point, see the exact prompt, the Orb works, tap for details, Dive checks the screen" width="960" height="600" loading="lazy">
+    <div class="hero-media" style="max-width:960px">
+      <video controls muted playsinline preload="metadata" poster="assets/demo/icode-dive-orb-real-demo-poster.jpg" width="1920" height="1080" aria-label="Real iCode Dive run: Qwen-Omni-Realtime handoff card, Claude Code fix, preview update">
+        <source src="assets/demo/icode-dive-orb-real-demo.mp4" type="video/mp4">
+        <a href="assets/demo/icode-dive-orb-real-demo.mp4">Watch the real-run demo (MP4)</a>
+      </video>
     </div>
-    <p class="muted small">Five steps, one Orb. <a href="preview/dive-orb.html">Try the interactive preview</a>.</p>
+    <p class="muted small">Real Qwen-Omni-Realtime → Handoff Card → Claude Code run on an illustrative Studio project (live text input; narration added in post). <a href="preview/dive-orb.html">Try the interactive preview</a>.</p>
     <h2 id="gallery">Gallery</h2>
     <div class="gallery-grid">
       <figure>
@@ -146,8 +149,8 @@
         <figcaption><b>See the exact prompt.</b> Your words, the final prompt, and visual context.</figcaption>
       </figure>
       <figure>
-        <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing reaches the coding agent until you confirm by voice." width="1440" height="900" loading="lazy">
-        <figcaption><b>Confirm before sending.</b> Nothing reaches the coding agent until you confirm by voice.</figcaption>
+        <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing reaches the coding agent until you confirm." width="1012" height="1300" loading="lazy">
+        <figcaption><b>Confirm before sending.</b> Nothing reaches the coding agent until you confirm.</figcaption>
       </figure>
       <figure>
         <img src="assets/screenshots/orb-agent-edit.png" alt="Change the final prompt or cancel the handoff." width="1440" height="900" loading="lazy">
@@ -170,7 +173,7 @@
         <figcaption><b>Expand the result.</b> Inspect the result diff and usage only when you want it.</figcaption>
       </figure>
     </div>
-
+    <p class="muted small">The handoff card and Orb states come from the real desktop UI over an illustrative Studio demo scene.</p>
 
     <h2 id="trust">Setup, approvals &amp; journal</h2>
     <p class="note">The Orb stays alone in the live loop. Approvals, setup and the local journal appear only when they are needed.</p>
@@ -185,8 +188,8 @@
         <figcaption><b>Every step, locally journaled.</b> Confirmed prompt, tool calls, diff, result and replay — all in one Orb card.</figcaption>
       </figure>
       <figure>
-        <img src="assets/screenshots/orb-agent-menu.png" alt="Active session, history, settings and quit — no harness picker." width="1440" height="900" loading="lazy">
-        <figcaption><b>Right-click the Orb.</b> Active session, history, settings and quit — no harness picker.</figcaption>
+        <img src="assets/screenshots/orb-agent-menu.png" alt="Start listening, history, settings and quit — no harness picker." width="1440" height="900" loading="lazy">
+        <figcaption><b>Right-click the Orb.</b> Start listening, history, settings and quit — no harness picker.</figcaption>
       </figure>
       <figure>
         <img src="assets/screenshots/orb-agent-onboarding.png" alt="Connect a model, share the active window, choose an approval policy." width="1440" height="900" loading="lazy">
@@ -253,7 +256,7 @@
     <p>Our 16-task voice-first suite shows today's flagship realtime models are reliable executors for explicit, short multi-step commands — not independent planners for ambiguous or long-horizon work. <a href="evaluating-realtime-models/">Read the evaluation framework</a> and <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">reports</a>.</p>
 
     <h2 id="today">Available today: the voice-first computer-use harness</h2>
-    <div class="note"><b>Status:</b> v0.5.5 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
+    <div class="note"><b>Status:</b> v0.5.8 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
     <p>iCode Dive today is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console, a transparent target Overlay, a target-anchored Confirm Pill, and a Go sidecar runtime. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar owns the harness around it — desktop bridges, policy, approvals, local journal/history and JSON-RPC — while Electron is a thin shell.</p>
 
     <h2>Why iCode Dive</h2>
@@ -301,7 +304,7 @@ npm run package -- --platform win --arch x64</code></pre>
     <div class="hero-media" style="max-width:100%">
       <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="1600" height="900" loading="lazy">
     </div>
-    <p class="muted small">Architecture: v0.5.5 runtime with the Orb for coding agents.</p>
+    <p class="muted small">Architecture: v0.5.8 runtime with the Orb for coding agents.</p>
     <ul>
       <li><b>Realtime session loop:</b> audio and optional screen frames go to Qwen-Omni-Realtime or Gemini Live; tool calls go through policy → execute → observe and return to the same session.</li>
       <li><b>Policy engine:</b> dry-run / review / auto, per-action limits, rate limits, loop guards, single-use approvals.</li>

@@ -20,6 +20,8 @@ const diveApi = {
   liveInterrupt: live.liveInterrupt,
   liveStop: live.liveStop,
   resolveHarnessChoice: live.resolveHarnessChoice,
+  getFrameDataUrl: (framePath: string) =>
+    ipcRenderer.invoke(IPC.FRAME_DATA_URL, framePath) as Promise<string | null>,
   chooseFolder: () => ipcRenderer.invoke(IPC.CHOOSE_FOLDER),
   onLiveEvent: live.onLiveEvent,
   onLocaleChange: subscribeLocale,

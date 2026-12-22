@@ -63,12 +63,37 @@ type HarnessOption struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
+// HarnessContextElement is one non-sensitive UI element shown on the handoff
+// card as visual context.
+type HarnessContextElement struct {
+	ID   string `json:"id,omitempty"`
+	Role string `json:"role,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// HarnessVisualContext is the captured active-window evidence attached to a
+// pending coding handoff. FramePath is local to the desktop UI and is never
+// forwarded to the realtime model.
+type HarnessVisualContext struct {
+	WindowID    string                  `json:"windowId,omitempty"`
+	WindowTitle string                  `json:"windowTitle,omitempty"`
+	ProcessName string                  `json:"processName,omitempty"`
+	FrameID     string                  `json:"frameId,omitempty"`
+	FramePath   string                  `json:"framePath,omitempty"`
+	Elements    []HarnessContextElement `json:"elements,omitempty"`
+	CapturedAt  string                  `json:"capturedAt,omitempty"`
+	Source      string                  `json:"source,omitempty"`
+}
+
 // HarnessChoice is the voice/visual confirmation state for a pending coding
 // task. Voice and desktop clicks resolve the same pendingId.
 type HarnessChoice struct {
 	Status             string                   `json:"status"`
 	PendingID          string                   `json:"pendingId,omitempty"`
 	Question           string                   `json:"question,omitempty"`
+	OriginalText       string                   `json:"originalText,omitempty"`
+	FinalPrompt        string                   `json:"finalPrompt,omitempty"`
+	VisualContext      *HarnessVisualContext    `json:"visualContext,omitempty"`
 	DefaultWorkspaceID string                   `json:"defaultWorkspaceId,omitempty"`
 	DefaultHarness     string                   `json:"defaultHarness,omitempty"`
 	Workspaces         []HarnessWorkspaceOption `json:"workspaces,omitempty"`

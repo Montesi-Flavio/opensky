@@ -537,11 +537,37 @@ func (c *Coordinator) expirePendingLocked() *Pending {
 	return nil
 }
 
+func cloneVisualContext(in *VisualContext) *VisualContext {
+	if in == nil {
+		return nil
+	}
+	copied := *in
+	if len(in.Elements) > 0 {
+		elements := in.Elements
+		if len(elements) > 12 {
+			elements = elements[:12]
+		}
+		copied.Elements = append([]ContextElement(nil), elements...)
+	}
+	return &copied
+}
+
+func truncateRunes(value string, max int) string {
+	if max <= 0 || utf8.RuneCountInString(value) <= max {
+		return value
+	}
+	runes := []rune(value)
+	return string(runes[:max])
+}
+
 func pendingToEvent(p *Pending) ChoiceEvent {
 	return ChoiceEvent{
 		Status:             p.Status,
 		PendingID:          p.ID,
 		Question:           p.Question,
+		OriginalText:       p.OriginalText,
+		FinalPrompt:        p.Prompt,
+		VisualContext:      cloneVisualContext(p.VisualContext),
 		DefaultWorkspaceID: p.DefaultWorkspaceID,
 		DefaultHarness:     p.DefaultHarness,
 		Workspaces:         append([]WorkspaceOption(nil), p.Workspaces...),
@@ -566,6 +592,8 @@ func (c *Coordinator) Dispatch(ctx context.Context, in DispatchInput) (DispatchR
 	if utf8.RuneCountInString(prompt) > maxPromptRunes {
 		return DispatchResult{}, fmt.Errorf("prompt is too long (max %d characters)", maxPromptRunes)
 	}
+	originalText := truncateRunes(strings.TrimSpace(in.OriginalText), 2000)
+	visualContext := cloneVisualContext(in.VisualContext)
 	c.opMu.Lock()
 	defer c.opMu.Unlock()
 	if c.host == nil {
@@ -671,7 +699,7 @@ func (c *Coordinator) Dispatch(ctx context.Context, in DispatchInput) (DispatchR
 			}
 		}
 	}
-	if direct && targetWS != nil && targetHarness != "" {
+	if !in.RequireConfirmation && direct && targetWS != nil && targetHarness != "" {
 		return c.startTurn(ctx, *targetWS, targetHarness, prompt, in.NewSession)
 	}
 
@@ -716,6 +744,8 @@ func (c *Coordinator) Dispatch(ctx context.Context, in DispatchInput) (DispatchR
 	pending := &Pending{
 		ID:                 "choice_" + randomHex(7),
 		Prompt:             prompt,
+		OriginalText:       originalText,
+		VisualContext:      visualContext,
 		Status:             status,
 		Question:           question,
 		DefaultWorkspaceID: defaultWorkspaceID,
@@ -760,6 +790,16 @@ func (c *Coordinator) ResolveChoice(ctx context.Context, in ResolveInput) (Dispa
 	if c.policyMode == "dry-run" {
 		return DispatchResult{}, errors.New("policy is dry-run; harness dispatch is disabled")
 	}
+	promptOverride := ""
+	if rawPrompt := strings.TrimSpace(in.Prompt); rawPrompt != "" {
+		if !in.TrustedUI {
+			return DispatchResult{}, errors.New("final prompt editing is only allowed from the trusted desktop UI")
+		}
+		if utf8.RuneCountInString(rawPrompt) > maxPromptRunes {
+			return DispatchResult{}, fmt.Errorf("prompt is too long (max %d characters)", maxPromptRunes)
+		}
+		promptOverride = rawPrompt
+	}
 
 	var expired *Pending
 	c.mu.Lock()
@@ -778,6 +818,11 @@ func (c *Coordinator) ResolveChoice(ctx context.Context, in ResolveInput) (Dispa
 	pending := *c.pending
 	pending.Workspaces = append([]WorkspaceOption(nil), c.pending.Workspaces...)
 	pending.Harnesses = append([]HarnessOption(nil), c.pending.Harnesses...)
+	pending.VisualContext = cloneVisualContext(c.pending.VisualContext)
+	if promptOverride != "" && action != "cancel" {
+		pending.Prompt = promptOverride
+		c.pending.Prompt = promptOverride
+	}
 	c.mu.Unlock()
 	if !in.TrustedUI && pending.UserTurn > 0 && action != "cancel" && action != "choose_folder" && in.UserTurn <= pending.UserTurn {
 		return DispatchResult{}, errors.New("an explicit user confirmation is required before starting a coding task")

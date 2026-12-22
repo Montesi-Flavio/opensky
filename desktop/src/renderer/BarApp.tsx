@@ -172,6 +172,8 @@ export default function BarApp() {
     reason?: string;
   } | null>(null);
   const [harnessChoice, setHarnessChoice] = useState<HarnessChoice | null>(null);
+  const [harnessPrompt, setHarnessPrompt] = useState('');
+  const [harnessFrameUrl, setHarnessFrameUrl] = useState<string | null>(null);
   const [harnessStatus, setHarnessStatus] = useState<HarnessStatus | null>(null);
   const [harnessWorkspace, setHarnessWorkspace] = useState('');
   const [harnessId, setHarnessId] = useState('');
@@ -222,6 +224,7 @@ export default function BarApp() {
         }
         if (next === 'closed') {
           setHarnessChoice(null);
+          setHarnessPrompt('');
           setHarnessBusy(false);
         }
       },
@@ -317,6 +320,26 @@ export default function BarApp() {
       ?.focus({ preventScroll: true });
   }, [menuOpen]);
 
+  useEffect(() => {
+    const path = harnessChoice?.visualContext?.framePath;
+    setHarnessFrameUrl(null);
+    if (!path) {
+      return;
+    }
+    let cancelled = false;
+    void window.dive
+      .getFrameDataUrl(path)
+      .then((url) => {
+        if (!cancelled) {
+          setHarnessFrameUrl(url);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [harnessChoice?.pendingId, harnessChoice?.visualContext?.framePath]);
+
   async function ensureSession(): Promise<boolean> {
     if (!barState?.sidecarAlive) {
       setLocalError(tRef.current('bar.error.runtimeOffline'));
@@ -372,7 +395,7 @@ export default function BarApp() {
 
   async function resolveHarnessChoice(
     action: 'confirm' | 'select' | 'cancel',
-    extra: { workspaceId?: string; harness?: string } = {},
+    extra: { workspaceId?: string; harness?: string; prompt?: string } = {},
   ): Promise<void> {
     if (!harnessChoice || harnessBusy) return;
     const pendingId = harnessChoice.pendingId;
@@ -382,9 +405,19 @@ export default function BarApp() {
     }
     setHarnessBusy(true);
     try {
-      await window.dive.resolveHarnessChoice({ pendingId, action, ...extra });
-      setHarnessChoice(null);
+      const prompt = action === 'cancel' ? '' : (extra.prompt ?? harnessPrompt).trim();
+      const result = await window.dive.resolveHarnessChoice({
+        pendingId,
+        action,
+        ...(extra.workspaceId ? { workspaceId: extra.workspaceId } : {}),
+        ...(extra.harness ? { harness: extra.harness } : {}),
+        ...(prompt ? { prompt } : {}),
+      });
       setHarnessBusy(false);
+      if (result.status !== 'needs_choice') {
+        setHarnessChoice(null);
+        setHarnessPrompt('');
+      }
     } catch (error) {
       setHarnessBusy(false);
       setLocalError(localizeErrorMessage(error, localeRef.current));
@@ -405,13 +438,18 @@ export default function BarApp() {
         setHarnessBusy(false);
         return;
       }
-      await window.dive.resolveHarnessChoice({
+      const prompt = harnessPrompt.trim();
+      const result = await window.dive.resolveHarnessChoice({
         pendingId,
         action: 'select_folder',
         path: picked.path,
+        ...(prompt ? { prompt } : {}),
       });
-      setHarnessChoice(null);
       setHarnessBusy(false);
+      if (result.status !== 'needs_choice') {
+        setHarnessChoice(null);
+        setHarnessPrompt('');
+      }
     } catch (error) {
       setHarnessBusy(false);
       setLocalError(localizeErrorMessage(error, localeRef.current));
@@ -513,6 +551,7 @@ export default function BarApp() {
       const choice = event.harnessChoice;
       if (choice.status === 'pending' || choice.status === 'needs_folder') {
         setHarnessChoice(choice);
+        setHarnessPrompt(choice.finalPrompt ?? '');
         setHarnessBusy(false);
         setHarnessWorkspace((previous) => {
           const ids = (choice.workspaces ?? []).map((workspace) => workspace.id);
@@ -526,6 +565,7 @@ export default function BarApp() {
         });
       } else {
         setHarnessChoice(null);
+        setHarnessPrompt('');
         setHarnessBusy(false);
         if (choice.status === 'error' && choice.message) {
           setLocalError(localizeSidecarMessage(choice.message, localeRef.current));
@@ -543,6 +583,7 @@ export default function BarApp() {
       setLiveTranscript('');
       setLiveReply('');
       setHarnessChoice(null);
+      setHarnessPrompt('');
       setHarnessBusy(false);
       return;
     }
@@ -782,6 +823,32 @@ export default function BarApp() {
     harnessStatus?.workspaceName && harnessStatus.harnessLabel
       ? `${harnessStatus.workspaceName} · ${harnessStatus.harnessLabel}`
       : '';
+  const selectedWorkspace = (harnessChoice?.workspaces ?? []).find(
+    (workspace) => workspace.id === harnessWorkspace,
+  );
+  const selectedHarness = (harnessChoice?.harnesses ?? []).find(
+    (item) => item.id === harnessId,
+  );
+  const harnessAgentLabel = selectedHarness?.label || t('bar.harness.agentFallback');
+  const handoffTarget = [selectedHarness?.label, selectedWorkspace?.name]
+    .filter(Boolean)
+    .join(' · ');
+  const visualContext = harnessChoice?.visualContext;
+  const visualWindowTitle =
+    visualContext?.windowTitle?.trim() || visualContext?.processName?.trim() || '';
+  const visualProcess = visualContext?.processName?.trim() || '';
+  const visualWindowLabel =
+    visualProcess &&
+    visualWindowTitle &&
+    !visualWindowTitle.toLowerCase().includes(visualProcess.toLowerCase())
+      ? `${visualWindowTitle} · ${visualProcess}`
+      : visualWindowTitle;
+  const visualElements = visualContext?.elements ?? [];
+  const hasVisualContext = Boolean(
+    visualWindowLabel || visualElements.length > 0 || visualContext?.framePath || visualContext?.frameId,
+  );
+  const canConfirmHarness =
+    Boolean(harnessWorkspace && harnessId && harnessPrompt.trim()) && !harnessBusy;
   const showTooltip = hovered && !showCaption && !menuOpen && !harnessChoice;
 
   useEffect(() => {
@@ -862,70 +929,147 @@ export default function BarApp() {
           aria-live="polite"
           aria-label={t('bar.harness.choiceAria')}
         >
-          <div className="orb-cap-head">
-            <span className="orb-cap-dot" />
-            <span className="orb-cap-title">
-              {harnessChoice.status === 'needs_folder'
-                ? t('bar.harness.chooseFolder')
-                : t('bar.harness.chooseTarget')}
+          <div className="orb-handoff-head">
+            <span className="orb-handoff-icon" aria-hidden="true">
+              !
             </span>
+            <div className="orb-handoff-heading">
+              <div className="orb-handoff-title">
+                {harnessChoice.status === 'needs_folder'
+                  ? t('bar.harness.chooseFolder')
+                  : t('bar.harness.confirmTitle')}
+              </div>
+              <div className="orb-handoff-sub">
+                {harnessChoice.question ||
+                  (harnessChoice.status === 'needs_folder'
+                    ? t('bar.harness.noFolder')
+                    : t('bar.harness.confirmSub'))}
+              </div>
+            </div>
+            {handoffTarget && <span className="orb-handoff-target">→ {handoffTarget}</span>}
           </div>
-          {harnessChoice.question && (
-            <div className="orb-harness-question">{harnessChoice.question}</div>
+
+          {harnessChoice.originalText && (
+            <div className="orb-handoff-section">
+              <span className="orb-handoff-label">{t('bar.harness.youSaid')}</span>
+              <div className="orb-handoff-quote">“{harnessChoice.originalText}”</div>
+            </div>
           )}
-          {(harnessChoice.workspaces ?? []).length > 0 && (
-            <div className="orb-harness-group">
-              <span className="orb-harness-label">{t('bar.harness.project')}</span>
-              <div className="orb-harness-options">
-                {(harnessChoice.workspaces ?? []).map((workspace) => (
-                  <button
-                    key={workspace.id}
-                    type="button"
-                    className={`orb-harness-option${harnessWorkspace === workspace.id ? ' selected' : ''}`}
-                    aria-pressed={harnessWorkspace === workspace.id}
-                    disabled={harnessBusy}
-                    onClick={() => setHarnessWorkspace(workspace.id)}
+
+          <div className="orb-handoff-section">
+            <div className="orb-handoff-label-row">
+              <span className="orb-handoff-label">
+                {t('bar.harness.finalPrompt', { harness: harnessAgentLabel })}
+              </span>
+              <span className="orb-handoff-edit-hint">{t('bar.harness.promptEditable')}</span>
+            </div>
+            <textarea
+              className="orb-handoff-prompt"
+              value={harnessPrompt}
+              onChange={(event) => setHarnessPrompt(event.target.value)}
+              disabled={harnessBusy}
+              spellCheck={false}
+              aria-label={t('bar.harness.finalPrompt', { harness: harnessAgentLabel })}
+            />
+          </div>
+
+          <div className="orb-handoff-section">
+            <span className="orb-handoff-label">{t('bar.harness.visualContext')}</span>
+            {harnessFrameUrl && (
+              <img
+                className="orb-handoff-thumb"
+                src={harnessFrameUrl}
+                alt={t('bar.harness.screenshotAlt')}
+              />
+            )}
+            {hasVisualContext ? (
+              <div className="orb-handoff-chips">
+                {visualWindowLabel && (
+                  <span className="orb-handoff-chip" title={visualWindowLabel}>
+                    <i>▣</i>
+                    {visualWindowLabel}
+                  </span>
+                )}
+                {visualElements.slice(0, 8).map((element, index) => (
+                  <span
+                    key={`${element.id || element.name || 'element'}-${index}`}
+                    className="orb-handoff-chip"
+                    title={element.role ? `${element.name || ''} · ${element.role}` : element.name}
                   >
-                    {workspace.name}
-                  </button>
+                    <i>◈</i>
+                    {element.name || element.role}
+                  </span>
                 ))}
               </div>
-            </div>
-          )}
-          {(harnessChoice.harnesses ?? []).some((item) => item.available) && (
-            <div className="orb-harness-group">
-              <span className="orb-harness-label">{t('bar.harness.harness')}</span>
-              <div className="orb-harness-options">
-                {(harnessChoice.harnesses ?? [])
-                  .filter((item) => item.available)
-                  .map((item) => (
+            ) : (
+              <div className="orb-handoff-empty">{t('bar.harness.noVisualContext')}</div>
+            )}
+          </div>
+
+          <div className="orb-handoff-section">
+            <span className="orb-handoff-label">{t('bar.harness.target')}</span>
+            {(harnessChoice.workspaces ?? []).length > 0 ? (
+              <div className="orb-harness-group">
+                <span className="orb-harness-label">{t('bar.harness.project')}</span>
+                <div className="orb-harness-options">
+                  {(harnessChoice.workspaces ?? []).map((workspace) => (
                     <button
-                      key={item.id}
+                      key={workspace.id}
                       type="button"
-                      className={`orb-harness-option${harnessId === item.id ? ' selected' : ''}`}
-                      aria-pressed={harnessId === item.id}
+                      className={`orb-harness-option${harnessWorkspace === workspace.id ? ' selected' : ''}`}
+                      aria-pressed={harnessWorkspace === workspace.id}
                       disabled={harnessBusy}
-                      onClick={() => setHarnessId(item.id)}
+                      onClick={() => setHarnessWorkspace(workspace.id)}
                     >
-                      {item.label}
+                      {workspace.name}
                     </button>
                   ))}
+                </div>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="orb-handoff-empty">{t('bar.harness.noFolder')}</div>
+            )}
+            {(harnessChoice.harnesses ?? []).some((item) => item.available) && (
+              <div className="orb-harness-group orb-handoff-group-spaced">
+                <span className="orb-harness-label">{t('bar.harness.harness')}</span>
+                <div className="orb-harness-options">
+                  {(harnessChoice.harnesses ?? [])
+                    .filter((item) => item.available)
+                    .map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`orb-harness-option${harnessId === item.id ? ' selected' : ''}`}
+                        aria-pressed={harnessId === item.id}
+                        disabled={harnessBusy}
+                        onClick={() => setHarnessId(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="orb-handoff-voice" role="status">
+            <span className="orb-handoff-voice-ico" aria-hidden="true">
+              <MenuMicIcon />
+            </span>
+            <span className="orb-handoff-voice-copy">
+              <b>{t('bar.harness.voiceWaiting')}</b>
+              <small>{t('bar.harness.voiceHint')}</small>
+            </span>
+          </div>
+
           <div className="orb-harness-actions">
             <button
               type="button"
-              className="orb-harness-button primary"
-              disabled={harnessBusy || !harnessWorkspace || !harnessId}
-              onClick={() =>
-                void resolveHarnessChoice('select', {
-                  workspaceId: harnessWorkspace,
-                  harness: harnessId,
-                })
-              }
+              className="orb-harness-button"
+              disabled={harnessBusy}
+              onClick={() => void resolveHarnessChoice('cancel')}
             >
-              {t('bar.harness.confirm')}
+              {t('bar.harness.cancel')}
             </button>
             <button
               type="button"
@@ -937,11 +1081,17 @@ export default function BarApp() {
             </button>
             <button
               type="button"
-              className="orb-harness-button"
-              disabled={harnessBusy}
-              onClick={() => void resolveHarnessChoice('cancel')}
+              className="orb-harness-button primary"
+              disabled={!canConfirmHarness}
+              onClick={() =>
+                void resolveHarnessChoice('select', {
+                  workspaceId: harnessWorkspace,
+                  harness: harnessId,
+                  prompt: harnessPrompt,
+                })
+              }
             >
-              {t('bar.harness.cancel')}
+              {harnessBusy ? t('bar.harness.sending') : t('bar.harness.confirmSend')}
             </button>
           </div>
         </div>

@@ -173,6 +173,9 @@ export interface HarnessChoice {
   status: string;
   pendingId?: string;
   question?: string;
+  originalText?: string;
+  finalPrompt?: string;
+  visualContext?: HarnessVisualContext;
   defaultWorkspaceId?: string;
   defaultHarness?: string;
   workspaces?: HarnessWorkspaceOption[];
@@ -190,6 +193,7 @@ export interface HarnessChoiceResolveParams {
   action: string;
   workspaceId?: string;
   harness?: string;
+  prompt?: string;
   path?: string;
 }
 
@@ -206,6 +210,12 @@ export interface HarnessChoiceResolveResult {
   harnessLabel?: string;
   sessionId?: string;
   message?: string;
+}
+
+export interface HarnessContextElement {
+  id?: string;
+  role?: string;
+  name?: string;
 }
 
 export interface HarnessOption {
@@ -225,6 +235,17 @@ export interface HarnessStatus {
   sessionId?: string;
   exitCode?: number;
   error?: string;
+}
+
+export interface HarnessVisualContext {
+  windowId?: string;
+  windowTitle?: string;
+  processName?: string;
+  frameId?: string;
+  framePath?: string;
+  elements?: HarnessContextElement[];
+  capturedAt?: string;
+  source?: string;
 }
 
 export interface HarnessWorkspaceOption {

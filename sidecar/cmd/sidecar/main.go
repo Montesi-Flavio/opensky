@@ -63,7 +63,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	clarifyTimeout := fs.Duration("clarify-timeout", defaults.ClarifyTimeout, "clarification analyzer timeout")
 	clarifyLogprobs := fs.Bool("clarify-logprobs", envBool("ICODE_DIVE_CLARIFY_LOGPROBS"), "decide model-assisted clarification from token log-probabilities (endpoint must support logprobs)")
 	clarifyThreshold := fs.Float64("clarify-threshold", 0.5, "probability at or above which --clarify-logprobs asks for clarification (0-1)")
-	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (evaluation/conformance only)")
+	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (demo/evaluation/conformance)")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2

@@ -13,6 +13,7 @@ import {
   validateSettings,
 } from '../src/shared/settings';
 import {
+  buildSidecarArgs,
   loadSettingsFile,
   saveSettingsFile,
   validateRawSettings,
@@ -145,4 +146,14 @@ test('action feedback mode accepts supported values and ignores invalid ones', (
   assert.equal(actionFeedbackFromArgv(['electron', actionFeedbackArgValue('full')]), 'full');
   assert.equal(actionFeedbackFromArgv(['electron', '--icode-dive-action-feedback=off']), 'off');
   assert.equal(actionFeedbackFromArgv(['electron']), null);
+});
+
+test('desktop sidecar args enable the built-in mock provider for demo mode', () => {
+  const args = buildSidecarArgs({
+    settings: { ...DEFAULT_SETTINGS, policy: 'review' },
+    env: {},
+    dataDir: '/tmp/icode-dive',
+  });
+  assert.ok(args.includes('--enable-mock-provider'));
+  assert.ok(args.includes('--bridge'));
 });

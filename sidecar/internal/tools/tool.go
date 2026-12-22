@@ -28,6 +28,9 @@ type ToolEnv struct {
 	SkipReadBack bool
 	// afterExecute runs between an action and its post-action capture.
 	afterExecute func(context.Context)
+	// UserText is the latest finalized user utterance, used for the handoff
+	// card's "You said" quote.
+	UserText string
 }
 
 // ActionPoint is a window-normalized 0..1000 point used by the UI action layer.

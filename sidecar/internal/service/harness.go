@@ -49,6 +49,8 @@ func mapHarnessChoiceEvent(event harnessdispatch.ChoiceEvent) *live.HarnessChoic
 		Status:             event.Status,
 		PendingID:          event.PendingID,
 		Question:           event.Question,
+		OriginalText:       event.OriginalText,
+		FinalPrompt:        event.FinalPrompt,
 		DefaultWorkspaceID: event.DefaultWorkspaceID,
 		DefaultHarness:     event.DefaultHarness,
 		WorkspaceID:        event.WorkspaceID,
@@ -57,6 +59,25 @@ func mapHarnessChoiceEvent(event harnessdispatch.ChoiceEvent) *live.HarnessChoic
 		HarnessLabel:       event.HarnessLabel,
 		SessionID:          event.SessionID,
 		Message:            event.Message,
+	}
+	if event.VisualContext != nil {
+		context := &live.HarnessVisualContext{
+			WindowID:    event.VisualContext.WindowID,
+			WindowTitle: event.VisualContext.WindowTitle,
+			ProcessName: event.VisualContext.ProcessName,
+			FrameID:     event.VisualContext.FrameID,
+			FramePath:   event.VisualContext.FramePath,
+			CapturedAt:  event.VisualContext.CapturedAt,
+			Source:      event.VisualContext.Source,
+		}
+		for _, element := range event.VisualContext.Elements {
+			context.Elements = append(context.Elements, live.HarnessContextElement{
+				ID:   element.ID,
+				Role: element.Role,
+				Name: element.Name,
+			})
+		}
+		choice.VisualContext = context
 	}
 	for _, option := range event.Workspaces {
 		choice.Workspaces = append(choice.Workspaces, live.HarnessWorkspaceOption{

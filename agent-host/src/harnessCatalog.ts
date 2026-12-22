@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { accessSync, constants, statSync } from 'node:fs'
 import path from 'node:path'
 import { HostOperationError } from './errors'
+import { commandForSpawn } from './winSpawn'
 import { claudeAdapter } from './adapters/claude'
 import { codexAdapter } from './adapters/codex'
 import { cursorAdapter } from './adapters/cursor'
@@ -232,11 +233,13 @@ function runVersionProbe(
     }
     let child: ReturnType<typeof spawn>
     try {
-      child = spawn(command, args, {
+      const invocation = commandForSpawn(command, args, env)
+      child = spawn(invocation.command, invocation.args, {
         env: { ...env, NO_COLOR: '1', CI: '1' },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: false
+        shell: false,
+        ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {})
       })
     } catch (error) {
       resolve({

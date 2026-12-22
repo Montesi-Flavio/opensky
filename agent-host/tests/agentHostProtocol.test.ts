@@ -22,6 +22,7 @@ import {
 import { mkdtempSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { commandForSpawn } from '../src/winSpawn'
 
 test('harness argv contracts cover fresh, resume and permission modes', () => {
   const claudePlan = buildHarnessArgs('claude', 'read_only')
@@ -338,4 +339,33 @@ test('findExecutable resolves PATH entries and skips regular non-executable file
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('commandForSpawn routes Windows cmd shims through cmd.exe', () => {
+  const inv = commandForSpawn(
+    'C:\\Tools\\claude.cmd',
+    ['--version'],
+    { ComSpec: 'C:\\Windows\\System32\\cmd.exe' },
+    'win32'
+  )
+  assert.equal(inv.command, 'C:\\Windows\\System32\\cmd.exe')
+  assert.deepEqual(inv.args, ['/d', '/s', '/c', '"C:\\Tools\\claude.cmd --version"'])
+  assert.equal(inv.windowsVerbatimArguments, true)
+
+  const quoted = commandForSpawn(
+    'C:\\Program Files\\tool.cmd',
+    ['--prompt', 'hello world'],
+    { SystemRoot: 'C:\\Windows' },
+    'win32'
+  )
+  assert.equal(quoted.command, 'C:\\Windows\\System32\\cmd.exe')
+  assert.deepEqual(quoted.args, [
+    '/d',
+    '/s',
+    '/c',
+    '""C:\\Program Files\\tool.cmd" --prompt "hello world""'
+  ])
+
+  const direct = commandForSpawn('/usr/bin/claude', ['--version'], {}, 'linux')
+  assert.deepEqual(direct, { command: '/usr/bin/claude', args: ['--version'] })
 })

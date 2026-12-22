@@ -136,12 +136,27 @@ export const en = {
   'bar.approval.allow': 'Allow',
   'bar.approval.confirming': 'Confirming…',
   'bar.approval.voiceHint': 'Say “approve” or “deny”',
-  'bar.harness.choiceAria': 'Choose a coding project and harness',
+  'bar.harness.choiceAria': 'Confirm coding handoff',
   'bar.harness.chooseFolder': 'Choose project folder',
   'bar.harness.chooseTarget': 'Choose coding target',
+  'bar.harness.confirmTitle': 'Confirm before sending',
+  'bar.harness.confirmSub': 'Nothing reaches the coding agent until you confirm.',
+  'bar.harness.youSaid': 'You said',
+  'bar.harness.finalPrompt': 'Final prompt for {harness}',
+  'bar.harness.promptEditable': 'Editable before sending',
+  'bar.harness.visualContext': 'Visual context',
+  'bar.harness.screenshotAlt': 'Active window screenshot',
+  'bar.harness.noVisualContext': 'No active-window snapshot attached.',
+  'bar.harness.target': 'Target',
+  'bar.harness.noFolder': 'Choose a project folder to continue.',
+  'bar.harness.voiceWaiting': 'Waiting for voice confirmation',
+  'bar.harness.voiceHint': 'Say “confirm” or “cancel” — or use the buttons below.',
   'bar.harness.project': 'Project',
   'bar.harness.harness': 'Harness',
   'bar.harness.confirm': 'Confirm',
+  'bar.harness.confirmSend': 'Confirm & send',
+  'bar.harness.sending': 'Sending…',
+  'bar.harness.agentFallback': 'coding agent',
   'bar.harness.chooseFolderButton': 'Choose folder…',
   'bar.harness.cancel': 'Cancel',
   'bar.tool.approved': 'Approved {name}',
@@ -288,6 +303,10 @@ export const en = {
   'onboarding.model.cardTitle': 'Realtime model',
   'onboarding.model.mockHint':
     'Mock Live is built in for offline testing — no credentials or network needed.',
+  'onboarding.demo.title': 'Try the demo without an API key',
+  'onboarding.demo.description':
+    'Use the built-in Mock Live provider to try onboarding and the Dive Bar locally. No network or credentials needed.',
+  'onboarding.demo.cta': 'Try demo',
   'onboarding.model.qwenHint':
     'In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).',
   'onboarding.model.geminiHint':
@@ -315,6 +334,8 @@ export const en = {
     'Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.',
   'onboarding.done.hint':
     'Press the mic in the Dive Bar to start a realtime session, or type in the bar.',
+  'onboarding.done.demoHint':
+    'Demo mode is on (Mock Live). You can switch to Qwen-Omni-Realtime or Gemini Live later in Settings → Model.',
   'onboarding.summary.model': 'Model',
   'onboarding.summary.voice': 'Voice',
   'onboarding.summary.screen': 'Screen',

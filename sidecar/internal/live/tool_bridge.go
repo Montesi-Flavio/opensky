@@ -284,6 +284,25 @@ func (b *ToolBridge) RecordAssistantText(text string) {
 	b.recordTurn("assistant", text, false)
 }
 
+// LastUserText returns the latest finalized user utterance, falling back to an
+// in-flight transcript when a tool call arrives before its final transcript.
+func (b *ToolBridge) LastUserText() string {
+	if b == nil {
+		return ""
+	}
+	b.turnMu.Lock()
+	defer b.turnMu.Unlock()
+	for i := len(b.recentTurns) - 1; i >= 0; i-- {
+		if b.recentTurns[i].Role != "user" {
+			continue
+		}
+		if text := strings.TrimSpace(b.recentTurns[i].Text); text != "" {
+			return text
+		}
+	}
+	return strings.TrimSpace(b.pendingUserText)
+}
+
 func (b *ToolBridge) recordTurn(role, text string, resetBlocks bool) {
 	if b == nil {
 		return
@@ -695,6 +714,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	}
 	env := b.env
 	env.UserTurns = b.userTurns.Load()
+	env.UserText = b.LastUserText()
 	env.ReportAction = func(report tools.ActionReport) {
 		report.Name = call.Name
 		actionReport := report

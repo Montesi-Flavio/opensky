@@ -16,6 +16,7 @@ func registerHarness(srv *rpc.Server, svc *service.Service) {
 			Action:      p.Action,
 			WorkspaceID: p.WorkspaceID,
 			Harness:     p.Harness,
+			Prompt:      p.Prompt,
 			Path:        p.Path,
 			TrustedUI:   true,
 		})

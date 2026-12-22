@@ -3,10 +3,164 @@ package tools
 import (
 	"context"
 	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/harnessdispatch"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/store"
 )
+
+const (
+	maxVisualContextElements = 8
+	maxVisualElementName     = 80
+	maxHandoffPromptRunes    = 20_000
+)
+
+func truncateLabel(value string, limit int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if limit <= 0 || len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
+// buildVisualContext snapshots the active window, the latest accessibility
+// elements and a persisted frame path for the handoff card. Only non-sensitive
+// element names leave the tools layer; raw values and descriptions stay out.
+func buildVisualContext(env ToolEnv) *harnessdispatch.VisualContext {
+	if env.State == nil {
+		return nil
+	}
+	snapshot := env.State.Snapshot()
+	if snapshot == nil {
+		return nil
+	}
+	context := &harnessdispatch.VisualContext{
+		WindowID:    snapshot.Window.ID,
+		WindowTitle: strings.TrimSpace(snapshot.Window.Title),
+		ProcessName: strings.TrimSpace(snapshot.Window.ProcessName),
+		FrameID:     snapshot.Frame.ID,
+		FramePath:   snapshot.Frame.Path,
+		Source:      "active_window",
+	}
+	if !snapshot.CapturedAt.IsZero() {
+		context.CapturedAt = snapshot.CapturedAt.UTC().Format(time.RFC3339)
+	}
+	if context.FramePath == "" && env.Frames != nil && snapshot.Image != nil {
+		if saved, err := env.Frames.Save(store.FrameMeta{
+			WindowID: snapshot.Window.ID,
+			Scale:    snapshot.Window.DPIScale,
+		}, snapshot.Image); err == nil {
+			context.FrameID = saved.ID
+			context.FramePath = saved.Path
+		}
+	}
+	frameID, elements := env.State.Elements()
+	if len(elements) > 0 && (frameID == "" || frameID == snapshot.Frame.ID || frameID == context.FrameID) {
+		seen := make(map[string]bool, maxVisualContextElements)
+		for _, element := range elements {
+			if element.Sensitive {
+				continue
+			}
+			name := strings.TrimSpace(element.Name)
+			if name == "" {
+				continue
+			}
+			role := strings.TrimSpace(element.Role)
+			key := strings.ToLower(role) + "\x00" + strings.ToLower(name)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			context.Elements = append(context.Elements, harnessdispatch.ContextElement{
+				ID:   element.ID,
+				Role: truncateLabel(role, 32),
+				Name: truncateLabel(name, maxVisualElementName),
+			})
+			if len(context.Elements) >= maxVisualContextElements {
+				break
+			}
+		}
+	}
+	if context.WindowID == "" && context.WindowTitle == "" && context.ProcessName == "" &&
+		context.FrameID == "" && context.FramePath == "" && len(context.Elements) == 0 {
+		return nil
+	}
+	return context
+}
+
+func oneLine(value string) string {
+	return strings.Join(strings.Fields(strings.TrimSpace(value)), " ")
+}
+
+// composeFinalPrompt appends a compact, deterministic visual-context block so
+// the coding agent receives the captured window, referenced controls and the
+// local screenshot path even when the realtime model only gave a short prompt.
+func composeFinalPrompt(prompt string, visual *harnessdispatch.VisualContext) string {
+	if visual == nil {
+		return prompt
+	}
+	var elements []string
+	for _, element := range visual.Elements {
+		name := oneLine(element.Name)
+		if name == "" {
+			continue
+		}
+		role := oneLine(element.Role)
+		if role != "" {
+			elements = append(elements, fmt.Sprintf("%s [%s]", name, role))
+		} else {
+			elements = append(elements, name)
+		}
+	}
+	windowLine := ""
+	if label := oneLine(visual.WindowTitle); label != "" {
+		if process := oneLine(visual.ProcessName); process != "" && !strings.Contains(strings.ToLower(label), strings.ToLower(process)) {
+			label += " (" + process + ")"
+		}
+		windowLine = "- Active window: " + label
+	} else if process := oneLine(visual.ProcessName); process != "" {
+		windowLine = "- Active window: " + process
+	}
+	frameLine := ""
+	if framePath := oneLine(visual.FramePath); framePath != "" {
+		frameLine = "- Screenshot: " + framePath
+	}
+	elementsLine := ""
+	if len(elements) > 0 {
+		elementsLine = "- UI elements: " + strings.Join(elements, ", ")
+	}
+	attempts := make([][]string, 0, 3)
+	full := make([]string, 0, 3)
+	if windowLine != "" {
+		full = append(full, windowLine)
+	}
+	if elementsLine != "" {
+		full = append(full, elementsLine)
+	}
+	if frameLine != "" {
+		full = append(full, frameLine)
+	}
+	if len(full) > 0 {
+		attempts = append(attempts, full)
+	}
+	if frameLine != "" {
+		attempts = append(attempts, []string{frameLine})
+	}
+	if elementsLine != "" {
+		attempts = append(attempts, []string{elementsLine})
+	}
+	const header = "\n\nVisual context captured by iCode Dive:\n"
+	for _, candidate := range attempts {
+		block := header + strings.Join(candidate, "\n")
+		if utf8.RuneCountInString(prompt)+utf8.RuneCountInString(block) <= maxHandoffPromptRunes {
+			return prompt + block
+		}
+	}
+	return prompt
+}
 
 func harnessDispatchData(result harnessdispatch.DispatchResult) map[string]any {
 	data := map[string]any{
@@ -71,7 +225,8 @@ func (DispatchHarnessTool) Name() string { return "dispatch_harness_task" }
 func (DispatchHarnessTool) Description() string {
 	return "Start a coding task in a headless coding Harness (Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code, Cursor, etc.). " +
 		"Use this whenever the user asks you to hand work to a coding agent. Pass the user's task as prompt; do not include file paths as workspace identifiers. " +
-		"If the tool returns needs_choice, speak the returned question and candidate names to the user, wait for confirmation, and then call resolve_harness_choice with the pending_id. " +
+		"A confirmation card shows your prompt plus the captured visual context, and nothing starts until the user confirms. " +
+		"If the tool returns needs_choice, briefly speak the returned question and candidate names, wait for confirmation, and then call resolve_harness_choice with the pending_id. " +
 		"Never claim the task started until this tool or resolve_harness_choice returns started=true. Do not invent workspace IDs, harness IDs, or paths."
 }
 
@@ -114,12 +269,16 @@ func (t DispatchHarnessTool) Execute(ctx context.Context, call model.ToolCall, e
 	if err := decodeInput(call, &in); err != nil {
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
+	visualContext := buildVisualContext(env)
 	result, err := t.Coordinator.Dispatch(ctx, harnessdispatch.DispatchInput{
-		Prompt:     in.Prompt,
-		Workspace:  in.Workspace,
-		Harness:    in.Harness,
-		NewSession: in.NewSession,
-		UserTurn:   env.UserTurns,
+		Prompt:              composeFinalPrompt(in.Prompt, visualContext),
+		Workspace:           in.Workspace,
+		Harness:             in.Harness,
+		NewSession:          in.NewSession,
+		OriginalText:        env.UserText,
+		VisualContext:       visualContext,
+		RequireConfirmation: true,
+		UserTurn:            env.UserTurns,
 	})
 	if err != nil {
 		return ToolResult{OK: false, Status: StatusFailed, Error: err.Error()}
