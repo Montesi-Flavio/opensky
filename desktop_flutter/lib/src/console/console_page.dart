@@ -331,6 +331,18 @@ class ConsolePageState extends State<ConsolePage> {
                     onSaved: _onSettingsSaved,
                     listLiveProviders: app.listLiveProviders,
                     listInputDevices: app.listInputDevices,
+                    listRuns: app.listRuns,
+                    getRun: app.getRun,
+                    listGrants: app.listGrants,
+                    revokeGrants: app.revokeGrants,
+                    onOpenRun: (runId) {
+                      _leaveSettings();
+                      setState(() {
+                        _select(HistorySelection(runId));
+                        _error = null;
+                        _historyError = null;
+                      });
+                    },
                     openDataFolder: widget.openDataFolder ?? () => actions.openDataFolder(app.dataDir),
                     openOnboarding: widget.openOnboarding,
                     openExternal: widget.openExternal,

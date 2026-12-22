@@ -183,6 +183,31 @@ class RunMeta {
   }
 }
 
+/// A standing "always allow" for one kind of action ([tool]) in one
+/// application ([app], its process name).
+class ApprovalGrant {
+  const ApprovalGrant(this.data);
+
+  final Map<String, dynamic> data;
+
+  String get id => _string(data, 'id') ?? '';
+  String get tool => _string(data, 'tool') ?? '';
+  String get app => _string(data, 'app') ?? '';
+  String? get title => _string(data, 'title');
+  String? get createdAt => _string(data, 'createdAt');
+  String? get lastUsedAt => _string(data, 'lastUsedAt');
+  int get uses => _int(data, 'uses') ?? 0;
+}
+
+/// "hrclient.exe" or "C:\\x\\HRClient.exe" -> "HRClient".
+String appDisplayName(String app) {
+  var name = app.trim();
+  final slash = name.lastIndexOf(RegExp(r'[\\/]'));
+  if (slash >= 0) name = name.substring(slash + 1);
+  if (name.toLowerCase().endsWith('.exe')) name = name.substring(0, name.length - 4);
+  return name;
+}
+
 class RunDetail {
   const RunDetail({required this.meta, required this.events});
 
@@ -421,6 +446,12 @@ class LiveEvent {
   bool get retryable => data['retryable'] == true;
   String? get reason => _string(data, 'reason');
   String? get requestId => _string(data, 'requestId');
+
+  /// The target application of an approval_request (process name and window
+  /// title), and whether the user may allow its tool there always.
+  String? get app => _string(data, 'app');
+  String? get appTitle => _string(data, 'appTitle');
+  bool get grantable => data['grantable'] == true;
   Object? get input => data['input'];
 
   /// A `tool_result`'s status (`ok`, `failed`, `rejected`, `cancelled`, …).

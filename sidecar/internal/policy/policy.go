@@ -54,6 +54,22 @@ type Decision struct {
 	Reason     string
 	SideEffect bool
 	Risk       RiskClass
+	// Grantable marks an ordinary review approval that a standing "always
+	// allow" for the tool in the target application may answer. Sensitive and
+	// destructive approvals are never grantable.
+	Grantable bool
+}
+
+// Grantable reports whether a standing grant may ever cover toolName: actions
+// inside the target window. open_app and open_url act outside it, on whatever
+// they open, so they always ask.
+func Grantable(toolName string) bool {
+	switch toolName {
+	case "open_app", "open_url":
+		return false
+	default:
+		return IsSideEffect(toolName)
+	}
 }
 
 type RiskClass string
@@ -158,6 +174,7 @@ func (e *Engine) Evaluate(req Request) Decision {
 			Reason:     "review mode: confirm side-effect action",
 			SideEffect: true,
 			Risk:       risk,
+			Grantable:  Grantable(req.ToolName),
 		}
 	default:
 		return Decision{Kind: Deny, Reason: "unknown policy mode", SideEffect: true, Risk: risk}

@@ -62,7 +62,9 @@ plus application errors:
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
 | `live.interrupt` | Interrupt the current model response/playback: `sessionId`. |
 | `live.stop` | End the active session and finalize the recorded run: `sessionId`. |
-| `confirm.response` | Answer an approval request by single-use request ID (`requestId`, `allow`). |
+| `confirm.response` | Answer an approval request by single-use request ID (`requestId`, `allow`, optional `always`); returns `grantId` when `always` saved a grant. |
+| `approvals.grants.list` | List the standing "always allow" grants (`id`, `tool`, `app`, `title`, `createdAt`, `lastUsedAt`, `uses`), newest first. |
+| `approvals.grants.revoke` | Revoke one grant (`id`) or all of them (`all: true`); returns `revoked`. |
 | `runs.list` | List saved realtime runs from the local data directory. |
 | `runs.get` | Read one run's metadata, steps, journal and frame references. |
 | `runs.clear` | Clear saved run history (the active run is preserved). |
@@ -86,7 +88,8 @@ plus application errors:
 | `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
-| `approval_request` | `requestId`, `callId`, `name`, `reason`, `input` |
+| `approval_request` | `requestId`, `callId`, `name`, `reason`, `input`, `app`/`appTitle` (target process name and window title), `grantable` |
+| `approval_resolved` | `requestId`, `callId`, `name`, `allowed`, `reason` (the user's reason, `approval timed out`, `cancelled`, `always allowed from now on`, or `always allowed` without a request when a grant answered), `app`, `grantId` |
 | `turn_end` | `reason` |
 | `usage` | token/audio/image usage report |
 | `error` | `code` (`auth`, `quota`, `network`, `protocol`, `timeout`, `media`, `tool`, `connect`, `internal`), `message`, `retryable` |
@@ -95,7 +98,8 @@ plus application errors:
 For a `tool_result`, the sidecar returns the execution result to the provider
 itself and the model continues the turn; clients receive the event for UI and
 journal purposes. The `confirm.response` RPC resolves an `approval_request` from
-the UI before the tool bridge runs the action.
+the UI before the tool bridge runs the action; the decision, or the timeout, is
+then emitted and journaled as `approval_resolved`, before the action runs.
 
 `action` is emitted for click, scroll, drag, type, press, open_url and open_app
 immediately before the desktop bridge executes them, only after policy checks,
@@ -126,7 +130,20 @@ content-protected.
 A side-effect action in `review` mode raises an `approval_request` event with a
 request ID and readable action summary. The client answers with `confirm.response`
 once; the sidecar enforces single-use IDs and a timeout. In `auto` mode policy
-limits and loop guards still apply. In `dry-run` mode side-effect tools are
+limits and loop guards still apply.
+
+A `grantable` request may be answered with `allow: true, always: true`: the
+sidecar then saves a standing grant for that tool (`click`, `type`, `press`,
+`scroll`, `drag`, ...) in that application, keyed by its lowercased process name
+(`hrclient.exe`), in `approval_grants.json` in the data directory. Later
+ordinary review approvals for the same tool in the same application are
+answered by the grant without asking (an `approval_resolved` with `grantId`
+and no `approval_request`). Only the plain review approval is grantable:
+sensitive (Win key, Alt+F4, Ctrl+Shift+Esc) and destructive approvals (delete,
+send, pay, shell commands, ...) and `open_app`/`open_url` always ask, and an
+action without a known target process cannot be granted. A grant covers the
+whole application, so for a browser it covers every site. Grants are revoked
+with `approvals.grants.revoke`; a revocation applies from the next action. In `dry-run` mode side-effect tools are
 blocked or planned without execution.
 
 During a live session, while an approval is pending the sidecar tells the

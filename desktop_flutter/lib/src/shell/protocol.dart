@@ -87,6 +87,7 @@ class PillApproval {
     required this.action,
     required this.countdownMs,
     this.reason,
+    this.always,
   });
 
   factory PillApproval.fromJson(Map<String, dynamic> json) => PillApproval(
@@ -94,6 +95,7 @@ class PillApproval {
         action: json['action'] as String? ?? '',
         reason: json['reason'] as String?,
         countdownMs: (json['countdownMs'] as num?)?.toInt() ?? confirmPillDefaultMs,
+        always: json['always'] as String?,
       );
 
   final String requestId;
@@ -101,11 +103,16 @@ class PillApproval {
   final String? reason;
   final int countdownMs;
 
+  /// Set when the request is grantable: what "Always" would allow, e.g.
+  /// `Clicks in DG Presenze`. Null hides the Always button.
+  final String? always;
+
   Map<String, Object?> toJson() => {
         'requestId': requestId,
         'action': action,
         'reason': ?reason,
         'countdownMs': countdownMs,
+        'always': ?always,
       };
 }
 

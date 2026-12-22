@@ -36,6 +36,7 @@ class PillAppState extends State<PillApp> {
   double _remainingMs = 0;
   bool _paused = false;
   bool? _pendingAllow;
+  bool _pendingAlways = false;
   String? _error;
   bool _timeoutFired = false;
   Timer? _timer;
@@ -63,6 +64,7 @@ class PillAppState extends State<PillApp> {
             action: next.action,
             reason: next.reason,
             countdownMs: total,
+            always: next.always,
           );
           _remainingMs = total.toDouble();
           _paused = false;
@@ -103,16 +105,21 @@ class PillAppState extends State<PillApp> {
     });
   }
 
-  Future<void> _settle(bool allow) async {
+  Future<void> _settle(bool allow, {bool always = false}) async {
     final current = _approval;
     if (current == null || _pendingAllow != null) return;
     setState(() {
       _paused = false;
       _pendingAllow = allow;
+      _pendingAlways = always && allow;
       _error = null;
     });
     try {
-      await widget.channel.request('confirm', {'requestId': current.requestId, 'allow': allow});
+      await widget.channel.request('confirm', {
+        'requestId': current.requestId,
+        'allow': allow,
+        if (always && allow) 'always': true,
+      });
     } on Object catch (err) {
       if (!mounted || _approval?.requestId != current.requestId) return;
       final t = context.t;
@@ -314,7 +321,9 @@ class PillAppState extends State<PillApp> {
                                 child: Opacity(
                                   opacity: 0.85,
                                   child: Text(
-                                    t('pill.hint'),
+                                    approval.always == null
+                                        ? t('pill.hint')
+                                        : t('pill.alwaysHint', {'what': approval.always!}),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(fontSize: 10, height: 1.2, color: _muted),
@@ -327,9 +336,20 @@ class PillAppState extends State<PillApp> {
                                 kind: PillButtonKind.deny,
                                 onPressed: _pendingAllow == null ? () => _settle(false) : null,
                               ),
+                              if (approval.always != null) ...[
+                                const SizedBox(width: 8),
+                                PillButton(
+                                  key: const ValueKey('pill-always'),
+                                  label: _pendingAllow == true && _pendingAlways
+                                      ? t('pill.allowing')
+                                      : t('pill.always'),
+                                  kind: PillButtonKind.always,
+                                  onPressed: _pendingAllow == null ? () => _settle(true, always: true) : null,
+                                ),
+                              ],
                               const SizedBox(width: 8),
                               PillButton(
-                                label: _pendingAllow == true ? t('pill.allowing') : t('pill.allow'),
+                                label: _pendingAllow == true && !_pendingAlways ? t('pill.allowing') : t('pill.allow'),
                                 kind: PillButtonKind.allow,
                                 onPressed: _pendingAllow == null ? () => _settle(true) : null,
                               ),
@@ -397,7 +417,7 @@ class _RingPainter extends CustomPainter {
   bool shouldRepaint(_RingPainter old) => old.fraction != fraction || old.color != color;
 }
 
-enum PillButtonKind { deny, allow }
+enum PillButtonKind { deny, always, allow }
 
 /// Deny / Allow buttons shared by the pill and the Dive Bar review row.
 class PillButton extends StatefulWidget {
@@ -418,7 +438,14 @@ class _PillButtonState extends State<PillButton> {
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
     final allow = widget.kind == PillButtonKind.allow;
-    final decoration = allow
+    final always = widget.kind == PillButtonKind.always;
+    final decoration = always
+        ? BoxDecoration(
+            color: _hovered && enabled ? const Color(0x33FBBF24) : const Color(0x1AFBBF24),
+            border: Border.all(color: const Color(0x99FBBF24)),
+            borderRadius: BorderRadius.circular(9),
+          )
+        : allow
         ? BoxDecoration(
             gradient: const LinearGradient(
               begin: Alignment.topLeft,
@@ -456,7 +483,11 @@ class _PillButtonState extends State<PillButton> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: allow ? const Color(0xFF3B2503) : const Color(0xFFFECACA),
+                color: allow
+                    ? const Color(0xFF3B2503)
+                    : always
+                        ? const Color(0xFFFDE68A)
+                        : const Color(0xFFFECACA),
                 fontFamilyFallback: popupFontFallback,
               ),
             ),

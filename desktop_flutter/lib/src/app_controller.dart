@@ -286,6 +286,11 @@ class AppController extends ChangeNotifier {
 
   Future<void> clearRuns() => requireClient().clearRuns();
 
+  Future<List<ApprovalGrant>> listGrants() => requireClient().listGrants();
+
+  /// Revokes one grant, or all of them when [id] is null.
+  Future<void> revokeGrants({String? id}) => requireClient().revokeGrants(id: id);
+
   /// Validates and saves [next] and the API key change in [secret], then
   /// restarts the sidecar with them. Throws [SettingsException],
   /// [SecretStoreException] or [SidecarException] with a message for the UI.

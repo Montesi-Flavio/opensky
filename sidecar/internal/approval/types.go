@@ -11,11 +11,18 @@ type Request struct {
 	ToolName   string
 	Input      json.RawMessage
 	Reason     string
+	// App is the target window's process name and Title its title; with
+	// Grantable, the user may answer "always allow ToolName in App".
+	App       string
+	Title     string
+	Grantable bool
 }
 
 type Decision struct {
 	Allowed bool
 	Reason  string
+	// Grant is set when the user allowed always and the grant was saved.
+	Grant *Grant
 }
 
 // Pending is returned by a broker after registering a pending request. Wait

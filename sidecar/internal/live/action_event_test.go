@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
@@ -92,6 +93,10 @@ func TestToolBridgeActionWaitsForApproval(t *testing.T) {
 	if eventIndex(denied, func(ev Event) bool { return ev.Type == EventAction }) >= 0 {
 		t.Fatalf("denied action must not emit an action event: %+v", denied)
 	}
+	if i := eventIndex(denied, func(ev Event) bool { return ev.Type == EventApprovalResolved }); i < 0 ||
+		denied[i].Allowed == nil || *denied[i].Allowed || denied[i].RequestID == "" || denied[i].CallID != "call_deny" {
+		t.Fatalf("missing or wrong denied approval_resolved: %+v", denied)
+	}
 	deniedResult := denied[len(denied)-1]
 	if deniedResult.OK == nil || *deniedResult.OK || !strings.Contains(deniedResult.Error, "approval denied") {
 		t.Fatalf("unexpected denied result: %+v", deniedResult)
@@ -111,6 +116,13 @@ func TestToolBridgeActionWaitsForApproval(t *testing.T) {
 	}
 	if !(approvalIndex < actionIndex && actionIndex < resultIndex) {
 		t.Fatalf("unexpected event order approval=%d action=%d result=%d", approvalIndex, actionIndex, resultIndex)
+	}
+	resolvedIndex := eventIndex(allowed, func(ev Event) bool { return ev.Type == EventApprovalResolved })
+	if resolvedIndex < approvalIndex || resolvedIndex > actionIndex || allowed[resolvedIndex].Allowed == nil || !*allowed[resolvedIndex].Allowed {
+		t.Fatalf("approval_resolved must record the grant between request and action: %+v", allowed)
+	}
+	if recorded := consoleEventFor(allowed[resolvedIndex]); recorded == nil || recorded.Type != "approval_resolved" || recorded.Allowed == nil || !*recorded.Allowed {
+		t.Fatalf("approval_resolved is not journaled: %+v", recorded)
 	}
 }
 
@@ -181,4 +193,70 @@ func TestToolBridgePressAndDragEmitActionReports(t *testing.T) {
 			t.Fatalf("unexpected drag report: %+v", report)
 		}
 	})
+}
+
+type fakeGrants struct {
+	tool, app string
+	lookups   []string
+}
+
+func (f *fakeGrants) Lookup(tool, app string) (approval.Grant, bool) {
+	f.lookups = append(f.lookups, tool+"@"+app)
+	if tool == f.tool && approval.NormalizeApp(app) == f.app {
+		return approval.Grant{ID: "grant_1", Tool: tool, App: f.app}, true
+	}
+	return approval.Grant{}, false
+}
+
+func TestToolBridgeStandingGrantSkipsApproval(t *testing.T) {
+	args := json.RawMessage(`{"target":{"point":{"x":400,"y":300}}}`)
+	approver := &fakeApprover{allow: false}
+	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.ClickTool{}, &fakeLiveSession{}, nil, nil)
+	grants := &fakeGrants{tool: "click", app: "mock-app.exe"}
+	bridge.deps.Grants = grants
+
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_granted", Name: "click", Arguments: args}); err != nil {
+		t.Fatal(err)
+	}
+	got := collectBridgeEventsUntilResult(t, events, "call_granted")
+	if eventIndex(got, func(ev Event) bool { return ev.Type == EventApprovalRequest }) >= 0 {
+		t.Fatalf("a granted action asked for approval: %+v", got)
+	}
+	i := eventIndex(got, func(ev Event) bool { return ev.Type == EventApprovalResolved })
+	if i < 0 || got[i].GrantID != "grant_1" || got[i].Allowed == nil || !*got[i].Allowed {
+		t.Fatalf("missing grant approval_resolved: %+v", got)
+	}
+	if res := got[len(got)-1]; res.OK == nil || !*res.OK {
+		t.Fatalf("granted click did not run: %+v", res)
+	}
+
+	// Once only another tool is granted, a click asks again, offering the
+	// grant. (The bridge reads grants on its own goroutine: change it before
+	// enqueueing.)
+	grants.tool = "scroll"
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_scroll", Name: "click", Arguments: json.RawMessage(`{"target":{"point":{"x":10,"y":10}}}`)}); err != nil {
+		t.Fatal(err)
+	}
+	got = collectBridgeEventsUntilResult(t, events, "call_scroll")
+	i = eventIndex(got, func(ev Event) bool { return ev.Type == EventApprovalRequest })
+	if i < 0 || !got[i].Grantable || got[i].App == "" {
+		t.Fatalf("ungranted action must ask with a grantable app: %+v", got)
+	}
+	if approver.request.App == "" || !approver.request.Grantable {
+		t.Fatalf("approval request lacks its app: %+v", approver.request)
+	}
+}
+
+func TestToolBridgeSensitiveActionIgnoresGrant(t *testing.T) {
+	approver := &fakeApprover{allow: false}
+	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.PressTool{}, &fakeLiveSession{}, nil, nil)
+	bridge.deps.Grants = &fakeGrants{tool: "press", app: "mock-app.exe"}
+	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_win", Name: "press", Arguments: json.RawMessage(`{"keys":["win"]}`)}); err != nil {
+		t.Fatal(err)
+	}
+	got := collectBridgeEventsUntilResult(t, events, "call_win")
+	i := eventIndex(got, func(ev Event) bool { return ev.Type == EventApprovalRequest })
+	if i < 0 || got[i].Grantable {
+		t.Fatalf("a sensitive action must ask and not be grantable: %+v", got)
+	}
 }

@@ -36,10 +36,13 @@ const (
 	EventToolCancelled   = "tool_cancelled"
 	EventClarification   = "clarification"
 	EventApprovalRequest = "approval_request"
-	EventTurnEnd         = "turn_end"
-	EventUsage           = "usage"
-	EventError           = "error"
-	EventClosed          = "closed"
+	// EventApprovalResolved records the user's decision on an approval
+	// request (or its timeout), for the UI and the run journal.
+	EventApprovalResolved = "approval_resolved"
+	EventTurnEnd          = "turn_end"
+	EventUsage            = "usage"
+	EventError            = "error"
+	EventClosed           = "closed"
 )
 
 // Normalized error categories.
@@ -113,7 +116,15 @@ type Event struct {
 	Retryable     bool                 `json:"retryable,omitempty"`
 	Reason        string               `json:"reason,omitempty"`
 	RequestID     string               `json:"requestId,omitempty"`
-	Input         json.RawMessage      `json:"input,omitempty"`
+	Allowed       *bool                `json:"allowed,omitempty"`
+	// App and AppTitle name the target application of an approval (process
+	// name and window title); Grantable says the user may allow its tool in
+	// that application always.
+	App       string          `json:"app,omitempty"`
+	AppTitle  string          `json:"appTitle,omitempty"`
+	Grantable bool            `json:"grantable,omitempty"`
+	GrantID   string          `json:"grantId,omitempty"`
+	Input     json.RawMessage `json:"input,omitempty"`
 
 	// Terminal metadata is internal to the sidecar (never sent on the wire).
 	Terminal     bool   `json:"-"`

@@ -11,6 +11,7 @@ import '../settings.dart';
 import '../settings_meta.dart';
 import '../theme.dart';
 import '../ui/widgets.dart';
+import 'approval_history.dart';
 import 'console_widgets.dart';
 
 // Port of desktop/src/renderer/SettingsView.tsx.
@@ -64,6 +65,11 @@ class SettingsView extends StatefulWidget {
     this.openExternal,
     this.exportLogs,
     this.listInputDevices,
+    this.listRuns,
+    this.getRun,
+    this.listGrants,
+    this.revokeGrants,
+    this.onOpenRun,
     this.platform = 'win32',
   });
 
@@ -80,6 +86,17 @@ class SettingsView extends StatefulWidget {
   final VoidCallback onSaved;
   final Future<List<LiveProviderInfo>> Function() listLiveProviders;
   final Future<void> Function() openDataFolder;
+
+  /// Standing "always allow" grants; null hides them.
+  final Future<List<ApprovalGrant>> Function()? listGrants;
+  final Future<void> Function({String? id})? revokeGrants;
+
+  /// Saved sessions, read for the approval history; null hides it.
+  final Future<List<RunMeta>> Function()? listRuns;
+  final Future<RunDetail> Function(String runId)? getRun;
+
+  /// Opens a saved session in History.
+  final ValueChanged<String>? onOpenRun;
 
   /// Re-runs the setup guide.
   final VoidCallback? openOnboarding;
@@ -414,6 +431,29 @@ class SettingsViewState extends State<SettingsView> {
             }, (v) => _update(_form.copyWith(policy: v))),
             _Hint(t('settings.approval.hint')),
           ]),
+          if ((widget.listGrants, widget.revokeGrants) case (final listGrants?, final revokeGrants?))
+            _Card(t('settings.approval.grantsTitle'), [
+              GrantList(
+                key: const ValueKey('approval-grants'),
+                listGrants: listGrants,
+                revokeGrants: revokeGrants,
+                available: widget.sidecarAlive,
+                refreshKey: widget.running,
+              ),
+              _Hint(t('settings.approval.grantsHint')),
+            ]),
+          if ((widget.listRuns, widget.getRun) case (final listRuns?, final getRun?))
+            _Card(t('settings.approval.historyTitle'), [
+              ApprovalHistory(
+                key: const ValueKey('approval-history'),
+                listRuns: listRuns,
+                getRun: getRun,
+                available: widget.sidecarAlive,
+                refreshKey: widget.running,
+                onOpenRun: widget.onOpenRun,
+              ),
+              _Hint(t('settings.approval.historyHint')),
+            ]),
         ];
       case SettingsGroup.desktop:
         return [

@@ -277,6 +277,28 @@ String describeToolCall(String name, Object? input, {required bool active, DiveL
 }
 
 /// What an approval asks to do, e.g. `Type "hello"` or `Press Ctrl+S`.
+/// What a standing grant allows, e.g. `clicks in DG Presenze (HRClient)`: the
+/// window title the user knows, then the program the grant is keyed by.
+String describeGrant(String tool, String app, DiveLocale locale, {String? title}) {
+  String t(String key, [MessageParams? params]) => translate(locale, 'grant.$key', params);
+  final what = switch (tool.trim().toLowerCase()) {
+    'click' => t('tool.click'),
+    'type' => t('tool.type'),
+    'press' => t('tool.press'),
+    'scroll' => t('tool.scroll'),
+    'drag' => t('tool.drag'),
+    final other => t('tool.other', {'tool': other}),
+  };
+  final name = appDisplayName(app);
+  var label = name;
+  final shownTitle = (title ?? '').trim();
+  if (shownTitle.isNotEmpty && shownTitle.toLowerCase() != name.toLowerCase()) {
+    final short = shownTitle.length > 40 ? '${shownTitle.substring(0, 39)}…' : shownTitle;
+    label = '$short ($name)';
+  }
+  return t('in', {'what': what, 'app': label});
+}
+
 String describeApprovalAction(String name, Object? input, [DiveLocale locale = DiveLocale.en]) {
   final tool = (name.isEmpty ? 'tool' : name).trim().toLowerCase();
   final record = _recordOf(input);

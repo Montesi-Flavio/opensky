@@ -192,8 +192,26 @@ class SidecarClient {
 
   Future<void> focusWindow(String windowId) => request('window.focus', {'windowId': windowId});
 
-  Future<void> confirm(String requestId, bool allow) =>
-      request('confirm.response', {'requestId': requestId, 'allow': allow});
+  /// Answers an approval; [always] with [allow] also allows this kind of
+  /// action in this application from now on, when the request is grantable.
+  Future<void> confirm(String requestId, bool allow, {bool always = false}) => request(
+        'confirm.response',
+        {'requestId': requestId, 'allow': allow, if (always && allow) 'always': true},
+      );
+
+  /// The standing "always allow" grants, newest first.
+  Future<List<ApprovalGrant>> listGrants() async {
+    final result = asJsonMap(await request('approvals.grants.list'));
+    final grants = result['grants'];
+    return [
+      if (grants is List)
+        for (final grant in grants) ApprovalGrant(asJsonMap(grant)),
+    ];
+  }
+
+  /// Revokes one grant by [id], or all of them when [id] is null.
+  Future<void> revokeGrants({String? id}) =>
+      request('approvals.grants.revoke', id == null ? {'all': true} : {'id': id});
 
   Future<List<LiveProviderInfo>> listLiveProviders() async {
     final result = asJsonMap(await request('live.providers.list'));

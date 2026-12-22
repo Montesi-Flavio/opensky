@@ -14,10 +14,14 @@ type approvalBroker struct {
 	next    int
 	timeout time.Duration
 	pending map[string]*pendingApproval
+	// grants holds the user's standing "always allow" answers; nil disables
+	// them.
+	grants *approval.GrantStore
 }
 
 type pendingApproval struct {
 	taskID   string
+	request  approval.Request
 	decision chan approval.Decision
 }
 
@@ -31,12 +35,18 @@ func newApprovalBroker(timeout time.Duration) *approvalBroker {
 	}
 }
 
+// Lookup reports a standing grant for tool in app (live.GrantLookup).
+func (b *approvalBroker) Lookup(tool, app string) (approval.Grant, bool) {
+	return b.grants.Lookup(tool, app)
+}
+
 func (b *approvalBroker) Prepare(req approval.Request) (*approval.Pending, error) {
 	b.mu.Lock()
 	b.next++
 	id := fmt.Sprintf("apr_%d", b.next)
 	pending := &pendingApproval{
 		taskID:   req.TaskID,
+		request:  req,
 		decision: make(chan approval.Decision, 1),
 	}
 	b.pending[id] = pending
@@ -71,7 +81,10 @@ func (b *approvalBroker) Prepare(req approval.Request) (*approval.Pending, error
 	}, nil
 }
 
-func (b *approvalBroker) Confirm(requestID string, allow bool) error {
+// Confirm answers a pending request. With always, an allowed grantable
+// request also saves a standing grant for its tool in its application, which
+// is returned; a request that cannot be granted is allowed once.
+func (b *approvalBroker) Confirm(requestID string, allow, always bool) (*approval.Grant, error) {
 	b.mu.Lock()
 	pending, ok := b.pending[requestID]
 	if ok {
@@ -79,7 +92,7 @@ func (b *approvalBroker) Confirm(requestID string, allow bool) error {
 	}
 	b.mu.Unlock()
 	if !ok {
-		return &Error{
+		return nil, &Error{
 			Code:    CodeApprovalNotFound,
 			Message: fmt.Sprintf("approval request %q not found", requestID),
 		}
@@ -88,8 +101,15 @@ func (b *approvalBroker) Confirm(requestID string, allow bool) error {
 	if !allow {
 		decision.Reason = "user denied the action"
 	}
+	req := pending.request
+	if allow && always && req.Grantable && req.App != "" && b.grants != nil {
+		if grant, err := b.grants.Add(req.ToolName, req.App, req.Title); err == nil {
+			decision.Grant = &grant
+			decision.Reason = "always allowed from now on"
+		}
+	}
 	pending.decision <- decision
-	return nil
+	return decision.Grant, nil
 }
 
 func (b *approvalBroker) remove(requestID string) {

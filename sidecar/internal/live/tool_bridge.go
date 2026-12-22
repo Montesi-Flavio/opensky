@@ -642,8 +642,17 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		preflight = &fresh
 	}
 
+	target := approvalTarget{grantable: decision.Grantable}
+	if preflight != nil {
+		target.app = preflight.Window.ProcessName
+		target.title = preflight.Window.Title
+	}
+	if decision.Kind == policy.RequireApproval && b.standingGrant(call, target) {
+		// The user allowed this kind of action in this application always.
+		decision.Kind = policy.Allow
+	}
 	if decision.Kind == policy.RequireApproval {
-		allowed, denyReason, err := b.awaitApproval(ctx, call, call.Input, decision.Reason)
+		allowed, denyReason, err := b.awaitApproval(ctx, call, call.Input, decision.Reason, target)
 		if err != nil {
 			return rejectedResult("approval error: " + err.Error())
 		}
@@ -992,16 +1001,55 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	return string(data)
 }
 
-func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, input json.RawMessage, reason string) (bool, string, error) {
+// approvalTarget is the application an approval acts in, and whether a
+// standing grant may cover it.
+type approvalTarget struct {
+	app, title string
+	grantable  bool
+}
+
+// standingGrant reports whether a saved "always allow" covers call in the
+// target application, and records it as an approval_resolved event.
+func (b *ToolBridge) standingGrant(call model.ToolCall, target approvalTarget) bool {
+	if !target.grantable || strings.TrimSpace(target.app) == "" || b.deps.Grants == nil {
+		return false
+	}
+	grant, ok := b.deps.Grants.Lookup(call.Name, target.app)
+	if !ok {
+		return false
+	}
+	allowed := true
+	ev := Event{
+		Type:     EventApprovalResolved,
+		CallID:   call.ID,
+		Name:     call.Name,
+		Allowed:  &allowed,
+		Reason:   "always allowed",
+		App:      grant.App,
+		AppTitle: target.title,
+		GrantID:  grant.ID,
+	}
+	b.emitEvent(ev)
+	if b.journal != nil {
+		_ = b.journal.Append(ev)
+	}
+	return true
+}
+
+func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, input json.RawMessage, reason string, target approvalTarget) (bool, string, error) {
 	if b.deps.Approver == nil {
 		return false, "approval required but no approval handler is configured", nil
 	}
+	grantable := target.grantable && strings.TrimSpace(target.app) != "" && b.deps.Grants != nil
 	pending, err := b.deps.Approver.Prepare(approval.Request{
 		TaskID:     b.sessionID,
 		ToolCallID: call.ID,
 		ToolName:   call.Name,
 		Input:      append(json.RawMessage(nil), input...),
 		Reason:     reason,
+		App:        target.app,
+		Title:      target.title,
+		Grantable:  grantable,
 	})
 	if err != nil {
 		return false, "", fmt.Errorf("prepare approval: %w", err)
@@ -1021,10 +1069,30 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 		Name:      call.Name,
 		Input:     append(json.RawMessage(nil), input...),
 		Reason:    reason,
+		App:       target.app,
+		AppTitle:  target.title,
+		Grantable: grantable,
 	}
 	b.emitEvent(approvalEvent)
 	if b.journal != nil {
 		_ = b.journal.Append(approvalEvent)
+	}
+	resolved := func(allowed bool, why string, grantID string) {
+		ev := Event{
+			Type:      EventApprovalResolved,
+			RequestID: pending.RequestID,
+			CallID:    call.ID,
+			Name:      call.Name,
+			Allowed:   &allowed,
+			Reason:    why,
+			App:       target.app,
+			AppTitle:  target.title,
+			GrantID:   grantID,
+		}
+		b.emitEvent(ev)
+		if b.journal != nil {
+			_ = b.journal.Append(ev)
+		}
 	}
 	waitCtx, cancel := context.WithTimeout(ctx, b.approvalTimeout)
 	defer cancel()
@@ -1032,13 +1100,21 @@ func (b *ToolBridge) awaitApproval(ctx context.Context, call model.ToolCall, inp
 	if err != nil {
 		cancelPending()
 		if errors.Is(err, context.DeadlineExceeded) {
+			resolved(false, "approval timed out", "")
 			return false, "approval timed out", nil
 		}
+		resolved(false, "cancelled", "")
 		return false, "", err
 	}
 	if !decision.Allowed {
+		resolved(false, decision.Reason, "")
 		return false, decision.Reason, nil
 	}
+	grantID := ""
+	if decision.Grant != nil {
+		grantID = decision.Grant.ID
+	}
+	resolved(true, decision.Reason, grantID)
 	return true, "", nil
 }
 

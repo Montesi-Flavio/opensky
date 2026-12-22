@@ -123,9 +123,44 @@ type LiveStopResult struct {
 type ConfirmParams struct {
 	RequestID string `json:"requestId"`
 	Allow     *bool  `json:"allow"`
+	// Always, with allow, also allows this kind of action in this application
+	// from now on, when the request is grantable (approval_request
+	// grantable). Otherwise the action is allowed once.
+	Always bool `json:"always,omitempty"`
 }
 
 // ConfirmResult is returned by confirm.response.
 type ConfirmResult struct {
 	OK bool `json:"ok"`
+	// GrantID names the standing grant saved for an always answer.
+	GrantID string `json:"grantId,omitempty"`
+}
+
+// GrantInfo is one standing "always allow": a tool (click, type, press,
+// scroll, drag, ...) in an application, keyed by its process name.
+type GrantInfo struct {
+	ID         string `json:"id"`
+	Tool       string `json:"tool"`
+	App        string `json:"app"`
+	Title      string `json:"title,omitempty"`
+	CreatedAt  string `json:"createdAt"`
+	LastUsedAt string `json:"lastUsedAt,omitempty"`
+	Uses       int    `json:"uses,omitempty"`
+}
+
+// GrantsListResult is returned by approvals.grants.list.
+type GrantsListResult struct {
+	Grants []GrantInfo `json:"grants"`
+}
+
+// GrantsRevokeParams revokes one grant by id, or every grant with all.
+type GrantsRevokeParams struct {
+	ID  string `json:"id,omitempty"`
+	All bool   `json:"all,omitempty"`
+}
+
+// GrantsRevokeResult is returned by approvals.grants.revoke.
+type GrantsRevokeResult struct {
+	OK      bool `json:"ok"`
+	Revoked int  `json:"revoked"`
 }

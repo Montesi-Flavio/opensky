@@ -36,6 +36,8 @@ const (
 	MethodLiveInterrupt     MethodName = "live.interrupt"
 	MethodLiveStop          MethodName = "live.stop"
 	MethodConfirmResponse   MethodName = "confirm.response"
+	MethodGrantsList        MethodName = "approvals.grants.list"
+	MethodGrantsRevoke      MethodName = "approvals.grants.revoke"
 )
 
 // MethodKind describes whether the caller expects a JSON-RPC response.
@@ -73,6 +75,8 @@ var Methods = []MethodSpec{
 	{Name: MethodLiveInterrupt, Kind: KindRequest, Params: LiveInterruptParams{}, Result: OkResult{}},
 	{Name: MethodLiveStop, Kind: KindRequest, Params: LiveStopParams{}, Result: LiveStopResult{}},
 	{Name: MethodConfirmResponse, Kind: KindRequest, Params: ConfirmParams{}, Result: ConfirmResult{}},
+	{Name: MethodGrantsList, Kind: KindRequest, Params: EmptyParams{}, Result: GrantsListResult{}},
+	{Name: MethodGrantsRevoke, Kind: KindRequest, Params: GrantsRevokeParams{}, Result: GrantsRevokeResult{}},
 }
 
 // MethodNames returns the names in declaration order.

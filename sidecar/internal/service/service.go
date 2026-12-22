@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/approval"
 	"github.com/icodehq/icode-dive/sidecar/internal/clarification"
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -92,11 +93,18 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	if cfg.LocalGrounding && cfg.Bridge == config.BridgeWindows {
 		localGrounder = localgrounding.New()
 	}
+	approver := newApprovalBroker(cfg.ApprovalTimeout)
+	grantsPath := ""
+	if strings.TrimSpace(cfg.DataDir) != "" {
+		grantsPath = filepath.Join(cfg.DataDir, approval.GrantsFile)
+	}
+	// An unreadable grants file grants nothing: every action asks again.
+	approver.grants, _ = approval.OpenGrantStore(grantsPath)
 	svc := &Service{
 		cfg:           cfg,
 		registry:      registry,
 		bridge:        bridge,
-		approver:      newApprovalBroker(cfg.ApprovalTimeout),
+		approver:      approver,
 		baseCtx:       baseCtx,
 		baseCancel:    baseCancel,
 		grounder:      grounder,
@@ -132,6 +140,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			Bridge:   bridge,
 			Tools:    registry,
 			Approver: svc.approver,
+			Grants:   svc.approver,
 			PolicyConfig: policy.Config{
 				Mode:              policy.Mode(cfg.Policy),
 				MaxActions:        cfg.MaxActions,
@@ -217,15 +226,57 @@ func (s *Service) Config() config.Config {
 	return s.cfg
 }
 
-func (s *Service) Confirm(requestID string, allow bool) (protocol.ConfirmResult, error) {
+func (s *Service) Confirm(requestID string, allow, always bool) (protocol.ConfirmResult, error) {
 	requestID = strings.TrimSpace(requestID)
 	if requestID == "" {
 		return protocol.ConfirmResult{}, &Error{Code: CodeInvalidParams, Message: "requestId is required"}
 	}
-	if err := s.approver.Confirm(requestID, allow); err != nil {
+	grant, err := s.approver.Confirm(requestID, allow, always)
+	if err != nil {
 		return protocol.ConfirmResult{}, err
 	}
-	return protocol.ConfirmResult{OK: true}, nil
+	result := protocol.ConfirmResult{OK: true}
+	if grant != nil {
+		result.GrantID = grant.ID
+	}
+	return result, nil
+}
+
+// ListGrants returns the standing "always allow" grants, newest first.
+func (s *Service) ListGrants() protocol.GrantsListResult {
+	grants := s.approver.grants.List()
+	out := protocol.GrantsListResult{Grants: make([]protocol.GrantInfo, 0, len(grants))}
+	for _, g := range grants {
+		info := protocol.GrantInfo{
+			ID:        g.ID,
+			Tool:      g.Tool,
+			App:       g.App,
+			Title:     g.Title,
+			CreatedAt: g.CreatedAt.Format(time.RFC3339),
+			Uses:      g.Uses,
+		}
+		if !g.LastUsedAt.IsZero() {
+			info.LastUsedAt = g.LastUsedAt.Format(time.RFC3339)
+		}
+		out.Grants = append(out.Grants, info)
+	}
+	return out
+}
+
+// RevokeGrants removes one grant, or all of them with all set.
+func (s *Service) RevokeGrants(id string, all bool) (protocol.GrantsRevokeResult, error) {
+	id = strings.TrimSpace(id)
+	if id == "" && !all {
+		return protocol.GrantsRevokeResult{}, &Error{Code: CodeInvalidParams, Message: "id or all is required"}
+	}
+	if all {
+		id = ""
+	}
+	removed, err := s.approver.grants.Revoke(id)
+	if err != nil {
+		return protocol.GrantsRevokeResult{}, fmt.Errorf("revoke grants: %w", err)
+	}
+	return protocol.GrantsRevokeResult{OK: true, Revoked: removed}, nil
 }
 
 func (s *Service) ListRuns(limit int) (protocol.RunsListResult, error) {

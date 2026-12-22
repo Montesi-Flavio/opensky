@@ -1075,7 +1075,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   // Actions shared by the Bar, the Pill and the Console
 
   /// Answers an approval once, from the Bar, the Pill or the Console.
-  Future<void> confirm(String requestId, bool allow) {
+  Future<void> confirm(String requestId, bool allow, {bool always = false}) {
     final id = requestId.trim();
     if (id.isEmpty) return Future.error(SidecarException('requestId is required'));
     final existing = _confirmRequests[id];
@@ -1100,7 +1100,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       } else {
         showBarInactive();
       }
-      await app.requireClient().confirm(id, allow);
+      await app.requireClient().confirm(id, allow, always: always);
     }
 
     final pending = run();
@@ -1225,6 +1225,9 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
             action: action,
             reason: event.reason == null ? null : localizeSidecarMessage(event.reason!, app.locale.value),
             countdownMs: confirmCountdownMs,
+            always: event.grantable && (event.app ?? '').isNotEmpty
+                ? describeGrant(event.name ?? '', event.app!, app.locale.value, title: event.appTitle)
+                : null,
           ),
           approvalAnchorFor(event),
         );
@@ -1417,7 +1420,11 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
             encodeMessage('reply', {'reqId': reqId, ...fields}),
           ));
       try {
-        await confirm(message['requestId'] as String? ?? '', message['allow'] == true);
+        await confirm(
+          message['requestId'] as String? ?? '',
+          message['allow'] == true,
+          always: message['always'] == true,
+        );
         reply({'ok': true});
       } on Object catch (err) {
         reply({'ok': false, 'error': '$err'});

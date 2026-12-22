@@ -19,11 +19,18 @@ type ApprovalBroker interface {
 	ClearTask(taskID string)
 }
 
+// GrantLookup finds the user's standing "always allow" for a tool in an
+// application (by process name). The service approval broker implements it.
+type GrantLookup interface {
+	Lookup(tool, app string) (approval.Grant, bool)
+}
+
 // Dependencies are shared runtime services injected into live sessions.
 type Dependencies struct {
 	Bridge          desktop.Bridge
 	Tools           *tools.Registry
 	Approver        ApprovalBroker
+	Grants          GrantLookup
 	PolicyConfig    policy.Config
 	DataDir         string
 	SettleDelay     time.Duration

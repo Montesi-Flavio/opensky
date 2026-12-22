@@ -5,6 +5,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -294,8 +295,13 @@ func isTime(t reflect.Type) bool {
 	return t.PkgPath() == "time" && t.Name() == "Time"
 }
 
+// rawMessageType is json.RawMessage as reflect sees it: an alias of
+// jsontext.Value when the json/v2 implementation is enabled, so its package
+// and name are not "encoding/json" and "RawMessage".
+var rawMessageType = reflect.TypeOf(json.RawMessage(nil))
+
 func isJSONRawMessage(t reflect.Type) bool {
-	return t.PkgPath() == "encoding/json" && t.Name() == "RawMessage"
+	return t == rawMessageType || (t.PkgPath() == "encoding/json" && t.Name() == "RawMessage")
 }
 
 func lowerCamel(value string) string {

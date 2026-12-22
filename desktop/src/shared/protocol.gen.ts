@@ -19,6 +19,8 @@ export const RpcMethods = {
   liveInterrupt: "live.interrupt",
   liveStop: "live.stop",
   confirmResponse: "confirm.response",
+  approvalsGrantsList: "approvals.grants.list",
+  approvalsGrantsRevoke: "approvals.grants.revoke",
 } as const;
 
 export type RpcMethodName = (typeof RpcMethods)[keyof typeof RpcMethods];
@@ -38,6 +40,8 @@ export const RpcMethodKinds: Record<RpcMethodName, 'request' | 'notification'> =
   "live.interrupt": "request",
   "live.stop": "request",
   "confirm.response": "request",
+  "approvals.grants.list": "request",
+  "approvals.grants.revoke": "request",
 };
 
 export interface RpcParamsByMethod {
@@ -55,6 +59,8 @@ export interface RpcParamsByMethod {
   "live.interrupt": LiveInterruptParams;
   "live.stop": LiveStopParams;
   "confirm.response": ConfirmParams;
+  "approvals.grants.list": EmptyParams;
+  "approvals.grants.revoke": GrantsRevokeParams;
 }
 
 export interface RpcResultByMethod {
@@ -72,6 +78,8 @@ export interface RpcResultByMethod {
   "live.interrupt": OkResult;
   "live.stop": LiveStopResult;
   "confirm.response": ConfirmResult;
+  "approvals.grants.list": GrantsListResult;
+  "approvals.grants.revoke": GrantsRevokeResult;
 }
 
 export interface ActionPoint {
@@ -121,13 +129,39 @@ export interface ConfigResult {
 export interface ConfirmParams {
   requestId: string;
   allow?: boolean;
+  always?: boolean;
 }
 
 export interface ConfirmResult {
   ok: boolean;
+  grantId?: string;
 }
 
 export interface EmptyParams {
+}
+
+export interface GrantInfo {
+  id: string;
+  tool: string;
+  app: string;
+  title?: string;
+  createdAt: string;
+  lastUsedAt?: string;
+  uses?: number;
+}
+
+export interface GrantsListResult {
+  grants: GrantInfo[];
+}
+
+export interface GrantsRevokeParams {
+  id?: string;
+  all?: boolean;
+}
+
+export interface GrantsRevokeResult {
+  ok: boolean;
+  revoked: number;
 }
 
 export interface LiveAudioParams {
@@ -176,6 +210,11 @@ export interface LiveEvent {
   retryable?: boolean;
   reason?: string;
   requestId?: string;
+  allowed?: boolean;
+  app?: string;
+  appTitle?: string;
+  grantable?: boolean;
+  grantId?: string;
   input?: unknown;
 }
 
@@ -195,6 +234,7 @@ export interface LiveStartParams {
   instructions?: string;
   vadMode?: string;
   outputAudio?: boolean;
+  fileSearch?: boolean;
   video?: VideoConfig;
 }
 

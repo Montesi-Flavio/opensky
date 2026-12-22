@@ -35,6 +35,10 @@ type consoleEvent struct {
 	Timestamp     string          `json:"timestamp,omitempty"`
 	ToolCallID    string          `json:"toolCallId,omitempty"`
 	RequestID     string          `json:"requestId,omitempty"`
+	Allowed       *bool           `json:"allowed,omitempty"`
+	App           string          `json:"app,omitempty"`
+	Grantable     bool            `json:"grantable,omitempty"`
+	GrantID       string          `json:"grantId,omitempty"`
 	Name          string          `json:"name,omitempty"`
 	Input         json.RawMessage `json:"input,omitempty"`
 	OK            *bool           `json:"ok,omitempty"`
@@ -272,6 +276,21 @@ func consoleEventFor(ev Event) *consoleEvent {
 			Name:       ev.Name,
 			Input:      ev.Input,
 			Reason:     ev.Reason,
+			App:        ev.App,
+			Grantable:  ev.Grantable,
+		}
+	case EventApprovalResolved:
+		return &consoleEvent{
+			Type:       "approval_resolved",
+			TaskID:     ev.SessionID,
+			Timestamp:  ev.Timestamp,
+			ToolCallID: ev.CallID,
+			RequestID:  ev.RequestID,
+			Name:       ev.Name,
+			Allowed:    ev.Allowed,
+			Reason:     ev.Reason,
+			App:        ev.App,
+			GrantID:    ev.GrantID,
 		}
 	case EventError:
 		return &consoleEvent{

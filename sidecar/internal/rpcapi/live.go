@@ -76,9 +76,21 @@ func registerLive(srv *rpc.Server, svc *service.Service) {
 		if p.Allow == nil {
 			return protocol.ConfirmResult{}, &rpc.Error{Code: rpc.CodeInvalidParams, Message: "allow is required"}
 		}
-		result, err := svc.Confirm(p.RequestID, *p.Allow)
+		result, err := svc.Confirm(p.RequestID, *p.Allow, p.Always)
 		if err != nil {
 			return protocol.ConfirmResult{}, toRPCError(err)
+		}
+		return result, nil
+	})
+
+	handle(srv, protocol.MethodGrantsList, func(_ context.Context, _ protocol.EmptyParams) (protocol.GrantsListResult, *rpc.Error) {
+		return svc.ListGrants(), nil
+	})
+
+	handle(srv, protocol.MethodGrantsRevoke, func(_ context.Context, p protocol.GrantsRevokeParams) (protocol.GrantsRevokeResult, *rpc.Error) {
+		result, err := svc.RevokeGrants(p.ID, p.All)
+		if err != nil {
+			return protocol.GrantsRevokeResult{}, toRPCError(err)
 		}
 		return result, nil
 	})

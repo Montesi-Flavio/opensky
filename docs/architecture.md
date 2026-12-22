@@ -255,7 +255,16 @@ artifacts in CI.
    by voice (`approve`/`deny`, `批准`/`拒绝` — matched deterministically in
    Electron main from a final live input transcript while the provider suppresses
    model responses) or with the Allow/Deny controls; either path returns a
-   single-use `confirm.response`.
+   single-use `confirm.response`. The decision (or its timeout) is emitted and
+   journaled as `approval_resolved`; Settings → Approval & safety lists the
+   approvals of the last 40 saved sessions from these journals (read through
+   `runs.list`/`runs.get`). The Confirm Pill's **Always** answer saves a
+   standing grant for that tool in that application (by process name) in
+   `<dataDir>/approval_grants.json`; later plain review approvals for it are
+   answered without asking and journaled as `approval_resolved` with a
+   `grantId`. Sensitive and destructive approvals and `open_app`/`open_url`
+   are never grantable. Settings → Approval & safety lists the grants and
+   revokes them (`approvals.grants.list` / `approvals.grants.revoke`).
 5. **Act** — once validation, stale checks, approval and target grounding have
    passed, the tool reports an `action` live event (normalized target/from/to,
    cursor start, button/count/direction/keys/text) immediately before the
