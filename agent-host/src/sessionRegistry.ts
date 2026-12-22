@@ -4,6 +4,7 @@ import { statSync } from 'node:fs'
 import { constants as osConstants } from 'node:os'
 import path from 'node:path'
 import { HostOperationError, messageOf } from './errors'
+import { commandForSpawn } from './winSpawn'
 import {
   createHarnessParser,
   resolveHarnessCommand,
@@ -88,17 +89,6 @@ type SpawnTarget = {
   options: SpawnOptions
 }
 
-function isCmdShim(command: string): boolean {
-  const lower = command.toLowerCase()
-  return lower.endsWith('.cmd') || lower.endsWith('.bat')
-}
-
-function quoteWindowsArg(value: string): string {
-  if (value.length === 0) return '""'
-  if (!/[\s"]/u.test(value)) return value
-  return `"${value.replaceAll('"', '""')}"`
-}
-
 function spawnTarget(
   command: string,
   args: string[],
@@ -112,23 +102,13 @@ function spawnTarget(
     windowsHide: true,
     shell: false
   }
-  if (process.platform === 'win32' && isCmdShim(command)) {
-    const comspec =
-      env.ComSpec ??
-      env.COMSPEC ??
-      (env.SystemRoot ? path.join(env.SystemRoot, 'System32', 'cmd.exe') : 'cmd.exe')
-    const script = [quoteWindowsArg(command), ...args.map(quoteWindowsArg)].join(' ')
-    return {
-      command: comspec,
-      args: ['/d', '/s', '/c', `"${script}"`],
-      options: { ...base, windowsVerbatimArguments: true }
-    }
-  }
+  const invocation = commandForSpawn(command, args, env)
   return {
-    command,
-    args,
+    command: invocation.command,
+    args: invocation.args,
     options: {
       ...base,
+      ...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
       detached: process.platform !== 'win32'
     }
   }
