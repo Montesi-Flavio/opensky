@@ -941,7 +941,8 @@ func sceneFresh(before, current desktop.ObservationSnapshot) bool {
 
 func expectedEffectFor(call model.ToolCall) string {
 	var payload struct {
-		ExpectedEffect string `json:"expected_effect"`
+		ExpectedEffect string            `json:"expected_effect"`
+		Path           []json.RawMessage `json:"path"`
 	}
 	if len(call.Input) > 0 {
 		_ = json.Unmarshal(call.Input, &payload)
@@ -955,6 +956,9 @@ func expectedEffectFor(call model.ToolCall) string {
 	case "scroll":
 		return "The page content scrolled."
 	case "drag":
+		if len(payload.Path) > 0 {
+			return "A stroke was drawn along the dragged path."
+		}
 		return "The dragged item moved to its destination."
 	case "type":
 		return "The typed text appeared in the focused field."

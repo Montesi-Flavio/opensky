@@ -179,3 +179,64 @@ func TestDragPointerFinalVerificationTakeoverReleasesButton(t *testing.T) {
 		t.Fatalf("down=%d up=%d, want 1 each", driver.downCalls, driver.upCalls)
 	}
 }
+
+type recordingPointerDriver struct {
+	*fakePointerDriver
+	visited []ScreenPoint
+}
+
+func (r *recordingPointerDriver) DragTo(button string, x, y int) error {
+	r.visited = append(r.visited, ScreenPoint{X: x, Y: y})
+	return r.fakePointerDriver.DragTo(button, x, y)
+}
+
+func TestDragPointerPathVisitsEveryWaypointInOrder(t *testing.T) {
+	driver := &recordingPointerDriver{fakePointerDriver: &fakePointerDriver{x: 100, y: 100, ok: true}}
+	path := []ScreenPoint{{100, 100}, {300, 100}, {300, 300}, {100, 300}, {100, 100}}
+	if err := DragPointerPath(context.Background(), driver, path, "left", 200, 0); err != nil {
+		t.Fatalf("path drag failed: %v", err)
+	}
+	if driver.downCalls != 1 || driver.upCalls != 1 || driver.releaseX != 100 || driver.releaseY != 100 {
+		t.Fatalf("down=%d up=%d release=(%d,%d)", driver.downCalls, driver.upCalls, driver.releaseX, driver.releaseY)
+	}
+	next := 1
+	prev := path[0]
+	for _, point := range driver.visited {
+		if dx, dy := point.X-prev.X, point.Y-prev.Y; dx*dx+dy*dy > 13*13 {
+			t.Fatalf("step from %v to %v is longer than 13 px", prev, point)
+		}
+		if next < len(path) && point == path[next] {
+			next++
+		}
+		prev = point
+	}
+	if next != len(path) {
+		t.Fatalf("visited %d of %d waypoints in order: %v", next, len(path), driver.visited)
+	}
+}
+
+func TestDragPointerPathReleasesButtonOnTakeover(t *testing.T) {
+	driver := &fakePointerDriver{x: 100, y: 100, ok: true, deviateAfterDragMove: 5}
+	path := []ScreenPoint{{100, 100}, {500, 100}, {500, 500}}
+	err := DragPointerPath(context.Background(), driver, path, "left", 200, 0)
+	if !errors.Is(err, ErrUserTakeover) {
+		t.Fatalf("err = %v, want ErrUserTakeover", err)
+	}
+	if driver.downCalls != 1 || driver.upCalls != 1 {
+		t.Fatalf("down=%d up=%d, want the held button released", driver.downCalls, driver.upCalls)
+	}
+}
+
+func TestDragPointerPathRejectsBadPaths(t *testing.T) {
+	driver := &fakePointerDriver{ok: true}
+	if err := DragPointerPath(context.Background(), driver, []ScreenPoint{{1, 1}}, "left", 200, 0); err == nil {
+		t.Fatal("single-point path should fail")
+	}
+	long := make([]ScreenPoint, MaxDragPathPoints+1)
+	if err := DragPointerPath(context.Background(), driver, long, "left", 200, 0); err == nil {
+		t.Fatal("over-long path should fail")
+	}
+	if driver.downCalls != 0 {
+		t.Fatal("a rejected path must not press the button")
+	}
+}

@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -120,6 +121,8 @@ double _pingPong(double elapsed, double period) {
 }
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+double _linear(double t) => t;
 
 double _easeOutCubic(double t) => 1 - math.pow(1 - t, 3).toDouble();
 
@@ -251,6 +254,13 @@ class _OverlayActionItemState extends State<OverlayActionItem> with SingleTicker
 
   Offset get _focus => _dragEnd ?? Offset(_action.x, _action.y);
 
+  /// The drag's polyline: start, waypoints (freehand strokes), end.
+  List<Offset>? get _dragPoints {
+    final start = _dragStart, end = _dragEnd;
+    if (start == null || end == null) return null;
+    return [start, for (final point in _action.path ?? const <({double x, double y})>[]) Offset(point.x, point.y), end];
+  }
+
   void _buildSegments() {
     final action = _action;
     final segments = <_Segment>[];
@@ -266,7 +276,26 @@ class _OverlayActionItemState extends State<OverlayActionItem> with SingleTicker
         segments.add(_Segment(cursor, start, 0, glide, _easeOutCubic));
         total += glide;
       }
-      segments.add(_Segment(start, end, total, dragDuration, _easeInOutCubic));
+      final points = _dragPoints!;
+      if (points.length <= 2) {
+        segments.add(_Segment(start, end, total, dragDuration, _easeInOutCubic));
+      } else {
+        // Like the sidecar, a path is followed at constant speed.
+        var length = 0.0;
+        for (var i = 0; i + 1 < points.length; i++) {
+          length += (points[i + 1] - points[i]).distance;
+        }
+        var at = total;
+        for (var i = 0; i + 1 < points.length; i++) {
+          final share = length > 0
+              ? (points[i + 1] - points[i]).distance / length
+              : 1 / (points.length - 1);
+          final duration = dragDuration * share;
+          if (duration <= 0) continue;
+          segments.add(_Segment(points[i], points[i + 1], at, duration, _linear));
+          at += duration;
+        }
+      }
       total += dragDuration;
     } else if ((action.kind == OverlayActionKind.click || action.kind == OverlayActionKind.scroll) &&
         cursor != null) {
@@ -450,8 +479,7 @@ class _OverlayActionItemState extends State<OverlayActionItem> with SingleTicker
         Positioned.fill(
           child: CustomPaint(
             painter: _DragPathPainter(
-              from: dragStart,
-              to: dragEnd,
+              points: _dragPoints!,
               colors: colors,
               phase: _full ? (_e / 600 * 26) % 13 : 0,
             ),
@@ -932,10 +960,10 @@ class _TrailPainter extends CustomPainter {
 }
 
 class _DragPathPainter extends CustomPainter {
-  _DragPathPainter({required this.from, required this.to, required this.colors, required this.phase});
+  _DragPathPainter({required this.points, required this.colors, required this.phase});
 
-  final Offset from;
-  final Offset to;
+  /// Start, waypoints and end of the drag.
+  final List<Offset> points;
   final _ToneColors colors;
 
   /// Dash pattern offset along the line (stroke-dashoffset), 0..13.
@@ -952,12 +980,17 @@ class _DragPathPainter extends CustomPainter {
       ..color = colors.color
       ..strokeWidth = 2.5
       ..strokeCap = StrokeCap.round;
-    final delta = to - from;
-    final length = delta.distance;
-    if (length > 0) {
+    // Dashes of 7 with gaps of 6, flowing from start to end along every
+    // segment; the pattern continues across corners.
+    var offset = 0.0;
+    for (var i = 0; i + 1 < points.length; i++) {
+      final from = points[i];
+      final delta = points[i + 1] - from;
+      final length = delta.distance;
+      if (length <= 0) continue;
       final direction = delta / length;
-      // Dashes of 7 with gaps of 6, flowing from start to end.
-      for (var start = phase - 13; start < length; start += 13) {
+      final first = ((offset - phase) / 13).floor() * 13 + phase - offset;
+      for (var start = first; start < length; start += 13) {
         final a = math.max(0.0, start);
         final b = math.min(start + 7, length);
         if (b <= a) continue;
@@ -967,7 +1000,9 @@ class _DragPathPainter extends CustomPainter {
           ..drawLine(p, q, glow)
           ..drawLine(p, q, line);
       }
+      offset += length;
     }
+    final from = points.first, to = points.last;
     final dot = Paint()..color = colors.color;
     final ring = Paint()
       ..style = PaintingStyle.stroke
@@ -982,7 +1017,7 @@ class _DragPathPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_DragPathPainter old) =>
-      old.phase != phase || old.from != from || old.to != to || old.colors != colors;
+      old.phase != phase || !listEquals(old.points, points) || old.colors != colors;
 }
 
 class _TrianglePainter extends CustomPainter {

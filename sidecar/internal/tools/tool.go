@@ -33,11 +33,13 @@ type ActionPoint struct {
 // ActionReport describes a side effect right before it executes so the desktop
 // overlay can show the AI cursor, keyboard HUD and action outcome in sync.
 type ActionReport struct {
-	Name        string        `json:"name,omitempty"`
-	WindowID    string        `json:"windowId,omitempty"`
-	WindowRect  *desktop.Rect `json:"windowRect,omitempty"`
-	Target      *ActionPoint  `json:"target,omitempty"`
-	To          *ActionPoint  `json:"to,omitempty"`
+	Name       string        `json:"name,omitempty"`
+	WindowID   string        `json:"windowId,omitempty"`
+	WindowRect *desktop.Rect `json:"windowRect,omitempty"`
+	Target     *ActionPoint  `json:"target,omitempty"`
+	To         *ActionPoint  `json:"to,omitempty"`
+	// Path lists a drag's waypoints between Target and To (normalized 0-1000).
+	Path        []ActionPoint `json:"path,omitempty"`
 	CursorStart *ActionPoint  `json:"cursorStart,omitempty"`
 	Bounds      *desktop.Rect `json:"bounds,omitempty"`
 	Button      string        `json:"button,omitempty"`

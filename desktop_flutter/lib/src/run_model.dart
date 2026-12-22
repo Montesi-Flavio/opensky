@@ -164,6 +164,12 @@ int _actSteps(Map<String, Object?>? record) {
   return steps is List ? steps.length : 0;
 }
 
+/// A drag with waypoints draws a freehand stroke (fork addition).
+bool _isStroke(Map<String, Object?>? record) {
+  final path = record?['path'];
+  return path is List && path.isNotEmpty;
+}
+
 String _compact(String value, [int max = 48]) {
   final cleaned = value.replaceAll(RegExp(r'\s+'), ' ').trim();
   return cleaned.length > max ? '${cleaned.substring(0, max - 1)}…' : cleaned;
@@ -264,7 +270,7 @@ String describeToolCall(String name, Object? input, {required bool active, DiveL
       if (direction.isEmpty) return pick('scroll');
       return pick('scrollWithDirection', {'direction': direction});
     case 'drag':
-      return pick('drag');
+      return _isStroke(record) ? pick('draw') : pick('drag');
     case 'open_url':
       return pick('openUrl', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':
@@ -346,7 +352,7 @@ String describeApprovalAction(String name, Object? input, [DiveLocale locale = D
       final direction = _directionLabel(_str(record?['direction']), locale);
       return direction.isEmpty ? t('scroll') : t('scrollWithDirection', {'direction': direction});
     case 'drag':
-      return t('drag');
+      return _isStroke(record) ? t('draw') : t('drag');
     case 'open_url':
       return t('open', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':

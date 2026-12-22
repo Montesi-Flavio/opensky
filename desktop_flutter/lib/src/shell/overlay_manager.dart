@@ -55,6 +55,7 @@ class OverlayActionSpec {
     this.text,
     this.durationMs,
     this.glideMs,
+    this.pathScreen,
     this.ttl,
   });
 
@@ -78,7 +79,17 @@ class OverlayActionSpec {
   final String? text;
   final int? durationMs;
   final int? glideMs;
+
+  /// A drag's waypoints between its start and end, in physical screen pixels.
+  final List<LayoutPoint>? pathScreen;
   final Duration? ttl;
+
+  /// The polyline of a drag (start, waypoints, end), or null.
+  List<LayoutPoint>? get dragPolyline {
+    final fromX = fromScreenX, fromY = fromScreenY, toX = toScreenX, toY = toScreenY;
+    if (kind != OverlayActionKind.drag || fromX == null || fromY == null || toX == null || toY == null) return null;
+    return [(x: fromX, y: fromY), ...?pathScreen, (x: toX, y: toY)];
+  }
 
   /// The action in [display]'s overlay-local logical pixels.
   OverlayAction localFor(DisplayInfo display, {required bool primary}) {
@@ -108,6 +119,7 @@ class OverlayActionSpec {
       text: text,
       durationMs: durationMs,
       glideMs: glideMs,
+      path: pathScreen == null ? null : [for (final point in pathScreen!) (x: lx(point.x), y: ly(point.y))],
       primary: primary,
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
@@ -230,14 +242,20 @@ class OverlayManager {
     if (_suppressed || _disposed) return;
     List<DisplayInfo> targets;
     DisplayInfo? primary;
-    final fromX = spec.fromScreenX, fromY = spec.fromScreenY, toX = spec.toScreenX, toY = spec.toScreenY;
-    if (spec.kind == OverlayActionKind.drag && fromX != null && fromY != null && toX != null && toY != null) {
-      targets = displaysForSegment((x: fromX, y: fromY), (x: toX, y: toY), displays.list);
+    final polyline = spec.dragPolyline;
+    if (polyline != null) {
+      final crossed = <String>{};
+      targets = [];
+      for (var i = 0; i + 1 < polyline.length; i++) {
+        for (final display in displaysForSegment(polyline[i], polyline[i + 1], displays.list)) {
+          if (crossed.add(display.key)) targets.add(display);
+        }
+      }
       if (targets.isEmpty) {
         final nearest = displays.nearestPoint(spec.screenX, spec.screenY);
         targets = [?nearest];
       }
-      primary = displays.nearestPoint(toX, toY);
+      primary = displays.nearestPoint(polyline.last.x, polyline.last.y);
       if (primary != null && !targets.any((d) => d.key == primary!.key)) targets = [...targets, primary];
     } else {
       primary = displays.nearestPoint(spec.screenX, spec.screenY);

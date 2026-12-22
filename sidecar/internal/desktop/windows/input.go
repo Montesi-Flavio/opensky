@@ -433,13 +433,16 @@ func scrollAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 }
 
 func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
-	startX, startY, err := windowScreenPoint(hwnd, action.NormX, action.NormY)
-	if err != nil {
-		return err
-	}
-	endX, endY, err := windowScreenPoint(hwnd, action.ToNormX, action.ToNormY)
-	if err != nil {
-		return err
+	var mapErr error
+	points := desktop.DragScreenPath(action, func(normX, normY int) (int, int) {
+		x, y, err := windowScreenPoint(hwnd, normX, normY)
+		if err != nil && mapErr == nil {
+			mapErr = err
+		}
+		return x, y
+	})
+	if mapErr != nil {
+		return mapErr
 	}
 	button := strings.ToLower(strings.TrimSpace(action.Button))
 	if button == "" {
@@ -448,7 +451,7 @@ func dragAt(ctx context.Context, hwnd uintptr, action desktop.Action) error {
 	if _, _, err := mouseButtonFlags(button); err != nil {
 		return err
 	}
-	return desktop.DragPointer(ctx, windowsPointerDriver{}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
+	return desktop.DragPointerPath(ctx, windowsPointerDriver{}, points, button, action.DurationMs, action.GlideMs)
 }
 
 func shellOpen(file string, args []string) error {

@@ -132,6 +132,24 @@ func GlidePointer(ctx context.Context, driver PointerDriver, targetX, targetY in
 // along an ease-in-out-cubic path, verifies each step and releases the button.
 // Any takeover releases the held button before returning ErrUserTakeover.
 func DragPointer(ctx context.Context, driver PointerDriver, startX, startY, endX, endY int, button string, durationMs, glideMs int) error {
+	return DragPointerPath(ctx, driver, []ScreenPoint{{X: startX, Y: startY}, {X: endX, Y: endY}}, button, durationMs, glideMs)
+}
+
+// ScreenPoint is one native screen point of a drag path (see PointerDriver).
+type ScreenPoint struct {
+	X int
+	Y int
+}
+
+// MaxDragPathPoints bounds a drag path (start, waypoints and end together).
+const MaxDragPathPoints = 202
+
+// DragPointerPath is DragPointer along a polyline: it presses the button at
+// the first point, passes through every following point in order and releases
+// at the last one. A two-point path keeps the eased straight drag; longer paths
+// (freehand strokes in drawing apps) move at constant speed so curves keep
+// their shape. Every step is verified like DragPointer.
+func DragPointerPath(ctx context.Context, driver PointerDriver, points []ScreenPoint, button string, durationMs, glideMs int) error {
 	duration := durationMs
 	if duration == 0 {
 		duration = 400
@@ -142,29 +160,69 @@ func DragPointer(ctx context.Context, driver PointerDriver, startX, startY, endX
 	if glideMs < 0 || glideMs > 2000 {
 		return fmt.Errorf("desktop: invalid drag glide %d", glideMs)
 	}
+	if len(points) < 2 {
+		return errors.New("desktop: a drag needs at least two points")
+	}
+	if len(points) > MaxDragPathPoints {
+		return fmt.Errorf("desktop: a drag path has at most %d points", MaxDragPathPoints)
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	start, end := points[0], points[len(points)-1]
 	if glideMs > 0 {
-		if err := GlidePointer(ctx, driver, startX, startY, time.Duration(glideMs)*time.Millisecond); err != nil {
+		if err := GlidePointer(ctx, driver, start.X, start.Y, time.Duration(glideMs)*time.Millisecond); err != nil {
 			return err
 		}
-	} else if err := driver.MoveTo(startX, startY); err != nil {
+	} else if err := driver.MoveTo(start.X, start.Y); err != nil {
 		return err
 	}
-	if err := driver.ButtonDown(button, startX, startY); err != nil {
+	if err := driver.ButtonDown(button, start.X, start.Y); err != nil {
 		return err
 	}
 	buttonDown := true
 	defer func() {
 		if buttonDown {
-			releaseX, releaseY := endX, endY
+			releaseX, releaseY := end.X, end.Y
 			if px, py, ok := driver.Position(); ok {
 				releaseX, releaseY = px, py
 			}
 			_ = driver.ButtonUp(button, releaseX, releaseY)
 		}
 	}()
+	var samples []ScreenPoint
+	if len(points) == 2 {
+		samples = easedDragSamples(start, end, duration)
+	} else {
+		samples = polylineDragSamples(points, duration)
+	}
+	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(len(samples))
+	for i, sample := range samples {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := driver.DragTo(button, sample.X, sample.Y); err != nil {
+			return err
+		}
+		wait := stepDelay
+		if i == len(samples)-1 {
+			wait = pointerFinalVerifyDelay
+		}
+		if err := sleepPointerContext(ctx, wait); err != nil {
+			return err
+		}
+		if err := VerifyPointer(ctx, driver, sample.X, sample.Y); err != nil {
+			return err
+		}
+	}
+	if err := driver.ButtonUp(button, end.X, end.Y); err != nil {
+		return err
+	}
+	buttonDown = false
+	return nil
+}
+
+func easedDragSamples(start, end ScreenPoint, duration int) []ScreenPoint {
 	steps := duration / 30
 	if steps < 8 {
 		steps = 8
@@ -172,31 +230,56 @@ func DragPointer(ctx context.Context, driver PointerDriver, startX, startY, endX
 	if steps > 40 {
 		steps = 40
 	}
-	stepDelay := time.Duration(duration) * time.Millisecond / time.Duration(steps)
+	samples := make([]ScreenPoint, 0, steps)
 	for i := 1; i <= steps; i++ {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
 		fraction := easeInOutCubic(float64(i) / float64(steps))
-		x := startX + int(math.Round(float64(endX-startX)*fraction))
-		y := startY + int(math.Round(float64(endY-startY)*fraction))
-		if err := driver.DragTo(button, x, y); err != nil {
-			return err
+		samples = append(samples, ScreenPoint{
+			X: start.X + int(math.Round(float64(end.X-start.X)*fraction)),
+			Y: start.Y + int(math.Round(float64(end.Y-start.Y)*fraction)),
+		})
+	}
+	return samples
+}
+
+// polylineDragSamples spreads the steps over the path by length (constant
+// speed) and always lands exactly on every waypoint, so corners stay sharp.
+func polylineDragSamples(points []ScreenPoint, duration int) []ScreenPoint {
+	segments := len(points) - 1
+	lengths := make([]float64, segments)
+	total := 0.0
+	for i := 0; i < segments; i++ {
+		lengths[i] = math.Hypot(float64(points[i+1].X-points[i].X), float64(points[i+1].Y-points[i].Y))
+		total += lengths[i]
+	}
+	budget := duration / 12
+	if budget < 8 {
+		budget = 8
+	}
+	if budget > 400 {
+		budget = 400
+	}
+	samples := make([]ScreenPoint, 0, budget+segments)
+	for i := 0; i < segments; i++ {
+		steps := 1
+		if total > 0 {
+			steps = int(math.Round(float64(budget) * lengths[i] / total))
 		}
-		wait := stepDelay
-		if i == steps {
-			wait = pointerFinalVerifyDelay
+		// Keep moves short (about 12 px) so apps that join pointer moves with
+		// straight lines still draw a smooth curve.
+		if byLength := int(math.Ceil(lengths[i] / 12)); byLength > steps {
+			steps = byLength
 		}
-		if err := sleepPointerContext(ctx, wait); err != nil {
-			return err
+		if steps < 1 {
+			steps = 1
 		}
-		if err := VerifyPointer(ctx, driver, x, y); err != nil {
-			return err
+		from, to := points[i], points[i+1]
+		for k := 1; k <= steps; k++ {
+			fraction := float64(k) / float64(steps)
+			samples = append(samples, ScreenPoint{
+				X: from.X + int(math.Round(float64(to.X-from.X)*fraction)),
+				Y: from.Y + int(math.Round(float64(to.Y-from.Y)*fraction)),
+			})
 		}
 	}
-	if err := driver.ButtonUp(button, endX, endY); err != nil {
-		return err
-	}
-	buttonDown = false
-	return nil
+	return samples
 }

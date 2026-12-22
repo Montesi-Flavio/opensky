@@ -111,6 +111,19 @@ pointer animation ignore it and the overlay omits the pre-glide phase when
 optional cursor locator (Windows, macOS, Linux X11/XWayland); native Wayland
 omits it and falls back to a static target halo.
 
+The `drag` tool also takes an optional `path`: up to 200 waypoints
+(`{x, y}`, normalized 0-1000 in the latest full frame) between `from` and `to`.
+The button stays pressed along the polyline, which the bridges follow at
+constant speed in steps of about 12 px, so the model can draw freehand strokes,
+curves and shapes in paint or whiteboard apps (one drag per stroke; `act` can
+batch several). Without `duration_ms` a path drag lasts 40 ms per point
+(400-5000 ms). `path` is not offered when the grounding mode requires
+`target.query`, and it cannot be combined with `frame_id` targets. The `action`
+event of such a drag carries the waypoints as `path` (same coordinates as
+`target` and `to`) so the overlay draws the real stroke; policy, approvals and
+destructive-word checks are unchanged (`drag` is still the tool name), and the
+verifier's region covers the whole stroke.
+
 If physical user input interrupts a pointer glide or drag, or physical
 keyboard activity interrupts a `type`/`press` action on Windows, the existing
 `tool_result` is returned with `ok: false`, `status: "cancelled"` and an error

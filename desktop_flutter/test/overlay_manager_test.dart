@@ -103,6 +103,33 @@ void main() {
     expect(actions.firstWhere((a) => a.primary).toX, (2400 - 1920) / 2);
   });
 
+  test('a freehand stroke is drawn on every display its path crosses', () {
+    // Start and end on the first display, a waypoint on the second.
+    overlays.showAction(const OverlayActionSpec(
+      id: 'p1',
+      kind: OverlayActionKind.drag,
+      label: 'Draw a stroke',
+      screenX: 1000,
+      screenY: 600,
+      fromScreenX: 1000,
+      fromScreenY: 500,
+      toScreenX: 1000,
+      toScreenY: 600,
+      pathScreen: [(x: 2400, y: 500), (x: 2400, y: 600)],
+    ));
+    final actions = overlays.actionsByOverlay.values.expand((a) => a).toList();
+    expect(actions, hasLength(2));
+    final primary = actions.firstWhere((a) => a.primary);
+    expect(primary.toX, 1000);
+    expect(primary.path, [(x: 2400.0, y: 500.0), (x: 2400.0, y: 600.0)]);
+    final second = actions.firstWhere((a) => !a.primary);
+    expect(second.path, [(x: (2400 - 1920) / 2, y: 250.0), (x: (2400 - 1920) / 2, y: 300.0)]);
+
+    // The path survives the trip to the overlay process.
+    final decoded = OverlayAction.fromJson(second.toJson());
+    expect(decoded.path, second.path);
+  });
+
   test('a new action replaces the previous one and results clear after the hold', () {
     _withManualTimers((async) {
       overlays.showAction(const OverlayActionSpec(

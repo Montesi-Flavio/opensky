@@ -91,23 +91,49 @@ type WindowLister interface {
 }
 
 type Action struct {
-	Type       string   `json:"type"`
-	WindowID   string   `json:"windowId,omitempty"`
-	NormX      int      `json:"normX,omitempty"`
-	NormY      int      `json:"normY,omitempty"`
-	ToNormX    int      `json:"toNormX,omitempty"`
-	ToNormY    int      `json:"toNormY,omitempty"`
-	Button     string   `json:"button,omitempty"`
-	Count      int      `json:"count,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Keys       []string `json:"keys,omitempty"`
-	Direction  string   `json:"direction,omitempty"`
-	Amount     int      `json:"amount,omitempty"`
-	DurationMs int      `json:"durationMs,omitempty"`
-	GlideMs    int      `json:"glideMs,omitempty"`
-	Args       []string `json:"args,omitempty"`
+	Type     string `json:"type"`
+	WindowID string `json:"windowId,omitempty"`
+	NormX    int    `json:"normX,omitempty"`
+	NormY    int    `json:"normY,omitempty"`
+	ToNormX  int    `json:"toNormX,omitempty"`
+	ToNormY  int    `json:"toNormY,omitempty"`
+	// Path holds a drag's waypoints between (NormX, NormY) and (ToNormX,
+	// ToNormY), in the same normalized window coordinates. With waypoints the
+	// drag follows the polyline at constant speed (strokes in drawing apps).
+	Path       []NormPoint `json:"path,omitempty"`
+	Button     string      `json:"button,omitempty"`
+	Count      int         `json:"count,omitempty"`
+	Text       string      `json:"text,omitempty"`
+	Keys       []string    `json:"keys,omitempty"`
+	Direction  string      `json:"direction,omitempty"`
+	Amount     int         `json:"amount,omitempty"`
+	DurationMs int         `json:"durationMs,omitempty"`
+	GlideMs    int         `json:"glideMs,omitempty"`
+	Args       []string    `json:"args,omitempty"`
 	// NameLookup distinguishes open_app by display/app name from an executable path.
 	NameLookup bool `json:"nameLookup,omitempty"`
+}
+
+// NormPoint is a normalized 0-1000 point in the active window.
+type NormPoint struct {
+	X int `json:"x"`
+	Y int `json:"y"`
+}
+
+// DragScreenPath maps a drag action's start, waypoints and end to native
+// screen points with toScreen.
+func DragScreenPath(action Action, toScreen func(normX, normY int) (int, int)) []ScreenPoint {
+	points := make([]ScreenPoint, 0, len(action.Path)+2)
+	add := func(normX, normY int) {
+		x, y := toScreen(normX, normY)
+		points = append(points, ScreenPoint{X: x, Y: y})
+	}
+	add(action.NormX, action.NormY)
+	for _, point := range action.Path {
+		add(point.X, point.Y)
+	}
+	add(action.ToNormX, action.ToNormY)
+	return points
 }
 
 type ActionResult struct {

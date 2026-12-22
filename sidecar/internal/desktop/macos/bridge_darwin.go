@@ -682,9 +682,10 @@ func (b *Bridge) dragLocked(ctx context.Context, info desktop.WindowInfo, action
 	if _, err := macButton(button); err != nil {
 		return err
 	}
-	startX, startY := desktop.WindowToScreen(info.Rect, action.NormX, action.NormY)
-	endX, endY := desktop.WindowToScreen(info.Rect, action.ToNormX, action.ToNormY)
-	return desktop.DragPointer(ctx, macPointerDriver{}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
+	points := desktop.DragScreenPath(action, func(normX, normY int) (int, int) {
+		return desktop.WindowToScreen(info.Rect, normX, normY)
+	})
+	return desktop.DragPointerPath(ctx, macPointerDriver{}, points, button, action.DurationMs, action.GlideMs)
 }
 
 var macKeycodes = map[string]uint16{

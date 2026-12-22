@@ -197,6 +197,16 @@ class OverlayRect {
   Map<String, Object> toJson() => {'x': x, 'y': y, 'width': width, 'height': height};
 }
 
+List<({double x, double y})>? _pointList(Object? raw) {
+  if (raw is! List) return null;
+  final points = <({double x, double y})>[
+    for (final item in raw)
+      if (item is Map && item['x'] is num && item['y'] is num)
+        (x: (item['x'] as num).toDouble(), y: (item['y'] as num).toDouble()),
+  ];
+  return points.isEmpty ? null : points;
+}
+
 /// An in-flight AI action in overlay-local logical pixels. The real system
 /// cursor performs the input; the overlay adds the halo, trail, ripples,
 /// labels and the keyboard/scroll HUD around it.
@@ -222,6 +232,7 @@ class OverlayAction {
     this.text,
     this.durationMs,
     this.glideMs,
+    this.path,
     this.primary = true,
     this.createdAt = 0,
   });
@@ -252,6 +263,7 @@ class OverlayAction {
       text: json['text'] as String?,
       durationMs: i('durationMs'),
       glideMs: i('glideMs'),
+      path: _pointList(json['path']),
       primary: json['primary'] != false,
       createdAt: i('createdAt') ?? 0,
     );
@@ -278,6 +290,10 @@ class OverlayAction {
   final int? durationMs;
   final int? glideMs;
 
+  /// A drag's waypoints between (fromX, fromY) and (toX, toY): the stroke of a
+  /// freehand drawing.
+  final List<({double x, double y})>? path;
+
   /// True on the display that owns the label and result of a split drag.
   final bool primary;
   final int createdAt;
@@ -303,6 +319,10 @@ class OverlayAction {
         'text': ?text,
         'durationMs': ?durationMs,
         'glideMs': ?glideMs,
+        if (path case final points? when points.isNotEmpty)
+          'path': [
+            for (final point in points) {'x': point.x, 'y': point.y},
+          ],
         'primary': primary,
         'createdAt': createdAt,
       };

@@ -35,6 +35,15 @@ void main() {
     expect(describeApprovalAction('focus_window', {'title': 'Notepad'}, DiveLocale.en), 'Focus Notepad');
     expect(describeApprovalAction('act', {'steps': [{}, {}, {}]}, DiveLocale.en), 'Run 3 desktop actions');
     expect(describeApprovalAction('list_windows', null, DiveLocale.en), 'List windows');
+    final stroke = {
+      'from': {'point': {'x': 1, 'y': 1}},
+      'to': {'point': {'x': 9, 'y': 9}},
+      'path': [{'x': 5, 'y': 5}],
+    };
+    expect(describeToolCall('drag', stroke, active: true), 'Drawing a stroke…');
+    expect(describeToolCall('drag', stroke, active: false, locale: DiveLocale.it), 'Ho disegnato un tratto');
+    expect(describeApprovalAction('drag', stroke, DiveLocale.en), 'Draw a stroke');
+    expect(describeApprovalAction('drag', {'path': []}, DiveLocale.en), 'Drag');
     expect(describeToolCall('done', {'summary': 'ok'}, active: false), 'Finished — ok');
     expect(describeToolCall('custom', null, active: false), 'Ran custom');
     expect(describeToolCall('type', {'text': 'x' * 60}, active: false), 'Typed "${'x' * 47}…"');

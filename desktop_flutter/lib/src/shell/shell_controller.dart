@@ -817,6 +817,13 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
           durationMs: math.max(50, durationMs > 0 ? durationMs : 400),
           glideMs: _num(report['glideMs'])?.round() ?? 0,
           boundsScreen: bounds,
+          pathScreen: switch (report['path']) {
+            final List<Object?> raw when raw.isNotEmpty => [
+                for (final item in raw)
+                  if (point(item) case final p?) (x: p.x, y: p.y),
+              ],
+            _ => null,
+          },
         );
       case OverlayActionKind.click:
         if (target == null) return;

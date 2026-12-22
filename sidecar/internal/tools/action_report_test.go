@@ -278,3 +278,83 @@ func TestActionToolsMapUserTakeoverToCancelled(t *testing.T) {
 		})
 	}
 }
+
+func TestDragToolDrawsAlongPath(t *testing.T) {
+	env, capture := reportedEnv(t)
+	result := (DragTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "drag",
+		Input: json.RawMessage(`{"from":{"point":{"x":100,"y":100}},"to":{"point":{"x":100,"y":100}},"path":[{"x":500,"y":100},{"x":500,"y":500},{"x":100,"y":500}]}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("path drag failed: %s", result.Error)
+	}
+	actions := capture.bridge.Actions()
+	if len(actions) != 1 || len(actions[0].Path) != 3 || actions[0].Path[1] != (desktop.NormPoint{X: 500, Y: 500}) {
+		t.Fatalf("unexpected drag action: %+v", actions)
+	}
+	// Default duration grows with the path: 40 ms per point, at least 400 ms.
+	if actions[0].DurationMs != defaultDragDurationMs {
+		t.Fatalf("duration = %d, want %d", actions[0].DurationMs, defaultDragDurationMs)
+	}
+	report := capture.reports[0]
+	if len(report.Path) != 3 || report.Path[2] != (ActionPoint{X: 100, Y: 500}) {
+		t.Fatalf("unexpected report path: %+v", report.Path)
+	}
+	if result.TargetROI == nil || report.WindowRect == nil {
+		t.Fatalf("missing ROI or window: %+v %+v", result.TargetROI, report.WindowRect)
+	}
+	window := *report.WindowRect
+	if result.TargetROI.Width < window.Width/3 || result.TargetROI.Height < window.Height/3 {
+		t.Fatalf("ROI %+v should cover the stroke in window %+v", result.TargetROI, window)
+	}
+}
+
+func TestDragToolPathDefaultDurationAndLimits(t *testing.T) {
+	points := make([]string, 0, 30)
+	for i := 0; i < 30; i++ {
+		points = append(points, fmt.Sprintf(`{"x":%d,"y":%d}`, 100+i*10, 200))
+	}
+	env, capture := reportedEnv(t)
+	result := (DragTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "drag",
+		Input: json.RawMessage(`{"from":{"point":{"x":90,"y":200}},"to":{"point":{"x":500,"y":200}},"path":[` + strings.Join(points, ",") + `]}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("path drag failed: %s", result.Error)
+	}
+	if got := capture.bridge.Actions()[0].DurationMs; got != 31*dragPathMsPerPoint {
+		t.Fatalf("duration = %d, want %d", got, 31*dragPathMsPerPoint)
+	}
+
+	tooMany := make([]string, maxDragPathPoints+1)
+	for i := range tooMany {
+		tooMany[i] = `{"x":1,"y":1}`
+	}
+	for _, input := range []string{
+		`{"from":{"point":{"x":1,"y":1}},"to":{"point":{"x":2,"y":2}},"path":[` + strings.Join(tooMany, ",") + `]}`,
+		`{"from":{"point":{"x":1,"y":1}},"to":{"point":{"x":2,"y":2}},"path":[{"x":1001,"y":1}]}`,
+		`{"from":{"point":{"x":1,"y":1}},"to":{"point":{"x":2,"y":2}},"path":[{"x":5}]}`,
+		`{"from":{"point":{"x":1,"y":1},"frame_id":"f_1"},"to":{"point":{"x":2,"y":2}},"path":[{"x":5,"y":5}]}`,
+	} {
+		env, capture := reportedEnv(t)
+		res := (DragTool{}).Execute(context.Background(), model.ToolCall{Name: "drag", Input: json.RawMessage(input)}, env)
+		if res.OK || res.Status != StatusRejected || len(capture.bridge.Actions()) != 0 {
+			t.Errorf("input %.80s: expected rejection, got %+v", input, res)
+		}
+	}
+}
+
+func TestDragSchemaOffersPathOnlyWithCoordinates(t *testing.T) {
+	props := func(opts DefinitionOptions) map[string]any {
+		return (DragTool{}).InputSchemaWithOptions(opts)["properties"].(map[string]any)
+	}
+	if _, ok := props(DefinitionOptions{})["path"]; !ok {
+		t.Fatal("path should be offered without grounding")
+	}
+	if _, ok := props(DefinitionOptions{Grounding: true})["path"]; !ok {
+		t.Fatal("path should be offered with optional grounding")
+	}
+	if _, ok := props(DefinitionOptions{Grounding: true, GroundingRequireQuery: true})["path"]; ok {
+		t.Fatal("path must not be offered when target.query is required")
+	}
+}

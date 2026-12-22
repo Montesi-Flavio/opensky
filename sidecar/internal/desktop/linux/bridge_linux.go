@@ -863,9 +863,10 @@ func (b *Bridge) dragLocked(ctx context.Context, info desktop.WindowInfo, action
 	if _, err := b.mouseButton(button); err != nil {
 		return err
 	}
-	startX, startY := b.screenPoint(info, action.NormX, action.NormY)
-	endX, endY := b.screenPoint(info, action.ToNormX, action.ToNormY)
-	return desktop.DragPointer(ctx, linuxPointerDriver{b}, startX, startY, endX, endY, button, action.DurationMs, action.GlideMs)
+	points := desktop.DragScreenPath(action, func(normX, normY int) (int, int) {
+		return b.screenPoint(info, normX, normY)
+	})
+	return desktop.DragPointerPath(ctx, linuxPointerDriver{b}, points, button, action.DurationMs, action.GlideMs)
 }
 
 func sleepContext(ctx context.Context, delay time.Duration) error {
