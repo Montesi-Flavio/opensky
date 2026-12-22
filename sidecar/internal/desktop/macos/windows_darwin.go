@@ -37,15 +37,15 @@ static int mac_list_windows(int32_t exclude_pid, mac_list_window *out, int max) 
 		if (!dict) continue;
 		CFNumberRef layerNum = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowLayer);
 		int32_t layer = 0;
-		if (layerNum) CFNumberGetValue(layerNum, kCGNumberSInt32Type, &layer);
+		if (layerNum) CFNumberGetValue(layerNum, kCFNumberSInt32Type, &layer);
 		if (layer != 0) continue;
 		CFNumberRef wid = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowNumber);
 		CFNumberRef pid = (CFNumberRef)CFDictionaryGetValue(dict, kCGWindowOwnerPID);
 		if (!wid || !pid) continue;
 		uint32_t window_id = 0;
 		int32_t pid_value = 0;
-		if (!CFNumberGetValue(wid, kCGNumberSInt32Type, &window_id)) continue;
-		if (!CFNumberGetValue(pid, kCGNumberSInt32Type, &pid_value)) continue;
+		if (!CFNumberGetValue(wid, kCFNumberSInt32Type, &window_id)) continue;
+		if (!CFNumberGetValue(pid, kCFNumberSInt32Type, &pid_value)) continue;
 		if (exclude_pid != 0 && pid_value == exclude_pid) continue;
 		CFDictionaryRef bounds = (CFDictionaryRef)CFDictionaryGetValue(dict, kCGWindowBounds);
 		if (!bounds) continue;
