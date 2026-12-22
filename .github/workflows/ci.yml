@@ -87,17 +87,11 @@ jobs:
       - run: go build ./cmd/...
 
   sidecar-macos:
-    name: Sidecar (macOS ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
+    name: Sidecar (macOS)
+    # GitHub-hosted macOS arm64 capacity is unreliable; test natively on the
+    # Intel runner and cross-compile the arm64 sidecar.
+    runs-on: macos-26-intel
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-26-intel
-            arch: x64
-          - runner: macos-15
-            arch: arm64
     defaults:
       run:
         working-directory: sidecar
@@ -112,6 +106,11 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build ./cmd/...
+      - name: Cross-build arm64 sidecar
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: go build ./cmd/...
 
   agent-host:
     name: Agent Host (Node)
@@ -381,20 +380,23 @@ jobs:
   package-macos:
     name: macOS package (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
-    # Serialize packaging behind the macOS sidecar jobs: on capacity-constrained
-    # arm64 pools, queueing both matrices at once lets the runner acquisition
-    # timeout cancel the package jobs before a runner frees up.
+    # GitHub-hosted macOS arm64 pools are capacity-constrained. Build both
+    # architectures on the reliable Intel image (arm64 is cross-built) and
+    # serialize matrix jobs so one runner is enough.
     needs:
       - sidecar-macos
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - runner: macos-26-intel
             arch: x64
-          - runner: macos-15
+            cross: false
+          - runner: macos-26-intel
             arch: arm64
+            cross: true
     steps:
       - uses: actions/checkout@v7
         with:
@@ -422,7 +424,12 @@ jobs:
         working-directory: desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run package -- --platform mac --arch ${{ matrix.arch }}
+        run: |
+          args=(--platform mac --arch "${{ matrix.arch }}")
+          if [ "${{ matrix.cross }}" = "true" ]; then
+            args+=(--skip-smoke)
+          fi
+          npm run package -- "${args[@]}"
       - name: Verify packaged outputs
         working-directory: desktop
         run: |
@@ -431,7 +438,12 @@ jobs:
           test -s "$app/Contents/Resources/app-update.yml"
           test -s "$app/Contents/Resources/agent-host/dist/index.js"
           test -s "$app/Contents/Resources/agent-host/node_modules/zod/package.json"
-          test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
+          expected_arch="${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}"
+          file "$app/Contents/MacOS/iCode Dive" | grep -q "$expected_arch"
+          file "$app/Contents/Resources/sidecar/icode-dive-sidecar" | grep -q "$expected_arch"
+          if [ "${{ matrix.cross }}" != "true" ]; then
+            test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
+          fi
           test "$(find release -maxdepth 1 -name '*.dmg' | wc -l)" -gt 0
           test "$(find release -maxdepth 1 -name '*.zip' | wc -l)" -gt 0
           test -s release/latest-mac.yml
