@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.6" src="https://img.shields.io/badge/version-v0.5.6-08C?style=flat">
+  <img alt="版本：v0.5.7" src="https://img.shields.io/badge/version-v0.5.7-08C?style=flat">
 </p>
 
 <p align="center">
@@ -110,7 +110,7 @@
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.6。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.7。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -360,7 +360,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>目标架构：v0.5.6 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.6 sidecar 运行时结构见下方。</sub>
+  <sub>目标架构：v0.5.7 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.7 sidecar 运行时结构见下方。</sub>
 </p>
 
 
