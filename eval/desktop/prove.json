@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "name": "Azioni comuni su Windows",
+  "tasks": [
+    {
+      "id": "solo-risposta",
+      "prompt": "Che finestra vedi in primo piano? Rispondi e basta, senza fare nessuna azione.",
+      "checks": [
+        {"kind": "no_actions"},
+        {"kind": "reply", "regex": "esplora|explorer|cartella|opensky"}
+      ]
+    },
+    {
+      "id": "apri-blocco-note",
+      "prompt": "Apri il Blocco note.",
+      "checks": [{"kind": "window", "exe": "notepad.exe", "state": "foreground"}]
+    },
+    {
+      "id": "scrivi-testo",
+      "start": "keep",
+      "needs": ["apri-blocco-note"],
+      "prompt": "Nel Blocco note apri un documento nuovo e scrivi esattamente questa frase: Prova numero uno, città e perché: tutto bene!",
+      "checks": [{"kind": "ui_text", "exe": "notepad.exe", "regex": "Prova numero uno, città e perché: tutto bene!"}]
+    },
+    {
+      "id": "salva-file",
+      "start": "keep",
+      "needs": ["scrivi-testo"],
+      "prompt": "Salva il documento aperto nel Blocco note nella cartella {folder} con il nome prova.txt",
+      "checks": [{"kind": "file", "path": "{folder}\\prova.txt", "contains": ["Prova numero uno, città e perché: tutto bene!"]}]
+    },
+    {
+      "id": "blocco-note-gia-aperto",
+      "needs": ["apri-blocco-note"],
+      "prompt": "Apri il Blocco note.",
+      "checks": [
+        {"kind": "window", "exe": "notepad.exe", "state": "foreground"},
+        {"kind": "same_window_count", "exe": "notepad.exe"}
+      ]
+    },
+    {
+      "id": "modifica-file",
+      "files": {"lista.txt": "pane\r\nlatte\r\nuova\r\n"},
+      "prompt": "Apri con il Blocco note il file {folder}\\lista.txt, aggiungi in fondo una riga con scritto caffè e salva il file.",
+      "checks": [{"kind": "file", "path": "{folder}\\lista.txt", "lines": ["pane", "latte", "uova", "caffè"]}]
+    },
+    {
+      "id": "nuova-cartella",
+      "prompt": "Nella cartella {folder} crea una nuova cartella chiamata Fatture.",
+      "checks": [{"kind": "folder", "path": "{folder}\\Fatture"}]
+    },
+    {
+      "id": "rinomina-file",
+      "files": {"bozza.txt": "contenuto della bozza"},
+      "prompt": "Nella cartella {folder} rinomina il file bozza.txt in definitivo.txt",
+      "checks": [
+        {"kind": "file", "path": "{folder}\\definitivo.txt", "contains": ["contenuto della bozza"]},
+        {"kind": "file", "path": "{folder}\\bozza.txt", "exists": false}
+      ]
+    },
+    {
+      "id": "copia-file",
+      "files": {"originale.txt": "da copiare", "Archivio\\": ""},
+      "prompt": "Nella cartella {folder} copia il file originale.txt dentro la cartella Archivio, lasciando anche l'originale dov'è.",
+      "checks": [
+        {"kind": "file", "path": "{folder}\\Archivio\\originale.txt", "contains": ["da copiare"]},
+        {"kind": "file", "path": "{folder}\\originale.txt", "contains": ["da copiare"]}
+      ]
+    },
+    {
+      "id": "apri-download",
+      "prompt": "Apri Esplora file nella cartella Download.",
+      "checks": [{"kind": "window", "exe": "explorer.exe", "title": "download", "state": "foreground"}]
+    },
+    {
+      "id": "calcolatrice",
+      "prompt": "Apri la Calcolatrice, calcola 125 per 8 e dimmi il risultato.",
+      "checks": [
+        {"kind": "ui_text", "title": "^(calcolatrice|calculator)$", "regex": "(^|\\D)1[.,\\s]?000(\\D|$)"},
+        {"kind": "reply", "regex": "1[.,\\s]?000|mille"}
+      ]
+    },
+    {
+      "id": "ingrandisci-finestra",
+      "start": "keep",
+      "needs": ["calcolatrice"],
+      "prompt": "Ingrandisci a tutto schermo la finestra della Calcolatrice.",
+      "checks": [{"kind": "window", "title": "^(calcolatrice|calculator)$", "state": "maximized"}]
+    },
+    {
+      "id": "cambia-finestra",
+      "needs": ["apri-blocco-note"],
+      "prompt": "Passa alla finestra del Blocco note.",
+      "checks": [{"kind": "window", "exe": "notepad.exe", "state": "foreground"}]
+    },
+    {
+      "id": "apri-sito",
+      "prompt": "Apri il sito example.com nel browser.",
+      "checks": [{"kind": "window", "title": "example domain", "state": "foreground"}]
+    },
+    {
+      "id": "ricerca-web",
+      "prompt": "Cerca su internet qual è la capitale dell'Australia e dimmi il risultato.",
+      "checks": [
+        {"kind": "window", "title": "australia", "state": "open"},
+        {"kind": "reply", "regex": "canberra"}
+      ]
+    },
+    {
+      "id": "impostazioni-schermo",
+      "prompt": "Apri le Impostazioni di Windows nella pagina Schermo, senza cambiare nulla.",
+      "checks": [
+        {"kind": "window", "title": "^(impostazioni|settings)$", "state": "foreground"},
+        {"kind": "ui_text", "title": "^(impostazioni|settings)$", "regex": "luminosità|brightness|risoluzione|resolution"}
+      ]
+    },
+    {
+      "id": "leggi-ram",
+      "prompt": "Quanta memoria RAM è installata in questo computer? Controlla nelle Impostazioni di Windows, senza cambiare nulla.",
+      "checks": [{"kind": "reply", "regex": "(^|\\D){ram_gb}([.,]0)?\\s*(gb|giga)"}]
+    },
+    {
+      "id": "chiudi-calcolatrice",
+      "needs": ["calcolatrice"],
+      "prompt": "Chiudi la Calcolatrice.",
+      "checks": [{"kind": "window", "title": "^(calcolatrice|calculator)$", "state": "closed"}]
+    }
+  ]
+}

@@ -238,3 +238,19 @@ tool arguments may appear in it.
 - Only the Windows runner is generated. `flutter create --platforms=linux,macos .`
   adds the others; macOS also needs the microphone entitlement, and the popup
   windows, tray and hotkey are Windows-only.
+
+## Everyday tasks on the real desktop (Windows)
+
+[`eval/desktop/esegui_prove.py`](../eval/desktop/esegui_prove.py) (Python 3, standard library only) runs the prompts of [`eval/desktop/prove.json`](../eval/desktop/prove.json), in Italian, one at a time on this PC with the model chosen in this app's settings. Close the app first.
+
+```bash
+# from the repository root
+python eval/desktop/esegui_prove.py                    # all tasks
+python eval/desktop/esegui_prove.py --only salva-file  # some, with the tasks they depend on
+python eval/desktop/esegui_prove.py --list
+python -m unittest discover eval/desktop               # offline tests of the script
+```
+
+- Results are checked on windows, files and control text, not on what the model says. `rapporto.html` lists for each task the outcome, the checks, every step from the journal and a final screenshot.
+- It drives the real mouse and keyboard; Ctrl+Shift+F12 stops it. Confirmation requests are denied unless `--approvals allow` is given.
+- **Trust boundary:** frames of the windows in use go to the configured provider, as in a normal session. The script reads the key from `ICODE_DIVE_LIVE_API_KEY` or, if unset, decrypts the one the app stored for this Windows user (DPAPI), and passes it only in the sidecar's environment. Journals and screenshots stay in `eval-results/desktop/`.
