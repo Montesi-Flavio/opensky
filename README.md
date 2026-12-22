@@ -79,7 +79,7 @@
 
 <p align="center">
   <sub>Qwen and Gemini columns use the 18 Dec 2026 harness update (clarification prompt + pre-action gate); their baseline scores were Qwen 36/48 (75%) and Gemini 35/48 (73%, including two spoken-form <code>4821</code> answers). Doubao was not rerun and remains on baseline. *Ambiguity strict keyword scores: Qwen 8/9, Gemini 7/9; semantic review counts two additional valid Gemini clarifications (9/9) with zero side effects. Clear tasks: 0/39 false blocks for both. Qwen sessions auto-enable a Qwen 3.8 Omni grounder when a workspace and API key are configured (default prefer: 2–3/3 scroll-to-Launch; query-only require: 2/3); Gemini remained at 1/3. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness update report</a>.</sub><br/>
-  <sub>Qualification gate: hosted realtime API with native audio, screen frames and Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash did not qualify (video mode lacks Function Calling) and is kept as a non-qualifying report.</sub>
+  <sub>Qualification gate: hosted realtime API with native audio, screen frames and Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key.</sub>
 </p>
 
 <p align="center">

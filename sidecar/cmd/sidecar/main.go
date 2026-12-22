@@ -152,7 +152,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewDoubaoAdapter())
-	svc.RegisterLiveAdapter(liveproviders.NewGLMAdapter())
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

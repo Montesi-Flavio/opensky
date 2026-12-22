@@ -12,7 +12,7 @@ Status: **valid voice-first baseline on the existing Gemini Live adapter** — t
 - Tools: declared in `setup.tools[].functionDeclarations`; results returned as `toolResponse.functionResponses`
 - Policy: `auto`
 - Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/)
-- Related reports: [Qwen-Omni-Realtime](./2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./2026-12-17-doubao-seedrealtime.md) · [GLM-Realtime Flash](./2026-12-18-glm-realtime.md) · [Reports index](./README.md)
+- Related reports: [Qwen-Omni-Realtime](./2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./2026-12-17-doubao-seedrealtime.md) · [Reports index](./README.md)
 
 ## Headline
 
@@ -22,7 +22,7 @@ Status: **valid voice-first baseline on the existing Gemini Live adapter** — t
 - Passing across all runs: screen reading **9/9** (voice and silent reads, corrected), voice grounding **9/9** (English, noisy, Mandarin), voice tool calling **3/3**, voice output **3/3**, multi-step **5/6**.
 - Spoken barge-in/recovery probe: **PASS 3/3**. Follow-up speech stopped the first response 67–227 ms after speech onset; the model then answered “Recovered.” in all 3 runs.
 - Text input compatibility: **supported** — two typed turns (`Hello.`, `Recovered.`) completed with first audio/text in 470–515 ms.
-- Recurring failures: `fixture-scroll-launch` **0/3**, all three ambiguous-instruction tasks **0/9**. `fixture-multi-step` was **2/3**. The failure pattern is close to Qwen-Omni-Realtime's (36/48) and well ahead of Doubao (28/48) and GLM (15/48).
+- Recurring failures: `fixture-scroll-launch` **0/3**, all three ambiguous-instruction tasks **0/9**. `fixture-multi-step` was **2/3**. The failure pattern is close to Qwen-Omni-Realtime's (36/48) and well ahead of Doubao (28/48).
 
 ## Run metrics
 

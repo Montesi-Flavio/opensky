@@ -132,7 +132,7 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `sidecar/internal/live` — realtime session manager, provider-neutral events,
   frame scheduler, tool bridge, runtime recorder and offline mock provider.
 - `sidecar/internal/live/providers` — native WebSocket adapters for
-  Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
+  Qwen-Omni-Realtime, Gemini Live and Doubao-Seed-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
   Qwen adapter prepends a short silent PCM frame before images when no recent
   audio was appended, reconciles `response.output` tool arguments with
