@@ -304,7 +304,10 @@ the global pointer and falls back to static target visuals without takeover.
   never read, and a field that cannot tell (not readable, emptied by a submit,
   another field) leaves the visual verdict in place. The excerpt goes to the
   model and the local run journal. The check is off when the verifier is.
-- **Windows typing uses real keys.** Characters on the target's keyboard layout
+- **Windows typing inserts or uses real keys.** A focused multi-line edit
+  control (`Edit`/`RichEdit*`, such as Notepad's) gets the whole text in one
+  undoable `EM_REPLACESEL` message, because the Windows 11 Notepad loses fast
+  keys; the clipboard is not used. Everywhere else, characters on the target's keyboard layout
   are sent as key presses; only the others (AltGr symbols, emoji, input-method
   languages, Caps Lock on) are injected as Unicode, one at a time, because a
   busy application can read the last injected character for all queued ones.
@@ -432,6 +435,8 @@ artifacts in CI.
     the front, and the result says so and lists the titles of its other
     windows. Windows are matched by AppUserModelID, then by executable. The
     tool's `new_window: true` input, or any `args`, starts the app anyway.
+    After a start, the app's new window is awaited (up to 4 s) and brought to
+    the front if Windows left it behind.
 - File search is opt-in (Settings → Privacy → File search, sent as
   `live.start` `fileSearch`; off by default). Without it the session neither
   declares nor executes `find_files`, and a failed `open_app` path only tells

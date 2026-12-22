@@ -12,7 +12,8 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 )
 
-// Text is typed with real key presses wherever the target's keyboard layout has
+// Multi-line edit controls get the text in one message (insertText). Elsewhere
+// text is typed with real key presses wherever the target's keyboard layout has
 // the character on a plain or shifted key, and with KEYEVENTF_UNICODE packets
 // otherwise.
 //
@@ -108,6 +109,9 @@ func typeText(ctx context.Context, hwnd uintptr, text string) error {
 		return fmt.Errorf("%w: physical keyboard activity before typing", desktop.ErrUserTakeover)
 	}
 	focus := focusedWindow(hwnd)
+	if inserted, err := insertText(ctx, hwnd, focus, text); inserted || err != nil {
+		return err
+	}
 	layout := windowKeyboardLayout(focus)
 	composes := layoutComposes(layout)
 

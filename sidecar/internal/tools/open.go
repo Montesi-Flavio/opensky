@@ -192,7 +192,7 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		}
 		description := fmt.Sprintf("Opened application %s.", target.Name)
 		report := ActionReport{Text: target.Name}
-		return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
+		return openAndShow(ctx, openEnv, *target, desktop.Action{
 			Type: "open_app",
 			Text: target.Path,
 			Args: args,
@@ -215,11 +215,83 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	}
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
 	report := ActionReport{Text: filepath.Base(rawPath)}
-	return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
+	return openAndShow(ctx, openEnv, installedApp{Name: filepath.Base(rawPath), Path: rawPath}, desktop.Action{
 		Type: "open_app",
 		Text: rawPath,
 		Args: args,
 	}, description, openActionSettle(env), &report)
+}
+
+// openAndShow starts an app, waits for its window and brings it to the front:
+// Windows can leave the window of an app started by a background process behind
+// the current one, which looks as if nothing had opened.
+func openAndShow(ctx context.Context, env ToolEnv, app installedApp, action desktop.Action, description string, settle time.Duration, report *ActionReport) ToolResult {
+	directory, ok := env.Desktop.(desktop.AppDirectory)
+	if !ok {
+		return executeAndObserveWithDelay(ctx, env, action, description, settle, report)
+	}
+	appWindows := func() []desktop.WindowInfo {
+		lookup, cancel := context.WithTimeout(ctx, appDirectoryTimeout)
+		defer cancel()
+		windows, err := directory.AppWindows(lookup, desktop.InstalledApp{Name: app.Name, Launch: app.Path})
+		if err != nil {
+			return nil
+		}
+		return windows
+	}
+	existing := map[string]bool{}
+	for _, window := range appWindows() {
+		existing[window.ID] = true
+	}
+	var opened *desktop.WindowInfo
+	env.afterExecute = func(ctx context.Context) {
+		if settle <= 0 {
+			return
+		}
+		opened = waitForAppWindow(ctx, appWindows, existing)
+		if opened == nil {
+			return
+		}
+		if active, err := env.Desktop.ActiveWindow(ctx); err != nil || active.ID != opened.ID {
+			_ = env.Desktop.FocusWindow(ctx, opened.ID)
+		}
+	}
+	result := executeAndObserveWithDelay(ctx, env, action, description, settle, report)
+	if result.OK && opened != nil && result.Window != nil && (result.Window.ID == opened.ID || result.Window.ProcessID == opened.ProcessID) {
+		result.Verdict = &verify.Verdict{
+			Kind: verify.VerdictConfirmed, Source: "window",
+			Reason: "the application's window is open and in front", Confidence: 0.95,
+		}
+	}
+	return result
+}
+
+// waitForAppWindow returns the app's first window that was not there before. An
+// app that was already open may reuse its window, so that one counts, too, if
+// no other appears for a while. It returns nil if the app shows no window.
+func waitForAppWindow(ctx context.Context, appWindows func() []desktop.WindowInfo, existing map[string]bool) *desktop.WindowInfo {
+	wait := appWindowWait
+	if len(existing) > 0 {
+		wait = appWindowReuseWait
+	}
+	started := time.Now()
+	for {
+		windows := appWindows()
+		for i := range windows {
+			if !existing[windows[i].ID] {
+				return &windows[i]
+			}
+		}
+		if time.Since(started) >= wait {
+			if len(windows) > 0 {
+				return &windows[0]
+			}
+			return nil
+		}
+		if sleepContext(ctx, appWindowPoll) != nil {
+			return nil
+		}
+	}
 }
 
 // showOpenApp brings an app that is already open to the front. It reports false

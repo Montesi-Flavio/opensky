@@ -17,6 +17,9 @@ const (
 	installedAppsDepth      = 4
 	installedAppsMaxEntries = 20000
 	appDirectoryTimeout     = 3 * time.Second
+	appWindowWait           = 4 * time.Second
+	appWindowReuseWait      = 1500 * time.Millisecond
+	appWindowPoll           = 100 * time.Millisecond
 	maxCloseApps            = 5
 	// minAppSimilarity is the edit-distance similarity under which a
 	// shortcut name is not even offered as a close match.

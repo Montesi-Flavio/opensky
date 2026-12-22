@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
@@ -145,6 +146,32 @@ type appBridge struct {
 	apps    []desktop.InstalledApp
 	windows map[string][]desktop.WindowInfo // by launch id
 	focused []string
+	// opens are the windows that starting an app shows; active is in front.
+	opens  map[string]desktop.WindowInfo
+	active string
+}
+
+func (b *appBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
+	if window, ok := b.opens[action.Text]; ok && action.Type == "open_app" {
+		b.windows[action.Text] = append(b.windows[action.Text], window)
+	}
+	return b.MockBridge.Execute(ctx, action)
+}
+
+func (b *appBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	got, err := b.MockBridge.Capture(ctx, req)
+	if b.active != "" {
+		got.Window.ID, got.Window.ProcessID = b.active, 99
+	}
+	return got, err
+}
+
+func (b *appBridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
+	window, err := b.MockBridge.ActiveWindow(ctx)
+	if b.active != "" {
+		window.ID, window.ProcessID = b.active, 99
+	}
+	return window, err
 }
 
 func (b *appBridge) ListApps(context.Context) ([]desktop.InstalledApp, error) { return b.apps, nil }
@@ -155,6 +182,9 @@ func (b *appBridge) AppWindows(_ context.Context, app desktop.InstalledApp) ([]d
 
 func (b *appBridge) FocusWindow(_ context.Context, id string) error {
 	b.focused = append(b.focused, id)
+	if _, launched := b.opens[notepadLaunch]; launched {
+		b.active = id
+	}
 	return nil
 }
 
@@ -202,6 +232,20 @@ func TestNotepadIsNotNotepadPlusPlus(t *testing.T) {
 	m := matchInstalledApp("Notepad", listInstalledApps(installedAppRootsFunc()))
 	if m.Launch != nil || len(m.Close) != 1 || m.Close[0].Name != "Notepad++" {
 		t.Fatalf("Notepad alone matched %+v", m)
+	}
+}
+
+// An app whose window opens behind the current one is brought to the front.
+func TestOpenAppShowsTheNewWindow(t *testing.T) {
+	env, bridge := openAppEnv(t)
+	env.SettleDelay = time.Millisecond
+	bridge.opens = map[string]desktop.WindowInfo{notepadLaunch: {ID: "new-win", Title: "Senza titolo - Blocco note", ProcessID: 99}}
+	res := openApp(env, `{"name":"Notepad"}`)
+	if !res.OK || res.Verdict == nil || res.Verdict.Kind != verify.VerdictConfirmed {
+		t.Fatalf("ok=%v %q verdict %+v", res.OK, res.Error, res.Verdict)
+	}
+	if len(bridge.focused) != 1 || bridge.focused[0] != "new-win" {
+		t.Fatalf("focused %v", bridge.focused)
 	}
 }
 
