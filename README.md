@@ -38,6 +38,8 @@
 2. **Connect a realtime model.** On first launch, Onboarding asks for a provider: **Qwen-Omni-Realtime** (with a Qwen Workspace ID) or **Gemini Live**. Keys are stored in OS secure storage and passed only to the local sidecar.
 3. **Say what you want.** Press `Ctrl+Shift+Space` (`⌘+Shift+Space` on macOS), speak, and approve or deny the target-anchored Confirm Pill. Open the Console to inspect readable steps, raw events, JSONL and renderer-only replay.
 
+Using Claude Code, Codex or another agent? Point it at [`skills/icode-dive/SKILL.md`](skills/icode-dive/SKILL.md) for setup instructions.
+
 Then try the Orb for coding agents: keep the error window active, say “fix this error,” review the grounded prompt and captured visuals, confirm by voice, and hand it to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in a structured headless session.
 
 ## Watch the demo

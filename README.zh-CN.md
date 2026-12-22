@@ -38,6 +38,8 @@
 2. **连接实时模型**：首次启动的 Onboarding 会让你选择 **Qwen-Omni-Realtime**（需要 Qwen Workspace ID）或 **Gemini Live**。API key 保存在系统安全存储中，只会传给本地 sidecar。
 3. **说出需求**：按 `Ctrl+Shift+Space`（macOS 为 `⌘+Shift+Space`），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看可读步骤、原始事件、JSONL 和只读回放。
 
+使用 Claude Code、Codex 或其他 agent？把 [`skills/icode-dive/SKILL.md`](skills/icode-dive/SKILL.md) 指给它获取安装说明。
+
 然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认，交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 在结构化 headless session 中执行。
 
 ## 看演示

@@ -42,7 +42,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.5",
+      "softwareVersion": "0.5.7",
       "dateModified": "2026-12-22"
     },
     {
@@ -67,6 +67,7 @@
       <a href="agent-voice/">The Orb</a>
       <a href="realtime-models/">Realtime 模型</a>
       <a href="evaluating-realtime-models/">Realtime 评估</a>
+      <a href="https://github.com/icodehq/icode-dive/releases/latest">下载</a>
       <a href="../" lang="en">English</a>
       <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
     </nav>
@@ -76,9 +77,10 @@
 <main>
   <section class="hero wrap">
     <p class="stars">语音优先的 computer-use harness · Skydive 替代 · Apache-2.0 · Windows / Linux / macOS</p>
-    <h1>OpenAI Skydive 的头号开源替代</h1>
-    <p class="lede"><strong>一句话，Dive 搞定。</strong> 语音优先的 computer-use harness——一个声音，同时驱动桌面操作和你的 coding agents：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。</p>
-    <p><a class="btn" href="preview/dive-orb.html">体验 Orb 原型</a></p>
+    <h1>用嘴控制桌面和你的 coding agents</h1>
+    <p class="lede"><strong>一句话，Dive 搞定。</strong> OpenAI Skydive 的开源替代——语音优先的 computer-use harness，以及给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 用的 Orb。</p>
+    <p class="hero-cta"><a class="btn" href="https://github.com/icodehq/icode-dive/releases/latest">下载 Windows · macOS · Linux</a> <a class="btn" href="preview/dive-orb.html" style="background:var(--surface);color:var(--ink);border:1px solid var(--line)">体验 Orb 原型</a></p>
+    <p class="muted small">默认未签名，首次启动会提示。Windows x64、macOS arm64/x64 和 Linux x64 预构建安装包都在 GitHub Releases。</p>
     <p class="stars">一个 Orb。一个 active session。每一步都由你确认。不读终端，不选 harness。</p>
     <div class="hero-media">
       <img src="../assets/screenshots/orb-agent-handoff.png" alt="Dive Orb 展示带视觉上下文的最终 Prompt 与语音确认" width="1440" height="900" loading="eager">
@@ -88,6 +90,16 @@
 
   <section class="wrap">
     <div class="note"><b>OpenAI Skydive 的开源替代——而且不止于此。</b> Skydive 让 realtime 模型自己干活。Dive 给 realtime 模型眼睛和嘴，并加入给 coding agents 用的 Orb：捕获视觉上下文、grounded Prompt、语音确认，再交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 中执行。<a href="agent-voice/">了解 The Orb →</a></div>
+
+  <section class="wrap" id="download">
+    <h2>下载与快速开始</h2>
+    <ol class="steps">
+      <li><b>下载并安装。</b>获取最新 <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows、macOS 或 Linux 构建</a>。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。</li>
+      <li><b>连接实时模型。</b>首次启动选择 <b>Qwen-Omni-Realtime</b>（需要 Qwen Workspace ID）或 <b>Gemini Live</b>。API key 保存在系统安全存储中，只传给本地 sidecar。</li>
+      <li><b>说出需求。</b>按 <code>Ctrl+Shift+Space</code>（macOS 为 <code>⌘+Shift+Space</code>），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看步骤、JSONL 和只读回放。</li>
+    </ol>
+    <p>然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认交给你的 coding agent。<a href="agent-voice/">Orb 怎么工作 →</a> &nbsp;·&nbsp; <a href="https://github.com/icodehq/icode-dive/blob/master/README.zh-CN.md#常见问题">常见问题 →</a></p>
+  </section>
 
     <h2 id="why">为什么是 Dive</h2>
     <ul>
