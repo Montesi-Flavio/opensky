@@ -48,6 +48,7 @@ type queuedToolCall struct {
 	event      Event
 	scene      *desktop.ObservationSnapshot
 	generation uint64
+	queuedAt   time.Time
 }
 
 // ToolBridge executes provider-neutral tool calls with the same policy,
@@ -86,6 +87,7 @@ type ToolBridge struct {
 	pendingUserText       string
 	clarifyBlocks         int
 	failedActions         failedActions
+	lastAction            lastAction
 	clarificationPrompted bool
 
 	// Loop guard/malformed state is only accessed by the single run goroutine.
@@ -171,6 +173,7 @@ func (b *ToolBridge) Enqueue(ev Event) error {
 		event:      ev,
 		scene:      b.sceneSnapshot(),
 		generation: b.generation.Load(),
+		queuedAt:   time.Now(),
 	}
 	select {
 	case <-b.ctx.Done():
@@ -221,9 +224,10 @@ func (b *ToolBridge) EnqueueBatch(events []Event) error {
 	b.callIDsMu.Unlock()
 	scene := b.sceneSnapshot()
 	generation := b.generation.Load()
+	queuedAt := time.Now()
 	queued := 0
 	for _, ev := range events {
-		item := queuedToolCall{event: ev, scene: scene, generation: generation}
+		item := queuedToolCall{event: ev, scene: scene, generation: generation, queuedAt: queuedAt}
 		select {
 		case <-b.ctx.Done():
 			for _, e := range events[queued:] {
@@ -473,16 +477,19 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 		result = rejectedResult(reason)
 	} else if reason := b.failedActions.blockDone(call.Name, b.userTurns.Load()); reason != "" {
 		result = rejectedResult(reason)
+	} else if reason := b.lastAction.blockFollowUp(call.Name, item); reason != "" {
+		result = rejectedResult(reason)
 	} else {
 		b.malformedCalls = 0
-		result = b.runCall(callCtx, call, item.scene, item.generation)
+		result = b.runCall(callCtx, call, b.lastAction.sceneFor(call.Name, item), item.generation)
 		if (!b.disableFencing && item.generation != b.generation.Load()) || callCtx.Err() != nil {
 			result = cancelledResult("interrupted")
 		} else {
 			b.recordActionResult(call, result)
-			b.failedActions.record(call.Name, result, b.userTurns.Load())
+			b.failedActions.record(call, result, b.userTurns.Load())
 		}
 	}
+	b.lastAction.record(call.Name, result, b.state)
 
 	if result.OK && call.Name == "ask_clarification" && result.Question != "" {
 		b.markClarificationPrompted()
@@ -589,20 +596,73 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 	}
 }
 
-// failedActions remembers the last action that failed in a user turn, so that
-// done is refused once: a model may announce success over a failed action. Only
-// the tool worker uses it.
-type failedActions struct {
+// lastAction is the outcome of the last action. A model often sends a click, the
+// text and Enter together: the later calls were written before it saw what the
+// first one did. Only the tool worker uses it.
+type lastAction struct {
 	tool, reason string
-	turn         uint64
+	ok           bool
+	after        *desktop.ObservationSnapshot
+	finishedAt   time.Time
 }
 
-func (f *failedActions) record(tool string, result tools.ToolResult, turn uint64) {
+func (l *lastAction) record(tool string, result tools.ToolResult, state *tools.RunState) {
+	if tool != "act" && !policy.IsSideEffect(tool) {
+		return
+	}
+	*l = lastAction{tool: tool, reason: result.Error, ok: result.OK, finishedAt: time.Now()}
+	if result.OK {
+		if l.after = result.Snapshot; l.after == nil {
+			l.after = state.Snapshot()
+		}
+	}
+}
+
+// followedBy reports whether item is keyboard input sent before the last action
+// had finished. Pointer actions aim at what the model saw, so they never count.
+func (l *lastAction) followedBy(tool string, item queuedToolCall) bool {
+	return (tool == "type" || tool == "press") && l.tool != "" && item.queuedAt.Before(l.finishedAt)
+}
+
+// blockFollowUp refuses keyboard input that counted on an action that failed.
+func (l *lastAction) blockFollowUp(tool string, item queuedToolCall) string {
+	if l.ok || !l.followedBy(tool, item) {
+		return ""
+	}
+	return fmt.Sprintf("nothing was done: the %s you sent just before did not succeed (%s). Call observe, then act on what you see", l.tool, l.reason)
+}
+
+// sceneFor is the screen a call must still find. Keyboard input that follows an
+// action in the same window finds the screen as that action left it, like the
+// steps of act: the change is the action's own. Any other change, or another
+// window in front, still makes the call stale.
+func (l *lastAction) sceneFor(tool string, item queuedToolCall) *desktop.ObservationSnapshot {
+	if !l.ok || !l.followedBy(tool, item) || item.scene == nil || l.after == nil || l.after.Window.ID != item.scene.Window.ID {
+		return item.scene
+	}
+	return l.after
+}
+
+// maxDoneRefusals is how often done is refused over the same failed action. The
+// limit is for a result that is there anyway, such as a page already open.
+const maxDoneRefusals = 2
+
+// failedActions remembers the last action that failed in a user turn, so that
+// done is refused: a model may announce success over a failed action. Only the
+// tool worker uses it.
+type failedActions struct {
+	tool, input, reason string
+	turn                uint64
+	refusals            int
+}
+
+func (f *failedActions) record(call model.ToolCall, result tools.ToolResult, turn uint64) {
+	tool := call.Name
 	if tool != "act" && !policy.IsSideEffect(tool) {
 		return
 	}
 	if !result.OK {
-		*f = failedActions{tool: tool, reason: result.Error, turn: turn}
+		*f = failedActions{tool: tool, input: toolInputPreview(call.Input), reason: result.Error, turn: turn}
 		return
 	}
 	switch tool {
@@ -619,12 +679,15 @@ func (f *failedActions) blockDone(tool string, turn uint64) string {
 	if tool != "done" || f.tool == "" {
 		return ""
 	}
-	failed := *f
-	*f = failedActions{}
-	if failed.turn != turn {
+	if f.turn != turn || f.refusals == maxDoneRefusals {
+		*f = failedActions{}
 		return ""
 	}
-	return fmt.Sprintf("not done: your last %s did not succeed (%s). Observe the screen and finish the task, or call fail and tell the user what is missing. Call done again only if the screen shows the result", failed.tool, failed.reason)
+	f.refusals++
+	if f.refusals > 1 {
+		return fmt.Sprintf("still not done: %s %s did not succeed and no action has succeeded since, so its effect is missing. If the task needs it, do it now. Call done again only if you can see the final result itself on the screen, not just the step before it; otherwise call fail", f.tool, f.input)
+	}
+	return fmt.Sprintf("not done: your last %s did not succeed (%s). Observe the screen and finish the task, or call fail and tell the user what is missing. Call done again only if the screen shows the result", f.tool, f.reason)
 }
 
 func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, generation uint64) tools.ToolResult {

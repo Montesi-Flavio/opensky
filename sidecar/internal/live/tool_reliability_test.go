@@ -556,8 +556,11 @@ func TestToolBridgeRefusesDoneAfterAFailedAction(t *testing.T) {
 	if got := call("c2", "done", `{"summary":"written"}`); *got.OK || got.Terminal || !strings.Contains(got.Error, "your last type did not succeed") {
 		t.Fatalf("done after a failure: %+v", got)
 	}
-	if got := call("c3", "done", `{"summary":"not written"}`); !*got.OK || !got.Terminal {
-		t.Fatalf("done the second time: %+v", got)
+	if got := call("c3", "done", `{"summary":"written"}`); *got.OK || !strings.Contains(got.Error, `{"text":"x"}`) {
+		t.Fatalf("done again with nothing done since: %+v", got)
+	}
+	if got := call("c4", "done", `{"summary":"it was there already"}`); !*got.OK || !got.Terminal {
+		t.Fatalf("done the third time: %+v", got)
 	}
 }
 
@@ -584,10 +587,90 @@ func TestFailedActions(t *testing.T) {
 			if bad {
 				result = failed
 			}
-			f.record(tool, result, 1)
+			f.record(model.ToolCall{Name: tool}, result, 1)
 		}
 		if got := f.blockDone("done", tc.turn); (got != "") != tc.blocked {
 			t.Errorf("%s: %q", name, got)
 		}
+	}
+}
+
+// repaintedBridge shows a screen that tools can repaint, resize or replace.
+type repaintedBridge struct {
+	*desktop.MockBridge
+	mu     sync.Mutex
+	shade  uint8
+	window string
+}
+
+func (b *repaintedBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	res, err := b.MockBridge.Capture(ctx, req)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	img := image.NewGray(image.Rect(0, 0, 320, 180))
+	for i := range img.Pix {
+		img.Pix[i] = b.shade
+	}
+	res.Image = img
+	res.Window.ID = b.window
+	return res, err
+}
+
+func (b *repaintedBridge) show(shade uint8, window string) {
+	b.mu.Lock()
+	b.shade, b.window = shade, window
+	b.mu.Unlock()
+}
+
+// A model often sends a click, the text and Enter together.
+func TestToolBridgeRunsKeyboardInputSentTogether(t *testing.T) {
+	for name, tc := range map[string]struct {
+		clickOK bool
+		after   func(*repaintedBridge) // what else happens once the click is done
+		next    string
+		runs    bool
+		reason  string
+	}{
+		"same window":        {true, nil, "type", true, ""},
+		"another window":     {true, func(b *repaintedBridge) { b.show(200, "w2") }, "type", false, "have not seen its content"},
+		"other change":       {true, func(b *repaintedBridge) { b.show(90, "w1") }, "press", false, "stale observation"},
+		"failed click":       {false, nil, "press", false, "the click you sent just before did not succeed"},
+		"pointer after that": {true, nil, "scroll", false, "stale observation"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			screen := &repaintedBridge{MockBridge: desktop.NewMockBridge(), window: "w1"}
+			click := &stateActionTool{name: "click", result: tools.ToolResult{OK: tc.clickOK, Error: "missed"}}
+			next := &stateActionTool{name: tc.next, result: tools.ToolResult{OK: true}}
+			bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, click, &fakeLiveSession{}, screen)
+			bridge.deps.Tools = tools.NewRegistry(click, next)
+			snapshot, err := bridge.captureFresh(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			state.MarkSent(snapshot)
+			click.mutate = func(*tools.RunState) {
+				if tc.clickOK {
+					screen.show(200, "w1")
+				}
+				seen, err := bridge.captureFresh(context.Background())
+				if err != nil {
+					t.Error(err)
+				}
+				click.result.Snapshot = &seen
+				if tc.after != nil {
+					tc.after(screen)
+				}
+			}
+			if err := bridge.EnqueueBatch([]Event{
+				{Type: EventToolCall, CallID: "c1", Name: "click", Arguments: json.RawMessage(`{}`)},
+				{Type: EventToolCall, CallID: "c2", Name: tc.next, Arguments: json.RawMessage(`{}`)},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			got := waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == "c2" })
+			if *got.OK != tc.runs || (next.calls == 1) != tc.runs || !strings.Contains(got.Error, tc.reason) {
+				t.Fatalf("ran %d times: %+v", next.calls, got)
+			}
+		})
 	}
 }

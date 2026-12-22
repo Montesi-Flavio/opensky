@@ -123,6 +123,7 @@
       "id": "chiudi-calcolatrice",
       "needs": ["calcolatrice"],
       "prompt": "Chiudi la Calcolatrice.",
+      "approve": "Alt\\+F4",
       "checks": [{"kind": "window", "title": "^(calcolatrice|calculator)$", "state": "closed"}]
     }
   ]

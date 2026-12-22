@@ -21,7 +21,8 @@ risultato senza fidarsi del modello:
   folder             path di una cartella che deve esistere
   reply              regex nella risposta
   no_actions         nessuna azione sul desktop
-"files" crea i file di partenza, "needs" elenca le prove da cui dipende, "start":
+"approve" (regex sul motivo) accetta le sole conferme che la prova richiede, "files"
+crea i file di partenza, "needs" elenca le prove da cui dipende, "start":
 "keep" lascia davanti la finestra della prova prima. {folder} è la cartella dei
 file di prova, {ram_gb} la memoria installata.
 """
@@ -307,7 +308,7 @@ class Sidecar:
         self.log.close()
 
 
-def converse(sidecar, start, prompt, allow, timeout, quiet):
+def converse(sidecar, start, prompt, allow, timeout, quiet, approve=""):
     """Una sessione con una sola richiesta. Restituisce come è finita."""
     outcome = {"end": "", "error": "", "said": [], "session": ""}
     session = sidecar.call("live.start", start, 45)["sessionId"]
@@ -352,7 +353,8 @@ def converse(sidecar, start, prompt, allow, timeout, quiet):
             elif kind == "tool_cancelled":
                 pending.difference_update(event.get("callIds") or [])
             elif kind == "approval_request":
-                sidecar.call("confirm.response", {"requestId": event["requestId"], "allow": allow})
+                expected = bool(approve and re.search(approve, event.get("reason") or "", re.I))
+                sidecar.call("confirm.response", {"requestId": event["requestId"], "allow": allow or expected})
             elif kind == "turn_end":
                 turn_over = True
             elif kind == "error":
@@ -794,7 +796,7 @@ def main():
             known = set((data / "runs").glob("*"))
             stopped = None
             try:
-                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", args.timeout, args.quiet))
+                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", args.timeout, args.quiet, task.get("approve", "")))
             except Stop as e:
                 stopped, result["error"] = e, "fermata con Ctrl+Maiusc+F12"
             except RuntimeError as e:

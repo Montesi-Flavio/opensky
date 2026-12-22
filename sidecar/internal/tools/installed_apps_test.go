@@ -301,3 +301,23 @@ func TestOpenAppShowsTheOpenWindow(t *testing.T) {
 		t.Fatalf("ok=%v %q, launched %+v", res.OK, res.Error, bridge.Actions())
 	}
 }
+
+// Windows lists its programs in its own language, whatever the user speaks.
+func TestSystemAppsInAnotherLanguage(t *testing.T) {
+	apps := []installedApp{
+		{Name: "Git CMD", norm: "gitcmd"},
+		{Name: "File Explorer", norm: "fileexplorer"},
+		{Name: "Settings", norm: "settings", alias: "immersivecontrolpanel"},
+		{Name: "Command Prompt", norm: "commandprompt"},
+	}
+	for query, want := range map[string]string{
+		"Esplora file": "File Explorer", "explorer.exe": "File Explorer", "Impostazioni": "Settings", "cmd": "Command Prompt",
+	} {
+		if m := matchInstalledApp(query, apps); m.Launch == nil || m.Launch.Name != want {
+			t.Errorf("%q: %+v", query, m)
+		}
+	}
+	if m := matchInstalledApp("Calcolatrice", apps); m.Launch != nil {
+		t.Errorf("not installed: %+v", m)
+	}
+}

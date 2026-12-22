@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -168,6 +169,29 @@ func packageAlias(launch string) string {
 	return alias
 }
 
+// systemApps are the names of Windows programs in the languages people mix: an
+// English Windows lists "File Explorer", its user says "Esplora file".
+var systemApps = [][]string{
+	{"fileexplorer", "windowsexplorer", "explorer", "esplorafile", "esplorarisorse"},
+	{"settings", "windowssettings", "impostazioni", "impostazionidiwindows", "immersivecontrolpanel"},
+	{"controlpanel", "pannellodicontrollo"},
+	{"taskmanager", "gestioneattività"},
+	{"calculator", "calcolatrice"},
+	{"notepad", "blocconote"},
+	{"snippingtool", "strumentodicattura"},
+	{"commandprompt", "promptdeicomandi", "cmd"},
+}
+
+// systemAppNames returns every name of the Windows program that norm names.
+func systemAppNames(norm string) []string {
+	for _, names := range systemApps {
+		if slices.Contains(names, norm) {
+			return names
+		}
+	}
+	return nil
+}
+
 // appMatch is the outcome of looking an app name up among the shortcuts.
 type appMatch struct {
 	// Launch is set when one shortcut matches the name: its exact name, or the
@@ -200,6 +224,13 @@ func matchInstalledApp(query string, apps []installedApp) appMatch {
 	for i, app := range apps {
 		if app.alias == q {
 			return appMatch{Launch: &apps[i]}
+		}
+	}
+	if names := systemAppNames(q); names != nil {
+		for i, app := range apps {
+			if slices.Contains(names, app.norm) || slices.Contains(names, app.alias) {
+				return appMatch{Launch: &apps[i]}
+			}
 		}
 	}
 	if len(containing) == 1 {

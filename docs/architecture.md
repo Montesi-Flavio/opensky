@@ -327,6 +327,16 @@ the global pointer and falls back to static target visuals without takeover.
   `act` step into a normal tool call, so policy, approvals, target freshness,
   post-action verification and journal/event reporting remain per-step. It
   stops on the first failure and never adds an arbitrary shell tool.
+- **Calls sent together.** Models often send a click, the text and Enter at once,
+  before seeing what the first one did. A `type` or `press` queued before the
+  previous action finished is checked against the screen that action left, not
+  the older one the model was shown, provided the same window is in front.
+  Any other change, another window or a pointer action is still refused as
+  stale, and keyboard input after a failed action is refused. Policy and
+  approvals apply to each call as usual.
+- **`done` after a failed action** is refused, and refused once more if no
+  action has succeeded since; a third call passes, because the result may be
+  there anyway.
 - **Focus/window/app controls.** `list_windows` is read-only; `focus_window`
   and `open_app` by name are side-effect tools subject to the same policy and
   approval model. App-name resolution is best effort per platform and falls
@@ -431,6 +441,8 @@ artifacts in CI.
   `.appref-ms` shortcuts of the user's and the shared Start menu and desktop,
   against the shell's Applications folder, which also has the Store apps
   ("Blocco note"), also by the English name in their package id ("Notepad"),
+  and, for common Windows programs, by their English or Italian name whatever
+  language Windows lists them in ("Esplora file" for "File Explorer"),
   then against `.exe` programs on `PATH`. Only an exact name, or the single app
   whose name contains it, is launched (`ShellExecute` on the shortcut or on
   `shell:AppsFolder\<id>`). Otherwise nothing is launched and the

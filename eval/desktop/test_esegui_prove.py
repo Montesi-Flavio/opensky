@@ -27,9 +27,9 @@ class FakeSidecar:
         return None
 
 
-def talk(events, allow=False, timeout=1.5, quiet=0.1):
+def talk(events, allow=False, timeout=1.5, quiet=0.1, approve=""):
     sidecar = FakeSidecar([{"type": "state", "state": "listening"}, *events])
-    return p.converse(sidecar, {}, "ciao", allow, timeout, quiet), [c[0] for c in sidecar.calls], sidecar.calls
+    return p.converse(sidecar, {}, "ciao", allow, timeout, quiet, approve), [c[0] for c in sidecar.calls], sidecar.calls
 
 
 class Conversation(unittest.TestCase):
@@ -52,6 +52,12 @@ class Conversation(unittest.TestCase):
         for allow in (False, True):
             _, _, calls = talk([{"type": "approval_request", "requestId": "a"}, {"type": "closed", "reason": "completed"}], allow)
             self.assertIn(("confirm.response", {"requestId": "a", "allow": allow}), calls)
+
+    def test_accepts_only_the_expected_approval(self):
+        for reason, want in (("sensitive action: Alt+F4 requires confirmation", True), ("sensitive action: Win key", False)):
+            _, _, calls = talk([{"type": "approval_request", "requestId": "a", "reason": reason},
+                                {"type": "closed", "reason": "completed"}], approve="Alt\\+F4")
+            self.assertIn(("confirm.response", {"requestId": "a", "allow": want}), calls)
 
 
 def step(name, i, ok=True, error="", verdict=None, given=None):
