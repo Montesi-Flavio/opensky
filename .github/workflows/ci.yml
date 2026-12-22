@@ -381,6 +381,11 @@ jobs:
   package-macos:
     name: macOS package (${{ matrix.arch }})
     runs-on: ${{ matrix.runner }}
+    # Serialize packaging behind the macOS sidecar jobs: on capacity-constrained
+    # arm64 pools, queueing both matrices at once lets the runner acquisition
+    # timeout cancel the package jobs before a runner frees up.
+    needs:
+      - sidecar-macos
     timeout-minutes: 60
     strategy:
       fail-fast: false
