@@ -42,13 +42,16 @@ Using Claude Code, Codex or another agent? Point it at [`skills/icode-dive/SKILL
 
 Then try the Orb for coding agents: keep the error window active, say “fix this error,” review the grounded prompt and captured visuals, confirm by voice, and hand it to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in a structured headless session.
 
-## Watch the demo
+<h2 id="demo">Watch the real-run demo</h2>
 
 <p align="center">
-  <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb preview: talk and point, see the exact prompt, confirm by voice, watch the Orb work, tap for details, Dive checks the screen" width="960" />
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">
+    <img src="docs/assets/demo/orb-agent-preview.gif" alt="Real iCode Dive run: Qwen-Omni-Realtime prepares a handoff card, Claude Code fixes the HUD, and the preview updates" width="960" />
+  </a>
 </p>
 <p align="center">
-  <sub>The Orb for coding agents: captured visuals, grounded prompt, voice confirmation. <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the browser preview</a>.</sub>
+  <sub>Real Qwen-Omni-Realtime → Handoff Card → Claude Code run on an illustrative Studio project (live text input; narration added in post).<br/>
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">Watch the 37-second narrated video (MP4)</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the browser preview</a>.</sub>
 </p>
 
 ## Highlights

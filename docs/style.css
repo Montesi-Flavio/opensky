@@ -62,6 +62,7 @@ nav a:hover, nav a[aria-current="page"] { color: var(--ink); }
 .stars { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
 .stars a { color: var(--ink); }
 .hero-media { margin: 48px auto 0; max-width: 760px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.hero-media video { display: block; width: 100%; height: auto; background: #000; }
 .hero-next {
   max-width: 820px; margin: 30px auto 0; text-align: left;
   background: linear-gradient(180deg, #10292b 0%, #0c1723 78%);

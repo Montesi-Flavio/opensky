@@ -42,13 +42,16 @@
 
 然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认，交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 在结构化 headless session 中执行。
 
-## 看演示
+<h2 id="demo">看真实运行演示</h2>
 
 <p align="center">
-  <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb 预览：说话指屏幕、看到精确 Prompt、语音确认、Orb 工作、点开细节、Dive 看屏幕验证" width="960" />
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">
+    <img src="docs/assets/demo/orb-agent-preview.gif" alt="真实 iCode Dive 运行：Qwen-Omni-Realtime 生成 Handoff 卡片，Claude Code 修复 HUD，预览自动更新" width="960" />
+  </a>
 </p>
 <p align="center">
-  <sub>The Orb for coding agents：捕获视觉上下文、grounded Prompt、语音确认。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
+  <sub>真实 Qwen-Omni-Realtime → Handoff 卡片 → Claude Code 运行，Studio 为演示项目（使用 live.text 文字输入；旁白为后期添加）。<br/>
+  <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">观看 37 秒带旁白视频（MP4）</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
 </p>
 
 ## 核心特性
