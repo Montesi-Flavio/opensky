@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20arm64%20%7C%20x64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Linux 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20arm64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage"><img alt="下载 Linux 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
   <a href="#快速开始"><img alt="快速开始" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-3%20%E5%88%86%E9%92%9F-08C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <sub>预构建安装包：Windows x64（NSIS）、macOS（DMG，arm64/x64）、Linux x64（AppImage）。默认未签名，首次启动会提示——见 <a href="#安装">安装</a>。</sub>
+  <sub>直接下载：Windows x64（NSIS）、macOS arm64（DMG；<a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">Intel x64</a>）、Linux x64（AppImage）。默认未签名，首次启动会提示——见 <a href="#安装">安装</a>；直链失效时请用 <a href="https://github.com/icodehq/icode-dive/releases/latest">GitHub Releases</a>。</sub>
 </p>
 
 <p align="center">

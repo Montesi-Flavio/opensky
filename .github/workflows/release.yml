@@ -103,6 +103,30 @@ jobs:
           test -s release-assets/metadata/latest-linux.yml
           test -s release-assets/metadata/latest-mac.yml
 
+      - name: Create stable download aliases
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets/stable
+          pick() {
+            local dir="$1" pattern="$2" label="$3"
+            local -a matches
+            mapfile -t matches < <(find "$dir" -type f -name "$pattern" | sort)
+            if [ "${#matches[@]}" -ne 1 ]; then
+              echo "::error::expected exactly one $label matching $pattern in $dir, found ${#matches[@]}"
+              exit 1
+            fi
+            printf '%s\n' "${matches[0]}"
+          }
+          win=$(pick release-assets/windows '*-win-*-setup.exe' 'Windows NSIS installer')
+          mac_arm=$(pick release-assets/macos-arm64 '*-mac-arm64.dmg' 'macOS arm64 DMG')
+          mac_x64=$(pick release-assets/macos-x64 '*-mac-x64.dmg' 'macOS x64 DMG')
+          linux=$(pick release-assets/linux '*-linux-*.AppImage' 'Linux AppImage')
+          cp "$win" release-assets/stable/iCode-Dive-win-x64-setup.exe
+          cp "$mac_arm" release-assets/stable/iCode-Dive-mac-arm64.dmg
+          cp "$mac_x64" release-assets/stable/iCode-Dive-mac-x64.dmg
+          cp "$linux" release-assets/stable/iCode-Dive-linux-x64.AppImage
+          ls -lh release-assets/stable
+
       - name: Publish installers
         env:
           GH_TOKEN: ${{ github.token }}

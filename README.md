@@ -14,14 +14,14 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS%20arm64%20%7C%20x64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
-  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-win-x64-setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-arm64.dmg"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS%20arm64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-linux-x64.AppImage"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
   <a href="#quick-start"><img alt="Quick start" src="https://img.shields.io/badge/Quick%20start-3%20minutes-08C?style=for-the-badge"></a>
 </p>
 
 <p align="center">
-  <sub>Prebuilt installers: Windows x64 (NSIS), macOS (DMG, arm64/x64), Linux x64 (AppImage). Unsigned builds warn on first launch — see <a href="#install">Install</a>.</sub>
+  <sub>Direct downloads: Windows x64 (NSIS), macOS arm64 (DMG; <a href="https://github.com/icodehq/icode-dive/releases/latest/download/iCode-Dive-mac-x64.dmg">Intel x64</a>), Linux x64 (AppImage). Unsigned builds warn on first launch — see <a href="#install">Install</a>; if a direct link fails, use <a href="https://github.com/icodehq/icode-dive/releases/latest">GitHub Releases</a>.</sub>
 </p>
 
 <p align="center">
