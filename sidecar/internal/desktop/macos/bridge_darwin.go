@@ -479,7 +479,7 @@ func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.Ac
 		}
 		return desktop.ActionResult{OK: true, Message: "url opened"}, nil
 	case "open_app":
-		if err := openApp(action.Text, action.Args); err != nil {
+		if err := openApp(action.Text, action.Args, action.NameLookup); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "application opened"}, nil
@@ -822,7 +822,15 @@ func launchDetached(name string, args ...string) error {
 	return nil
 }
 
-func openApp(path string, args []string) error {
+func openApp(path string, args []string, nameLookup bool) error {
+	if nameLookup {
+		openArgs := []string{"-a", path}
+		if len(args) > 0 {
+			openArgs = append(openArgs, "--args")
+			openArgs = append(openArgs, args...)
+		}
+		return launchDetached("open", openArgs...)
+	}
 	info, err := os.Stat(path)
 	if err != nil {
 		return fmt.Errorf("desktop: open app: %w", err)

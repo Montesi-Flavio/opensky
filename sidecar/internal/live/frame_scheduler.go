@@ -183,7 +183,7 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 			Height:   encoded.Height,
 			Hash:     encoded.Hash,
 		}
-		s.state.RecordObservation(&window, &observation, &thumbnail, nil)
+		s.state.RecordObservationWithImage(&window, &observation, &thumbnail, nil, capture.Image)
 		sceneSnapshot = s.state.Snapshot()
 	}
 	if !send || !s.enabled() {

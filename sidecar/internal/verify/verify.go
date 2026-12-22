@@ -86,6 +86,23 @@ func (o *OS) Assess(ctx context.Context, check Check) Verdict {
 		}
 	}
 
+	if changed, ratio, ok := rawRegionDiff(before, after, check.TargetROI); ok {
+		if changed {
+			confidence := 0.65 + ratio
+			if confidence > 1 {
+				confidence = 1
+			}
+			if check.TargetROI != nil {
+				return finish(VerdictConfirmed, fmt.Sprintf("%s — visible change inside target region %.2f%%", effect, ratio*100), confidence)
+			}
+			return finish(VerdictConfirmed, fmt.Sprintf("%s — visible screen change %.2f%%", effect, ratio*100), confidence)
+		}
+		if check.TargetROI != nil {
+			return finish(VerdictContradicted, fmt.Sprintf("%s — no visible change inside target region", effect), 0.8)
+		}
+		return finish(VerdictContradicted, fmt.Sprintf("%s — no visible screen change detected", effect), 0.8)
+	}
+
 	if len(before.Thumbnail.Gray) == 0 || len(after.Thumbnail.Gray) == 0 ||
 		before.Thumbnail.Width <= 0 || before.Thumbnail.Height <= 0 {
 		return finish(VerdictUncertain, effect+" — screen snapshot was unavailable", 0)
@@ -184,4 +201,19 @@ func roiDiff(before, after desktop.ObservationSnapshot, roi desktop.Rect, opts d
 	}
 	ratio := float64(changed) / float64(total)
 	return ratio >= opts.ChangeThreshold, ratio, true
+}
+
+func rawRegionDiff(before, after desktop.ObservationSnapshot, roi *desktop.Rect) (bool, float64, bool) {
+	if before.Image == nil || after.Image == nil {
+		return false, 0, false
+	}
+	diff := desktop.CompareImageRegions(before.Image, after.Image, before.Window, after.Window, roi, desktop.RegionDiffOptions{
+		PixelThreshold: 8,
+		MinRatio:       0.001,
+		MinPixels:      2,
+	})
+	if !diff.Comparable {
+		return false, 0, false
+	}
+	return diff.Changed, diff.Ratio, true
 }

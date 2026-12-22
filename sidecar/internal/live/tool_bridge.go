@@ -40,6 +40,8 @@ var screenDependentTools = map[string]bool{
 	"click":           true,
 	"scroll":          true,
 	"drag":            true,
+	"focus_window":    true,
+	"act":             true,
 }
 
 type queuedToolCall struct {
@@ -577,6 +579,9 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	if !ok {
 		return rejectedResult(fmt.Sprintf("unknown tool %q", call.Name))
 	}
+	if call.Name == "act" {
+		return b.runAct(ctx, call, scene, generation)
+	}
 	sideEffect := policy.IsSideEffect(call.Name)
 
 	terminalTool := call.Name == "done" || call.Name == "fail"
@@ -693,6 +698,9 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	result := tool.Execute(ctx, call, env)
 	if sideEffect && b.policy != nil {
 		b.policy.RecordAction()
+	}
+	if !result.OK && strings.Contains(strings.ToLower(result.Error), "stale_target") {
+		b.refreshModelFrame(ctx)
 	}
 	if !result.OK {
 		if result.Status == "" {
@@ -872,7 +880,7 @@ func (b *ToolBridge) captureFresh(ctx context.Context) (desktop.ObservationSnaps
 	}
 	thumbnail := desktop.ThumbnailFromImage(capture.Image)
 	if b.state != nil {
-		b.state.RecordObservation(&window, &frame, &thumbnail, nil)
+		b.state.RecordObservationWithImage(&window, &frame, &thumbnail, nil, capture.Image)
 		if snapshot := b.state.Snapshot(); snapshot != nil {
 			return *snapshot, nil
 		}
@@ -881,6 +889,7 @@ func (b *ToolBridge) captureFresh(ctx context.Context) (desktop.ObservationSnaps
 		Window:     window,
 		Frame:      frame,
 		Thumbnail:  thumbnail,
+		Image:      capture.Image,
 		CapturedAt: time.Now().UTC(),
 	}, nil
 }
@@ -956,6 +965,24 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 		"status":     result.Status,
 		"ok":         result.OK,
 		"elapsed_ms": result.ElapsedMs,
+	}
+	if result.Window != nil {
+		payload["window"] = map[string]any{
+			"id":          result.Window.ID,
+			"title":       result.Window.Title,
+			"processId":   result.Window.ProcessID,
+			"processName": result.Window.ProcessName,
+			"rect":        result.Window.Rect,
+		}
+	}
+	if len(result.Elements) > 0 {
+		payload["elements"] = result.Elements
+	}
+	if len(result.Windows) > 0 {
+		payload["windows"] = result.Windows
+	}
+	if len(result.Steps) > 0 {
+		payload["steps"] = result.Steps
 	}
 	if result.ObservationID != "" {
 		payload["observation_id"] = result.ObservationID

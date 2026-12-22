@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"strings"
 
@@ -14,10 +15,12 @@ import (
 // Target is a pointer/scroll/drag destination. Point coordinates are the same
 // normalized 0..1000 frame coordinates used by the legacy x/y arguments.
 type Target struct {
-	Point  *Point        `json:"point,omitempty"`
-	Bounds *desktop.Rect `json:"bounds,omitempty"`
-	Query  string        `json:"query,omitempty"`
-	ROI    *desktop.Rect `json:"roi,omitempty"`
+	Point     *Point        `json:"point,omitempty"`
+	Bounds    *desktop.Rect `json:"bounds,omitempty"`
+	Query     string        `json:"query,omitempty"`
+	ElementID string        `json:"element_id,omitempty"`
+	FrameID   string        `json:"frame_id,omitempty"`
+	ROI       *desktop.Rect `json:"roi,omitempty"`
 }
 
 type Point struct {
@@ -30,32 +33,39 @@ type ResolvedTarget struct {
 	NormY      int
 	Bounds     *desktop.Rect
 	ROI        *desktop.Rect
+	CheckRect  *desktop.Rect
+	Element    *desktop.Element
 	Source     string
 	Label      string
 	Confidence float64
 }
 
 func targetSchema(opts DefinitionOptions) map[string]any {
+	elementProperty := map[string]any{
+		"type":        "string",
+		"maxLength":   32,
+		"description": "Element id from the latest observe element table (for example e3). Preferred when the table contains the control; the harness revalidates it before acting.",
+	}
 	if opts.Grounding && opts.GroundingRequireQuery {
 		return map[string]any{
 			"type":        "object",
-			"description": "A grounding model is required for target selection. Provide query with a short 2-4 word visible control label; the grounding model locates it. ROI optionally restricts verification to a desktop-pixel region.",
+			"description": "Choose element_id when the latest observe table contains the control, otherwise query with a short 2-4 word visible label; the grounding model locates it. ROI optionally restricts verification to a desktop-pixel region.",
 			"properties": map[string]any{
-				"roi": rectSchema(),
+				"roi":        rectSchema(),
+				"element_id": elementProperty,
 				"query": map[string]any{
 					"type":        "string",
 					"maxLength":   200,
 					"description": "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it.",
 				},
 			},
-			"required":             []string{"query"},
 			"additionalProperties": false,
 		}
 	}
-	description := "Choose exactly one of point, bounds, or query. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle; query requires a configured grounding model (unavailable in this session). ROI optionally restricts verification to a desktop-pixel region."
+	description := "Choose exactly one of element_id, point, bounds, or query. Prefer element_id when the latest observe returned an element table. point uses normalized 0-1000 coordinates from the latest frame (or from a crop when frame_id is set); bounds is a desktop-pixel rectangle; query requires a configured grounding model (unavailable in this session). ROI optionally restricts verification to a desktop-pixel region."
 	queryDescription := "Natural-language target query; requires a configured grounding model."
 	if opts.Grounding {
-		description = "Choose exactly one of point, bounds, or query. Prefer query with a short 2-4 word visible label when the target is visible but you are not certain of exact pixels; a grounding model locates it. point uses normalized 0-1000 coordinates from the latest frame; bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
+		description = "Choose exactly one of element_id, point, bounds, or query. Prefer element_id when the latest observe returned an element table; otherwise prefer query with a short 2-4 word visible label when the target is visible but you are not certain of exact pixels. point uses normalized 0-1000 coordinates from the latest frame (or from a crop when frame_id is set); bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
 		queryDescription = "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it."
 	}
 	return map[string]any{
@@ -71,8 +81,14 @@ func targetSchema(opts DefinitionOptions) map[string]any {
 				"required":             []string{"x", "y"},
 				"additionalProperties": false,
 			},
-			"bounds": rectSchema(),
-			"roi":    rectSchema(),
+			"bounds":     rectSchema(),
+			"roi":        rectSchema(),
+			"element_id": elementProperty,
+			"frame_id": map[string]any{
+				"type":        "string",
+				"maxLength":   64,
+				"description": "Only with point: the observation_id of a cropped observe_region frame. point x/y are normalized to that crop and mapped back to the full window before acting.",
+			},
 			"query": map[string]any{
 				"type":        "string",
 				"maxLength":   200,
@@ -82,7 +98,6 @@ func targetSchema(opts DefinitionOptions) map[string]any {
 		"additionalProperties": false,
 	}
 }
-
 func rectSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
@@ -98,6 +113,10 @@ func rectSchema() map[string]any {
 }
 
 func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *float64, env ToolEnv) (ResolvedTarget, error) {
+	var window *desktop.WindowInfo
+	if env.State != nil {
+		window, _ = env.State.Observation()
+	}
 	if target == nil {
 		if legacyX == nil || legacyY == nil {
 			return ResolvedTarget{}, fmt.Errorf("target or x and y are required")
@@ -110,7 +129,14 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		if err != nil {
 			return ResolvedTarget{}, err
 		}
-		return ResolvedTarget{NormX: x, NormY: y, Source: "point"}, nil
+		resolved := ResolvedTarget{NormX: x, NormY: y, Source: "point"}
+		if window != nil {
+			resolved.CheckRect = targetPointPatch(x, y, window.Rect)
+			if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+				return ResolvedTarget{}, err
+			}
+		}
+		return resolved, nil
 	}
 	choices := 0
 	if target.Point != nil {
@@ -122,15 +148,17 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 	if strings.TrimSpace(target.Query) != "" {
 		choices++
 	}
+	if strings.TrimSpace(target.ElementID) != "" {
+		choices++
+	}
 	if choices == 0 {
-		return ResolvedTarget{}, fmt.Errorf("target must specify point, bounds or query")
+		return ResolvedTarget{}, fmt.Errorf("target must specify element_id, point, bounds or query")
 	}
 	if choices > 1 {
-		return ResolvedTarget{}, fmt.Errorf("target must specify exactly one of point, bounds or query")
+		return ResolvedTarget{}, fmt.Errorf("target must specify exactly one of element_id, point, bounds or query")
 	}
-	var window *desktop.WindowInfo
-	if env.State != nil {
-		window, _ = env.State.Observation()
+	if strings.TrimSpace(target.FrameID) != "" && target.Point == nil {
+		return ResolvedTarget{}, fmt.Errorf("target.frame_id is only supported with target.point")
 	}
 	if target.ROI != nil {
 		if window == nil {
@@ -153,7 +181,25 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		if err != nil {
 			return ResolvedTarget{}, err
 		}
-		return ResolvedTarget{NormX: x, NormY: y, ROI: copyRect(target.ROI), Source: "point"}, nil
+		if frameID := strings.TrimSpace(target.FrameID); frameID != "" {
+			if env.State == nil {
+				return ResolvedTarget{}, fmt.Errorf("target.frame_id=%s is unknown; call observe_region again", frameID)
+			}
+			crop, ok := env.State.Crop(frameID)
+			if !ok {
+				return ResolvedTarget{}, fmt.Errorf("target.frame_id=%s is unknown; use the observation_id returned by observe_region", frameID)
+			}
+			x = mapCropCoordinate(x, crop.X, crop.Width)
+			y = mapCropCoordinate(y, crop.Y, crop.Height)
+		}
+		resolved := ResolvedTarget{NormX: x, NormY: y, ROI: copyRect(target.ROI), Source: "point"}
+		if window != nil {
+			resolved.CheckRect = targetPointPatch(x, y, window.Rect)
+			if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+				return ResolvedTarget{}, err
+			}
+		}
+		return resolved, nil
 	case target.Bounds != nil:
 		if window == nil {
 			return ResolvedTarget{}, fmt.Errorf("no current observation; call observe first")
@@ -166,10 +212,51 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		if roi == nil {
 			roi = expandBounds(*target.Bounds, 24, window.Rect)
 		}
-		return ResolvedTarget{NormX: x, NormY: y, Bounds: copyRect(target.Bounds), ROI: roi, Source: "bounds"}, nil
+		resolved := ResolvedTarget{
+			NormX: x, NormY: y, Bounds: copyRect(target.Bounds), ROI: roi,
+			CheckRect: expandBounds(*target.Bounds, 8, window.Rect), Source: "bounds",
+		}
+		if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+			return ResolvedTarget{}, err
+		}
+		return resolved, nil
+	case strings.TrimSpace(target.ElementID) != "":
+		if window == nil || env.State == nil {
+			return ResolvedTarget{}, fmt.Errorf("no current observation; call observe first")
+		}
+		_, elements := env.State.Elements()
+		if len(elements) == 0 {
+			return ResolvedTarget{}, fmt.Errorf("stale_element: no accessibility element table; call observe again")
+		}
+		var found *desktop.Element
+		for i := range elements {
+			if elements[i].ID == strings.TrimSpace(target.ElementID) {
+				copied := elements[i]
+				found = &copied
+				break
+			}
+		}
+		if found == nil {
+			return ResolvedTarget{}, fmt.Errorf("stale_element: element %s is not in the current observation; call observe again", strings.TrimSpace(target.ElementID))
+		}
+		x, y := elementCenterNormalized(found.Rect, window.Rect)
+		roi := copyRect(target.ROI)
+		if roi == nil {
+			roi = expandBounds(found.Rect, 8, window.Rect)
+		}
+		label := strings.TrimSpace(strings.TrimSpace(found.Role) + " " + found.Name)
+		resolved := ResolvedTarget{
+			NormX: x, NormY: y, Bounds: copyRect(&found.Rect), ROI: roi,
+			CheckRect: expandBounds(found.Rect, 12, window.Rect),
+			Element:   found, Source: "element", Label: label, Confidence: 1,
+		}
+		if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+			return ResolvedTarget{}, err
+		}
+		return resolved, nil
 	default:
 		if env.Grounder == nil {
-			return ResolvedTarget{}, fmt.Errorf("grounding_not_configured: query target requires a grounding model; use point or bounds instead")
+			return ResolvedTarget{}, fmt.Errorf("grounding_not_configured: query target requires a grounding model; use element_id, point or bounds instead")
 		}
 		if window == nil {
 			return ResolvedTarget{}, fmt.Errorf("no current observation; call observe first")
@@ -211,7 +298,7 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		if roi == nil && grounded.Bounds != nil {
 			roi = expandBounds(*grounded.Bounds, 24, capture.Window.Rect)
 		}
-		return ResolvedTarget{
+		resolved := ResolvedTarget{
 			NormX:      grounded.NormX,
 			NormY:      grounded.NormY,
 			Bounds:     copyRect(grounded.Bounds),
@@ -219,10 +306,126 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 			Source:     "query",
 			Label:      grounded.Label,
 			Confidence: grounded.Confidence,
-		}, nil
+		}
+		if resolved.ROI != nil {
+			resolved.CheckRect = resolved.ROI
+		} else if resolved.Bounds != nil {
+			resolved.CheckRect = expandBounds(*resolved.Bounds, 24, window.Rect)
+		} else {
+			resolved.CheckRect = targetPointPatch(resolved.NormX, resolved.NormY, window.Rect)
+		}
+		if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+			return ResolvedTarget{}, err
+		}
+		return resolved, nil
 	}
 }
 
+func mapCropCoordinate(v, origin, extent int) int {
+	mapped := int(math.Round(float64(origin) + float64(v)*float64(extent)/float64(desktop.MaxNormalizedCoordinate)))
+	if mapped < 0 {
+		return 0
+	}
+	if mapped > desktop.MaxNormalizedCoordinate {
+		return desktop.MaxNormalizedCoordinate
+	}
+	return mapped
+}
+
+func targetPointPatch(normX, normY int, window desktop.Rect) *desktop.Rect {
+	if window.Width <= 0 || window.Height <= 0 {
+		return nil
+	}
+	px := window.X + int(math.Round(float64(normX)*float64(window.Width-1)/float64(desktop.MaxNormalizedCoordinate)))
+	py := window.Y + int(math.Round(float64(normY)*float64(window.Height-1)/float64(desktop.MaxNormalizedCoordinate)))
+	const patch = 48
+	rect := desktop.Rect{X: px - patch/2, Y: py - patch/2, Width: patch, Height: patch}
+	if rect.X < window.X {
+		rect.X = window.X
+	}
+	if rect.Y < window.Y {
+		rect.Y = window.Y
+	}
+	if rect.X+rect.Width > window.X+window.Width {
+		rect.Width = window.X + window.Width - rect.X
+	}
+	if rect.Y+rect.Height > window.Y+window.Height {
+		rect.Height = window.Y + window.Height - rect.Y
+	}
+	if rect.Width <= 0 || rect.Height <= 0 {
+		return nil
+	}
+	return &rect
+}
+
+func validateTargetStillFresh(ctx context.Context, env ToolEnv, resolved *ResolvedTarget, window desktop.WindowInfo) error {
+	if resolved == nil || env.Desktop == nil || env.State == nil {
+		return nil
+	}
+	if resolved.Element != nil {
+		inspector, ok := env.Desktop.(desktop.ElementInspector)
+		if !ok {
+			return nil
+		}
+		fresh, err := inspector.ListElements(ctx, window, maxObservedElements)
+		if err != nil {
+			return fmt.Errorf("stale_target: could not revalidate element %s %q: %v; call observe again", resolved.Element.Role, resolved.Element.Name, err)
+		}
+		fresh = normalizeElements(fresh, window, maxObservedElements)
+		matched, ok := findElementMatch(fresh, *resolved.Element)
+		if !ok {
+			return fmt.Errorf("stale_target: element %s %q changed or disappeared; call observe again", resolved.Element.Role, resolved.Element.Name)
+		}
+		x, y := elementCenterNormalized(matched.Rect, window.Rect)
+		resolved.Element = &matched
+		resolved.NormX, resolved.NormY = x, y
+		resolved.Bounds = copyRect(&matched.Rect)
+		resolved.ROI = expandBounds(matched.Rect, 8, window.Rect)
+		resolved.CheckRect = expandBounds(matched.Rect, 12, window.Rect)
+		return nil
+	}
+	// Prefer the exact frame the model saw. If the renderer is not running
+	// (direct tool tests) fall back to the latest recorded observation image.
+	var baseline image.Image
+	if sent := env.State.LastSent(); sent != nil {
+		baseline = sent.Image
+	}
+	if baseline == nil {
+		baseline = env.State.Image()
+	}
+	if baseline == nil {
+		return nil
+	}
+	capture, _, err := captureDesktop(ctx, env)
+	if err != nil {
+		return fmt.Errorf("target verification capture failed: %w", err)
+	}
+	if capture.Window.ID != window.ID || capture.Window.Rect != window.Rect {
+		return fmt.Errorf("stale_target: active window changed; call observe again")
+	}
+	check := resolved.CheckRect
+	if check == nil {
+		check = resolved.ROI
+	}
+	if check == nil && resolved.Bounds != nil {
+		check = expandBounds(*resolved.Bounds, 8, window.Rect)
+	}
+	if check == nil {
+		check = targetPointPatch(resolved.NormX, resolved.NormY, window.Rect)
+	}
+	if check == nil {
+		return nil
+	}
+	diff := desktop.CompareImageRegions(baseline, capture.Image, window, capture.Window, check, desktop.RegionDiffOptions{
+		PixelThreshold: 8,
+		MinRatio:       0.01,
+		MinPixels:      4,
+	})
+	if diff.Comparable && diff.Changed {
+		return fmt.Errorf("stale_target: the target area changed since the last observation; call observe again")
+	}
+	return nil
+}
 func targetOutcome(resolved ResolvedTarget) *TargetOutcome {
 	if resolved.Source == "" {
 		return nil

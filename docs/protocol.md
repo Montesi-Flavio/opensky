@@ -83,7 +83,7 @@ plus application errors:
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
 | `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
-| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
+| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` (the provider receives the structured result JSON, including optional `elements`/`windows`/`steps`; the UI event keeps the compact fields) |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
 | `approval_request` | `requestId`, `callId`, `name`, `reason`, `input` |
@@ -147,8 +147,14 @@ fallback.
 - No raw provider credentials in RPC responses. The live API key stays in OS secure
   storage and is passed to the sidecar only through its process environment at
   launch.
-- No arbitrary shell tool in the tool set. Tools are observation, coordinate
-  input, app/URL launch, wait/mark and done/fail.
+- No arbitrary shell tool in the tool set. Tools are observation (active-window
+  frame/ROI plus optional accessibility element table), element/coordinate
+  input, focus/window listing, app/URL launch, wait/mark, the policy-preserving
+  `act` batch envelope and done/fail.
+- No accessibility handles in RPC. Element ids are scoped to the latest
+  `observe` result; the sidecar re-reads and revalidates them before dispatch
+  and returns `stale_target` when they changed. Accessibility goes through
+  `ElementInspector` in the sidecar, not through client payloads.
 
 ## Related
 

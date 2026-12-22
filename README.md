@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="Platform: cross-platform" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.5.5" src="https://img.shields.io/badge/version-v0.5.5-08C?style=flat">
+  <img alt="Version: v0.5.6" src="https://img.shields.io/badge/version-v0.5.6-08C?style=flat">
 </p>
 
 <p align="center">
@@ -96,7 +96,7 @@
   <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb preview: talk and point, see the exact prompt, confirm by voice, watch the Orb work, tap for details, Dive checks the screen" width="960" />
 </p>
 <p align="center">
-  <sub>The Orb for coding agents: captured visuals, grounded prompt, voice confirmation. v0.5.5 ships the voice-first computer-use harness.</sub>
+  <sub>The Orb for coding agents: captured visuals, grounded prompt, voice confirmation. v0.5.6 ships the voice-first computer-use harness.</sub>
 </p>
 
 <p align="center">
@@ -110,7 +110,7 @@
 
 **Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console workspace, a transparent target Overlay, a target-anchored Confirm Pill, and a single Go sidecar. Say a goal: Dive observes the active window, asks a realtime vision model what to do, checks the action against your policy, shows an AI cursor halo, click ripples, drag path and keyboard/scroll HUD on the target while gliding the real cursor, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.5.5.** One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC — while Electron is a thin shell. Download a release or build from source.
+**Status: v0.5.6.** One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar remains the harness around it — desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC — while Electron is a thin shell. Download a release or build from source.
 
 **More than a Skydive alternative: the Orb for coding agents.** Dive sees your screen, hears you, and resolves “this” and “that” against the UI. When the work belongs in code, it turns rough speech into a grounded prompt, captures the relevant visuals — the active window, referenced UI elements, the error or screen state — shows you both, waits for your voice confirmation, and hands the prompt plus visuals to your coding agent — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi — in a structured headless session. One Orb. One active session. One local journal. <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the Orb preview</a>.
 
@@ -137,7 +137,8 @@
 </p>
 
 - **One realtime model, end to end.** Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over a single realtime session. No whisper pipeline, no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.
-- **Safe by default.** Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards. Run history is written locally as JSONL and frames.
+- **Safe by default.** Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards. Target-local freshness checks compare the target patch before dispatch, and post-action verification uses raw pixels when available. Run history is written locally as JSONL and frames.
+- **Accessibility-aware targeting.** When the desktop exposes an accessibility tree, `observe` returns a numbered element table and actions prefer `target.element_id`; the sidecar re-reads the element and rechecks the target area before acting, with normalized coordinates and optional vision grounding as fallback. Element ids are per-observation and sensitive values stay redacted.
 - **Approval where your eyes are.** Approvals raise a Confirm Pill next to the target (or near the active window center when the action has no target coordinates) with a countdown ring, hover-to-pause, `Return`/`Esc` shortcuts and focus release back to the target. A per-display overlay shows an AI action layer (cursor halo, click/drag/scroll/keyboard HUD, approval box and result marks) while native bridges glide the real OS cursor.
 - **Readable, auditable runs.** Structured events become human steps (`Looked at the screen`, `Clicked`, `Typed "..."`, `Finished — ...`) with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.
 - **History replay.** Saved realtime sessions replay step by step with frame-local target highlights; replay is renderer-only and never executes tools.
@@ -359,7 +360,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="100%" />
 </p>
 <p align="center">
-  <sub>Architecture: the v0.5.5 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
+  <sub>Architecture: the v0.5.6 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
 </p>
 
 ```text
@@ -382,9 +383,11 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
 │                   Gemini Live, mock provider │
 │  tools            observe, observe_region,   │
 │                   wait_for_change, plan,     │
-│                   mark, click, type, press,  │
-│                   scroll, drag, open_url,    │
-│                   open_app, done, fail       │
+│                   mark, act, click, type,    │
+│                   press, scroll, drag,       │
+│                   open_url, open_app,        │
+│                   focus_window, list_windows,│
+│                   done, fail                 │
 │  policy           dry-run / review / auto,   │
 │                   limits, guards, approvals  │
 │  desktop bridge   native capture and input   │

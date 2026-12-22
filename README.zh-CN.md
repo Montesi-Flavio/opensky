@@ -17,7 +17,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.5" src="https://img.shields.io/badge/version-v0.5.5-08C?style=flat">
+  <img alt="版本：v0.5.6" src="https://img.shields.io/badge/version-v0.5.6-08C?style=flat">
 </p>
 
 <p align="center">
@@ -110,7 +110,7 @@
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.5。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.6。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -137,7 +137,8 @@
 </p>
 
 - **一个实时模型，端到端。** Qwen-Omni-Realtime 和 Gemini Live 适配器在单个实时会话中流式传输麦克风音频、可选的活动窗口画面和工具定义。没有 whisper 流水线，也没有独立的文本规划端点。确定性的 mock provider 让开发、测试和打包 smoke 可以完全离线运行。
-- **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。运行历史以 JSONL 和画面帧形式保存在本地。
+- **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。执行前会做目标区域级新鲜度校验，动作后优先用原始像素验证。运行历史以 JSONL 和画面帧形式保存在本地。
+- **可访问性感知的目标。** 平台提供辅助功能树时，`observe` 会返回编号元素表，动作优先使用 `target.element_id`；sidecar 在执行前重读元素并复校验目标区域，归一化坐标和可选视觉 grounding 作为回退。元素 id 只属于当前观测，敏感值不会返回给模型。
 - **在你视线所在之处审批。** 审批会在目标旁边弹出 Confirm Pill（没有目标坐标时靠近活动窗口中心），带倒计时环、悬停暂停、`Return`/`Esc` 快捷键，并把焦点还给目标窗口。逐显示器 Overlay 会展示 AI 动作层（光标光环、点击/拖拽/滚动/键盘 HUD、审批框和结果标记），Windows、macOS 和 Linux X11/XWayland 上会平滑移动真实光标。
 - **可读、可审计的运行记录。** 结构化事件会聚合成人类可读步骤（`已查看屏幕`、`已点击`、`已输入 "..."`、`已完成 — ...`），包含耗时、输入、结果、原始事件、帧条、Copy log 和 Copy JSONL。历史回放只在渲染层进行，永不执行任何操作。
 - **历史回放。** 已保存的实时会话可以逐步回放，带帧内目标高亮；回放只在渲染层运行，永不执行工具。
@@ -359,7 +360,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>目标架构：v0.5.5 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.5 sidecar 运行时结构见下方。</sub>
+  <sub>目标架构：v0.5.6 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.6 sidecar 运行时结构见下方。</sub>
 </p>
 
 
@@ -383,9 +384,11 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
 │                   Gemini Live, mock provider │
 │  tools            observe, observe_region,   │
 │                   wait_for_change, plan,     │
-│                   mark, click, type, press,  │
-│                   scroll, drag, open_url,    │
-│                   open_app, done, fail       │
+│                   mark, act, click, type,    │
+│                   press, scroll, drag,       │
+│                   open_url, open_app,        │
+│                   focus_window, list_windows,│
+│                   done, fail                 │
 │  policy           dry-run / review / auto,   │
 │                   limits, guards, approvals  │
 │  desktop bridge   native capture and input   │

@@ -27,6 +27,7 @@ type Dependencies struct {
 	PolicyConfig    policy.Config
 	DataDir         string
 	SettleDelay     time.Duration
+	SettleMax       time.Duration
 	Verifier        verify.Verifier
 	Grounder        grounding.Grounder
 	ClarifyMode     clarification.Mode

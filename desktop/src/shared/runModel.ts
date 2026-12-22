@@ -264,8 +264,24 @@ export function describeToolCall(
       return t(locale, active ? 'runModel.openUrl.active' : 'runModel.openUrl.past', { target });
     }
     case 'open_app': {
-      const target = displayPath(asString(record?.path), locale);
+      const name = compactText(asString(record?.name) ?? '', 48);
+      const target = name || displayPath(asString(record?.path), locale);
       return t(locale, active ? 'runModel.openApp.active' : 'runModel.openApp.past', { target });
+    }
+    case 'list_windows':
+      return t(locale, active ? 'runModel.listWindows.active' : 'runModel.listWindows.past');
+    case 'focus_window': {
+      const target = compactText(asString(record?.title) ?? asString(record?.window_id) ?? '', 48);
+      if (!target) {
+        return t(locale, active ? 'runModel.focusWindow.active' : 'runModel.focusWindow.past');
+      }
+      return t(locale, active ? 'runModel.focusWindowWithTarget.active' : 'runModel.focusWindowWithTarget.past', {
+        target,
+      });
+    }
+    case 'act': {
+      const steps = Array.isArray(record?.steps) ? record.steps.length : 0;
+      return t(locale, active ? 'runModel.act.active' : 'runModel.act.past', { count: steps });
     }
     case 'wait_for_change':
       return t(
@@ -356,10 +372,24 @@ export function describeApprovalAction(
       return t(locale, 'approvalAction.open', {
         target: displayUrl(asString(record?.url), locale),
       });
-    case 'open_app':
+    case 'open_app': {
+      const name = compactText(asString(record?.name) ?? '', 48);
       return t(locale, 'approvalAction.open', {
-        target: displayPath(asString(record?.path), locale),
+        target: name || displayPath(asString(record?.path), locale),
       });
+    }
+    case 'list_windows':
+      return t(locale, 'approvalAction.listWindows');
+    case 'focus_window': {
+      const target = compactText(asString(record?.title) ?? asString(record?.window_id) ?? '', 48);
+      return target
+        ? t(locale, 'approvalAction.focusWindowWithTarget', { target })
+        : t(locale, 'approvalAction.focusWindow');
+    }
+    case 'act': {
+      const steps = Array.isArray(record?.steps) ? record.steps.length : 0;
+      return t(locale, 'approvalAction.act', { count: steps });
+    }
     case 'wait_for_change':
       return t(locale, 'approvalAction.waitForChange');
     case 'plan':

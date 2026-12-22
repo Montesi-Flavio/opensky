@@ -324,3 +324,43 @@ func (b *FixtureBridge) WaitForChange(ctx context.Context, req WaitRequest) (Cha
 		return ChangeResult{Changed: changed}, nil
 	}
 }
+
+// ListElements exposes the fixture's controls through ElementInspector.
+func (b *FixtureBridge) ListElements(ctx context.Context, window WindowInfo, limit int) ([]Element, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	targets := fixtureTargets(b.state, b.scrolled)
+	b.mu.Unlock()
+	if limit <= 0 || limit > 150 {
+		limit = 150
+	}
+	out := make([]Element, 0, len(targets))
+	for _, target := range targets {
+		if len(out) >= limit {
+			break
+		}
+		role := "button"
+		name := strings.ToUpper(target.id[:1]) + target.id[1:]
+		if target.kind == "input" {
+			role = "textfield"
+		}
+		rect := Rect{
+			X:      window.Rect.X + target.box[0],
+			Y:      window.Rect.Y + target.box[1],
+			Width:  target.box[2] - target.box[0],
+			Height: target.box[3] - target.box[1],
+		}
+		out = append(out, Element{Role: role, Name: name, Rect: rect, Enabled: true, Source: "fixture"})
+	}
+	return out, nil
+}
+
+// ListWindows implements WindowLister for the fixture.
+func (b *FixtureBridge) ListWindows(ctx context.Context) ([]WindowInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return []WindowInfo{fixtureWindow()}, nil
+}

@@ -119,3 +119,43 @@ func (b *MockBridge) WaitForChange(ctx context.Context, _ WaitRequest) (ChangeRe
 	}
 	return ChangeResult{Changed: false}, nil
 }
+
+// ListElements implements ElementInspector with a small deterministic tree.
+func (b *MockBridge) ListElements(ctx context.Context, window WindowInfo, limit int) ([]Element, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if limit <= 0 {
+		limit = 150
+	}
+	base := window.Rect
+	if base.Width <= 0 || base.Height <= 0 {
+		base = mockWindow().Rect
+	}
+	elements := []Element{
+		{
+			Role: "textfield", Name: "Search", Rect: Rect{X: base.X + 12, Y: base.Y + 24, Width: 150, Height: 28},
+			Enabled: true, Source: "mock",
+		},
+		{
+			Role: "button", Name: "Save", Rect: Rect{X: base.X + 172, Y: base.Y + 24, Width: 56, Height: 28},
+			Enabled: true, Source: "mock",
+		},
+		{
+			Role: "button", Name: "Cancel", Rect: Rect{X: base.X + 236, Y: base.Y + 24, Width: 56, Height: 28},
+			Enabled: true, Source: "mock",
+		},
+	}
+	if limit < len(elements) {
+		elements = elements[:limit]
+	}
+	return elements, nil
+}
+
+// ListWindows implements WindowLister for tests.
+func (b *MockBridge) ListWindows(ctx context.Context) ([]WindowInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return []WindowInfo{mockWindow()}, nil
+}

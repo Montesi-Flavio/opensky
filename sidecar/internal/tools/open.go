@@ -65,7 +65,7 @@ func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	}
 	description := fmt.Sprintf("Opened URL %s.", rawURL)
 	report := ActionReport{Text: rawURL}
-	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+	return executeAndObserveWithDelay(ctx, openObservationEnv(env), desktop.Action{
 		Type: "open_url",
 		Text: rawURL,
 	}, description, openActionSettle(env), &report)
@@ -74,8 +74,9 @@ func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 type OpenAppTool struct{}
 
 type openAppInput struct {
-	Path string   `json:"path"`
-	Args []string `json:"args"`
+	Path string   `json:"path,omitempty"`
+	Name string   `json:"name,omitempty"`
+	Args []string `json:"args,omitempty"`
 }
 
 func (OpenAppTool) Name() string {
@@ -83,13 +84,18 @@ func (OpenAppTool) Name() string {
 }
 
 func (OpenAppTool) Description() string {
-	return "Open an existing executable by absolute path."
+	return "Open an application by name (for example Safari, Notepad, Firefox) or by absolute executable path. Prefer name for installed apps."
 }
 
 func (OpenAppTool) InputSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
+			"name": map[string]any{
+				"type":        "string",
+				"maxLength":   80,
+				"description": "Installed application name (best effort; resolved by the platform).",
+			},
 			"path": map[string]any{"type": "string"},
 			"args": map[string]any{
 				"type":     "array",
@@ -97,7 +103,6 @@ func (OpenAppTool) InputSchema() map[string]any {
 				"items":    map[string]any{"type": "string"},
 			},
 		},
-		"required":             []string{"path"},
 		"additionalProperties": false,
 	}
 }
@@ -112,8 +117,30 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 	rawPath := strings.TrimSpace(in.Path)
-	if rawPath == "" {
-		return ToolResult{OK: false, Error: "path is required"}
+	rawName := strings.TrimSpace(in.Name)
+	if rawPath == "" && rawName == "" {
+		return ToolResult{OK: false, Error: "name or path is required"}
+	}
+	if rawPath != "" && rawName != "" {
+		return ToolResult{OK: false, Error: "provide either name or path, not both"}
+	}
+	if len(in.Args) > maxOpenAppArgs {
+		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
+	}
+	args := append([]string(nil), in.Args...)
+	openEnv := openObservationEnv(env)
+	if rawName != "" {
+		if err := validateOpenAppName(rawName); err != nil {
+			return ToolResult{OK: false, Error: err.Error()}
+		}
+		description := fmt.Sprintf("Opened application %s.", rawName)
+		report := ActionReport{Text: rawName}
+		return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
+			Type:       "open_app",
+			Text:       rawName,
+			Args:       args,
+			NameLookup: true,
+		}, description, openActionSettle(env), &report)
 	}
 	if !filepath.IsAbs(rawPath) {
 		return ToolResult{OK: false, Error: "path must be absolute"}
@@ -125,17 +152,33 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	if err := validateOpenAppPath(rawPath, info); err != nil {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
-	if len(in.Args) > maxOpenAppArgs {
-		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
-	}
-	args := append([]string(nil), in.Args...)
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
 	report := ActionReport{Text: filepath.Base(rawPath)}
-	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+	return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
 		Type: "open_app",
 		Text: rawPath,
 		Args: args,
 	}, description, openActionSettle(env), &report)
+}
+
+func validateOpenAppName(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("name is required")
+	}
+	if len([]rune(name)) > 80 {
+		return errors.New("name must be at most 80 characters")
+	}
+	if strings.HasPrefix(name, "-") || strings.ContainsAny(name, "/\\\x00\r\n\t") {
+		return errors.New("invalid application name")
+	}
+	return nil
+}
+
+func openObservationEnv(env ToolEnv) ToolEnv {
+	if env.SettleDelay > 0 && env.SettleMax < 2500*time.Millisecond {
+		env.SettleMax = 2500 * time.Millisecond
+	}
+	return env
 }
 
 func openActionSettle(env ToolEnv) time.Duration {
