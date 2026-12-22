@@ -150,6 +150,20 @@ List<String> _strList(Object? value) => value is List
       ]
     : const [];
 
+/// open_app names the app by name (preferred) or by executable path.
+String _appTarget(Map<String, Object?>? record, DiveLocale locale) {
+  final name = _compact(_str(record?['name']) ?? '');
+  return name.isNotEmpty ? name : _displayPath(_str(record?['path']), locale);
+}
+
+String _windowTarget(Map<String, Object?>? record) =>
+    _compact(_str(record?['title']) ?? _str(record?['window_id']) ?? '');
+
+int _actSteps(Map<String, Object?>? record) {
+  final steps = record?['steps'];
+  return steps is List ? steps.length : 0;
+}
+
 String _compact(String value, [int max = 48]) {
   final cleaned = value.replaceAll(RegExp(r'\s+'), ' ').trim();
   return cleaned.length > max ? '${cleaned.substring(0, max - 1)}…' : cleaned;
@@ -254,7 +268,14 @@ String describeToolCall(String name, Object? input, {required bool active, DiveL
     case 'open_url':
       return pick('openUrl', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':
-      return pick('openApp', {'target': _displayPath(_str(record?['path']), locale)});
+      return pick('openApp', {'target': _appTarget(record, locale)});
+    case 'list_windows':
+      return pick('listWindows');
+    case 'focus_window':
+      final target = _windowTarget(record);
+      return target.isEmpty ? pick('focusWindow') : pick('focusWindowWithTarget', {'target': target});
+    case 'act':
+      return pick('act', {'count': _actSteps(record)});
     case 'wait_for_change':
       return pick('waitForChange');
     case 'plan':
@@ -329,7 +350,14 @@ String describeApprovalAction(String name, Object? input, [DiveLocale locale = D
     case 'open_url':
       return t('open', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':
-      return t('open', {'target': _displayPath(_str(record?['path']), locale)});
+      return t('open', {'target': _appTarget(record, locale)});
+    case 'list_windows':
+      return t('listWindows');
+    case 'focus_window':
+      final target = _windowTarget(record);
+      return target.isEmpty ? t('focusWindow') : t('focusWindowWithTarget', {'target': target});
+    case 'act':
+      return t('act', {'count': _actSteps(record)});
     case 'wait_for_change':
       return t('waitForChange');
     case 'plan':

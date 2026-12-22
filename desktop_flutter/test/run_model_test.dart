@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icode_dive_desktop/src/models.dart';
 import 'package:icode_dive_desktop/src/run_model.dart';
+import 'package:icode_dive_desktop/src/i18n/i18n.dart';
 
 RunEventRecord _e(Map<String, dynamic> data, [int? ms]) => RunEventRecord(
       RunEvent({
@@ -21,6 +22,19 @@ void main() {
     expect(describeToolCall('open_url', {'url': 'example.com'}, active: false), 'Opened example.com');
     expect(describeToolCall('open_app', {'path': r'C:\Windows\notepad.exe'}, active: true),
         'Opening notepad.exe…');
+    expect(describeToolCall('open_app', {'name': 'DGPresenze'}, active: false), 'Opened DGPresenze');
+    expect(describeToolCall('list_windows', {}, active: true), 'Listing windows…');
+    expect(describeToolCall('focus_window', {'title': 'Notepad'}, active: false), 'Focused Notepad');
+    expect(describeToolCall('focus_window', {'window_id': 'w1'}, active: true), 'Focusing w1…');
+    expect(describeToolCall('focus_window', {}, active: false), 'Focused a window');
+    expect(
+      describeToolCall('act', {'steps': [{'tool': 'click', 'input': {}}, {'tool': 'type', 'input': {}}]}, active: true),
+      'Running 2 desktop actions…',
+    );
+    expect(describeApprovalAction('open_app', {'name': 'Google Chrome'}, DiveLocale.it), 'Apri Google Chrome');
+    expect(describeApprovalAction('focus_window', {'title': 'Notepad'}, DiveLocale.en), 'Focus Notepad');
+    expect(describeApprovalAction('act', {'steps': [{}, {}, {}]}, DiveLocale.en), 'Run 3 desktop actions');
+    expect(describeApprovalAction('list_windows', null, DiveLocale.en), 'List windows');
     expect(describeToolCall('done', {'summary': 'ok'}, active: false), 'Finished — ok');
     expect(describeToolCall('custom', null, active: false), 'Ran custom');
     expect(describeToolCall('type', {'text': 'x' * 60}, active: false), 'Typed "${'x' * 47}…"');

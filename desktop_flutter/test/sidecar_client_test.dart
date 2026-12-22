@@ -96,7 +96,7 @@ void main() {
       final dataDir = await Directory.systemTemp.createTemp('dive-test-');
       final client = SidecarClient(
         binaryPath: binary,
-        args: ['--policy', 'review', '--data-dir', dataDir.path, '--bridge', 'mock'],
+        args: ['--policy', 'review', '--data-dir', dataDir.path, '--bridge', 'mock', '--enable-mock-provider'],
       );
       addTearDown(() async {
         await client.dispose();
@@ -150,7 +150,8 @@ void main() {
       final dir = await Directory.systemTemp.createTemp('dive-restart-');
       final settingsPath = p.join(dir.path, 'settings.json');
       final controller = AppController(
-        sidecarFactory: (args, _) => SidecarClient(binaryPath: binary, args: args),
+        // The offline mock provider is opt-in since upstream 73022c1.
+        sidecarFactory: (args, _) => SidecarClient(binaryPath: binary, args: [...args, '--enable-mock-provider']),
         dataDir: p.join(dir.path, 'data'),
         settingsPath: settingsPath,
         environment: const {'ICODE_DIVE_BRIDGE': 'mock'},

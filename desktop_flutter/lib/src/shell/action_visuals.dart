@@ -49,6 +49,8 @@ OverlayActionResult classifyOverlayResult(String id, LiveEvent event, DiveLocale
   }
   if (status == 'rejected' &&
       (error.contains('stale observation') ||
+          error.contains('stale_target') ||
+          error.contains('stale_element') ||
           error.contains('screen changed') ||
           error.contains('window geometry changed') ||
           error.contains('active window changed'))) {

@@ -5,7 +5,8 @@ a pure UI: all logic stays in the Go sidecar, which it starts and drives over
 JSON-RPC 2.0 on NDJSON stdio. The sidecar protocol is unchanged.
 
 Like upstream v0.3, the app is **realtime-only**: one realtime model (Qwen-Omni
-Realtime, Gemini Live, or the offline Mock Live) handles audio, optional
+Realtime, Gemini Live, or the offline Mock Live, which the sidecar only lists
+when the app starts with `ICODE_DIVE_ENABLE_MOCK_PROVIDER=1`) handles audio, optional
 active-window frames and policy-gated tool calls through the sidecar's `live.*`
 methods (`live.providers.list`, `live.start`, `live.audio`, `live.text`,
 `live.interrupt`, `live.stop`, notifications on `live.event`). There is no
@@ -173,7 +174,8 @@ The **live API key** is entered in the setup guide or in Settings → Model. It 
 encrypted with Windows DPAPI (current user) into `secrets.json` (`liveApiKey`)
 and never written to `settings.json`, logs or the screen; the sidecar gets it in
 its own environment as `ICODE_DIVE_LIVE_API_KEY`. An old `apiKeyEnv` field is
-removed from `settings.json` on load. Mock Live needs no key.
+removed from `settings.json` on load. Mock Live needs no key (and
+`ICODE_DIVE_ENABLE_MOCK_PROVIDER=1`, passed on to the sidecar).
 
 Environment variables do not override the saved model settings. Only these
 launch switches remain: `ICODE_DIVE_SIDECAR`, `ICODE_DIVE_BRIDGE`,

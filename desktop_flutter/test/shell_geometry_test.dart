@@ -171,6 +171,16 @@ void main() {
         DiveLocale.en,
       );
       expect(stale.label, 'Not executed · screen changed');
+      for (final error in ['stale_target: moved', 'stale_element: e3']) {
+        expect(
+          classifyOverlayResult(
+            'c1',
+            LiveEvent({'type': 'tool_result', 'ok': false, 'status': 'rejected', 'error': error}),
+            DiveLocale.en,
+          ).label,
+          'Not executed · screen changed',
+        );
+      }
       expect(
         classifyOverlayResult('c1', const LiveEvent({'ok': false, 'error': 'approval denied'}), DiveLocale.it).label,
         'Non approvato',
