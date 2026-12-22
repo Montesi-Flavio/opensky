@@ -14,7 +14,9 @@ const (
 
 // MockAdapter is a deterministic in-process provider used by tests and by the
 // UI before a real provider key is configured.
-type MockAdapter struct{}
+type MockAdapter struct {
+	script mockScript
+}
 
 func NewMockAdapter() *MockAdapter { return &MockAdapter{} }
 
@@ -45,7 +47,7 @@ func (a *MockAdapter) Open(ctx context.Context, cfg Config, sink Sink) (Session,
 	if cfg.Model == "" {
 		cfg.Model = mockModelID
 	}
-	return &mockSession{ctx: ctx, cfg: cfg, sink: sink}, nil
+	return &mockSession{ctx: ctx, cfg: cfg, sink: sink, script: a.script}, nil
 }
 
 type mockSession struct {
@@ -58,6 +60,12 @@ type mockSession struct {
 	frames      int
 	partialSent bool
 	imagesSeen  int
+
+	script   mockScript
+	steps    []mockStep // still to do
+	waiting  map[string]bool
+	elements []mockElement
+	batches  int
 }
 
 func (s *mockSession) emit(ev Event) {
@@ -131,6 +139,9 @@ func (s *mockSession) SendText(ctx context.Context, text string) error {
 		Text:   text,
 		Final:  true,
 	})
+	if s.startScript(text) {
+		return nil
+	}
 	s.emitReply("Mock live reply to: " + text)
 	return nil
 }
@@ -138,6 +149,9 @@ func (s *mockSession) SendText(ctx context.Context, text string) error {
 func (s *mockSession) SendToolResult(ctx context.Context, result ToolResult) error {
 	if err := mockCheckOpen(s, ctx); err != nil {
 		return err
+	}
+	if s.scriptResult(result) {
+		return nil
 	}
 	ok := result.OK
 	output := result.Output

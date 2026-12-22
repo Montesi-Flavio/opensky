@@ -108,6 +108,19 @@ class Checks(unittest.TestCase):
         self.assertFalse(p.check(ram, [], ["Hai 132 GB"], [])[0])
         self.assertTrue(p.check({"kind": "no_actions"}, [], [], step("observe", 1))[0])
         self.assertFalse(p.check({"kind": "no_actions"}, [], [], step("click", 1))[0])
+        journal = step("click", 1, False, "missed") + step("done", 2)
+        self.assertTrue(p.check({"kind": "result", "tool": "click", "regex": "MISSED"}, [], [], journal)[0])
+        self.assertFalse(p.check({"kind": "result", "tool": "done", "regex": "missed"}, [], [], journal)[0])
+        self.assertTrue(p.check({"kind": "steps", "ok": [False, True]}, [], [], journal)[0])
+        self.assertFalse(p.check({"kind": "steps", "ok": [True, True]}, [], [], journal)[0])
+
+    def test_the_replays_are_valid(self):
+        tasks = p.load_tasks(p.HERE / "repliche.json", "")
+        self.assertEqual(len({t["prompt"] for t in tasks}), len(tasks))
+        for t in tasks:
+            calls = [c["name"] for s in t["steps"] for c in s["calls"]]
+            self.assertEqual(calls[-1], "done", t["id"])
+            self.assertTrue(all(len(c["ok"]) == len(calls) for c in t["checks"] if c["kind"] == "steps"), t["id"])
 
     def test_the_suite_is_valid(self):
         import re

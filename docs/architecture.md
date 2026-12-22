@@ -134,6 +134,10 @@ is JSON-RPC 2.0 over NDJSON stdio.
 
 - `sidecar/internal/live` — realtime session manager, provider-neutral events,
   frame scheduler, tool bridge, runtime recorder and offline mock provider.
+  With `--enable-mock-provider --mock-script <file>` the mock answers given
+  texts with the tool calls in the file, for replays without a model; they go
+  through the same policy, approvals and checks. The shells never pass
+  `--mock-script`.
 - `sidecar/internal/live/providers` — native WebSocket adapters for
   Qwen-Omni-Realtime, Gemini Live and Doubao-Seed-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
@@ -304,6 +308,12 @@ the global pointer and falls back to static target visuals without takeover.
   never read, and a field that cannot tell (not readable, emptied by a submit,
   another field) leaves the visual verdict in place. The excerpt goes to the
   model and the local run journal. The check is off when the verifier is.
+- **Keys without a text field report the text they produced.** When the focus is
+  not in a text field (a calculator), `type` and Enter compare the window's
+  accessibility labels before and after, and the result quotes up to four new
+  ones ("Converti da 1.258 Ore"), so that a wrong mode does not go unnoticed.
+  Protected controls are left out, and nothing is quoted while screen sharing
+  is off.
 - **`done` does not cover a failed action.** When the last action of the user's
   request failed or was rejected, the first `done` is refused with that error;
   the model has to finish, `fail`, or confirm with a second `done`. Input meant

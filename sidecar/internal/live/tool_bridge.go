@@ -662,7 +662,7 @@ func (f *failedActions) record(call model.ToolCall, result tools.ToolResult, tur
 		return
 	}
 	if !result.OK {
-		*f = failedActions{tool: tool, input: toolInputPreview(call.Input), reason: result.Error, turn: turn}
+		*f = failedActions{tool: tool, input: compactInput(call.Input), reason: result.Error, turn: turn}
 		return
 	}
 	switch tool {
@@ -673,6 +673,14 @@ func (f *failedActions) record(call model.ToolCall, result tools.ToolResult, tur
 		}
 	}
 	*f = failedActions{}
+}
+
+func compactInput(input json.RawMessage) string {
+	var out bytes.Buffer
+	if json.Compact(&out, input) != nil {
+		return toolInputPreview(input)
+	}
+	return toolInputPreview(out.Bytes())
 }
 
 func (f *failedActions) blockDone(tool string, turn uint64) string {
@@ -824,6 +832,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	env := b.env
 	env.UserTurns = b.userTurns.Load()
 	env.UserText = b.LastUserText()
+	env.ScreenHidden = b.scheduler != nil && !b.scheduler.ScreenSharingEnabled()
 	env.ReportAction = func(report tools.ActionReport) {
 		report.Name = call.Name
 		actionReport := report

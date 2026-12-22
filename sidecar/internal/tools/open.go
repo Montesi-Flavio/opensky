@@ -30,7 +30,7 @@ func (OpenURLTool) Name() string {
 }
 
 func (OpenURLTool) Description() string {
-	return "Open an http or https URL in the default browser."
+	return "Open an http or https URL in the default browser. Also for a web search the user asks for: open the search page with their words in the query, for example https://www.google.com/search?q=..."
 }
 
 func (OpenURLTool) InputSchema() map[string]any {

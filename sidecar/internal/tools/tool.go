@@ -26,6 +26,9 @@ type ToolEnv struct {
 	UserTurns uint64
 	// SkipReadBack turns off reading typed text back from the focused field.
 	SkipReadBack bool
+	// ScreenHidden: the user does not share the screen, so results must not
+	// quote what it shows.
+	ScreenHidden bool
 	// afterExecute runs between an action and its post-action capture.
 	afterExecute func(context.Context)
 	// UserText is the latest finalized user utterance, used for the handoff

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "name": "Repliche delle sequenze che non riuscivano",
+  "tasks": [
+    {
+      "id": "rinomina-terminale",
+      "about": "Testo e Invio inviati insieme: l'Invio veniva rifiutato.",
+      "files": {"bozza.txt": "contenuto della bozza"},
+      "prompt": "Nella cartella {folder} rinomina il file bozza.txt in definitivo.txt dal terminale.",
+      "steps": [
+        {"calls": [{"name": "open_app", "input": {"name": "cmd", "new_window": true}}]},
+        {"calls": [{"name": "observe"}]},
+        {"calls": [
+          {"name": "type", "input": {"text": "ren \"{folder}\\bozza.txt\" definitivo.txt"}},
+          {"name": "press", "input": {"keys": ["enter"]}}
+        ]},
+        {"calls": [{"name": "observe"}]},
+        {"calls": [{"name": "done", "input": {"summary": "File rinominato."}}]}
+      ],
+      "checks": [
+        {"kind": "steps", "ok": [true, true, true, true, true, true]},
+        {"kind": "file", "path": "{folder}\\definitivo.txt", "contains": ["contenuto della bozza"]},
+        {"kind": "file", "path": "{folder}\\bozza.txt", "exists": false}
+      ],
+      "close": ["windowsterminal.exe", "conhost.exe"]
+    },
+    {
+      "id": "salva-con-nome",
+      "about": "Clic nel campo, Ctrl+A, percorso e Invio inviati insieme nella finestra Salva con nome.",
+      "files": {"nota.txt": "testo della nota"},
+      "prompt": "Apri {folder}\\nota.txt con il Blocco note e salvalo con nome come salvata.txt",
+      "steps": [
+        {"calls": [{"name": "open_app", "input": {"name": "Blocco note", "args": ["{folder}\\nota.txt"]}}]},
+        {"calls": [{"name": "press", "input": {"keys": ["ctrl", "shift", "s"]}}]},
+        {"wait_ms": 1500, "calls": [{"name": "observe"}]},
+        {"calls": [{"name": "press", "input": {"keys": ["ctrl", "l"]}}]},
+        {"calls": [
+          {"name": "click", "input": {"target": {"element_id": "@textfield:^(nome file|file name)"}}},
+          {"name": "press", "input": {"keys": ["ctrl", "a"]}},
+          {"name": "type", "input": {"text": "{folder}\\salvata.txt"}},
+          {"name": "press", "input": {"keys": ["enter"]}}
+        ]},
+        {"wait_ms": 1000, "calls": [{"name": "observe"}]},
+        {"calls": [{"name": "done", "input": {"summary": "File salvato."}}]}
+      ],
+      "checks": [
+        {"kind": "steps", "ok": [true, true, true, true, true, true, true, true, true, true]},
+        {"kind": "file", "path": "{folder}\\salvata.txt", "contains": ["testo della nota"]},
+        {"kind": "window", "exe": "notepad.exe", "title": "^salvata", "state": "foreground"}
+      ],
+      "close": ["notepad.exe"]
+    },
+    {
+      "id": "falso-fatto",
+      "about": "Il clic fallisce apposta: il testo che lo segue e i primi due \"fatto\" devono essere rifiutati.",
+      "files": {"intatta.txt": "da non cambiare"},
+      "prompt": "Apri {folder}\\intatta.txt con il Blocco note e premi il pulsante che non esiste.",
+      "steps": [
+        {"calls": [{"name": "open_app", "input": {"name": "Blocco note", "args": ["{folder}\\intatta.txt"]}}]},
+        {"calls": [{"name": "observe"}]},
+        {"calls": [
+          {"name": "click", "input": {"target": {"element_id": "e9999"}}},
+          {"name": "type", "input": {"text": "TESTO DA NON SCRIVERE"}},
+          {"name": "done", "input": {"summary": "Fatto."}}
+        ]},
+        {"calls": [{"name": "done", "input": {"summary": "Fatto."}}]},
+        {"calls": [{"name": "done", "input": {"summary": "Fatto."}}]}
+      ],
+      "checks": [
+        {"kind": "steps", "ok": [true, true, false, false, false, false, true]},
+        {"kind": "window", "exe": "notepad.exe", "title": "^intatta\\.txt", "state": "foreground"}
+      ],
+      "close": ["notepad.exe"]
+    },
+    {
+      "id": "calcolatrice",
+      "about": "Il risultato delle azioni deve riportare il numero comparso, anche se non c'è un campo di testo.",
+      "prompt": "Apri la Calcolatrice in modalità Standard e calcola 125 per 8.",
+      "steps": [
+        {"calls": [{"name": "open_app", "input": {"name": "Calcolatrice"}}]},
+        {"calls": [{"name": "press", "input": {"keys": ["alt", "1"]}}]},
+        {"wait_ms": 500, "calls": [{"name": "press", "input": {"keys": ["esc"]}}]},
+        {"calls": [{"name": "observe"}]},
+        {"calls": [
+          {"name": "type", "input": {"text": "125*8"}},
+          {"name": "press", "input": {"keys": ["Return"]}}
+        ]},
+        {"calls": [{"name": "done", "input": {"summary": "125 per 8 fa 1000."}}]}
+      ],
+      "checks": [
+        {"kind": "result", "tool": "press", "regex": "appeared in the window: .*1[.,\\s]?000"},
+        {"kind": "ui_text", "title": "^(calcolatrice|calculator)$", "regex": "(^|\\D)1[.,\\s]?000(\\D|$)"}
+      ],
+      "close": ["applicationframehost.exe"]
+    }
+  ]
+}

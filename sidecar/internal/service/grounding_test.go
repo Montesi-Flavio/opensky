@@ -63,6 +63,14 @@ func TestDefaultLiveInstructionsSeparateQuestionsFromActions(t *testing.T) {
 	}
 }
 
+func TestDefaultLiveInstructionsReportWhatTheScreenShows(t *testing.T) {
+	for _, want := range []string{"report what the screen shows afterwards", "never what you already know", "even if you are sure of the answer: call open_url"} {
+		if !strings.Contains(defaultLiveInstructions, want) {
+			t.Errorf("default instructions missing %q", want)
+		}
+	}
+}
+
 func TestDefaultLiveInstructionsYieldOnUserTakeover(t *testing.T) {
 	for _, want := range []string{"cancelled because the user took over input", "stop acting immediately", "instead of retrying"} {
 		if !strings.Contains(defaultLiveInstructions, want) {

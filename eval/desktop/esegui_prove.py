@@ -5,6 +5,7 @@ poi legge i log e scrive un rapporto con uno screenshot finale per prova.
     python eval/desktop/esegui_prove.py --list     elenco delle prove
     python eval/desktop/esegui_prove.py --only calcolatrice,apri-sito
     python eval/desktop/esegui_prove.py --report eval-results/desktop/<cartella>
+    python eval/desktop/esegui_prove.py --repliche  sequenze fisse, senza modello e senza rete
 
 Ctrl+Maiusc+F12 ferma tutto.
 
@@ -21,10 +22,18 @@ risultato senza fidarsi del modello:
   folder             path di una cartella che deve esistere
   reply              regex nella risposta
   no_actions         nessuna azione sul desktop
+  steps              esito atteso di ogni passo, in ordine (true riuscito, false rifiutato)
+  result             regex in quello che l'app ha risposto a un'azione ("tool")
 "approve" (regex sul motivo) accetta le sole conferme che la prova richiede, "files"
 crea i file di partenza, "needs" elenca le prove da cui dipende, "start":
 "keep" lascia davanti la finestra della prova prima. {folder} è la cartella dei
 file di prova, {ram_gb} la memoria installata.
+
+Le repliche (repliche.json) rifanno sul desktop vero le azioni scritte in
+"steps", al posto di un modello: nulla lascia il PC. Le azioni dello stesso
+passo partono insieme; "@ruolo:regex" sta per il primo controllo con quel ruolo
+e quel nome nell'ultimo observe. "close" chiude, dopo lo screenshot, le finestre
+di quei programmi aperte dalla replica.
 """
 import argparse
 import base64
@@ -437,6 +446,16 @@ def check(spec, before, said, journal):
     if kind == "reply":
         ok = bool(re.search(spec["regex"], " ".join(said), re.I))
         return ok, f"risposta {'corretta' if ok else 'senza il dato atteso'} ({spec['regex']})"
+    if kind == "result":
+        texts = [e.get("text") or e.get("error") or "" for e in journal if e["type"] == "tool_result" and e["name"] == spec["tool"]]
+        ok = any(re.search(spec["regex"], t, re.I) for t in texts)
+        return ok, f"il risultato di {spec['tool']} {'riporta' if ok else 'non riporta'} {spec['regex']}"
+    if kind == "steps":
+        got = [bool(e.get("ok")) for e in journal if e["type"] == "tool_result"]
+        words = " ".join("sì" if ok else "no" for ok in got)
+        if got == spec["ok"]:
+            return True, f"passi come previsto: {words}"
+        return False, f"passi riusciti: {words or 'nessuno'}; previsti: {' '.join('sì' if ok else 'no' for ok in spec['ok'])}"
     if kind == "no_actions":
         used = sorted({e["name"] for e in journal if e["type"] == "tool_call"} - READ_ONLY)
         return not used, "nessuna azione" if not used else "azioni non richieste: " + ", ".join(used)
@@ -487,7 +506,10 @@ def spoken(journal):
     return said
 
 
-CAUSES = [
+CAUSES = [  # vale la prima: i rifiuti ripetono la causa dell'azione prima
+    ("not done:", "\"fatto\" respinto dopo un'azione fallita"),
+    ("you sent just before did not succeed", "azione scartata perché quella prima era fallita"),
+    ("stale_element", "elemento non più nell'elenco"),
     ("user took over", "input dell'utente durante la prova"),
     ("approval denied", "conferma negata dallo script"),
     ("typed text check", "testo scritto male"),
@@ -495,7 +517,6 @@ CAUSES = [
     ("target_not_found", "elemento da cliccare non trovato"),
     ("target_low_confidence", "elemento da cliccare ambiguo"),
     ("clarification", "richiesta di chiarimento"),
-    ("not done:", "\"fatto\" respinto dopo un'azione fallita"),
     ("loop", "azione ripetuta troppe volte"),
 ]
 
@@ -665,9 +686,21 @@ def neutral_window(folder):
         while not window and time.monotonic() < end:
             time.sleep(0.2)
             window = ours()
+        time.sleep(1.5)  # la cartella appena aperta si sta ancora disegnando
     if window:
         focus(window.hwnd)
         time.sleep(0.8)
+
+
+def close_new_windows(exes, before):
+    """Chiude le finestre di questi programmi che prima non c'erano."""
+    known = {w.hwnd for w in before}
+    for _ in range(3):  # prima una finestra di dialogo, poi quella a cui appartiene
+        opened = [w for w in windows() if w.exe in exes and w.hwnd not in known]
+        if not opened:
+            return
+        user32.PostMessageW(ctypes.c_void_p(opened[0].hwnd), 0x0010, None, None)
+        time.sleep(0.7)
 
 
 def check_binary(binary):
@@ -686,18 +719,19 @@ def running(names):
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Prove di iCode Dive sul desktop vero, con rapporto finale.")
-    parser.add_argument("--tasks", type=pathlib.Path, default=HERE / "prove.json")
+    parser.add_argument("--tasks", type=pathlib.Path, help="file delle prove (predefinito: prove.json, o repliche.json con --repliche)")
     parser.add_argument("--only", help="id delle prove da eseguire, separati da virgola")
     parser.add_argument("--list", action="store_true", help="elenca le prove ed esce")
     parser.add_argument("--report", type=pathlib.Path, help="riscrive il rapporto di una cartella già eseguita")
     parser.add_argument("--approvals", choices=["deny", "allow"], default="deny",
                         help="risposta alle richieste di conferma (cancellazioni, invii, ...); predefinita: deny")
     parser.add_argument("--timeout", type=float, default=150, help="secondi al massimo per prova")
-    parser.add_argument("--quiet", type=float, default=8, help="secondi di silenzio dopo cui la risposta è conclusa")
+    parser.add_argument("--quiet", type=float, help="secondi di silenzio dopo cui la risposta è conclusa")
     parser.add_argument("--sidecar", type=pathlib.Path, default=REPO / "sidecar" / "bin" / "icode-dive-sidecar.exe")
     parser.add_argument("--out", type=pathlib.Path, help="cartella dei risultati (predefinita: eval-results/desktop/<ora>)")
     parser.add_argument("--keep-windows", action="store_true", help="non riduce a icona le finestre aperte")
     parser.add_argument("--yes", action="store_true", help="parte senza chiedere")
+    parser.add_argument("--repliche", action="store_true", help="rifà sequenze fisse sul desktop vero, senza modello e senza rete")
     parser.add_argument("--mock", action="store_true", help="collaudo dello script: modello e desktop finti")
     args = parser.parse_args()
 
@@ -706,7 +740,13 @@ def main():
         write_report(args.report, saved["results"], saved["meta"])
         print(args.report / "rapporto.html")
         return 0
-    tasks = load_tasks(args.tasks, args.only)
+    if args.mock and args.repliche:
+        sys.exit("--mock e --repliche non vanno insieme.")
+    offline = args.mock or args.repliche
+    quiet = args.quiet or (2 if args.repliche else 8)
+    tasks = load_tasks(args.tasks or HERE / ("repliche.json" if args.repliche else "prove.json"), args.only)
+    if args.repliche and any("steps" not in t for t in tasks):
+        sys.exit("Con --repliche ogni prova deve avere i suoi \"steps\".")
     if args.list:
         for t in tasks:
             print(f"{t['id']:24} {t['prompt']}")
@@ -721,10 +761,10 @@ def main():
         settings = json.loads((APP_DATA / "settings.json").read_text("utf-8"))
     except (OSError, ValueError):
         settings = {}
-    provider = "mock" if args.mock else settings.get("liveProvider", "")
+    provider = "mock" if offline else settings.get("liveProvider", "")
     env = dict(os.environ)
-    if args.mock:
-        env.pop(KEY_ENV, None)
+    if offline:  # nessuna chiave e nessun servizio esterno
+        env = {k: v for k, v in env.items() if not k.startswith("ICODE_DIVE_")}
     elif not provider:
         sys.exit("Scegli prima il modello nelle Impostazioni di iCode Dive.")
     elif not env.get(KEY_ENV):
@@ -739,14 +779,16 @@ def main():
     if policy == "review" and args.approvals == "deny":
         policy = "auto"  # altrimenti ogni azione verrebbe negata
     meta = {"started": now.strftime("%d/%m/%Y %H:%M"), "provider": provider,
-            "model": "" if args.mock else settings.get("liveModel", ""), "policy": policy,
+            "model": "(azioni scritte)" if args.repliche else "" if args.mock else settings.get("liveModel", ""), "policy": policy,
             "approvals": "consentite" if args.approvals == "allow" else "negate", "folder": str(folder)}
 
     if not args.yes and not args.mock:
-        print(f"{len(tasks)} prove, circa {max(1, len(tasks) * 45 // 60)} minuti. Mouse e tastiera saranno usati da iCode Dive: non toccarli.\n"
+        sent = ("- Nessun modello: niente lascia questo PC.\n" if args.repliche else
+                f"- Le schermate delle finestre usate vanno a {provider}; il rapporto resta su questo PC.\n")
+        print(f"{len(tasks)} prove, circa {max(1, len(tasks) * (15 if args.repliche else 45) // 60)} minuti. Mouse e tastiera saranno usati da iCode Dive: non toccarli.\n"
               "- Salva e chiudi i tuoi documenti, soprattutto quelli nel Blocco note.\n"
               "- Le finestre aperte vengono ridotte a icona e ripristinate alla fine.\n"
-              f"- Le schermate delle finestre usate vanno a {provider}; il rapporto resta su questo PC.\n"
+              f"{sent}"
               f"- I file di prova vanno in {folder}\n"
               "- Per fermare tutto: Ctrl+Maiusc+F12.")
         if input("Parto? [s/N] ").strip().lower() not in ("s", "si", "sì"):
@@ -755,7 +797,11 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     folder.mkdir(parents=True, exist_ok=True)
     names = {"folder": str(folder), "ram_gb": str(installed_ram_gb())}
-    extra = ["--enable-mock-provider"] if args.mock else []
+    extra = ["--enable-mock-provider"] if offline else []
+    if args.repliche:
+        script = out / "copione.json"
+        script.write_text(json.dumps({t["prompt"]: t["steps"] for t in fill(tasks, names)}, ensure_ascii=False, indent=2), "utf-8")
+        extra += ["--mock-script", str(script)]
     data = out / "data"
     sidecar = Sidecar(args.sidecar, ["--policy", policy, "--data-dir", str(data), "--bridge",
                                      "mock" if args.mock else "auto", *extra], env, out / "sidecar.log")
@@ -766,6 +812,8 @@ def main():
              "video": {"enabled": True, "fps": settings.get("liveFps", 1)}}
     if args.mock:
         start = {"provider": "mock", "saveTranscript": True}
+    elif args.repliche:
+        start = {"provider": "mock", "saveTranscript": True, "video": {"enabled": True, "fps": 1}}
 
     front = user32.GetForegroundWindow()
     hidden, results, broken = [], [], 0
@@ -796,7 +844,7 @@ def main():
             known = set((data / "runs").glob("*"))
             stopped = None
             try:
-                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", args.timeout, args.quiet, task.get("approve", "")))
+                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", args.timeout, quiet, task.get("approve", "")))
             except Stop as e:
                 stopped, result["error"] = e, "fermata con Ctrl+Maiusc+F12"
             except RuntimeError as e:
@@ -818,6 +866,8 @@ def main():
                     result["screenshot"] = "schermo.png"
                 except OSError as e:
                     result["error"] = (result["error"] + "; " if result["error"] else "") + f"screenshot: {e}"
+                if task.get("close"):
+                    close_new_windows(task["close"], before)
             result["analysis"] = analyze(journal)
             judge(result)
             results.append(result)

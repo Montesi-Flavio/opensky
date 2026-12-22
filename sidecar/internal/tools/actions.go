@@ -525,7 +525,9 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	}
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
 	var check typedTextCheck
-	if readBack := startTypedTextCheck(ctx, env, text); readBack != nil {
+	readBack := startTypedTextCheck(ctx, env, text)
+	shown := startShownTextCheck(ctx, env, readBack)
+	if readBack != nil {
 		// Before the capture, so that the frame shows the finished text.
 		env.afterExecute = func(ctx context.Context) { check = readBack.check(ctx) }
 	}
@@ -534,6 +536,7 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		Text: text,
 	}, description, ActionReport{Text: text})
 	check.apply(&result)
+	shown.report(ctx, &result)
 	if result.OK && resolved != nil {
 		result.TargetROI = resolved.ROI
 		if result.TargetROI == nil {
@@ -617,10 +620,15 @@ func (PressTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		resolved = &r
 	}
 	description := fmt.Sprintf("Pressed %s.", strings.Join(keys, "+"))
+	var shown *shownTextReader
+	if len(keys) == 1 && (keys[0] == "enter" || keys[0] == "return") {
+		shown = startShownTextCheck(ctx, env, startTypedTextCheck(ctx, env, ""))
+	}
 	result := executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "press",
 		Keys: keys,
 	}, description, ActionReport{Keys: append([]string(nil), keys...)})
+	shown.report(ctx, &result)
 	if result.OK && resolved != nil {
 		result.TargetROI = resolved.ROI
 		if result.TargetROI == nil {

@@ -64,6 +64,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	clarifyLogprobs := fs.Bool("clarify-logprobs", envBool("ICODE_DIVE_CLARIFY_LOGPROBS"), "decide model-assisted clarification from token log-probabilities (endpoint must support logprobs)")
 	clarifyThreshold := fs.Float64("clarify-threshold", 0.5, "probability at or above which --clarify-logprobs asks for clarification (0-1)")
 	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (demo/evaluation/conformance)")
+	mockScript := fs.String("mock-script", "", "JSON file with the tool calls the mock provider answers given texts with; needs --enable-mock-provider (replays, see eval/desktop)")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -157,7 +158,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	svc := service.New(cfg, activeBridge)
 	if *enableMockProvider {
-		svc.RegisterLiveAdapter(live.NewMockAdapter())
+		mock := live.NewMockAdapter()
+		if *mockScript != "" {
+			if mock, err = live.NewScriptedMockAdapter(*mockScript); err != nil {
+				fmt.Fprintln(stderr, err)
+				return 2
+			}
+		}
+		svc.RegisterLiveAdapter(mock)
 	}
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
