@@ -120,6 +120,31 @@ void main() {
     expect(_bar(tester).liveToolStatus, 'You took over');
   });
 
+  testWidgets('an answered approval of an act step stops waiting', (tester) async {
+    final channel = await _pumpBar(tester);
+    channel.state(live: 'acting');
+    // The step's callId is not the one of the act call's tool_result.
+    channel.live({'type': 'approval_request', 'requestId': 'r1', 'callId': 'c1-3', 'name': 'press'});
+    await _settle(tester);
+    expect(_bar(tester).visualState, OrbVisualState.approval);
+
+    channel.live({'type': 'approval_resolved', 'requestId': 'r0', 'callId': 'c0', 'allowed': true});
+    channel.live({'type': 'approval_resolved', 'callId': 'c0', 'allowed': true, 'reason': 'always allowed'});
+    await _settle(tester);
+    expect(_bar(tester).liveApproval, isNotNull);
+
+    channel.live({'type': 'approval_resolved', 'requestId': 'r1', 'callId': 'c1-3', 'name': 'press', 'allowed': true});
+    await _settle(tester);
+    expect(_bar(tester).liveApproval, isNull);
+    expect(_bar(tester).visualState, isNot(OrbVisualState.approval));
+
+    channel.live({'type': 'approval_request', 'requestId': 'r2', 'callId': 'c1-4', 'name': 'press'});
+    channel.live({'type': 'approval_resolved', 'requestId': 'r2', 'callId': 'c1-4', 'name': 'press', 'allowed': false});
+    await _settle(tester);
+    expect(_bar(tester).liveApproval, isNull);
+    expect(_bar(tester).liveToolStatus, isNull);
+  });
+
   testWidgets('right-click opens the menu; Quit and Settings go to the main engine', (tester) async {
     final channel = await _pumpBar(tester);
     final orb = find.byKey(const ValueKey('orb'));

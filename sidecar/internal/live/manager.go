@@ -481,8 +481,15 @@ func (m *Manager) run(sess *session) {
 			case EventApprovalRequest:
 				pendingApprovalCallID = ev.CallID
 				setApprovalPending(true)
+			case EventApprovalResolved:
+				if ev.RequestID != "" {
+					if aware, ok := providerSession.(ApprovalAnswerSession); ok {
+						aware.ApprovalAnswered()
+					}
+				}
 			case EventToolResult:
-				if pendingApprovalCallID != "" && ev.CallID == pendingApprovalCallID {
+				if pendingApprovalCallID != "" &&
+					(ev.CallID == pendingApprovalCallID || isActStepOf(pendingApprovalCallID, ev.CallID)) {
 					clearApproval()
 				}
 				if _, ok := pendingCalls[ev.CallID]; ok {

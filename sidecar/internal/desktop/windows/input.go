@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf16"
 	"unsafe"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -92,7 +91,7 @@ func executeAction(ctx context.Context, action desktop.Action) (desktop.ActionRe
 		}
 		return desktop.ActionResult{OK: true, Message: "click executed"}, nil
 	case "type":
-		if err := typeText(ctx, action.Text); err != nil {
+		if err := typeText(ctx, hwnd, action.Text); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "text typed"}, nil
@@ -297,63 +296,6 @@ func mouseButtonFlags(button string) (uint32, uint32, error) {
 	default:
 		return 0, 0, fmt.Errorf("desktop: unsupported mouse button %q", button)
 	}
-}
-
-func typeText(ctx context.Context, text string) error {
-	if text == "" {
-		return nil
-	}
-	started := time.Now()
-	monitorActive := keyboardMonitor.active()
-	if monitorActive && keyboardMonitor.interruptedSince(started) {
-		return fmt.Errorf("%w: physical keyboard activity before typing", desktop.ErrUserTakeover)
-	}
-	var batch []input
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
-		}
-		if monitorActive && keyboardMonitor.interruptedSince(started) {
-			return fmt.Errorf("%w: physical keyboard activity during typing", desktop.ErrUserTakeover)
-		}
-		if err := sendInputs(batch); err != nil {
-			return err
-		}
-		batch = batch[:0]
-		if monitorActive {
-			// Give the hook thread a brief window to observe physical input
-			// between chunks without noticeably slowing normal typing.
-			if err := sleepInputContext(ctx, 4*time.Millisecond); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-
-	for _, r := range normalizeNewlines(text) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if r == '\r' || r == '\n' {
-			batch = append(batch,
-				keyboardEventInput(0x0D, 0, 0),
-				keyboardEventInput(0x0D, 0, keyEventKeyUp),
-			)
-		} else {
-			for _, unit := range utf16.Encode([]rune{r}) {
-				batch = append(batch,
-					keyboardEventInput(0, unit, keyEventUnicode),
-					keyboardEventInput(0, unit, keyEventUnicode|keyEventKeyUp),
-				)
-			}
-		}
-		if len(batch) >= 64 {
-			if err := flush(); err != nil {
-				return err
-			}
-		}
-	}
-	return flush()
 }
 
 func pressKeys(ctx context.Context, keys []string) error {

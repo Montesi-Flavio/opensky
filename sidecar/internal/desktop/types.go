@@ -84,6 +84,24 @@ type ElementInspector interface {
 	ListElements(ctx context.Context, window WindowInfo, limit int) ([]Element, error)
 }
 
+// FocusedText is the text of the control with the keyboard focus.
+type FocusedText struct {
+	Role string
+	Rect Rect
+	// Text is the text right before the caret, or the control's whole value
+	// when it does not expose a caret. It is always empty for Sensitive ones.
+	Text string
+	// Sensitive marks a password or other protected control.
+	Sensitive bool
+}
+
+// FocusedTextReader is optionally implemented by platform bridges that can read
+// back the focused control of window, to check typed text. maxChars bounds how
+// much text is read before the caret.
+type FocusedTextReader interface {
+	ReadFocusedText(ctx context.Context, window WindowInfo, maxChars int) (FocusedText, error)
+}
+
 // WindowLister is optionally implemented by platform bridges that can enumerate
 // top-level application windows.
 type WindowLister interface {

@@ -199,7 +199,10 @@ fallback.
 - No accessibility handles in RPC. Element ids are scoped to the latest
   `observe` result; the sidecar re-reads and revalidates them before dispatch
   and returns `stale_target` when they changed. Accessibility goes through
-  `ElementInspector` in the sidecar, not through client payloads.
+  `ElementInspector` in the sidecar, not through client payloads. After `type`,
+  the focused field (never a password field) is read back on Windows; when it
+  does not hold the typed text the `tool_result` fails and its `error` quotes
+  the end of the field.
 
 ## Related
 

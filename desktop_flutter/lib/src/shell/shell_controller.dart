@@ -917,7 +917,8 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     }
     final pending = _approvalOverlay;
     if (pending == null) return;
-    if (callId.isNotEmpty && pending.callId != null && pending.callId != callId) return;
+    final pendingCallId = pending.callId;
+    if (callId.isNotEmpty && pendingCallId != null && !isResultOfCall(callId, pendingCallId)) return;
     final result = classifyOverlayResult(pending.id, event, locale);
     overlays.finishAction(result, hold: hold(result));
     _approvalOverlay = null;
@@ -1238,6 +1239,16 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
           ),
           approvalAnchorFor(event),
         );
+      case 'approval_resolved':
+        // Answered (or timed out): nothing waits for the user any more.
+        final requestId = (event.requestId ?? '').trim();
+        if (requestId.isEmpty || requestId != approvalRequestId) return;
+        pill.hideForRequest(requestId);
+        approvalRequestId = null;
+        approvalCallId = null;
+        voiceApprovalRequestId = null;
+        // A denial stays on the overlay until its tool_result shows the outcome.
+        if (event.allowed == true) _clearApprovalOverlay(event.callId);
       case 'error':
         if (!event.retryable) pill.hide();
       case 'closed':

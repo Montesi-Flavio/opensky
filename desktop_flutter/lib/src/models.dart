@@ -452,6 +452,9 @@ class LiveEvent {
   String? get app => _string(data, 'app');
   String? get appTitle => _string(data, 'appTitle');
   bool get grantable => data['grantable'] == true;
+
+  /// The decision of an `approval_resolved` event.
+  bool? get allowed => data['allowed'] is bool ? data['allowed'] as bool : null;
   Object? get input => data['input'];
 
   /// A `tool_result`'s status (`ok`, `failed`, `rejected`, `cancelled`, …).

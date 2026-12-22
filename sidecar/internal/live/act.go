@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
@@ -33,6 +34,17 @@ var actAllowedTools = map[string]bool{
 	"observe":         true,
 	"observe_region":  true,
 	"wait_for_change": true,
+}
+
+// isActStepOf reports whether callID is the id runAct gives a step of actID.
+// Steps have no tool result of their own.
+func isActStepOf(callID, actID string) bool {
+	step, ok := strings.CutPrefix(callID, actID+"-")
+	if !ok || actID == "" {
+		return false
+	}
+	_, err := strconv.Atoi(step)
+	return err == nil
 }
 
 func (b *ToolBridge) runAct(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, generation uint64) tools.ToolResult {

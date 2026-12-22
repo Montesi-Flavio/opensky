@@ -165,6 +165,10 @@ class ConsolePageState extends State<ConsolePage> {
   }
 
   void _openSettings() {
+    // Fork addition: the Bar, with its stop button, is hidden behind the
+    // Console, and settings cannot be saved during a session. Do not keep the
+    // microphone open there.
+    if (_app.liveActive) unawaited(_app.stopLive());
     setState(() {
       _settingsOpen = true;
       _dirtyGroups = const [];

@@ -28,6 +28,14 @@ String overlayActionLabel(String name, Object? input, Map<String, dynamic>? repo
   return base;
 }
 
+/// Whether the `tool_result` of [resultCallId] ends the call [callId]: the call
+/// itself, or a step of an `act` call, whose id is `<act call id>-<step>` and
+/// which gets no result of its own.
+bool isResultOfCall(String resultCallId, String callId) =>
+    callId == resultCallId ||
+    (callId.startsWith('$resultCallId-') &&
+        int.tryParse(callId.substring(resultCallId.length + 1)) != null);
+
 /// The short result a `tool_result` shows on the overlay.
 OverlayActionResult classifyOverlayResult(String id, LiveEvent event, DiveLocale locale) {
   OverlayActionResult result(OverlayActionOutcome outcome, String key) =>

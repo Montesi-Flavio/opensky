@@ -78,7 +78,8 @@ Right-click (or `Shift+F10`) opens the menu: start/stop listening, **Type a
 message** (fork addition: typed turns, needed for the Claude provider without a
 local whisper.cpp), History, Settings and Quit. The **Console** window also opens
 from the tray icon or with a second launch of the exe. Closing the Console hides
-it to the tray; **Quit** in the tray or orb menu exits. `Ctrl+Alt+Space` shows
+it to the tray; **Quit** in the tray or orb menu exits. Opening Settings ends a
+running session, microphone included (fork addition). `Ctrl+Alt+Space` shows
 and focuses the Dive Bar, and only one instance runs at a time.
 
 While an approval is pending, the orb shows a badge and the overlay rings the

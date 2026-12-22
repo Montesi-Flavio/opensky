@@ -100,3 +100,20 @@ func TestActStopsOnFirstFailedStep(t *testing.T) {
 		t.Fatalf("later steps must not execute: %+v", bridge.Actions())
 	}
 }
+
+func TestIsActStepOf(t *testing.T) {
+	for _, tt := range []struct {
+		call, act string
+		want      bool
+	}{
+		{"call_1-3", "call_1", true},
+		{"call_1", "call_1", false},
+		{"call_12-3", "call_1", false},
+		{"call_1-x", "call_1", false},
+		{"-3", "", false},
+	} {
+		if got := isActStepOf(tt.call, tt.act); got != tt.want {
+			t.Errorf("isActStepOf(%q, %q) = %v, want %v", tt.call, tt.act, got, tt.want)
+		}
+	}
+}

@@ -42,3 +42,10 @@ type Session interface {
 type ApprovalModeSession interface {
 	SetApprovalPending(pending bool)
 }
+
+// ApprovalAnswerSession is optionally implemented by provider sessions that
+// treat speech differently until the user decided on the pending approval. The
+// approval stays pending (SetApprovalPending) until its tool call ends.
+type ApprovalAnswerSession interface {
+	ApprovalAnswered()
+}

@@ -288,15 +288,41 @@ void main() {
 
     await controller.dispose();
   });
+
+  test('stopping while the session connects never opens the microphone', () async {
+    final client = _FakeClient()..connecting = Completer<void>();
+    final states = <LiveState>[];
+    final controller = LiveController(
+      client: () => client,
+      onState: states.add,
+      onEvent: (_) {},
+      onError: (message) => fail('unexpected error: $message'),
+      audioOutput: _FakeAudio(),
+      recorderFactory: _FakeRecorder.new,
+    );
+    final started = controller.start(const LiveStartParams(provider: 'mock'));
+    await controller.stop();
+    client.connecting!.complete();
+    await started;
+    expect(controller.capturing, isFalse);
+    expect(controller.sessionId, isNull);
+    expect(client.stopped, ['s1']);
+    expect(states, [LiveState.connecting, LiveState.idle]);
+    await controller.dispose();
+  });
 }
 
 class _FakeClient implements SidecarClient {
   int audioFrames = 0;
   int interrupts = 0;
+  Completer<void>? connecting;
+  final stopped = <String>[];
 
   @override
-  Future<LiveStartResult> liveStart(LiveStartParams params) async =>
-      const LiveStartResult(sessionId: 's1', provider: 'mock', state: LiveState.listening);
+  Future<LiveStartResult> liveStart(LiveStartParams params) async {
+    await connecting?.future;
+    return const LiveStartResult(sessionId: 's1', provider: 'mock', state: LiveState.listening);
+  }
 
   @override
   void liveAudio(String sessionId, int seq, String pcmBase64, {int sampleRate = 16000, int? timestampMs}) {
@@ -309,7 +335,7 @@ class _FakeClient implements SidecarClient {
   }
 
   @override
-  Future<void> liveStop(String sessionId) async {}
+  Future<void> liveStop(String sessionId) async => stopped.add(sessionId);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

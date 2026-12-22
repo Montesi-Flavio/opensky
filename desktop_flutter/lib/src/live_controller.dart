@@ -114,6 +114,9 @@ class LiveController {
   Uint8List _carry = Uint8List(0);
   bool _recording = false;
   bool _starting = false;
+
+  /// Counts [stop] calls, so that [start] notices one while it connects.
+  int _stops = 0;
   bool _acceptingFrames = false;
   bool _playing = false;
   bool _disposed = false;
@@ -166,15 +169,22 @@ class LiveController {
     _resetVoiceBargeIn();
     _stopPlayback();
     _setState(LiveState.connecting);
+    final stops = _stops;
 
     try {
       final started = await _client().liveStart(params);
+      if (stops != _stops) {
+        // Stopped while connecting: do not open the microphone after all.
+        await _stopRemote(started.sessionId);
+        return;
+      }
       _sessionId = started.sessionId;
       _setState(started.state);
       if (captureAudio) {
         await _setupCapture(inputDeviceId);
       }
     } on Object catch (error) {
+      if (stops != _stops) return;
       final sessionId = _sessionId;
       _sessionId = null;
       _starting = false;
@@ -197,6 +207,7 @@ class LiveController {
   }
 
   Future<void> stop() async {
+    _stops++;
     final sessionId = _sessionId;
     _starting = false;
     _earlyEvents = [];

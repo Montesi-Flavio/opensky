@@ -717,6 +717,10 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		if result.Status == "" {
 			result.Status = tools.StatusFailed
 		}
+		if result.TextMismatch {
+			// The model has to see what the field holds instead of the text.
+			b.refreshModelFrame(ctx)
+		}
 		return result
 	}
 	if result.ObservationID == "" && result.Frame != nil {
@@ -731,17 +735,19 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 			after = preflight
 		}
 		effect := expectedEffectFor(call)
-		verdict := b.verifier.Assess(ctx, verify.Check{
-			ToolName:       call.Name,
-			Before:         *preflight,
-			After:          *after,
-			ExpectedEffect: effect,
-			TargetROI:      result.TargetROI,
-		})
-		result.Verdict = &verdict
+		if result.Verdict == nil { // else the tool has better evidence
+			verdict := b.verifier.Assess(ctx, verify.Check{
+				ToolName:       call.Name,
+				Before:         *preflight,
+				After:          *after,
+				ExpectedEffect: effect,
+				TargetROI:      result.TargetROI,
+			})
+			result.Verdict = &verdict
+		}
 		result.ExpectedEffect = effect
 		result.Status = tools.StatusVerified
-		applyVerdictToResult(&result, verdict)
+		applyVerdictToResult(&result, *result.Verdict)
 		if result.ObservationID == "" && after.Frame.ID != "" {
 			result.ObservationID = after.Frame.ID
 		}
@@ -1183,7 +1189,7 @@ func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {
 }
 
 func (b *ToolBridge) recordActionResult(call model.ToolCall, result tools.ToolResult) {
-	if !policy.IsSideEffect(call.Name) || !result.OK {
+	if !policy.IsSideEffect(call.Name) || (!result.OK && !result.TextMismatch) {
 		return
 	}
 	signature := actionSignature(call)
@@ -1227,6 +1233,10 @@ func (b *ToolBridge) touchNoChangeSignature(signature string) {
 }
 
 func actionHadNoVisibleChange(result tools.ToolResult) bool {
+	if result.TextMismatch {
+		// Typing the same text over and over does not help either.
+		return true
+	}
 	if !result.OK {
 		return false
 	}

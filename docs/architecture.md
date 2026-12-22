@@ -291,6 +291,21 @@ the global pointer and falls back to static target visuals without takeover.
   capturing once at a fixed 150 ms. The OS verifier compares raw pixels over
   the target ROI when available; thumbnails remain only for legacy/fixture
   snapshots.
+- **Typed text is read back (Windows).** `type` reads the focused control
+  through UI Automation before and after typing (`FocusedTextReader`) and
+  compares the text before the caret with what it typed, ignoring white space
+  and typographic punctuation. A match gives a `confirmed` verdict with source
+  `readback`; a field that holds something else fails the call (and stops an
+  `act`) with the last 160 characters it reads, so the model does not report
+  success or type over it. Only the foreground window's focused control is read,
+  at most the length of the typed text plus 64 characters; password fields are
+  never read, and a field that cannot tell (not readable, emptied by a submit,
+  another field) leaves the visual verdict in place. The excerpt goes to the
+  model and the local run journal. The check is off when the verifier is.
+- **Windows typing uses real keys.** Characters on the target's keyboard layout
+  are sent as key presses; only the others (AltGr symbols, emoji, input-method
+  languages, Caps Lock on) are injected as Unicode, one at a time, because a
+  busy application can read the last injected character for all queued ones.
 - **Crop mapping is explicit.** `observe_region` keeps the full-window action
   coordinate system and returns a crop frame id. Passing `target.frame_id` with
   a point maps normalized crop coordinates back into the full window before
@@ -377,6 +392,12 @@ artifacts in CI.
   transcript phrases bound to the pending request ID match, and confirmation
   still goes through the trusted UI `confirm.response` path (including focus
   restore and pill cleanup). UI controls remain available as fallback.
+  Gemini Live finalizes transcripts only at the end of a turn, which waits for
+  the action being approved, so its adapter finalizes an answer after a 700 ms
+  pause instead. Words transcribed within 600 ms of the request, and any earlier
+  speech, never answer it. Gemini responses are not suppressed: a cancellation
+  by the server waits up to 3 s for the user's decision, and an identical call
+  sent again while the first is pending is answered by the first one's result.
 - Run folders and frame reads stay inside the local data directory; frame paths
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen

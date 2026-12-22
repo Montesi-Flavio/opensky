@@ -61,6 +61,19 @@ class _OnlineApp extends AppController {
     sidecarAlive = true;
   }
 
+  /// Pretends a realtime session is running.
+  bool listening = false;
+  int stops = 0;
+
+  @override
+  bool get liveActive => listening || super.liveActive;
+
+  @override
+  Future<void> stopLive() async {
+    stops++;
+    listening = false;
+  }
+
   @override
   Future<List<LiveProviderInfo>> listLiveProviders() async => _providers;
 
@@ -110,6 +123,24 @@ void main() {
     ));
     await tester.pump();
   }
+
+  testWidgets('opening Settings stops listening, opening History does not', (tester) async {
+    final app = _OnlineApp()..listening = true;
+    controller = app;
+    await pumpConsole(tester);
+    commands.add(const ConsoleNavigate(ConsoleSection.history));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(app.stops, 0);
+
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(app.stops, 1);
+
+    // Nothing to stop the second time.
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(app.stops, 1);
+  });
 
   testWidgets('shows the empty Console before the sidecar connects', (tester) async {
     await pumpConsole(tester);

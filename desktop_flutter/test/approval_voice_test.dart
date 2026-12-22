@@ -88,13 +88,18 @@ void main() {
         'ok procedi',
         'conferma',
         'procedi pure',
+        'accetta',
+        'Accetto.',
+        "conferma l'azione",
+        'sì, autorizzo',
+        'sì grazie',
       ]) {
         expect(parseVoiceApproval(text), VoiceApprovalDecision.allow, reason: text);
       }
     });
 
     test('accepts short deny phrases', () {
-      for (final text in ['no', 'No.', 'non approvare', 'annulla', 'nega', 'rifiuta', 'non farlo', 'ferma']) {
+      for (final text in ['no', 'No.', 'non approvare', 'annulla', 'nega', 'rifiuta', 'non farlo', 'ferma', 'non accettare', 'no grazie']) {
         expect(parseVoiceApproval(text), VoiceApprovalDecision.deny, reason: text);
       }
     });
@@ -106,6 +111,8 @@ void main() {
         'cosa fa questo',
         'apri il file per favore',
         'sì però prima scorri la pagina fino in fondo',
+        "l'azione",
+        'grazie',
         'va',
         'bene',
       ]) {

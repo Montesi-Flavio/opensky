@@ -24,6 +24,10 @@ type ToolEnv struct {
 	ReportAction      ActionReporter
 	// UserTurns counts finalized user turns observed by the live tool bridge.
 	UserTurns uint64
+	// SkipReadBack turns off reading typed text back from the focused field.
+	SkipReadBack bool
+	// afterExecute runs between an action and its post-action capture.
+	afterExecute func(context.Context)
 }
 
 // ActionPoint is a window-normalized 0..1000 point used by the UI action layer.
@@ -100,9 +104,11 @@ type ToolResult struct {
 	Elements       []ElementInfo
 	Windows        []desktop.WindowInfo
 	Steps          []StepResult
-	Terminal       bool
-	FinishReason   string
-	Summary        string
+	// TextMismatch: the field read back after typing does not hold the text.
+	TextMismatch bool
+	Terminal     bool
+	FinishReason string
+	Summary      string
 	// Data is an optional structured payload returned verbatim to the model
 	// (for example harness target choices) and UI consumers.
 	Data map[string]any

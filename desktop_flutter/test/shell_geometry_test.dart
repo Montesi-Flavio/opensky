@@ -157,6 +157,14 @@ void main() {
       expect(overlayActionKindForTool('observe'), isNull);
     });
 
+    test('an act result also ends its steps', () {
+      expect(isResultOfCall('c1', 'c1'), isTrue);
+      expect(isResultOfCall('c1', 'c1-3'), isTrue);
+      expect(isResultOfCall('c1', 'c12'), isFalse);
+      expect(isResultOfCall('c1', 'c1-x'), isFalse);
+      expect(isResultOfCall('c1-3', 'c1'), isFalse);
+    });
+
     test('classifies tool results', () {
       OverlayActionOutcome outcome(Map<String, dynamic> data) =>
           classifyOverlayResult('c1', LiveEvent({'type': 'tool_result', ...data}), DiveLocale.en).outcome;

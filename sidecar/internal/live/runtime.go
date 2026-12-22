@@ -73,6 +73,7 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 		SettleMax:         deps.SettleMax,
 		Grounder:          grounder,
 		DefinitionOptions: sess.cfg.DefinitionOptions,
+		SkipReadBack:      deps.DisableVerifier,
 	}
 	if deps.DataDir != "" {
 		runtime.runID = fmt.Sprintf("live-%s-%d", sess.id, time.Now().UnixMilli())

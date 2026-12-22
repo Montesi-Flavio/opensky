@@ -95,8 +95,9 @@ func (a *GeminiAdapter) Open(ctx context.Context, cfg live.Config, sink live.Sin
 		cancel:         cancel,
 		sink:           sink,
 		toolNames:      make(map[string]string),
-		pendingCalls:   make(map[string]struct{}),
+		pendingCalls:   make(map[string]json.RawMessage),
 		abandonedCalls: make(map[string]struct{}),
+		reissued:       make(map[string]string),
 		done:           make(chan struct{}),
 	}
 	conn, err := session.connect("")
@@ -203,7 +204,6 @@ type geminiSession struct {
 	sink live.Sink
 
 	// Read-loop state (also touched by the handshake that precedes it).
-	lastInputText  string
 	lastOutputText string
 	toolSeq        int
 	turnActive     bool
@@ -212,12 +212,16 @@ type geminiSession struct {
 	goAwayAt       time.Time
 	lastResume     time.Time
 
+	approval geminiApproval
+
 	callsMu   sync.Mutex
 	toolNames map[string]string
 	// Calls sent to the model and not yet answered; on a resume that loses
 	// them they move to abandonedCalls, whose late results are dropped.
-	pendingCalls   map[string]struct{}
+	pendingCalls   map[string]json.RawMessage // arguments by call id
 	abandonedCalls map[string]struct{}
+	// reissued maps a pending call to the id the model sent it again under.
+	reissued map[string]string
 
 	writeMu sync.Mutex
 	// resuming is non-nil while the read loop moves to a new connection,
@@ -481,6 +485,7 @@ func (s *geminiSession) abandonInFlight() {
 		s.abandonedCalls[id] = struct{}{}
 	}
 	clear(s.pendingCalls)
+	clear(s.reissued)
 	s.callsMu.Unlock()
 	if len(ids) > 0 {
 		sort.Strings(ids)
@@ -519,24 +524,13 @@ func (s *geminiSession) handleEventData(data []byte) {
 		log.Printf("gemini goAway: connection ends in %s", timeLeft)
 	}
 	if msg.ToolCallCancellation != nil {
-		ids := append([]string(nil), msg.ToolCallCancellation.IDs...)
-		s.callsMu.Lock()
-		for _, id := range ids {
-			delete(s.pendingCalls, id)
-		}
-		s.callsMu.Unlock()
-		s.emit(live.Event{Type: live.EventToolCancelled, CallIDs: ids})
+		s.cancelCalls(s.originalCallIDs(msg.ToolCallCancellation.IDs))
 		return
 	}
 	if msg.ToolCall != nil {
 		s.turnActive = true
-		batchSize := len(msg.ToolCall.FunctionCalls)
-		batchID := ""
-		if batchSize > 1 {
-			s.toolSeq++
-			batchID = fmt.Sprintf("gemini_batch_%d", s.toolSeq)
-		}
-		for index, call := range msg.ToolCall.FunctionCalls {
+		calls := make([]live.Event, 0, len(msg.ToolCall.FunctionCalls))
+		for _, call := range msg.ToolCall.FunctionCalls {
 			id := strings.TrimSpace(call.ID)
 			if id == "" {
 				s.toolSeq++
@@ -546,10 +540,6 @@ func (s *geminiSession) handleEventData(data []byte) {
 			if name == "" {
 				name = "tool"
 			}
-			s.callsMu.Lock()
-			s.toolNames[id] = name
-			s.pendingCalls[id] = struct{}{}
-			s.callsMu.Unlock()
 			args := call.Args
 			if len(args) == 0 {
 				args = json.RawMessage("{}")
@@ -557,15 +547,23 @@ func (s *geminiSession) handleEventData(data []byte) {
 				quoted, _ := json.Marshal(string(args))
 				args = json.RawMessage(quoted)
 			}
-			s.emit(live.Event{
-				Type:       live.EventToolCall,
-				CallID:     id,
-				Name:       name,
-				Arguments:  args,
-				BatchID:    batchID,
-				BatchIndex: index,
-				BatchSize:  batchSize,
-			})
+			if s.adoptReissued(id, name, args) {
+				continue
+			}
+			s.callsMu.Lock()
+			s.toolNames[id] = name
+			s.pendingCalls[id] = args
+			s.callsMu.Unlock()
+			calls = append(calls, live.Event{Type: live.EventToolCall, CallID: id, Name: name, Arguments: args})
+		}
+		batchID := ""
+		if len(calls) > 1 {
+			s.toolSeq++
+			batchID = fmt.Sprintf("gemini_batch_%d", s.toolSeq)
+		}
+		for index, ev := range calls {
+			ev.BatchID, ev.BatchIndex, ev.BatchSize = batchID, index, len(calls)
+			s.emit(ev)
 		}
 		return
 	}
@@ -577,9 +575,7 @@ func (s *geminiSession) handleEventData(data []byte) {
 		s.turnActive = true
 	}
 	if content.InputTranscription != nil && content.InputTranscription.Text != "" {
-		full, delta := mergeGeminiTranscript(s.lastInputText, content.InputTranscription.Text)
-		s.lastInputText = full
-		if delta != "" {
+		if delta := s.addInputText(content.InputTranscription.Text); delta != "" {
 			s.emit(live.Event{
 				Type:  live.EventInputTranscript,
 				Role:  "user",
@@ -621,14 +617,13 @@ func (s *geminiSession) handleEventData(data []byte) {
 // finishTurn emits the final transcripts and the end of the turn.
 func (s *geminiSession) finishTurn(reason string) {
 	s.turnActive = false
-	if s.lastInputText != "" {
+	if text := s.takeInputText(); text != "" {
 		s.emit(live.Event{
 			Type:  live.EventInputTranscript,
 			Role:  "user",
-			Text:  s.lastInputText,
+			Text:  text,
 			Final: true,
 		})
-		s.lastInputText = ""
 	}
 	if s.lastOutputText != "" {
 		s.emit(live.Event{
@@ -652,6 +647,21 @@ func parseGeminiTimeLeft(value string) time.Duration {
 		return d
 	}
 	return geminiDefaultGoAway
+}
+
+// originalCallIDs replaces the ids of calls sent again by those they repeat.
+func (s *geminiSession) originalCallIDs(ids []string) []string {
+	s.callsMu.Lock()
+	defer s.callsMu.Unlock()
+	out := append([]string(nil), ids...)
+	for original, again := range s.reissued {
+		for i := range out {
+			if out[i] == again {
+				out[i] = original
+			}
+		}
+	}
+	return out
 }
 
 func mergeGeminiTranscript(previous, chunk string) (string, string) {
@@ -773,6 +783,11 @@ func (s *geminiSession) SendToolResult(_ context.Context, result live.ToolResult
 	if name == "" {
 		name = s.toolNames[result.CallID]
 	}
+	callID := result.CallID
+	if again, ok := s.reissued[callID]; ok {
+		delete(s.reissued, callID)
+		callID = again
+	}
 	s.callsMu.Unlock()
 	response := map[string]any{}
 	payload := strings.TrimSpace(result.ResultJSON)
@@ -793,7 +808,7 @@ func (s *geminiSession) SendToolResult(_ context.Context, result live.ToolResult
 		"toolResponse": map[string]any{
 			"functionResponses": []map[string]any{{
 				"name":     name,
-				"id":       result.CallID,
+				"id":       callID,
 				"response": response,
 			}},
 		},

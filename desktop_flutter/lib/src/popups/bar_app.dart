@@ -350,6 +350,14 @@ class BarAppState extends State<BarApp> {
             reason: reason == null || reason.isEmpty ? null : localizeSidecarMessage(reason, t.locale),
           );
           _liveToolStatus = t('bar.tool.approvalNeeded', {'name': name});
+        case 'approval_resolved':
+          // Answered: stop waiting now. The tool_result cannot be relied on for
+          // this, since a step of an `act` call ends with the parent's callId.
+          final requestId = str('requestId');
+          if (requestId == null || requestId.isEmpty || _liveApproval?.requestId != requestId) return;
+          _liveApproval = null;
+          _liveToolStatus =
+              event['allowed'] == true ? t('bar.tool.running', {'name': named('bar.tool.fallback')}) : null;
         case 'tool_call':
           _liveToolStatus = t('bar.tool.running', {'name': named('bar.tool.fallback')});
         case 'tool_result':

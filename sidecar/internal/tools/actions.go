@@ -159,6 +159,9 @@ func executeAndObserveWithDelay(
 		return ToolResult{OK: false, Error: message}
 	}
 
+	if env.afterExecute != nil {
+		env.afterExecute(ctx)
+	}
 	if settle > 0 {
 		if err := sleepContext(ctx, settle); err != nil {
 			return ToolResult{
@@ -517,10 +520,16 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		resolved = &r
 	}
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
+	var check typedTextCheck
+	if readBack := startTypedTextCheck(ctx, env, text); readBack != nil {
+		// Before the capture, so that the frame shows the finished text.
+		env.afterExecute = func(ctx context.Context) { check = readBack.check(ctx) }
+	}
 	result := executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "type",
 		Text: text,
 	}, description, ActionReport{Text: text})
+	check.apply(&result)
 	if result.OK && resolved != nil {
 		result.TargetROI = resolved.ROI
 		if result.TargetROI == nil {
