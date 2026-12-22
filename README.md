@@ -162,7 +162,7 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
   <sub>Nothing is sent until you confirm. &nbsp;&nbsp;·&nbsp;&nbsp; Edit the prompt before sending.</sub>
 </p>
 <p align="center">
-  <sub>Handoff card captured from the real desktop UI over an illustrative Studio demo scene.</sub>
+  <sub>The handoff card and Orb states are captured from the real desktop UI over an illustrative Studio demo scene.</sub>
 </p>
 
 <p align="center">
@@ -195,12 +195,12 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-menu.png" alt="Right-click the Orb: active session, history, settings, quit." width="49%" />
+  <img src="assets/screenshots/orb-agent-menu.png" alt="Right-click the Orb: start listening, history, settings, quit." width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-onboarding.png" alt="First-run setup: model, active window, approval policy." width="49%" />
 </p>
 <p align="center">
-  <sub>Right-click the Orb: active session, history, settings, quit. &nbsp;&nbsp;·&nbsp;&nbsp; First-run setup: model, active window, approval policy.</sub>
+  <sub>Right-click the Orb: start listening, history, settings, quit. &nbsp;&nbsp;·&nbsp;&nbsp; First-run setup: model, active window, approval policy.</sub>
 </p>
 
 <p align="center">

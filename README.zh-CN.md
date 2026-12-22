@@ -162,7 +162,7 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
   <sub>确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
 </p>
 <p align="center">
-  <sub>Handoff 卡片取自真实桌面界面，Studio 窗口为演示场景。</sub>
+  <sub>Handoff 卡片与 Orb 状态取自真实桌面界面，Studio 窗口为演示场景。</sub>
 </p>
 
 <p align="center">
@@ -195,12 +195,12 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-menu.png" alt="右键 Orb：当前会话、历史、设置、退出。" width="49%" />
+  <img src="assets/screenshots/orb-agent-menu.png" alt="右键 Orb：开始聆听、历史、设置、退出。" width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-onboarding.png" alt="首次设置：模型、活动窗口、审批策略。" width="49%" />
 </p>
 <p align="center">
-  <sub>右键 Orb：当前会话、历史、设置、退出。 &nbsp;&nbsp;·&nbsp;&nbsp; 首次设置：模型、活动窗口、审批策略。</sub>
+  <sub>右键 Orb：开始聆听、历史、设置、退出。 &nbsp;&nbsp;·&nbsp;&nbsp; 首次设置：模型、活动窗口、审批策略。</sub>
 </p>
 
 <p align="center">
