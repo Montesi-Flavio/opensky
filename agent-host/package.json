@@ -1,0 +1,24 @@
+{
+  "name": "icode-dive-agent-host",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Detached coding-agent host service for iCode Dive",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-dist/tests/*.test.js\""
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "engines": {
+    "node": "24.x"
+  },
+  "author": "iCode contributors",
+  "license": "Apache-2.0"
+}

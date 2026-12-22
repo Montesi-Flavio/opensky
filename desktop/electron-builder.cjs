@@ -20,6 +20,7 @@ module.exports = {
   ],
   extraResources: [
     { from: 'build/stage/sidecar', to: 'sidecar' },
+    { from: 'build/stage/agent-host', to: 'agent-host' },
     { from: 'build/stage/LICENSE', to: 'LICENSE' },
     { from: 'build/stage/THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' },
     { from: 'build/stage/icon.png', to: 'icon.png' },

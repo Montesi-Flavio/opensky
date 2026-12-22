@@ -19,6 +19,8 @@ const diveApi = {
   liveText: live.liveText,
   liveInterrupt: live.liveInterrupt,
   liveStop: live.liveStop,
+  resolveHarnessChoice: live.resolveHarnessChoice,
+  chooseFolder: () => ipcRenderer.invoke(IPC.CHOOSE_FOLDER),
   onLiveEvent: live.onLiveEvent,
   onLocaleChange: subscribeLocale,
 };

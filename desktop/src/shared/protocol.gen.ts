@@ -19,6 +19,7 @@ export const RpcMethods = {
   liveInterrupt: "live.interrupt",
   liveStop: "live.stop",
   confirmResponse: "confirm.response",
+  harnessChoiceResolve: "harness.choice.resolve",
 } as const;
 
 export type RpcMethodName = (typeof RpcMethods)[keyof typeof RpcMethods];
@@ -38,6 +39,7 @@ export const RpcMethodKinds: Record<RpcMethodName, 'request' | 'notification'> =
   "live.interrupt": "request",
   "live.stop": "request",
   "confirm.response": "request",
+  "harness.choice.resolve": "request",
 };
 
 export interface RpcParamsByMethod {
@@ -55,6 +57,7 @@ export interface RpcParamsByMethod {
   "live.interrupt": LiveInterruptParams;
   "live.stop": LiveStopParams;
   "confirm.response": ConfirmParams;
+  "harness.choice.resolve": HarnessChoiceResolveParams;
 }
 
 export interface RpcResultByMethod {
@@ -72,6 +75,7 @@ export interface RpcResultByMethod {
   "live.interrupt": OkResult;
   "live.stop": LiveStopResult;
   "confirm.response": ConfirmResult;
+  "harness.choice.resolve": HarnessChoiceResolveResult;
 }
 
 export interface ActionPoint {
@@ -130,6 +134,69 @@ export interface ConfirmResult {
 export interface EmptyParams {
 }
 
+export interface HarnessChoice {
+  status: string;
+  pendingId?: string;
+  question?: string;
+  defaultWorkspaceId?: string;
+  defaultHarness?: string;
+  workspaces?: HarnessWorkspaceOption[];
+  harnesses?: HarnessOption[];
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  message?: string;
+}
+
+export interface HarnessChoiceResolveParams {
+  pendingId: string;
+  action: string;
+  workspaceId?: string;
+  harness?: string;
+  path?: string;
+}
+
+export interface HarnessChoiceResolveResult {
+  ok: boolean;
+  status: string;
+  pendingId?: string;
+  question?: string;
+  requiresFolder?: boolean;
+  started?: boolean;
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  message?: string;
+}
+
+export interface HarnessOption {
+  id: string;
+  label: string;
+  available: boolean;
+  reason?: string;
+  detail?: string;
+}
+
+export interface HarnessStatus {
+  state: string;
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  exitCode?: number;
+  error?: string;
+}
+
+export interface HarnessWorkspaceOption {
+  id: string;
+  name: string;
+}
+
 export interface LiveAudioParams {
   sessionId: string;
   seq: number;
@@ -165,6 +232,9 @@ export interface LiveEvent {
   action?: ActionReport;
   question?: string;
   options?: string[];
+  harnessChoice?: HarnessChoice;
+  harnessStatus?: HarnessStatus;
+  data?: Record<string, unknown>;
   changed?: boolean;
   changeRatio?: number;
   elapsedMs?: number;

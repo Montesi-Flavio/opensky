@@ -22,8 +22,8 @@ func TestMethodsAreUniqueAndComplete(t *testing.T) {
 			t.Fatalf("method %s has no result type", method.Name)
 		}
 	}
-	if len(Methods) != 14 {
-		t.Fatalf("method count = %d, want 14", len(Methods))
+	if len(Methods) != 15 {
+		t.Fatalf("method count = %d, want 15", len(Methods))
 	}
 	if ProtocolVersion <= 0 {
 		t.Fatal("ProtocolVersion must be positive")

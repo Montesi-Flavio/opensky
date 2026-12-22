@@ -116,6 +116,14 @@ export type LiveStartResult = Omit<Gen.StartResult, 'state'> & { state: LiveStat
 export type LiveEvent = Omit<Gen.LiveEvent, 'state'> & { state?: LiveState };
 
 export type LiveStopResult = Gen.LiveStopResult;
+export type HarnessChoice = Gen.HarnessChoice;
+export type HarnessStatus = Gen.HarnessStatus;
+export type HarnessChoiceResolveParams = Gen.HarnessChoiceResolveParams;
+export type HarnessChoiceResolveResult = Gen.HarnessChoiceResolveResult;
+export interface ChooseFolderResult {
+  canceled: boolean;
+  path?: string;
+}
 export type PingResult = Gen.PingResult;
 export type RunMeta = Gen.RunMeta;
 export type RunListResult = Gen.RunsListResult;
@@ -181,6 +189,8 @@ export interface DiveApi {
   liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
   liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
   liveStop(sessionId: string): Promise<LiveStopResult>;
+  resolveHarnessChoice(params: HarnessChoiceResolveParams): Promise<HarnessChoiceResolveResult>;
+  chooseFolder(): Promise<ChooseFolderResult>;
   onLiveEvent(listener: (event: LiveEvent) => void): () => void;
   onLocaleChange(listener: (locale: Locale) => void): () => void;
   updates: UpdatesApi;

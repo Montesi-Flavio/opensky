@@ -17,6 +17,7 @@ func Register(srv *rpc.Server, svc *service.Service) {
 	registerWindow(srv, svc)
 	registerRuns(srv, svc)
 	registerLive(srv, svc)
+	registerHarness(srv, svc)
 }
 
 // handle decodes the params into the protocol DTO before calling fn. It is the

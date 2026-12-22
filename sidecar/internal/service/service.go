@@ -13,6 +13,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/config"
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
+	"github.com/icodehq/icode-dive/sidecar/internal/harnessdispatch"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
@@ -28,6 +29,7 @@ type Service struct {
 	approver *approvalBroker
 	live     *live.Manager
 	grounder grounding.Grounder
+	harness  *harnessdispatch.Coordinator
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -52,6 +54,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	if strings.TrimSpace(cfg.GroundingMode) == "" {
 		cfg.GroundingMode = config.GroundingPrefer
 	}
+	harnessCoordinator := newHarnessCoordinator(cfg)
 	registry := tools.NewRegistry(
 		tools.ObserveTool{},
 		tools.WaitForChangeTool{},
@@ -69,6 +72,10 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		tools.FocusWindowTool{},
 		tools.ListWindowsTool{},
 		tools.AskClarificationTool{},
+		tools.DispatchHarnessTool{Coordinator: harnessCoordinator},
+		tools.ResolveHarnessChoiceTool{Coordinator: harnessCoordinator},
+		tools.GetHarnessTaskStatusTool{Coordinator: harnessCoordinator},
+		tools.StopHarnessTaskTool{Coordinator: harnessCoordinator},
 		tools.DoneTool{},
 		tools.FailTool{},
 	)
@@ -95,6 +102,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		baseCtx:    baseCtx,
 		baseCancel: baseCancel,
 		grounder:   grounder,
+		harness:    harnessCoordinator,
 	}
 	var analyzer clarification.Analyzer = clarification.Rules{}
 	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
@@ -140,6 +148,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 			DisableFencing:  !features.Fencing,
 		}),
 	)
+	svc.attachHarnessEmitters()
 	return svc
 }
 
@@ -272,6 +281,9 @@ func (s *Service) Shutdown(timeout time.Duration) error {
 	}()
 	select {
 	case <-done:
+		if s.harness != nil {
+			_ = s.harness.Close()
+		}
 		return nil
 	case <-time.After(timeout):
 		return context.DeadlineExceeded

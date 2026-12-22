@@ -22,6 +22,8 @@ type ToolEnv struct {
 	Grounder          grounding.Grounder
 	DefinitionOptions DefinitionOptions
 	ReportAction      ActionReporter
+	// UserTurns counts finalized user turns observed by the live tool bridge.
+	UserTurns uint64
 }
 
 // ActionPoint is a window-normalized 0..1000 point used by the UI action layer.
@@ -99,6 +101,9 @@ type ToolResult struct {
 	Terminal       bool
 	FinishReason   string
 	Summary        string
+	// Data is an optional structured payload returned verbatim to the model
+	// (for example harness target choices) and UI consumers.
+	Data map[string]any
 }
 
 // ElementInfo is the compact model-facing view of an accessibility element.

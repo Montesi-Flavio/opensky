@@ -38,6 +38,34 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   calls, storage and approvals.
 - **The sidecar is a local child process.** It speaks JSON-RPC 2.0 over NDJSON stdio.
   It is not a network service and does not listen on a port.
+- **The Agent Host is a separate local Node service.** `agent-host/` owns coding-agent
+  CLI processes and session truth over a profile-scoped local socket or Windows
+  named pipe. It does not import Electron or the sidecar and opens no network port.
+  On POSIX the host directory is `0700`, its 32-byte token and socket are `0600`,
+  and the versioned `hello` handshake uses constant-time token comparison; frames
+  are capped at 4 MiB. Durable `sessionId` and per-process `incarnationId` are
+  distinct, and stale incarnations are rejected for input and cancellation. Fixed
+  adapter argv is used with no shell; cancellation kills the process tree.
+- **Voice Harness dispatch keeps paths out of the model.** The sidecar
+  `internal/harnessdispatch` registry stores workspace absolute paths and reports
+  only opaque `workspaceId` values plus short display names to the realtime model
+  and desktop choice card. A new folder enters only through the trusted desktop
+  folder picker or a validated folder path on `harness.choice.resolve`; model tools
+  (`dispatch_harness_task`, `resolve_harness_choice`, etc.) reject paths and
+  select only catalogued IDs. Pending choices are single-use and time-bounded;
+  model-mediated confirmation must arrive in a later user turn than the dispatch
+  request, while the trusted desktop UI resolves through `harness.choice.resolve`.
+  One live Harness task is allowed at a time. Target confirmation is **not**
+  permission approval: Harness permission modes are mapped by each adapter, the
+  voice model cannot select `unattended`, and per-action approvals inside headless
+  Harnesses remain the Harness's own responsibility until a hooks/plugin approval
+  bridge is added. Workspace/session state is stored at
+  `<dataDir>/harness-state.json` with mode `0600`.
+- **The Agent Host is launched lazily by the Go sidecar.** The sidecar sets the
+  host profile directory and supplies a Node runtime (development `node`, packaged
+  desktop embedded Node via `ELECTRON_RUN_AS_NODE=1`); the host itself stays a
+  separate process and protocol. The bundled desktop copies `agent-host/dist` and
+  its runtime dependency outside the app asar.
 - **Active-window capture is the default boundary.** iCode Dive does not stream the
   whole desktop or microphone continuously. Dive Bar, Console, Overlay and Confirm
   Pill are excluded from model screenshots and screen-sharing capture by default.

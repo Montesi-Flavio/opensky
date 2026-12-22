@@ -31,6 +31,7 @@ const ALLOWED: Record<RpcWindowKind, ReadonlySet<RpcMethodName>> = {
     RpcMethods.liveInterrupt,
     RpcMethods.liveStop,
     RpcMethods.confirmResponse,
+    RpcMethods.harnessChoiceResolve,
   ]),
   console: new Set<RpcMethodName>([
     RpcMethods.ping,
@@ -45,6 +46,7 @@ const ALLOWED: Record<RpcWindowKind, ReadonlySet<RpcMethodName>> = {
     RpcMethods.liveInterrupt,
     RpcMethods.liveStop,
     RpcMethods.confirmResponse,
+    RpcMethods.harnessChoiceResolve,
   ]),
   onboarding: new Set<RpcMethodName>([
     RpcMethods.ping,
