@@ -53,7 +53,7 @@ const BAR_INITIAL_HEIGHT = 122;
 const BAR_MIN_WIDTH = 120;
 const BAR_MIN_HEIGHT = 64;
 const BAR_MAX_WIDTH = 560;
-const BAR_MAX_HEIGHT = 760;
+const BAR_MAX_HEIGHT = 820;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
