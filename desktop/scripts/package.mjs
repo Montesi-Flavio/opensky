@@ -39,7 +39,21 @@ if (platform !== { win32: 'win', darwin: 'mac', linux: 'linux' }[process.platfor
   throw new Error(`packaging must run on the target OS (host=${process.platform}, requested=${runtimePlatform})`);
 }
 if (arch !== process.arch) {
-  throw new Error(`packaging must run with a native ${arch} toolchain (host=${process.arch}, requested=${arch})`);
+  // GitHub-hosted macOS arm64 runners are frequently unavailable. Electron
+  // Builder can cross-build the arm64 app on an Intel macOS runner, and Go can
+  // cross-compile the sidecar. The packaged arm64 app cannot launch on x64, so
+  // require the caller to explicitly skip the runtime smoke test.
+  const crossBuiltMacArm64 =
+    platform === 'mac' &&
+    process.platform === 'darwin' &&
+    process.arch === 'x64' &&
+    arch === 'arm64' &&
+    skipSmoke;
+  if (!crossBuiltMacArm64) {
+    throw new Error(
+      `packaging must run with a native ${arch} toolchain (host=${process.arch}, requested=${arch})`,
+    );
+  }
 }
 const sidecarName = platform === 'win' ? 'icode-dive-sidecar.exe' : 'icode-dive-sidecar';
 const smokeScreenshotName = platform === 'win' ? 'smoke-bar.png' : `smoke-bar-${platform}-${arch}.png`;
@@ -261,7 +275,10 @@ function runSmoke(appExecutable) {
 
 if (!skipBuild) {
   buildDesktop();
-  run(process.execPath, [path.join('scripts', 'build-sidecar.mjs')]);
+  const goArch = arch === 'arm64' ? 'arm64' : 'amd64';
+  const sidecarEnv =
+    platform === 'mac' ? { ...process.env, GOOS: 'darwin', GOARCH: goArch } : process.env;
+  run(process.execPath, [path.join('scripts', 'build-sidecar.mjs')], { env: sidecarEnv });
 }
 
 prepareStage();
