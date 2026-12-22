@@ -275,8 +275,9 @@ function runSmoke(appExecutable) {
 
 if (!skipBuild) {
   buildDesktop();
+  const goArch = arch === 'arm64' ? 'arm64' : 'amd64';
   const sidecarEnv =
-    platform === 'mac' ? { ...process.env, GOOS: 'darwin', GOARCH: arch } : process.env;
+    platform === 'mac' ? { ...process.env, GOOS: 'darwin', GOARCH: goArch } : process.env;
   run(process.execPath, [path.join('scripts', 'build-sidecar.mjs')], { env: sidecarEnv });
 }
 
