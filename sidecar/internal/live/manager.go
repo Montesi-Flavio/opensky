@@ -113,6 +113,13 @@ func (m *Manager) SetSink(sink func(Event) error) {
 	m.sinkMu.Unlock()
 }
 
+// Emit publishes a provider-independent event on the live event stream. It is
+// used by sidecar coordinators (for example harness target choices) that are
+// not tied to one provider session.
+func (m *Manager) Emit(ev Event) {
+	m.emit(ev)
+}
+
 func (m *Manager) emit(ev Event) {
 	if ev.Timestamp == "" {
 		ev.Timestamp = time.Now().UTC().Format(time.RFC3339Nano)

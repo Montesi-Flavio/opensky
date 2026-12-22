@@ -113,6 +113,29 @@ jobs:
       - run: go test -race ./...
       - run: go build ./cmd/...
 
+  agent-host:
+    name: Agent Host (Node)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: agent-host
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: agent-host/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test
+      - name: Verify build output
+        run: test -s dist/index.js
+
   desktop:
     name: Desktop build (Linux)
     runs-on: ubuntu-22.04
@@ -180,6 +203,11 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Build Agent Host
+        working-directory: agent-host
+        run: |
+          npm ci
+          npm run build
       - name: Typecheck, build and compile sidecar
         working-directory: desktop
         run: |
@@ -236,6 +264,11 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Build Agent Host
+        working-directory: agent-host
+        run: |
+          npm ci
+          npm run build
       - name: Package NSIS installer
         working-directory: desktop
         shell: pwsh
@@ -261,6 +294,8 @@ jobs:
           $required = @(
             'release/win-unpacked/iCode Dive.exe',
             'release/win-unpacked/resources/sidecar/icode-dive-sidecar.exe',
+            'release/win-unpacked/resources/agent-host/dist/index.js',
+            'release/win-unpacked/resources/agent-host/node_modules/zod/package.json',
             'release/win-unpacked/resources/LICENSE',
             'release/win-unpacked/resources/THIRD_PARTY_NOTICES.md',
             'release/win-unpacked/resources/icon.png',
@@ -313,6 +348,11 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Build Agent Host
+        working-directory: agent-host
+        run: |
+          npm ci
+          npm run build
       - name: Package AppImage
         working-directory: desktop
         run: xvfb-run -a npm run package -- --platform linux --arch x64
@@ -321,6 +361,8 @@ jobs:
         run: |
           test -s release/linux-unpacked/icode-dive
           test -s release/linux-unpacked/resources/sidecar/icode-dive-sidecar
+          test -s release/linux-unpacked/resources/agent-host/dist/index.js
+          test -s release/linux-unpacked/resources/agent-host/node_modules/zod/package.json
           test -s release/linux-unpacked/resources/app-update.yml
           test -s release/smoke-bar-linux-x64.png
           test -s release/latest-linux.yml
@@ -366,6 +408,11 @@ jobs:
       - name: Install desktop dependencies
         working-directory: desktop
         run: npm ci
+      - name: Build Agent Host
+        working-directory: agent-host
+        run: |
+          npm ci
+          npm run build
       - name: Package DMG
         working-directory: desktop
         env:
@@ -377,6 +424,8 @@ jobs:
           app="$(find release -type d -name 'iCode Dive.app' | head -1)"
           test -n "$app"
           test -s "$app/Contents/Resources/app-update.yml"
+          test -s "$app/Contents/Resources/agent-host/dist/index.js"
+          test -s "$app/Contents/Resources/agent-host/node_modules/zod/package.json"
           test -s "release/smoke-bar-mac-${{ matrix.arch }}.png"
           test "$(find release -maxdepth 1 -name '*.dmg' | wc -l)" -gt 0
           test "$(find release -maxdepth 1 -name '*.zip' | wc -l)" -gt 0
@@ -401,6 +450,7 @@ jobs:
       - sidecar-linux
       - sidecar-windows
       - sidecar-macos
+      - agent-host
       - desktop
       - desktop-windows
       - package-windows
@@ -415,6 +465,7 @@ jobs:
             "${{ needs.sidecar-linux.result }}"
             "${{ needs.sidecar-windows.result }}"
             "${{ needs.sidecar-macos.result }}"
+            "${{ needs.agent-host.result }}"
             "${{ needs.desktop.result }}"
             "${{ needs.desktop-windows.result }}"
             "${{ needs.package-windows.result }}"

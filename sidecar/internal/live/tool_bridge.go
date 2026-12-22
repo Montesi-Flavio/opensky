@@ -522,6 +522,7 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 		Target:        result.Target,
 		Question:      result.Question,
 		Options:       result.Options,
+		Data:          result.Data,
 		Changed:       result.Changed,
 		ChangeRatio:   result.ChangeRatio,
 		ElapsedMs:     result.ElapsedMs,
@@ -693,6 +694,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		return cancelledResult("interrupted")
 	}
 	env := b.env
+	env.UserTurns = b.userTurns.Load()
 	env.ReportAction = func(report tools.ActionReport) {
 		report.Name = call.Name
 		actionReport := report
@@ -1014,6 +1016,9 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	}
 	if len(result.Options) > 0 {
 		payload["options"] = result.Options
+	}
+	if len(result.Data) > 0 {
+		payload["data"] = result.Data
 	}
 	if result.Changed != nil {
 		payload["changed"] = *result.Changed

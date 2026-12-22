@@ -6,6 +6,7 @@ iCode Dive is an open-source (Apache-2.0), voice-first, realtime computer-use ha
 
 - **`sidecar/` (Go 1.26+)**: Owns the harness runtime, native desktop bridges, policy checks, approvals, Confirm Pill, Overlay, local task journal/history, realtime model clients, and JSON-RPC surface. Read [`docs/architecture.md`](docs/architecture.md) and [`docs/protocol.md`](docs/protocol.md) before changing the sidecar/RPC boundary.
 - **`desktop/` (Node.js 24+, Electron)**: Thin UI shell for the floating Dive Bar, Console workspace, Overlay, and Confirm Pill. Interaction surfaces are excluded from model screenshots by default.
+- **`agent-host/` (Node.js 24+, TypeScript)**: Independent local Agent Host service for coding-agent CLI detection, headless session/incarnation lifecycle, structured output parsing, and the profile-scoped authenticated socket protocol. It imports neither Electron nor the Go sidecar; see `docs/agent-host.md`.
 - **Realtime-only loop**: Microphone audio, spoken replies, optional active-window frames, and policy-gated tool calls run through a single realtime model (Qwen-Omni-Realtime or Gemini Live). Legacy `whisper.cpp` and text-planning model paths have been removed; do not reintroduce them into runtime code.
 
 ## Trust Boundary & Security Rules

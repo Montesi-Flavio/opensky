@@ -21,6 +21,7 @@ export const RpcMethods = {
   confirmResponse: "confirm.response",
   approvalsGrantsList: "approvals.grants.list",
   approvalsGrantsRevoke: "approvals.grants.revoke",
+  harnessChoiceResolve: "harness.choice.resolve",
 } as const;
 
 export type RpcMethodName = (typeof RpcMethods)[keyof typeof RpcMethods];
@@ -42,6 +43,7 @@ export const RpcMethodKinds: Record<RpcMethodName, 'request' | 'notification'> =
   "confirm.response": "request",
   "approvals.grants.list": "request",
   "approvals.grants.revoke": "request",
+  "harness.choice.resolve": "request",
 };
 
 export interface RpcParamsByMethod {
@@ -61,6 +63,7 @@ export interface RpcParamsByMethod {
   "confirm.response": ConfirmParams;
   "approvals.grants.list": EmptyParams;
   "approvals.grants.revoke": GrantsRevokeParams;
+  "harness.choice.resolve": HarnessChoiceResolveParams;
 }
 
 export interface RpcResultByMethod {
@@ -80,6 +83,7 @@ export interface RpcResultByMethod {
   "confirm.response": ConfirmResult;
   "approvals.grants.list": GrantsListResult;
   "approvals.grants.revoke": GrantsRevokeResult;
+  "harness.choice.resolve": HarnessChoiceResolveResult;
 }
 
 export interface ActionPoint {
@@ -93,6 +97,7 @@ export interface ActionReport {
   windowRect?: Rect;
   target?: ActionPoint;
   to?: ActionPoint;
+  path?: ActionPoint[];
   cursorStart?: ActionPoint;
   bounds?: Rect;
   button?: string;
@@ -164,6 +169,69 @@ export interface GrantsRevokeResult {
   revoked: number;
 }
 
+export interface HarnessChoice {
+  status: string;
+  pendingId?: string;
+  question?: string;
+  defaultWorkspaceId?: string;
+  defaultHarness?: string;
+  workspaces?: HarnessWorkspaceOption[];
+  harnesses?: HarnessOption[];
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  message?: string;
+}
+
+export interface HarnessChoiceResolveParams {
+  pendingId: string;
+  action: string;
+  workspaceId?: string;
+  harness?: string;
+  path?: string;
+}
+
+export interface HarnessChoiceResolveResult {
+  ok: boolean;
+  status: string;
+  pendingId?: string;
+  question?: string;
+  requiresFolder?: boolean;
+  started?: boolean;
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  message?: string;
+}
+
+export interface HarnessOption {
+  id: string;
+  label: string;
+  available: boolean;
+  reason?: string;
+  detail?: string;
+}
+
+export interface HarnessStatus {
+  state: string;
+  workspaceId?: string;
+  workspaceName?: string;
+  harness?: string;
+  harnessLabel?: string;
+  sessionId?: string;
+  exitCode?: number;
+  error?: string;
+}
+
+export interface HarnessWorkspaceOption {
+  id: string;
+  name: string;
+}
+
 export interface LiveAudioParams {
   sessionId: string;
   seq: number;
@@ -199,6 +267,9 @@ export interface LiveEvent {
   action?: ActionReport;
   question?: string;
   options?: string[];
+  harnessChoice?: HarnessChoice;
+  harnessStatus?: HarnessStatus;
+  data?: Record<string, unknown>;
   changed?: boolean;
   changeRatio?: number;
   elapsedMs?: number;

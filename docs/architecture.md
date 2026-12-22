@@ -208,6 +208,30 @@ is JSON-RPC 2.0 over NDJSON stdio.
   the Go protocol contract.
 - `sidecar/cmd/sidecar` — process entry point, flags and provider registration.
 
+### Agent Host (`agent-host/`)
+
+- Standalone Node/TypeScript service, independent of Electron and the Go
+  sidecar. It owns coding-agent CLI detection, process/session truth, native
+  session IDs, structured event parsing, and the profile-scoped local socket
+  protocol (socket/token permissions, versioned hello, incarnation IDs,
+  bounded replay and client backpressure).
+- Adapter-contract harness catalog: Claude Code, Codex, OpenCode, Gemini CLI,
+  Qwen Code and Cursor are the current structured adapters. Each adapter
+  declares prompt input, streaming/tool-event support, resume mode, permission
+  modes and cancellation; fixed argv with no shell and bounded process-tree
+  cancellation. The sidecar caches detection and only exposes available
+  adapters with capabilities. See [`docs/agent-host.md`](agent-host.md).
+- The Go sidecar wraps the host through `internal/agenthost` (client/lazy
+  supervisor) and `internal/harnessdispatch` (workspace registry, one active
+  binding, pending target choice, durable session mapping). The realtime model
+  uses `dispatch_harness_task` / `resolve_harness_choice` /
+  `get_harness_task_status` / `stop_harness_task`; target choices are confirmed
+  by voice or the desktop choice card and emitted as `live.event`
+  `harness_choice` / `harness_status`. Workspace paths stay in the sidecar; the
+  model only sees opaque IDs and short names. There is no task queue or
+  worktree layer, and headless per-action approvals remain harness-owned. The
+  host deliberately knows nothing about policy or approvals.
+
 ### Platform layers
 
 The Go harness, tools, policy, realtime adapters, storage and RPC layer are

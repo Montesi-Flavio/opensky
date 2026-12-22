@@ -65,6 +65,7 @@ plus application errors:
 | `confirm.response` | Answer an approval request by single-use request ID (`requestId`, `allow`, optional `always`); returns `grantId` when `always` saved a grant. |
 | `approvals.grants.list` | List the standing "always allow" grants (`id`, `tool`, `app`, `title`, `createdAt`, `lastUsedAt`, `uses`), newest first. |
 | `approvals.grants.revoke` | Revoke one grant (`id`) or all of them (`all: true`); returns `revoked`. |
+| `harness.choice.resolve` | Resolve a pending coding-Harness target choice: `pendingId`, `action` (`confirm`, `select`, `cancel`, `choose_folder`, `select_folder`), optional candidate `workspaceId`/`harness`, and `path` only for the trusted desktop folder picker. Returns the resulting binding and started state. |
 | `runs.list` | List saved realtime runs from the local data directory. |
 | `runs.get` | Read one run's metadata, steps, journal and frame references. |
 | `runs.clear` | Clear saved run history (the active run is preserved). |
@@ -85,11 +86,13 @@ plus application errors:
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
 | `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
-| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` (the provider receives the structured result JSON, including optional `elements`/`windows`/`steps`; the UI event keeps the compact fields) |
+| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `data`, `changed` (the provider receives the structured result JSON, including optional `elements`/`windows`/`steps`/`data`; the UI event keeps the compact fields) |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
 | `approval_request` | `requestId`, `callId`, `name`, `reason`, `input`, `app`/`appTitle` (target process name and window title), `grantable` |
 | `approval_resolved` | `requestId`, `callId`, `name`, `allowed`, `reason` (the user's reason, `approval timed out`, `cancelled`, `always allowed from now on`, or `always allowed` without a request when a grant answered), `app`, `grantId` |
+| `harness_choice` | `harnessChoice`: `status` (`pending`, `needs_folder`, `resolved`, `cancelled`, `error`), `pendingId`, `question`, short-name `workspaces` (`id`, `name`), `harnesses` (`id`, `label`, `available`, `reason`), default/selected IDs and message. Voice and the Orb choice card resolve the same pending ID. |
+| `harness_status` | `harnessStatus`: active `state` (`running`, `completed`, `failed`, `cancelled`), short `workspaceName`, `harnessLabel`, `workspaceId`, `harness`, `sessionId`, optional `exitCode`/`error`. |
 | `turn_end` | `reason` |
 | `usage` | token/audio/image usage report |
 | `error` | `code` (`auth`, `quota`, `network`, `protocol`, `timeout`, `media`, `tool`, `connect`, `internal`), `message`, `retryable` |
@@ -100,6 +103,18 @@ itself and the model continues the turn; clients receive the event for UI and
 journal purposes. The `confirm.response` RPC resolves an `approval_request` from
 the UI before the tool bridge runs the action; the decision, or the timeout, is
 then emitted and journaled as `approval_resolved`, before the action runs.
+
+Coding-Harness dispatch uses the same event channel for its target-choice
+state. The model tool `dispatch_harness_task` returns a `needs_choice` result
+with a single-use `pending_id`; `resolve_harness_choice` accepts only
+`confirm`, `select`, `choose_folder`, or `cancel` and never accepts a
+filesystem path. A model-mediated start requires a later user turn than the one
+that created the pending choice; the trusted desktop UI resolves through
+`harness.choice.resolve` against the same pending ID and the same trusted RPC
+path carries folder-picker paths. `harness_choice` and `harness_status` are
+emitted on `live.event`; the model only sees opaque workspace IDs and short
+display names, while absolute workspace paths remain in the sidecar registry.
+This target confirmation is separate from side-effect action approval.
 
 `action` is emitted for click, scroll, drag, type, press, open_url and open_app
 immediately before the desktop bridge executes them, only after policy checks,

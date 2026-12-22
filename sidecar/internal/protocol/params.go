@@ -164,3 +164,31 @@ type GrantsRevokeResult struct {
 	OK      bool `json:"ok"`
 	Revoked int  `json:"revoked"`
 }
+
+// HarnessChoiceResolveParams answers a pending coding-harness target choice.
+// Path is accepted only from the trusted desktop folder picker; voice/model
+// tools cannot submit filesystem paths.
+type HarnessChoiceResolveParams struct {
+	PendingID   string `json:"pendingId"`
+	Action      string `json:"action"`
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Harness     string `json:"harness,omitempty"`
+	Path        string `json:"path,omitempty"`
+}
+
+// HarnessChoiceResolveResult reports the outcome of resolving a pending
+// Harness target choice.
+type HarnessChoiceResolveResult struct {
+	OK             bool   `json:"ok"`
+	Status         string `json:"status"`
+	PendingID      string `json:"pendingId,omitempty"`
+	Question       string `json:"question,omitempty"`
+	RequiresFolder bool   `json:"requiresFolder,omitempty"`
+	Started        bool   `json:"started,omitempty"`
+	WorkspaceID    string `json:"workspaceId,omitempty"`
+	WorkspaceName  string `json:"workspaceName,omitempty"`
+	Harness        string `json:"harness,omitempty"`
+	HarnessLabel   string `json:"harnessLabel,omitempty"`
+	SessionID      string `json:"sessionId,omitempty"`
+	Message        string `json:"message,omitempty"`
+}

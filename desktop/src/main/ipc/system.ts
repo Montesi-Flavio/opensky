@@ -1,4 +1,4 @@
-import { clipboard, ipcMain, shell } from 'electron';
+import { BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron';
 import { IPC } from '../../shared/ipc';
 import type { MessageKey, MessageParams } from '../../shared/i18n';
 import type { SidecarStatus } from '../../shared/rpc';
@@ -43,4 +43,19 @@ export function registerSystemIpc(options: SystemIpcOptions): void {
   });
 
   ipcMain.handle(IPC.STATUS_GET, () => options.status());
+
+  ipcMain.handle(IPC.CHOOSE_FOLDER, async (event) => {
+    const parent = BrowserWindow.fromWebContents(event.sender);
+    const pickerOptions = {
+      title: 'Choose a project folder',
+      properties: ['openDirectory' as const, 'createDirectory' as const],
+    };
+    const result = parent
+      ? await dialog.showOpenDialog(parent, pickerOptions)
+      : await dialog.showOpenDialog(pickerOptions);
+    if (result.canceled || result.filePaths.length === 0) {
+      return { canceled: true };
+    }
+    return { canceled: false, path: result.filePaths[0] };
+  });
 }

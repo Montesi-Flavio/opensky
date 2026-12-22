@@ -7,6 +7,7 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const desktopDir = path.resolve(scriptDir, '..');
 const rootDir = path.resolve(desktopDir, '..');
 const sidecarDir = path.join(rootDir, 'sidecar');
+const agentHostDir = path.join(rootDir, 'agent-host');
 const buildDir = path.join(desktopDir, 'build');
 const stageDir = path.join(buildDir, 'stage');
 const releaseDir = path.join(desktopDir, 'release');
@@ -91,6 +92,17 @@ function prepareStage() {
 
   requireFile(path.join(desktopDir, 'dist', 'renderer', 'onboarding.html'), 'Run the desktop build before packaging.');
 
+  const agentHostEntry = path.join(agentHostDir, 'dist', 'index.js');
+  requireFile(
+    agentHostEntry,
+    'Run "cd agent-host && npm ci && npm run build" before packaging.',
+  );
+  const agentHostZod = path.join(agentHostDir, 'node_modules', 'zod', 'package.json');
+  requireFile(
+    agentHostZod,
+    'Run "cd agent-host && npm ci" before packaging the Agent Host runtime.',
+  );
+
   const licensePath = path.join(rootDir, 'LICENSE');
   const noticesPath = path.join(rootDir, 'THIRD_PARTY_NOTICES.md');
   const iconSource = path.join(rootDir, 'assets', 'logo', 'opensky-icon.png');
@@ -104,7 +116,28 @@ function prepareStage() {
   fs.copyFileSync(sidecarBinary, stagedSidecar);
   if (platform !== 'win') {
     fs.chmodSync(stagedSidecar, 0o755);
-  }  fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
+  }
+  // Stage the independent Agent Host bundle next to the Go sidecar. The sidecar
+  // launches it through the desktop-provided Node runtime; no Electron imports
+  // live inside agent-host/.
+  const stagedAgentHost = path.join(stageDir, 'agent-host');
+  fs.mkdirSync(stagedAgentHost, { recursive: true });
+  fs.cpSync(path.join(agentHostDir, 'dist'), path.join(stagedAgentHost, 'dist'), {
+    recursive: true,
+  });
+  fs.copyFileSync(
+    path.join(agentHostDir, 'package.json'),
+    path.join(stagedAgentHost, 'package.json'),
+  );
+  // Stage the runtime dependency outside node_modules so electron-builder's
+  // extraResources filter does not drop it; it is mapped to
+  // agent-host/node_modules/zod by electron-builder.cjs.
+  fs.cpSync(
+    path.join(agentHostDir, 'node_modules', 'zod'),
+    path.join(stageDir, 'agent-host-zod'),
+    { recursive: true },
+  );
+  fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
   fs.copyFileSync(noticesPath, path.join(stageDir, 'THIRD_PARTY_NOTICES.md'));
   fs.copyFileSync(iconSource, path.join(stageDir, 'icon.png'));
   fs.copyFileSync(iconSource, path.join(buildDir, 'icon.png'));
@@ -178,6 +211,8 @@ function verifyOutput() {
   const required = [
     appExecutable,
     path.join(resourcesDir, 'sidecar', sidecarName),
+    path.join(resourcesDir, 'agent-host', 'dist', 'index.js'),
+    path.join(resourcesDir, 'agent-host', 'node_modules', 'zod', 'package.json'),
     path.join(resourcesDir, 'LICENSE'),
     path.join(resourcesDir, 'THIRD_PARTY_NOTICES.md'),
     path.join(resourcesDir, 'icon.png'),

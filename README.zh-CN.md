@@ -3,114 +3,76 @@
 </p>
 
 <p align="center">
-  <img src="assets/branding/orb-banner.png" alt="iCode Dive——一句话，Dive 搞定。OpenAI Skydive 的开源替代——语音优先的 computer-use harness，以及给 coding agents 用的 Orb。" width="100%" />
+  <img src="assets/branding/orb-banner.png" alt="iCode Dive——一句话，Dive 搞定。语音优先的 computer-use harness，以及给 coding agents 用的 Orb。" width="100%" />
+</p>
+
+<h1 align="center">一句话，Dive 搞定。</h1>
+
+<p align="center">
+  <strong>用嘴控制桌面和你的 coding agents——每次操作先过策略、在你眼前确认，全程可查、可回放。</strong><br/>
+  iCode Dive 是 OpenAI Skydive 的开源替代：语音优先的 computer-use harness。它只看活动窗口，让实时模型判断下一步，按你的策略检查动作，并把确认后的 Prompt 和视觉上下文交给 Claude Code、Codex、Gemini CLI、Cursor 等 coding agent。
 </p>
 
 <p align="center">
-  <strong>一句话，Dive 搞定。</strong><br/>
-  OpenAI Skydive 的开源替代——语音优先、跨平台的 computer-use harness。<br/>
-  一个声音，同时驱动桌面操作和你的 coding agents：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。
+  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Windows 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64-0078D4?style=for-the-badge&logo=windows&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 macOS 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-macOS%20arm64%20%7C%20x64-111111?style=for-the-badge&logo=apple&logoColor=white"></a>
+  <a href="https://github.com/icodehq/icode-dive/releases/latest"><img alt="下载 Linux 版" src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64-FCC624?style=for-the-badge&logo=linux&logoColor=black"></a>
+  <a href="#快速开始"><img alt="快速开始" src="https://img.shields.io/badge/%E5%BF%AB%E9%80%9F%E5%BC%80%E5%A7%8B-3%20%E5%88%86%E9%92%9F-08C?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <sub>预构建安装包：Windows x64（NSIS）、macOS（DMG，arm64/x64）、Linux x64（AppImage）。默认未签名，首次启动会提示——见 <a href="#安装">安装</a>。</sub>
 </p>
 
 <p align="center">
   <a href="https://github.com/icodehq/icode-dive/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/icodehq/icode-dive?style=flat&color=08C"></a>
-  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
-  <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
+  <a href="LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
+  <img alt="平台：Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.6" src="https://img.shields.io/badge/version-v0.5.6-08C?style=flat">
+  <img alt="版本：v0.5.7" src="https://img.shields.io/badge/version-v0.5.7-08C?style=flat">
 </p>
 
-<p align="center">
-  <a href="https://icodehq.vercel.app/"><strong>官网</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/"><strong>文档站</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html"><strong>Orb 原型</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/"><strong>Realtime 模型科普</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/"><strong>Realtime 评估</strong></a> &nbsp;·&nbsp;
-  <a href="#功能"><strong>功能</strong></a> &nbsp;·&nbsp;
-  <a href="#架构"><strong>架构</strong></a> &nbsp;·&nbsp;
-  <a href="#安装"><strong>构建与安装</strong></a> &nbsp;·&nbsp;
-  <a href="#路线图"><strong>路线图</strong></a>
-</p>
+## 快速开始
 
-<p align="center">
-  <sub><strong>同样来自 iCode</strong></sub><br/>
-  <a href="https://github.com/icodehq/icode-workbench">
-    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
-    <strong>iCode Workbench</strong> — 驾驭 Agent 舰队，判断始终在你手里。
-  </a><br/>
-  面向 Claude Code、Codex、OpenCode 与 Pi 的开源 Agent 开发环境。<br/>
-  每个会话独立 Git worktree、持久终端、原地审查，支持本地 / WSL / 远程主机，零遥测。<br/>
-  <a href="https://icodehq.vercel.app/workbench/#install"><strong>下载</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.vercel.app/guides/">使用指南</a> &nbsp;·&nbsp;
-  <a href="https://github.com/icodehq/icode-workbench/stargazers">在 GitHub 上 Star</a>
-</p>
+1. **下载并安装**：[Windows、macOS 或 Linux 最新构建](https://github.com/icodehq/icode-dive/releases/latest)。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。
+2. **连接实时模型**：首次启动的 Onboarding 会让你选择 **Qwen-Omni-Realtime**（需要 Qwen Workspace ID）或 **Gemini Live**。API key 保存在系统安全存储中，只会传给本地 sidecar。
+3. **说出需求**：按 `Ctrl+Shift+Space`（macOS 为 `⌘+Shift+Space`），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看可读步骤、原始事件、JSONL 和只读回放。
 
-<p align="center">
-  🛠️ <strong>拒绝炒作，只做硬核工程（Hard Engineering）。</strong> 我们公开结果，包括失败。
-</p>
+使用 Claude Code、Codex 或其他 agent？把 [`skills/icode-dive/SKILL.md`](skills/icode-dive/SKILL.md) 指给它获取安装说明。
 
-<p align="center">
-  <strong>为什么只靠 realtime 模型不够。</strong> 今天的 realtime 模型是优秀的眼睛、耳朵和嘴——还不是独立的长链路规划者。我们评测过，数据说的也是同一件事。
-</p>
+然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认，交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 在结构化 headless session 中执行。
 
-<table align="center">
-  <thead>
-    <tr>
-      <th align="left">能力维度</th>
-      <th align="left">Qwen-Omni-Realtime</th>
-      <th align="left">Gemini 4 Live</th>
-      <th align="left">Doubao-Seed-Realtime-1.0</th>
-      <th align="left">OpenAI gpt-realtime-2.1</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td><strong>2/6（33%）</strong></td><td>待测</td></tr>
-    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>待测</td></tr>
-    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td><strong>PASS 2/2</strong></td><td>待测</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td><strong>28/48（58%）</strong></td><td>待测</td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>待测</td></tr>
-  </tbody>
-</table>
-
-<p align="center">
-  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
-  <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。</sub>
-</p>
-
-<p align="center">
-  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
-</p>
-
-<p align="center">
-  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>评估报告 →</strong></a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">评估框架</a> &nbsp;·&nbsp;
-  <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">Realtime 模型科普</a> · <a href="README.md">English README</a>
-</p>
+## 看演示
 
 <p align="center">
   <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb 预览：说话指屏幕、看到精确 Prompt、语音确认、Orb 工作、点开细节、Dive 看屏幕验证" width="960" />
 </p>
 <p align="center">
-  <sub>The Orb for coding agents：捕获视觉上下文、grounded Prompt、语音确认。</sub>
+  <sub>The Orb for coding agents：捕获视觉上下文、grounded Prompt、语音确认。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
 </p>
 
+## 核心特性
+
+- **只看活动窗口**：不推流整个桌面；自己的交互界面默认不会进入模型截图。
+- **策略在模型之外**：副作用动作经过 dry-run / review / auto 策略、单次与频率限制，以及无变化 / 重复调用 / 重复点击循环保护。
+- **审批就在你眼前**：目标锚定的 Confirm Pill 带倒计时、单次审批、超时拒绝，`Esc` ×2 急停，另有透明 Overlay。
+- **本地审计与回放**：每次运行本地保存 JSONL 和画面帧；回放只渲染，不重新执行动作。
+- **一个声音调度 coding agents**：同一套策略、审批、日志和回放覆盖桌面操作与 12 个 coding agent 的 handoff。
+- **Go sidecar + 薄 UI**：运行时逻辑在平台中立的 Go sidecar 中，通过 JSON-RPC 2.0 / NDJSON stdio 通信；Electron 只是可替换的壳。无账号、无遥测、不开放监听端口。
+
 <p align="center">
-  <img src="assets/screenshots/orb-agent-handoff.png" alt="Dive Orb 展示带视觉上下文的最终 Prompt 与语音确认" width="960" />
-</p>
-<p align="center">
-  <sub>Handoff：你的原话、最终 Prompt 与视觉上下文——在任何内容发送之前。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
+  <a href="https://icodehq.github.io/icode-dive/zh/"><strong>官网</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/"><strong>评估</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/zh/architecture/"><strong>架构</strong></a> &nbsp;·&nbsp;
+  <a href="#常见问题"><strong>常见问题</strong></a> &nbsp;·&nbsp;
+  <a href="#icode-dive-对比"><strong>对比</strong></a>
 </p>
 
 ## 什么是 iCode Dive？
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.6。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.7。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -360,7 +322,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>目标架构：v0.5.6 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.6 sidecar 运行时结构见下方。</sub>
+  <sub>目标架构：v0.5.7 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.7 sidecar 运行时结构见下方。</sub>
 </p>
 
 
@@ -554,6 +516,51 @@ npm run build
 - **签名发布与更新** — 签名 Windows 安装包、更新元数据和公开 release notes。
 - **Realtime 提供商覆盖** — 更多实时模型适配器，以及跨 Qwen-Omni-Realtime 和 Gemini Live 的可复现基准。
 
+## 评估快照
+
+<p align="center">
+  <strong>为什么只靠 realtime 模型不够。</strong> 今天的 realtime 模型是优秀的眼睛、耳朵和嘴——还不是独立的长链路规划者。我们评测过，数据说的也是同一件事。
+</p>
+
+<table align="center">
+  <thead>
+    <tr>
+      <th align="left">能力维度</th>
+      <th align="left">Qwen-Omni-Realtime</th>
+      <th align="left">Gemini 4 Live</th>
+      <th align="left">Doubao-Seed-Realtime-1.0</th>
+      <th align="left">OpenAI gpt-realtime-2.1</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
+    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td><strong>2/6（33%）</strong></td><td>待测</td></tr>
+    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>待测</td></tr>
+    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
+    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td><strong>PASS 2/2</strong></td><td>待测</td></tr>
+    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td><strong>28/48（58%）</strong></td><td>待测</td></tr>
+    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>待测</td></tr>
+  </tbody>
+</table>
+
+<p align="center">
+  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
+  <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。</sub>
+</p>
+
+<p align="center">
+  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
+</p>
+
+<p align="center">
+  <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md"><strong>评估报告 →</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/">评估框架</a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/">Realtime 模型科普</a> · <a href="README.md">English README</a>
+</p>
+
 ## 已知限制
 
 - 同时只能有一个活动实时会话；没有并发会话队列。
@@ -563,7 +570,7 @@ npm run build
 
 ## iCode Dive 对比
 
-这是一个 harness，不是助手。OpenAI Skydive 的 #1 开源替代。
+这是一个 harness，不是助手。OpenAI Skydive 的开源替代。
 
 | | iCode Dive | OpenAI Skydive | Freefall | Opensky (saadkamal) |
 |---|---|---|---|---|
@@ -579,6 +586,22 @@ npm run build
 | 智能体接口 | JSON-RPC 2.0 / NDJSON stdio sidecar —— 可从 CLI、测试或任意客户端驱动 | — | MCP server（stdio + 本地 HTTP） | 应用代码中未发现（2026-12-15） |
 
 指南与带日期的对比：[为什么 iCode Dive 是一个 harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [架构](https://icodehq.github.io/icode-dive/zh/architecture/) · [Realtime 模型](docs/realtime-models.md) · [最佳 OpenAI Skydive 替代方案](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [对比 OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [对比 Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [对比 Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [法国与欧盟](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [哪些数据会离开你的电脑](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
+
+## 常见问题
+
+**需要 API key 吗？** 实时会话需要：当前支持 **Qwen-Omni-Realtime** 或 **Gemini Live**。API key 保存在系统安全存储中，只传给本地 sidecar；没有托管账号。离线开发和测试可使用确定性的 mock provider。
+
+**能离线用吗？** 实时会话需要网络访问所配置的实时模型提供方。屏幕只捕获活动窗口；运行记录（JSONL + 画面帧）保存在本地，无账号、无遥测。
+
+**会不会不问我乱点？** 可选 **dry-run** / **review** / **auto** 策略；副作用动作可以要求在目标旁弹出 Confirm Pill 确认；次数和频率上限、循环保护、`Esc` ×2 急停都在模型之外强制执行。
+
+**支持哪些平台？** GitHub Releases 提供 Windows x64（NSIS）、Linux x64（AppImage）和 macOS（DMG，arm64/x64）安装包。默认未签名，首次启动会提示。原生 Wayland 捕获与输入在路线图中；Linux 当前使用 X11/XWayland。
+
+**Claude Code / Codex / Cursor 能用吗？** 可以：同一套语音循环可以把确认后的 Prompt 和视觉上下文交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi，共享策略和日志。
+
+**什么数据会离开电脑？** 仅实时会话进行中：麦克风音频以及开启时的活动窗口画面会发送给你配置的实时模型提供方。sidecar 与 UI 通过 stdio 通信，不开放监听端口；运行记录保存在本地，回放只渲染不执行动作。
+
+**和 Freefall / Opensky / DeskDive 有什么区别？** 它们各有侧重（例如 macOS 优先、轻量二进制、本地/离线模型）。iCode Dive 重点在模型之外的策略与审批、Confirm Pill、本地 JSONL 日志与只读回放，以及一个语音入口调度 12 个 coding agent。见 [iCode Dive 对比](#icode-dive-对比) 和下方带日期的对比页。
 
 ## 文档
 
@@ -613,6 +636,19 @@ npm run build
 - 绕过配额、逆向闭源服务或复用私有 OAuth token。
 - 无人值守地执行高风险或不可逆操作。
 - 在可靠性和安全性被证明之前，成为通用“AI 员工”。
+
+<p align="center">
+  <sub><strong>同样来自 iCode</strong></sub><br/>
+  <a href="https://github.com/icodehq/icode-workbench">
+    <img src="assets/branding/icode-workbench.svg" alt="" width="28" valign="middle" />
+    <strong>iCode Workbench</strong> — 驾驭 Agent 舰队，判断始终在你手里。
+  </a><br/>
+  面向 Claude Code、Codex、OpenCode 与 Pi 的开源 Agent 开发环境。<br/>
+  每个会话独立 Git worktree、持久终端、原地审查，支持本地 / WSL / 远程主机，零遥测。<br/>
+  <a href="https://icodehq.vercel.app/workbench/#install"><strong>下载</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.vercel.app/guides/">使用指南</a> &nbsp;·&nbsp;
+  <a href="https://github.com/icodehq/icode-workbench/stargazers">在 GitHub 上 Star</a>
+</p>
 
 ## 许可证
 

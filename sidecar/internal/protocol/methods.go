@@ -22,22 +22,23 @@ type MethodName string
 
 // JSON-RPC methods exposed by the sidecar.
 const (
-	MethodPing              MethodName = "ping"
-	MethodConfigGet         MethodName = "config.get"
-	MethodWindowActive      MethodName = "window.active"
-	MethodWindowFocus       MethodName = "window.focus"
-	MethodRunsList          MethodName = "runs.list"
-	MethodRunsGet           MethodName = "runs.get"
-	MethodRunsClear         MethodName = "runs.clear"
-	MethodLiveProvidersList MethodName = "live.providers.list"
-	MethodLiveStart         MethodName = "live.start"
-	MethodLiveAudio         MethodName = "live.audio"
-	MethodLiveText          MethodName = "live.text"
-	MethodLiveInterrupt     MethodName = "live.interrupt"
-	MethodLiveStop          MethodName = "live.stop"
-	MethodConfirmResponse   MethodName = "confirm.response"
-	MethodGrantsList        MethodName = "approvals.grants.list"
-	MethodGrantsRevoke      MethodName = "approvals.grants.revoke"
+	MethodPing                 MethodName = "ping"
+	MethodConfigGet            MethodName = "config.get"
+	MethodWindowActive         MethodName = "window.active"
+	MethodWindowFocus          MethodName = "window.focus"
+	MethodRunsList             MethodName = "runs.list"
+	MethodRunsGet              MethodName = "runs.get"
+	MethodRunsClear            MethodName = "runs.clear"
+	MethodLiveProvidersList    MethodName = "live.providers.list"
+	MethodLiveStart            MethodName = "live.start"
+	MethodLiveAudio            MethodName = "live.audio"
+	MethodLiveText             MethodName = "live.text"
+	MethodLiveInterrupt        MethodName = "live.interrupt"
+	MethodLiveStop             MethodName = "live.stop"
+	MethodConfirmResponse      MethodName = "confirm.response"
+	MethodGrantsList           MethodName = "approvals.grants.list"
+	MethodGrantsRevoke         MethodName = "approvals.grants.revoke"
+	MethodHarnessChoiceResolve MethodName = "harness.choice.resolve"
 )
 
 // MethodKind describes whether the caller expects a JSON-RPC response.
@@ -77,6 +78,7 @@ var Methods = []MethodSpec{
 	{Name: MethodConfirmResponse, Kind: KindRequest, Params: ConfirmParams{}, Result: ConfirmResult{}},
 	{Name: MethodGrantsList, Kind: KindRequest, Params: EmptyParams{}, Result: GrantsListResult{}},
 	{Name: MethodGrantsRevoke, Kind: KindRequest, Params: GrantsRevokeParams{}, Result: GrantsRevokeResult{}},
+	{Name: MethodHarnessChoiceResolve, Kind: KindRequest, Params: HarnessChoiceResolveParams{}, Result: HarnessChoiceResolveResult{}},
 }
 
 // MethodNames returns the names in declaration order.

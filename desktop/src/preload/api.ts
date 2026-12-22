@@ -9,6 +9,8 @@ import {
   type LiveStartParams,
   type LiveStartResult,
   type LiveStopResult,
+  type HarnessChoiceResolveParams,
+  type HarnessChoiceResolveResult,
   type PingResult,
   type RpcMethodName,
   type RpcParamsByMethod,
@@ -65,6 +67,9 @@ export interface LiveApi {
   liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
   liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
   liveStop(sessionId: string): Promise<LiveStopResult>;
+  resolveHarnessChoice(
+    params: HarnessChoiceResolveParams,
+  ): Promise<HarnessChoiceResolveResult>;
   onLiveEvent(listener: (event: LiveEvent) => void): () => void;
 }
 
@@ -92,6 +97,8 @@ export function createLiveApi(): LiveApi {
     liveInterrupt: (sessionId) =>
       invokeRpc(RpcMethods.liveInterrupt, { sessionId }).then((result) => ({ ok: result.ok })),
     liveStop: (sessionId) => invokeRpc(RpcMethods.liveStop, { sessionId }),
+    resolveHarnessChoice: (params) =>
+      invokeRpc(RpcMethods.harnessChoiceResolve, params),
     onLiveEvent: (listener) => {
       const handler = (_event: Electron.IpcRendererEvent, event: LiveEvent) => listener(event);
       ipcRenderer.on(IPC.LIVE_EVENT, handler);

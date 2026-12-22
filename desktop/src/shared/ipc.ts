@@ -43,6 +43,7 @@ export const IPC = {
   STATUS_GET: 'dive:status-get',
   LIVE_EVENT: 'dive:live-event',
   LOCALE_CHANGED: 'dive:locale-changed',
+  CHOOSE_FOLDER: 'dive:choose-folder',
   UPDATES_STATE: 'dive:updates-state',
   UPDATES_CHECK: 'dive:updates-check',
   UPDATES_DOWNLOAD: 'dive:updates-download',

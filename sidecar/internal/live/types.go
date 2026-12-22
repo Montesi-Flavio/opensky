@@ -36,6 +36,8 @@ const (
 	EventToolCancelled   = "tool_cancelled"
 	EventClarification   = "clarification"
 	EventApprovalRequest = "approval_request"
+	EventHarnessChoice   = "harness_choice"
+	EventHarnessStatus   = "harness_status"
 	// EventApprovalResolved records the user's decision on an approval
 	// request (or its timeout), for the UI and the run journal.
 	EventApprovalResolved = "approval_resolved"
@@ -44,6 +46,52 @@ const (
 	EventError            = "error"
 	EventClosed           = "closed"
 )
+
+// HarnessWorkspaceOption is a short display name the user can speak to
+// confirm a coding workspace. Absolute paths never cross this boundary.
+type HarnessWorkspaceOption struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// HarnessOption describes one available or unavailable coding harness.
+type HarnessOption struct {
+	ID        string `json:"id"`
+	Label     string `json:"label"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+	Detail    string `json:"detail,omitempty"`
+}
+
+// HarnessChoice is the voice/visual confirmation state for a pending coding
+// task. Voice and desktop clicks resolve the same pendingId.
+type HarnessChoice struct {
+	Status             string                   `json:"status"`
+	PendingID          string                   `json:"pendingId,omitempty"`
+	Question           string                   `json:"question,omitempty"`
+	DefaultWorkspaceID string                   `json:"defaultWorkspaceId,omitempty"`
+	DefaultHarness     string                   `json:"defaultHarness,omitempty"`
+	Workspaces         []HarnessWorkspaceOption `json:"workspaces,omitempty"`
+	Harnesses          []HarnessOption          `json:"harnesses,omitempty"`
+	WorkspaceID        string                   `json:"workspaceId,omitempty"`
+	WorkspaceName      string                   `json:"workspaceName,omitempty"`
+	Harness            string                   `json:"harness,omitempty"`
+	HarnessLabel       string                   `json:"harnessLabel,omitempty"`
+	SessionID          string                   `json:"sessionId,omitempty"`
+	Message            string                   `json:"message,omitempty"`
+}
+
+// HarnessStatus reports the active coding task state and binding.
+type HarnessStatus struct {
+	State         string `json:"state"`
+	WorkspaceID   string `json:"workspaceId,omitempty"`
+	WorkspaceName string `json:"workspaceName,omitempty"`
+	Harness       string `json:"harness,omitempty"`
+	HarnessLabel  string `json:"harnessLabel,omitempty"`
+	SessionID     string `json:"sessionId,omitempty"`
+	ExitCode      *int   `json:"exitCode,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
 
 // Normalized error categories.
 const (
@@ -105,6 +153,9 @@ type Event struct {
 	Action        *tools.ActionReport  `json:"action,omitempty"`
 	Question      string               `json:"question,omitempty"`
 	Options       []string             `json:"options,omitempty"`
+	HarnessChoice *HarnessChoice       `json:"harnessChoice,omitempty"`
+	HarnessStatus *HarnessStatus       `json:"harnessStatus,omitempty"`
+	Data          map[string]any       `json:"data,omitempty"`
 	Changed       *bool                `json:"changed,omitempty"`
 	ChangeRatio   float64              `json:"changeRatio,omitempty"`
 	ElapsedMs     int64                `json:"elapsedMs,omitempty"`

@@ -20,6 +20,11 @@ module.exports = {
   ],
   extraResources: [
     { from: 'build/stage/sidecar', to: 'sidecar' },
+    { from: 'build/stage/agent-host', to: 'agent-host' },
+    // The Agent Host runtime dependency is staged outside a source
+    // node_modules directory and mapped to its final node_modules path.
+    // electron-builder filters a root-level node_modules in extraResources.
+    { from: 'build/stage/agent-host-zod', to: 'agent-host/node_modules/zod' },
     { from: 'build/stage/LICENSE', to: 'LICENSE' },
     { from: 'build/stage/THIRD_PARTY_NOTICES.md', to: 'THIRD_PARTY_NOTICES.md' },
     { from: 'build/stage/icon.png', to: 'icon.png' },

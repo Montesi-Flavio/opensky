@@ -484,3 +484,48 @@ func TestActionHadNoVisibleChange(t *testing.T) {
 		}
 	}
 }
+
+func TestHarnessToolsBypassDesktopApprovalAndEncodeData(t *testing.T) {
+	tool := &testTool{
+		name: "dispatch_harness_task",
+		result: tools.ToolResult{
+			OK:   true,
+			Text: "Target confirmation required.",
+			Data: map[string]any{
+				"status":     "needs_choice",
+				"pending_id": "choice_1",
+				"question":   "Use skydive with Claude Code?",
+			},
+		},
+	}
+	adapter := &fakeLiveSession{}
+	approver := &fakeApprover{allow: false}
+	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tool, adapter, nil, nil)
+	if err := bridge.Enqueue(Event{
+		Type: EventToolCall, CallID: "call_harness", Name: "dispatch_harness_task",
+		Arguments: json.RawMessage(`{"prompt":"fix it"}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result := waitBridgeEvent(t, events, func(ev Event) bool {
+		return ev.Type == EventToolResult && ev.CallID == "call_harness"
+	})
+	if result.OK == nil || !*result.OK {
+		t.Fatalf("result = %+v", result)
+	}
+	if result.Data["pending_id"] != "choice_1" {
+		t.Fatalf("event data = %+v", result.Data)
+	}
+	adapter.mu.Lock()
+	payload := adapter.toolResults
+	adapter.mu.Unlock()
+	if len(payload) != 1 || !strings.Contains(payload[0].ResultJSON, `"pending_id":"choice_1"`) {
+		t.Fatalf("adapter tool result = %+v", payload)
+	}
+	approver.mu.Lock()
+	prepared := approver.request.ToolName
+	approver.mu.Unlock()
+	if prepared != "" {
+		t.Fatalf("harness confirmation tool must not raise desktop approval, got %q", prepared)
+	}
+}

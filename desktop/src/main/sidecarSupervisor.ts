@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { app } from 'electron';
 import type { Locale, MessageKey, MessageParams } from '../shared/i18n';
 import { localizeSidecarMessage, localizeSidecarRpcError } from '../shared/i18n/errors';
 import type { AppSettings } from '../shared/settings';
@@ -22,6 +23,13 @@ export interface SidecarSupervisorOptions {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function agentHostEntryPath(): string {
+  if (app.isPackaged) {
+    return path.join(process.resourcesPath, 'agent-host', 'dist', 'index.js');
+  }
+  return path.resolve(app.getAppPath(), '..', 'agent-host', 'dist', 'index.js');
 }
 
 /**
@@ -53,6 +61,12 @@ export class SidecarSupervisor {
     } else {
       delete childEnv.ICODE_DIVE_LIVE_API_KEY;
     }
+    // The Agent Host stays an independent Node service. The desktop only
+    // supplies the bundled Node runtime path and the host entry location; the
+    // Go sidecar owns supervision and the socket client.
+    childEnv.ICODE_DIVE_AGENT_HOST_NODE = process.execPath;
+    childEnv.ICODE_DIVE_AGENT_HOST_NODE_ELECTRON = '1';
+    childEnv.ICODE_DIVE_AGENT_HOST_ENTRY = agentHostEntryPath();
     const client = new SidecarClient(
       resolveSidecarBinary(pathOptions()),
       args,

@@ -113,7 +113,12 @@ func (e *Engine) Mode() Mode {
 // return false. Unknown tools default to side-effect so review mode protects them.
 func IsSideEffect(toolName string) bool {
 	switch toolName {
-	case "observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user", "ask_clarification", "find_files", "list_windows":
+	case "observe", "observe_region", "wait_for_change", "mark", "plan", "done", "fail", "ask_user", "ask_clarification", "find_files", "list_windows",
+		"dispatch_harness_task", "resolve_harness_choice", "get_harness_task_status", "stop_harness_task":
+		// Harness binding has its own explicit voice confirmation/pending
+		// state; these tools do not capture the screen or inherit desktop
+		// approval semantics. The coordinator enforces policy mode and
+		// harness permission levels.
 		return false
 	default:
 		return true
