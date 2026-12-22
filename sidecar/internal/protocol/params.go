@@ -135,7 +135,10 @@ type HarnessChoiceResolveParams struct {
 	Action      string `json:"action"`
 	WorkspaceID string `json:"workspaceId,omitempty"`
 	Harness     string `json:"harness,omitempty"`
-	Path        string `json:"path,omitempty"`
+	// Prompt replaces the pending final prompt from the trusted desktop handoff
+	// card after the user edits it.
+	Prompt string `json:"prompt,omitempty"`
+	Path   string `json:"path,omitempty"`
 }
 
 // HarnessChoiceResolveResult reports the outcome of resolving a pending

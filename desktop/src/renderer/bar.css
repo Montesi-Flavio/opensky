@@ -259,39 +259,221 @@ body {
 /* ------------------------------------------------------------------ */
 
 .orb-harness-choice {
-  width: max-content;
-  max-width: 330px;
-  padding: 12px;
-  border-radius: 16px;
-  border: 1px solid var(--panel-border);
-  background: rgba(11, 19, 34, 0.985);
-  backdrop-filter: blur(18px);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.25);
+  width: 442px;
+  max-width: calc(100vw - 64px);
+  max-height: 600px;
+  overflow-y: auto;
+  padding: 15px 16px 14px;
+  border-radius: 17px;
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  background:
+    radial-gradient(420px 180px at 100% 0%, rgba(251, 191, 36, 0.08), transparent 62%),
+    linear-gradient(180deg, rgba(18, 30, 52, 0.99), rgba(9, 17, 31, 0.99));
+  backdrop-filter: blur(22px);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.3);
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  user-select: text;
   animation: orb-pop-in 170ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-.orb-harness-question {
-  font-size: 12.5px;
+.orb-harness-choice::-webkit-scrollbar {
+  width: 6px;
+}
+
+.orb-harness-choice::-webkit-scrollbar-thumb {
+  background: rgba(142, 162, 192, 0.22);
+  border-radius: 999px;
+}
+
+.orb-handoff-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.orb-handoff-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #fde68a, #f59e0b);
+  color: #2a1a03;
+  font-size: 13px;
+  font-weight: 850;
+  box-shadow: 0 6px 16px rgba(245, 158, 11, 0.24);
+  user-select: none;
+}
+
+.orb-handoff-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.orb-handoff-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f7fbff;
+  letter-spacing: 0.01em;
+}
+
+.orb-handoff-sub {
+  margin-top: 2px;
+  font-size: 10px;
   line-height: 1.4;
-  color: var(--text);
+  color: var(--muted);
   overflow-wrap: anywhere;
+}
+
+.orb-handoff-target {
+  margin-left: auto;
+  flex: none;
+  max-width: 168px;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: rgba(125, 211, 252, 0.08);
+  color: #bae6fd;
+  font-family: var(--mono);
+  font-size: 9px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
+.orb-handoff-section {
+  margin-top: 11px;
+}
+
+.orb-handoff-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.orb-handoff-label,
+.orb-harness-label {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--muted);
+  user-select: none;
+}
+
+.orb-handoff-edit-hint {
+  font-size: 8.5px;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.orb-handoff-quote {
+  margin-top: 5px;
+  padding: 8px 10px;
+  border-left: 2px solid rgba(94, 234, 212, 0.62);
+  border-radius: 0 8px 8px 0;
+  background: rgba(94, 234, 212, 0.045);
+  color: #d8e9f8;
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.orb-handoff-prompt {
+  display: block;
+  margin-top: 5px;
+  width: 100%;
+  min-height: 112px;
+  max-height: 210px;
+  resize: vertical;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(34, 51, 82, 0.86);
+  background: rgba(7, 13, 25, 0.78);
+  color: #c5d5e9;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.58;
+  outline: none;
+  user-select: text;
+}
+
+.orb-handoff-prompt:focus {
+  border-color: rgba(94, 234, 212, 0.42);
+  box-shadow: 0 0 0 2px rgba(94, 234, 212, 0.1);
+}
+
+.orb-handoff-prompt:disabled {
+  opacity: 0.65;
+}
+
+.orb-handoff-thumb {
+  display: block;
+  width: 100%;
+  max-height: 140px;
+  margin-top: 5px;
+  object-fit: contain;
+  border-radius: 9px;
+  border: 1px solid rgba(34, 51, 82, 0.86);
+  background: #060c17;
+}
+
+.orb-handoff-chips {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.orb-handoff-chip {
+  height: 23px;
+  max-width: 100%;
+  padding: 0 7px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 7px;
+  border: 1px solid rgba(34, 51, 82, 0.9);
+  background: rgba(18, 30, 52, 0.68);
+  color: #b7c8de;
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  user-select: none;
+}
+
+.orb-handoff-chip i {
+  font-style: normal;
+  color: var(--blue);
+  font-size: 9px;
+  flex: none;
+}
+
+.orb-handoff-empty {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.4;
 }
 
 .orb-harness-group {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  margin-top: 5px;
 }
 
-.orb-harness-label {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
+.orb-handoff-group-spaced {
+  margin-top: 7px;
 }
 
 .orb-harness-options {
@@ -329,11 +511,66 @@ body {
   cursor: default;
 }
 
+.orb-handoff-voice {
+  margin-top: 11px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(94, 234, 212, 0.24);
+  background: rgba(94, 234, 212, 0.055);
+  color: #d8f8f2;
+  user-select: none;
+}
+
+.orb-handoff-voice-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(94, 234, 212, 0.12);
+  color: #99f6e4;
+}
+
+.orb-handoff-voice-ico svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.orb-handoff-voice-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.orb-handoff-voice-copy b {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #d8f8f2;
+}
+
+.orb-handoff-voice-copy small {
+  font-size: 9px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
 .orb-harness-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 1px;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 12px;
 }
 
 .orb-harness-button {
@@ -355,6 +592,8 @@ body {
 }
 
 .orb-harness-button.primary {
+  padding: 5px 12px;
+  font-weight: 600;
   border-color: rgba(94, 234, 212, 0.72);
   background: linear-gradient(145deg, #14b8a6, #0f766e);
   color: #f0fdfa;

@@ -363,3 +363,102 @@ func TestModelConfirmationRequiresALaterUserTurn(t *testing.T) {
 		t.Fatalf("create calls = %d, want 1", len(host.createCalls))
 	}
 }
+
+func TestRequireConfirmationShowsHandoffCardAndAcceptsTrustedPromptEdit(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	dataDir := filepath.Join(root, "data")
+	for _, dir := range []string{project, dataDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	state := persistedState{
+		Active: &Binding{WorkspaceID: "ws_1", Harness: "claude", SessionID: "ses_existing"},
+		Workspaces: []Workspace{{
+			ID: "ws_1", Name: "project", Path: project, LastUsedAt: 1, LastHarness: "claude",
+		}},
+		Sessions: map[string]SessionRecord{},
+	}
+	raw, _ := json.Marshal(state)
+	if err := os.WriteFile(filepath.Join(dataDir, stateFileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := newFakeHost()
+	var choices []ChoiceEvent
+	coordinator := New(Options{
+		Host: host, DataDir: dataDir, PolicyMode: "auto",
+		EmitChoice: func(event ChoiceEvent) { choices = append(choices, event) },
+	})
+	visual := &VisualContext{
+		WindowID:    "win_1",
+		WindowTitle: "Studio — CarGame",
+		ProcessName: "Studio",
+		FrameID:     "f_9",
+		FramePath:   filepath.Join(dataDir, "runs", "r1", "frames", "f_9.jpg"),
+		Elements:    []ContextElement{{ID: "el_1", Role: "button", Name: "MoveButton"}},
+		CapturedAt:  "2026-12-22T00:00:00Z",
+		Source:      "active_window",
+	}
+	taskPrompt := "Fix the Output error and move MoveButton to the right."
+	result, err := coordinator.Dispatch(context.Background(), DispatchInput{
+		Prompt:              taskPrompt,
+		OriginalText:        "fix this error and move that button",
+		VisualContext:       visual,
+		RequireConfirmation: true,
+		UserTurn:            3,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Status != "needs_choice" || result.Started || result.PendingID == "" {
+		t.Fatalf("expected a pending handoff, got %+v", result)
+	}
+	if len(host.createCalls) != 0 {
+		t.Fatalf("must not start before confirmation: %+v", host.createCalls)
+	}
+	if len(choices) != 1 {
+		t.Fatalf("choice events = %+v", choices)
+	}
+	event := choices[0]
+	if event.Status != "pending" || event.OriginalText != "fix this error and move that button" || event.FinalPrompt != taskPrompt {
+		t.Fatalf("unexpected handoff event: %+v", event)
+	}
+	if event.VisualContext == nil || event.VisualContext.WindowTitle != "Studio — CarGame" ||
+		len(event.VisualContext.Elements) != 1 || event.VisualContext.Elements[0].Name != "MoveButton" {
+		t.Fatalf("visual context missing from event: %+v", event.VisualContext)
+	}
+	visual.Elements[0].Name = "mutated"
+	if event.VisualContext.Elements[0].Name != "MoveButton" {
+		t.Fatal("handoff event must carry a deep copy of visual context")
+	}
+
+	// Voice/model resolution cannot rewrite the final prompt.
+	if _, err := coordinator.ResolveChoice(context.Background(), ResolveInput{
+		PendingID: result.PendingID,
+		Action:    "confirm",
+		Prompt:    "model-rewritten prompt",
+		UserTurn:  4,
+	}); err == nil {
+		t.Fatal("expected prompt override from voice path to be rejected")
+	}
+
+	edited := "Edited final prompt from the handoff card."
+	started, err := coordinator.ResolveChoice(context.Background(), ResolveInput{
+		PendingID:   result.PendingID,
+		Action:      "select",
+		WorkspaceID: "ws_1",
+		Harness:     "claude",
+		Prompt:      edited,
+		TrustedUI:   true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !started.Started || started.Status != "started" {
+		t.Fatalf("unexpected resolve result: %+v", started)
+	}
+	if len(host.createCalls) != 1 || host.createCalls[0].Prompt != edited {
+		t.Fatalf("host did not receive edited prompt: %+v", host.createCalls)
+	}
+}

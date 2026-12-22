@@ -280,7 +280,7 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 - **Eyes + voice + your agent** — the realtime model reads the active window, resolves vague references, and drafts the exact prompt; your chosen coding agent keeps its own loop.
 - **Visual context attached** — Dive captures the active window and referenced UI elements and sends them with the confirmed prompt, so your coding agent works from what is actually on screen.
 - **Harness adapter contract** — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi share one structured-session contract.
-- **You approve every prompt** — original words, final prompt, captured visuals and context are visible before anything is sent; voice confirmation is required.
+- **You approve every prompt** — original words, editable final prompt, captured visuals and context are visible before anything is sent; confirm by voice or button.
 - **Orb-only** — no Console in the live loop; tap the Orb to expand a Peek Card with plan, tool calls and diff.
 - **No TUI automation** — structured headless sessions, not terminal scraping.
 

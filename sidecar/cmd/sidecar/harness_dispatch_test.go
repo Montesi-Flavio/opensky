@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -158,7 +159,7 @@ if [ "$1" = "--version" ]; then
   echo "9.9.9"
   exit 0
 fi
-cat >/dev/null
+cat > .dive_prompt.txt
 echo "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"native_sidecar_1\"}"
 echo "{\"type\":\"result\",\"result\":\"sidecar integration done\"}"
 `
@@ -204,14 +205,22 @@ echo "{\"type\":\"result\",\"result\":\"sidecar integration done\"}"
 	if len(choiceEvent.HarnessChoice.Workspaces) != 0 {
 		t.Fatalf("unexpected initial workspaces: %+v", choiceEvent.HarnessChoice.Workspaces)
 	}
+	if choiceEvent.HarnessChoice.OriginalText != "dispatch the coding task" {
+		t.Fatalf("unexpected original voice text: %q", choiceEvent.HarnessChoice.OriginalText)
+	}
+	if !strings.Contains(choiceEvent.HarnessChoice.FinalPrompt, "Reply with exactly the single word READY") {
+		t.Fatalf("missing final prompt on handoff event: %q", choiceEvent.HarnessChoice.FinalPrompt)
+	}
 
-	// Trusted desktop folder selection resolves the same pending choice.
+	// Trusted desktop folder selection and prompt edit resolve the same pending choice.
+	editedPrompt := "Edited handoff prompt: reply with READY."
 	h.send(map[string]any{
 		"jsonrpc": "2.0", "id": 3, "method": "harness.choice.resolve",
 		"params": map[string]any{
 			"pendingId": pendingID,
 			"action":    "select_folder",
 			"path":      project,
+			"prompt":    editedPrompt,
 		},
 	})
 	resolveMsg := reader.waitResponse(t, "3")
@@ -238,6 +247,15 @@ echo "{\"type\":\"result\",\"result\":\"sidecar integration done\"}"
 	})
 	if statusEvent.HarnessStatus.WorkspaceName != "project" || statusEvent.HarnessStatus.Harness != "claude" {
 		t.Fatalf("unexpected completed event: %+v", statusEvent.HarnessStatus)
+	}
+	if realHarness == "" {
+		delivered, err := os.ReadFile(filepath.Join(project, ".dive_prompt.txt"))
+		if err != nil {
+			t.Fatalf("read delivered prompt: %v", err)
+		}
+		if strings.TrimSpace(string(delivered)) != editedPrompt {
+			t.Fatalf("agent host received prompt %q, want %q", string(delivered), editedPrompt)
+		}
 	}
 
 	h.send(map[string]any{

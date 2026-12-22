@@ -206,10 +206,12 @@ is JSON-RPC 2.0 over NDJSON stdio.
   supervisor) and `internal/harnessdispatch` (workspace registry, one active
   binding, pending target choice, durable session mapping). The realtime model
   uses `dispatch_harness_task` / `resolve_harness_choice` /
-  `get_harness_task_status` / `stop_harness_task`; target choices are confirmed
-  by voice or the desktop choice card and emitted as `live.event`
-  `harness_choice` / `harness_status`. Workspace paths stay in the sidecar; the
-  model only sees opaque IDs and short names. There is no task queue or
+  `get_harness_task_status` / `stop_harness_task`; every model dispatch produces
+  a confirmation card with the original words, an editable final prompt, and
+  captured active-window context, confirmed by voice or button and emitted as
+  `live.event` `harness_choice` / `harness_status`. Workspace paths stay in the
+  sidecar, the frame path stays local to the desktop UI, and the model only sees
+  opaque IDs and short names. There is no task queue or
   worktree layer, and headless per-action approvals remain harness-owned. The
   host deliberately knows nothing about policy or approvals.
 

@@ -44,12 +44,37 @@ type HarnessOption struct {
 	Detail    string `json:"detail,omitempty"`
 }
 
+// ContextElement is a compact, non-sensitive UI element summary attached to a
+// handoff for review. Raw accessibility values never cross this boundary.
+type ContextElement struct {
+	ID   string `json:"id,omitempty"`
+	Role string `json:"role,omitempty"`
+	Name string `json:"name,omitempty"`
+}
+
+// VisualContext is the active-window evidence captured when a voice request is
+// turned into a coding handoff. It is shown on the confirmation card and
+// summarized into the final prompt; it is never accepted back from the model.
+type VisualContext struct {
+	WindowID    string           `json:"windowId,omitempty"`
+	WindowTitle string           `json:"windowTitle,omitempty"`
+	ProcessName string           `json:"processName,omitempty"`
+	FrameID     string           `json:"frameId,omitempty"`
+	FramePath   string           `json:"framePath,omitempty"`
+	Elements    []ContextElement `json:"elements,omitempty"`
+	CapturedAt  string           `json:"capturedAt,omitempty"`
+	Source      string           `json:"source,omitempty"`
+}
+
 // ChoiceEvent is emitted over live.event so the Orb can show the same
 // short-name options that the model speaks.
 type ChoiceEvent struct {
 	Status             string            `json:"status"`
 	PendingID          string            `json:"pendingId,omitempty"`
 	Question           string            `json:"question,omitempty"`
+	OriginalText       string            `json:"originalText,omitempty"`
+	FinalPrompt        string            `json:"finalPrompt,omitempty"`
+	VisualContext      *VisualContext    `json:"visualContext,omitempty"`
 	DefaultWorkspaceID string            `json:"defaultWorkspaceId,omitempty"`
 	DefaultHarness     string            `json:"defaultHarness,omitempty"`
 	Workspaces         []WorkspaceOption `json:"workspaces,omitempty"`
@@ -74,10 +99,15 @@ type StatusEvent struct {
 }
 
 type DispatchInput struct {
-	Prompt     string `json:"prompt"`
-	Workspace  string `json:"workspace,omitempty"`
-	Harness    string `json:"harness,omitempty"`
-	NewSession bool   `json:"new_session,omitempty"`
+	Prompt        string         `json:"prompt"`
+	Workspace     string         `json:"workspace,omitempty"`
+	Harness       string         `json:"harness,omitempty"`
+	NewSession    bool           `json:"new_session,omitempty"`
+	OriginalText  string         `json:"original_text,omitempty"`
+	VisualContext *VisualContext `json:"visual_context,omitempty"`
+	// RequireConfirmation forces a pending handoff card even when an active
+	// workspace + harness binding could start directly.
+	RequireConfirmation bool `json:"require_confirmation,omitempty"`
 	// UserTurn is the live bridge's finalized-user-turn counter. It lets a
 	// model-mediated confirmation require a later user turn; the desktop UI
 	// sets TrustedUI instead.
@@ -89,6 +119,9 @@ type ResolveInput struct {
 	Action      string `json:"action"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Harness     string `json:"harness,omitempty"`
+	// Prompt replaces the pending final prompt from the trusted desktop handoff
+	// card. Voice/model tools cannot edit the final prompt this way.
+	Prompt string `json:"prompt,omitempty"`
 	// Path is accepted only from trusted desktop UI folder selection, never
 	// from the realtime model tool schema.
 	Path      string `json:"path,omitempty"`
@@ -163,6 +196,8 @@ type persistedState struct {
 type Pending struct {
 	ID                 string
 	Prompt             string
+	OriginalText       string
+	VisualContext      *VisualContext
 	Status             string
 	Question           string
 	DefaultWorkspaceID string

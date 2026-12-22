@@ -280,7 +280,7 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 - **眼睛 + 嘴 + 你的 agent** — realtime 模型读取活动窗口、消解模糊指代，生成精确 Prompt；你选择的 coding agent 保持自己的 loop。
 - **附带视觉上下文** — Dive 捕获活动窗口和引用的 UI 元素，随确认后的 Prompt 一起发送，让你的 coding agent 从真实屏幕状态开始工作。
 - **Harness 适配器契约** — Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 共享一套结构化 session 契约。
-- **每个 Prompt 都由你确认** — 原话、最终 Prompt、捕获的视觉上下文在发送前全部可见；必须语音确认后才发送。
+- **每个 Prompt 都由你确认** — 原话、可编辑的最终 Prompt、捕获的视觉上下文在发送前全部可见；可用语音或按钮确认后发送。
 - **Orb-only** — 实时流程里没有 Console；点 Orb 展开 Peek Card，查看 Plan、Tool calls 和 diff。
 - **不操作 TUI** — 结构化 headless session，不读终端、不模拟按键。
 

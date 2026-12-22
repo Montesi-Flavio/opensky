@@ -23,6 +23,7 @@ type testTool struct {
 	calls    int
 	result   tools.ToolResult
 	executed func()
+	lastEnv  tools.ToolEnv
 }
 
 func (t *testTool) Name() string        { return t.name }
@@ -31,8 +32,9 @@ func (t *testTool) InputSchema() map[string]any {
 	return map[string]any{"type": "object", "properties": map[string]any{}}
 }
 func (t *testTool) Idempotent() bool { return false }
-func (t *testTool) Execute(_ context.Context, _ model.ToolCall, _ tools.ToolEnv) tools.ToolResult {
+func (t *testTool) Execute(_ context.Context, _ model.ToolCall, env tools.ToolEnv) tools.ToolResult {
 	t.calls++
+	t.lastEnv = env
 	if t.executed != nil {
 		t.executed()
 	}
@@ -527,5 +529,41 @@ func TestHarnessToolsBypassDesktopApprovalAndEncodeData(t *testing.T) {
 	approver.mu.Unlock()
 	if prepared != "" {
 		t.Fatalf("harness confirmation tool must not raise desktop approval, got %q", prepared)
+	}
+}
+
+func TestToolBridgePassesUserTextForHandoffQuote(t *testing.T) {
+	tool := &testTool{name: "dispatch_harness_task", result: tools.ToolResult{OK: true, Text: "Target confirmation required."}}
+	bridge, events, _ := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, &fakeLiveSession{}, nil, nil)
+
+	bridge.RecordTranscriptDelta("move the button")
+	if err := bridge.Enqueue(Event{
+		Type: EventToolCall, CallID: "call_handoff_1", Name: "dispatch_harness_task",
+		Arguments: json.RawMessage(`{"prompt":"Fix the error."}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitBridgeEvent(t, events, func(ev Event) bool {
+		return ev.Type == EventToolResult && ev.CallID == "call_handoff_1"
+	})
+	if tool.lastEnv.UserText != "move the button" {
+		t.Fatalf("UserText = %q, want in-flight transcript", tool.lastEnv.UserText)
+	}
+
+	bridge.RecordUserText("move the button to the right")
+	if err := bridge.Enqueue(Event{
+		Type: EventToolCall, CallID: "call_handoff_2", Name: "dispatch_harness_task",
+		Arguments: json.RawMessage(`{"prompt":"Fix the error."}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitBridgeEvent(t, events, func(ev Event) bool {
+		return ev.Type == EventToolResult && ev.CallID == "call_handoff_2"
+	})
+	if tool.lastEnv.UserText != "move the button to the right" {
+		t.Fatalf("UserText = %q, want finalized user turn", tool.lastEnv.UserText)
+	}
+	if tool.lastEnv.UserTurns != 1 {
+		t.Fatalf("UserTurns = %d, want 1", tool.lastEnv.UserTurns)
 	}
 }

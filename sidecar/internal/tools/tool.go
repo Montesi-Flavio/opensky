@@ -24,6 +24,9 @@ type ToolEnv struct {
 	ReportAction      ActionReporter
 	// UserTurns counts finalized user turns observed by the live tool bridge.
 	UserTurns uint64
+	// UserText is the latest finalized user utterance, used for the handoff
+	// card's "You said" quote.
+	UserText string
 }
 
 // ActionPoint is a window-normalized 0..1000 point used by the UI action layer.
