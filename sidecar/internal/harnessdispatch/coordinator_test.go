@@ -150,8 +150,12 @@ func TestDispatchFirstUseChoosesFolderThenStartsAndPersists(t *testing.T) {
 		t.Fatalf("create calls = %d, want 1", len(host.createCalls))
 	}
 	started := host.createCalls[0]
-	if started.Cwd != project || started.Prompt != "fix the login bug" || started.PermissionMode != "workspace_write" {
-		t.Fatalf("unexpected host params: %+v", started)
+	canonicalProject, err := filepath.EvalSymlinks(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if started.Cwd != canonicalProject || started.Prompt != "fix the login bug" || started.PermissionMode != "workspace_write" {
+		t.Fatalf("unexpected host params: %+v (project=%s)", started, canonicalProject)
 	}
 	if !strings.HasPrefix(started.SessionID, "ses_") {
 		t.Fatalf("session id = %q", started.SessionID)

@@ -121,18 +121,21 @@ function prepareStage() {
   // launches it through the desktop-provided Node runtime; no Electron imports
   // live inside agent-host/.
   const stagedAgentHost = path.join(stageDir, 'agent-host');
-  fs.mkdirSync(path.join(stagedAgentHost, 'node_modules'), { recursive: true });
+  fs.mkdirSync(stagedAgentHost, { recursive: true });
   fs.cpSync(path.join(agentHostDir, 'dist'), path.join(stagedAgentHost, 'dist'), {
     recursive: true,
   });
-  fs.cpSync(
-    path.join(agentHostDir, 'node_modules', 'zod'),
-    path.join(stagedAgentHost, 'node_modules', 'zod'),
-    { recursive: true },
-  );
   fs.copyFileSync(
     path.join(agentHostDir, 'package.json'),
     path.join(stagedAgentHost, 'package.json'),
+  );
+  // Stage the runtime dependency outside node_modules so electron-builder's
+  // extraResources filter does not drop it; it is mapped to
+  // agent-host/node_modules/zod by electron-builder.cjs.
+  fs.cpSync(
+    path.join(agentHostDir, 'node_modules', 'zod'),
+    path.join(stageDir, 'agent-host-zod'),
+    { recursive: true },
   );
   fs.copyFileSync(licensePath, path.join(stageDir, 'LICENSE'));
   fs.copyFileSync(noticesPath, path.join(stageDir, 'THIRD_PARTY_NOTICES.md'));

@@ -7,15 +7,33 @@ import (
 	"context"
 	"encoding/json"
 	"net"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
 
+func shortSocketPath(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if runtime.GOOS == "darwin" {
+		// macOS TMPDIR paths can exceed the 104-byte sun_path limit once the
+		// test name is appended. Use /tmp for Unix sockets.
+		short, err := os.MkdirTemp("/tmp", "dive-host-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(short) })
+		dir = short
+	}
+	return filepath.Join(dir, name)
+}
+
 func TestClientHandshakeRequestsAndEvents(t *testing.T) {
 	dir := t.TempDir()
-	socketPath := filepath.Join(dir, "host.sock")
+	socketPath := shortSocketPath(t, "host.sock")
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatal(err)
@@ -187,8 +205,7 @@ func TestClientHandshakeRequestsAndEvents(t *testing.T) {
 }
 
 func TestClientRejectsWrongTokenAndVersion(t *testing.T) {
-	dir := t.TempDir()
-	socketPath := filepath.Join(dir, "host.sock")
+	socketPath := shortSocketPath(t, "host.sock")
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		t.Fatal(err)
