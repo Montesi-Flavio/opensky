@@ -66,7 +66,7 @@ func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	}
 	description := fmt.Sprintf("Opened URL %s.", rawURL)
 	report := ActionReport{Text: rawURL}
-	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+	return executeAndObserveWithDelay(ctx, openObservationEnv(env), desktop.Action{
 		Type: "open_url",
 		Text: rawURL,
 	}, description, openActionSettle(env), &report)
@@ -75,15 +75,16 @@ func (OpenURLTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 type OpenAppTool struct{}
 
 type openAppInput struct {
-	Path string   `json:"path"`
-	Args []string `json:"args"`
+	Path string   `json:"path,omitempty"`
+	Name string   `json:"name,omitempty"`
+	Args []string `json:"args,omitempty"`
 }
 
 func (OpenAppTool) Name() string {
 	return "open_app"
 }
 
-const openAppDescription = "Open an application. path is either the name of an app installed for the user, as its shortcut is named in the Start menu or on the desktop (for example \"DGPresenze\" or \"Google Chrome\"), or the absolute path of an existing executable. A name that matches no shortcut exactly is not opened: the error lists the closest app names, so call open_app again with the exact one the user means, or ask the user. Never guess a path, and never press Enter in the Start menu search unless the app itself is the selected result: otherwise Windows searches the web."
+const openAppDescription = "Open an application. Prefer name: the app's name as it appears to the user (on Windows, as its shortcut is named in the Start menu or on the desktop, for example \"DGPresenze\" or \"Google Chrome\"; on macOS and Linux, its app name, for example Safari or Firefox). Use path only for the absolute path of an existing executable. On Windows a name that matches no shortcut exactly is not opened: the error lists the closest app names, so call open_app again with the exact one the user means, or ask the user. Never guess a path, and never press Enter in the Start menu search unless the app itself is the selected result: otherwise Windows searches the web."
 
 func (OpenAppTool) Description() string {
 	return openAppDescription
@@ -104,6 +105,11 @@ func (OpenAppTool) InputSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
+			"name": map[string]any{
+				"type":        "string",
+				"maxLength":   80,
+				"description": "Installed application name, as the user sees it (Start menu or desktop shortcut name on Windows).",
+			},
 			"path": map[string]any{"type": "string"},
 			"args": map[string]any{
 				"type":     "array",
@@ -111,7 +117,6 @@ func (OpenAppTool) InputSchema() map[string]any {
 				"items":    map[string]any{"type": "string"},
 			},
 		},
-		"required":             []string{"path"},
 		"additionalProperties": false,
 	}
 }
@@ -126,17 +131,41 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 	rawPath := strings.TrimSpace(in.Path)
-	if rawPath == "" {
-		return ToolResult{OK: false, Error: "path is required"}
+	rawName := strings.TrimSpace(in.Name)
+	if rawPath == "" && rawName == "" {
+		return ToolResult{OK: false, Error: "name or path is required"}
+	}
+	if rawPath != "" && rawName != "" {
+		return ToolResult{OK: false, Error: "provide either name or path, not both"}
 	}
 	if len(in.Args) > maxOpenAppArgs {
 		return ToolResult{OK: false, Error: fmt.Sprintf("at most %d args are allowed", maxOpenAppArgs)}
 	}
+	args := append([]string(nil), in.Args...)
+	openEnv := openObservationEnv(env)
 	hint := func(message string) string {
 		if !env.DefinitionOptions.FileSearch {
 			return message + ". Do not guess another path: ask the user for the app's exact name or path."
 		}
 		return withExecutableSuggestions(ctx, message, rawPath)
+	}
+	if rawName != "" {
+		if err := validateOpenAppName(rawName); err != nil {
+			return ToolResult{OK: false, Error: err.Error()}
+		}
+		if len(installedAppRootsFunc()) == 0 {
+			// No shortcut folders on this platform: let the bridge
+			// resolve the name (macOS LaunchServices, Linux desktop entries).
+			description := fmt.Sprintf("Opened application %s.", rawName)
+			report := ActionReport{Text: rawName}
+			return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
+				Type:       "open_app",
+				Text:       rawName,
+				Args:       args,
+				NameLookup: true,
+			}, description, openActionSettle(env), &report)
+		}
+		rawPath = rawName
 	}
 	if !filepath.IsAbs(rawPath) {
 		target, errText := resolveInstalledApp(rawPath)
@@ -151,10 +180,10 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		}
 		description := fmt.Sprintf("Opened application %s.", target.Name)
 		report := ActionReport{Text: target.Name}
-		return executeAndObserveWithDelay(ctx, env, desktop.Action{
+		return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
 			Type: "open_app",
 			Text: target.Path,
-			Args: append([]string(nil), in.Args...),
+			Args: args,
 		}, description, openActionSettle(env), &report)
 	}
 	info, err := os.Stat(rawPath)
@@ -167,10 +196,9 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		}
 		return ToolResult{OK: false, Error: err.Error()}
 	}
-	args := append([]string(nil), in.Args...)
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
 	report := ActionReport{Text: filepath.Base(rawPath)}
-	return executeAndObserveWithDelay(ctx, env, desktop.Action{
+	return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
 		Type: "open_app",
 		Text: rawPath,
 		Args: args,
@@ -214,6 +242,26 @@ func resolveInstalledApp(name string) (*installedApp, string) {
 		names[i] = fmt.Sprintf("%q", app.Name)
 	}
 	return nil, fmt.Sprintf("no app is named exactly %q. Closest installed apps: %s. If one of them is what the user asked for (speech recognition often mishears names), call open_app with that exact name; otherwise ask the user. Do not search the web for it.", name, strings.Join(names, ", "))
+}
+
+func validateOpenAppName(name string) error {
+	if strings.TrimSpace(name) == "" {
+		return errors.New("name is required")
+	}
+	if len([]rune(name)) > 80 {
+		return errors.New("name must be at most 80 characters")
+	}
+	if strings.HasPrefix(name, "-") || strings.ContainsAny(name, "/\\\x00\r\n\t") {
+		return errors.New("invalid application name")
+	}
+	return nil
+}
+
+func openObservationEnv(env ToolEnv) ToolEnv {
+	if env.SettleDelay > 0 && env.SettleMax < 2500*time.Millisecond {
+		env.SettleMax = 2500 * time.Millisecond
+	}
+	return env
 }
 
 func openActionSettle(env ToolEnv) time.Duration {

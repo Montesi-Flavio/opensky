@@ -72,6 +72,8 @@ export function classifyOverlayResult(event: LiveEvent, locale: Locale): Overlay
   if (
     status === 'rejected' &&
     (error.includes('stale observation') ||
+      error.includes('stale_target') ||
+      error.includes('stale_element') ||
       error.includes('screen changed') ||
       error.includes('window geometry changed') ||
       error.includes('active window changed'))

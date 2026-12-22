@@ -12,10 +12,13 @@ import (
 )
 
 type ToolEnv struct {
-	Desktop           desktop.Bridge
-	Frames            store.FrameStore
-	State             *RunState
-	SettleDelay       time.Duration
+	Desktop     desktop.Bridge
+	Frames      store.FrameStore
+	State       *RunState
+	SettleDelay time.Duration
+	// SettleMax, when greater than SettleDelay, lets action tools keep polling
+	// for a post-action frame change/stability up to this total delay.
+	SettleMax         time.Duration
 	Grounder          grounding.Grounder
 	DefinitionOptions DefinitionOptions
 	ReportAction      ActionReporter
@@ -90,9 +93,38 @@ type ToolResult struct {
 	ElapsedMs      int64
 	PlanItems      []string
 	Mark           *MarkSpec
+	Elements       []ElementInfo
+	Windows        []desktop.WindowInfo
+	Steps          []StepResult
 	Terminal       bool
 	FinishReason   string
 	Summary        string
+}
+
+// ElementInfo is the compact model-facing view of an accessibility element.
+type ElementInfo struct {
+	ID          string `json:"id"`
+	Role        string `json:"role"`
+	Name        string `json:"name,omitempty"`
+	Value       string `json:"value,omitempty"`
+	Description string `json:"description,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Focused     bool   `json:"focused,omitempty"`
+	Layer       string `json:"layer,omitempty"`
+	Sensitive   bool   `json:"sensitive,omitempty"`
+	X           int    `json:"x"`
+	Y           int    `json:"y"`
+}
+
+// StepResult reports one step of an act batch.
+type StepResult struct {
+	Tool          string          `json:"tool"`
+	OK            bool            `json:"ok"`
+	Status        string          `json:"status,omitempty"`
+	Text          string          `json:"text,omitempty"`
+	Error         string          `json:"error,omitempty"`
+	ObservationID string          `json:"observation_id,omitempty"`
+	Verdict       *verify.Verdict `json:"verdict,omitempty"`
 }
 
 type Tool interface {

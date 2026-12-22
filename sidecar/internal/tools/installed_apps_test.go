@@ -102,6 +102,18 @@ func TestOpenAppByName(t *testing.T) {
 	if len(actions) == 0 || actions[len(actions)-1].Type != "open_app" || actions[len(actions)-1].Text != filepath.Join(roots[0], "DGPresenze.lnk") {
 		t.Fatalf("launched %+v", actions)
 	}
+	// The name field takes the same shortcut lookup as a bare path.
+	named := (OpenAppTool{}).Execute(context.Background(), model.ToolCall{Name: "open_app", Input: json.RawMessage(`{"name":"DigiPresenza"}`)}, env)
+	if named.OK || !strings.Contains(named.Error, `"DGPresenze"`) {
+		t.Fatalf("misheard name field: ok=%v err=%q", named.OK, named.Error)
+	}
+	if named = (OpenAppTool{}).Execute(context.Background(), model.ToolCall{Name: "open_app", Input: json.RawMessage(`{"name":"DGPresenze"}`)}, env); !named.OK {
+		t.Fatalf("exact name field: %q", named.Error)
+	}
+	actions = bridge.Actions()
+	if last := actions[len(actions)-1]; last.NameLookup || last.Text != filepath.Join(roots[0], "DGPresenze.lnk") {
+		t.Fatalf("name field launched %+v", last)
+	}
 }
 
 func TestResolveInstalledAppFallsBackToPath(t *testing.T) {

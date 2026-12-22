@@ -27,9 +27,11 @@ is JSON-RPC 2.0 over NDJSON stdio.
 │                     execute → tool result    │
 │  tools              observe, observe_region, │
 │                     wait_for_change, plan,   │
-│                     mark, click, type, press,│
-│                     scroll, drag, open_url,  │
-│                     open_app, find_files     │
+│                     mark, act, click, type,  │
+│                     press, scroll, drag,     │
+│                     open_url, open_app,      │
+│                     focus_window,            │
+│                     list_windows, find_files │
 │                     (opt-in), done, fail     │
 │  policy             dry-run / review / auto, │
 │                     limits, guards, approvals│
@@ -133,7 +135,7 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `sidecar/internal/live` — realtime session manager, provider-neutral events,
   frame scheduler, tool bridge, runtime recorder and offline mock provider.
 - `sidecar/internal/live/providers` — native WebSocket adapters for
-  Qwen-Omni-Realtime, Gemini Live, Doubao-Seed-Realtime and GLM-Realtime,
+  Qwen-Omni-Realtime, Gemini Live and Doubao-Seed-Realtime,
   including audio, image frames, transcripts, tool calls and error mapping. The
   Qwen adapter prepends a short silent PCM frame before images when no recent
   audio was appended, reconciles `response.output` tool arguments with
@@ -147,8 +149,13 @@ is JSON-RPC 2.0 over NDJSON stdio.
 - `sidecar/internal/live/media` — active-window screenshot capture/encoding helpers,
   including re-encoding frames that exceed a provider's base64 image limit instead
   of dropping them.
-- `sidecar/internal/tools` — observation, coordinate actions, target resolution
-  and terminal tools.
+- `sidecar/internal/tools` — observation, accessibility element targets,
+  coordinate/grounding fallback, target-local freshness checks, adaptive
+  post-action observation, focus/window tools, the `act` batch envelope and
+  terminal tools. Element targets are re-read against a fresh accessibility
+  scan before dispatch; spatial targets compare the actual target-region pixels
+  against the last frame the model saw. `observe_region` frames stay in the
+  full-window coordinate system but expose `target.frame_id` crop mapping.
 - `sidecar/internal/grounding` — optional OpenAI-compatible vision adapter that
   resolves `target.query` to viewport coordinates; it requests normalized
   0–1000 coordinates from the grounder with a 20 s request timeout and accepts
@@ -174,14 +181,18 @@ is JSON-RPC 2.0 over NDJSON stdio.
   schema (`--grounding-mode=require`), since it cannot find unlabeled icons.
 - `sidecar/internal/clarification` — deterministic and optional model-assisted
   ambiguity detection for the pre-action clarification gate.
-- `sidecar/internal/verify` — post-action screen diff verdicts
-  (`confirmed` / `contradicted` / `uncertain`).
+- `sidecar/internal/verify` — post-action verdicts (`confirmed` /
+  `contradicted` / `uncertain`). Raw captured frames are compared over the
+  target ROI when available, with the thumbnail diff retained as a bounded
+  fallback for fixture/mock snapshots.
 - `sidecar/internal/policy` — dry-run / review / auto mode evaluation, limits,
   loop guards and approval requests.
 - `sidecar/internal/approval` — shared request/decision/pending broker types used
   by the service and live tool bridge.
-- `sidecar/internal/desktop` — bridge interfaces, thumbnail diffing, geometry and
-  native/mock/fixture implementations (Windows, Linux X11/XWayland, macOS).
+- `sidecar/internal/desktop` — bridge interfaces, thumbnail/raw-region diffing,
+  accessibility element inspection (`ElementInspector` where the platform
+  exposes a tree), window enumeration (`WindowLister`), geometry and
+  native/mock/fixture implementations (Windows/Linux X11/XWayland/macOS).
 - `sidecar/internal/service` — `live.start` facade, shared harness instructions
   and tool schemas, approvals, run history, window queries and shutdown.
 - `sidecar/internal/store` — run metadata, JSONL journal and frame storage.
@@ -232,6 +243,43 @@ drags each bridge compares the actual cursor with the expected step position;
 a deviation over 12 px is treated as user takeover and aborts the action safely
 (after releasing any held mouse button). Native Wayland cannot query or move
 the global pointer and falls back to static target visuals without takeover.
+
+## Tool execution reliability and accessibility boundary
+
+- **Element tables are active-window scoped.** `observe` may return numbered
+  elements (`e1`, `e2`, ...) read from the active window's accessibility tree.
+  Inputs are capped at 150 elements, sorted with dialog/menu/popover/sheet
+  layers first; elements whose center is outside the active window are dropped.
+  Password/secure fields are marked `sensitive` and their value is never sent
+  to the model.
+- **Element ids are presentation references, not handles.** Before dispatch the
+  sidecar re-reads the live element list and matches role/name/layer/rect; a
+  changed or missing control returns `stale_target` and requires a fresh
+  `observe`. No accessibility pointer crosses the JSON-RPC boundary.
+- **Spatial targets are checked against the frame the model saw.** Point,
+  bounds, grounding-query and element targets compare the target patch (actual
+  pixels, not the 64×36 thumbnail) before dispatch. Approval waits re-capture
+  and reject if the target area changed. A stale target refreshes the model
+  frame and returns a recoverable error.
+- **Post-action observation is adaptive.** Action tools wait at least the
+  configured settle delay, then poll (bounded by `SettleMax`, production default
+  `1200 ms`) for a visible change and a short stabilization interval instead of
+  capturing once at a fixed 150 ms. The OS verifier compares raw pixels over
+  the target ROI when available; thumbnails remain only for legacy/fixture
+  snapshots.
+- **Crop mapping is explicit.** `observe_region` keeps the full-window action
+  coordinate system and returns a crop frame id. Passing `target.frame_id` with
+  a point maps normalized crop coordinates back into the full window before
+  targeting; unknown/expired ids are rejected.
+- **`act` is a policy-preserving batch.** The live bridge expands each
+  `act` step into a normal tool call, so policy, approvals, target freshness,
+  post-action verification and journal/event reporting remain per-step. It
+  stops on the first failure and never adds an arbitrary shell tool.
+- **Focus/window/app controls.** `list_windows` is read-only; `focus_window`
+  and `open_app` by name are side-effect tools subject to the same policy and
+  approval model. App-name resolution is best effort per platform and falls
+  back to explicit paths.
+
 Packaging builds Windows NSIS, Linux AppImage and macOS DMG (x64 and arm64)
 artifacts in CI.
 

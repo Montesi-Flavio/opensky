@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive vs Freefall: the harness vs a 30-minute macOS assistant (Dec 2026)</title>
-<meta name="description" content="iCode Dive vs Freefall head-to-head: iCode Dive is the computer-use harness — Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp and auditable replay. Freefall is a 30-minute macOS-only voice-and-screen assistant with full-screen default capture. Facts as of 16 Dec 2026. Agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<meta name="description" content="iCode Dive vs Freefall head-to-head: iCode Dive is the computer-use harness — Go sidecar runtime, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, local whisper.cpp and auditable replay. Freefall is a 30-minute macOS-only voice-and-screen assistant with full-screen default capture. Facts as of 16 Dec 2026. The Orb for coding agents for Claude Code and Codex.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="article">
@@ -75,10 +75,10 @@
 
   <div class="verdict">
     <strong>Verdict: iCode Dive is the harness. Freefall is a 30-minute macOS assistant. There is no contest where it counts.</strong>
-    <p>Freefall is a macOS-only voice-and-screen assistant announced with a "30 minutes on launch night" story: Python brain, SwiftUI app, broad providers, an MCP server, full-screen capture by default and unfinished Windows/Linux clients. <b>iCode Dive</b> is the computer-use harness: Apache-2.0, a Go sidecar owning the agent loop, tools, policy engine, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio; an Electron shell that is disposable; active-window capture only; dry-run / review / auto policy with loop guards; a Confirm Pill anchored to the target; managed local whisper.cpp; auditable local runs; and cross-platform packaging (Windows, Linux, macOS). Agent voice — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in the same loop — completes the harness: one voice, one task, one result. They built an assistant for a demo night. We are building the harness for everything after it.</p>
+    <p>Freefall is a macOS-only voice-and-screen assistant announced with a "30 minutes on launch night" story: Python brain, SwiftUI app, broad providers, an MCP server, full-screen capture by default and unfinished Windows/Linux clients. <b>iCode Dive</b> is the computer-use harness: Apache-2.0, a Go sidecar owning the agent loop, tools, policy engine, approvals, context budget, session journal, replay, evaluation harness and JSON-RPC 2.0 / NDJSON stdio; an Electron shell that is disposable; active-window capture only; dry-run / review / auto policy with loop guards; a Confirm Pill anchored to the target; managed local whisper.cpp; auditable local runs; and cross-platform packaging (Windows, Linux, macOS). Next: the Orb for coding agents — realtime eyes and voice, captured visuals, a visible grounded prompt, voice confirmation, then your coding agent in a structured headless session. They built an assistant for a demo night. We are building the harness for everything after it.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>The Orb for coding agents:</b> realtime eyes and voice capture the visuals and turn rough speech into a grounded prompt; you confirm by voice; your coding agent executes in a structured headless session. <a href="../agent-voice/">Explore The Orb →</a></div>
 
   <h2>Side by side</h2>
   <div class="table">
@@ -95,7 +95,7 @@
       <tr><th>Approval / safety</th><td>dry-run / review / auto policy, per-action and rate limits, no-change / repeat-call / repeat-click loop guards, single-use time-bounded approvals, target-anchored Confirm Pill, Esc twice, content protection</td><td>Safety gate, Dry-run / Background / Drive / Guide modes, confirmation before irreversible actions, Esc twice, secure fields never read</td></tr>
       <tr><th>Audit and replay</th><td>Local JSONL journal + frames, readable steps, raw events, Copy log / Copy JSONL, renderer-only replay that never executes</td><td>Six-clock timing logs in local JSONL; <code>freefall replay</code></td></tr>
       <tr><th>Voice</th><td>Push-to-talk; managed local whisper.cpp by default; external STT optional</td><td>Live mic or WAV; speech-to-text via configured provider</td></tr>
-      <tr><th>Agent voice</th><td>One voice for desktop actions and coding agents — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi called inside the same harness loop, with the same policy, approvals, journal and replay</td><td>MCP server exposes tools to Claude Code, Codex and Cursor; no integrated agent voice loop found (16 Dec 2026)</td></tr>
+      <tr><th>The Orb agent flow</th><td>In development: realtime eyes and voice, visible grounded prompt, voice confirmation, then your coding agent in a structured headless session</td><td>MCP server exposes tools to Claude Code, Codex and Cursor; no coding-agent Orb flow found (16 Dec 2026)</td></tr>
       <tr><th>Machine interface</th><td>JSON-RPC 2.0 / NDJSON stdio sidecar — CLI, test harness or any client can drive the harness</td><td>MCP server (stdio + local HTTP with bearer token) for Claude Code, Codex and Cursor</td></tr>
       <tr><th>Evaluation</th><td><code>dive-eval</code> + Win32 fixture app + 10 fixed tasks under <code>tests/tasks/</code>; CI runs Go tests with race detector, desktop typecheck/build and packaged smoke</td><td>300+ automated tests; <code>freefall bench</code> and replay tooling</td></tr>
     </tbody>
@@ -108,7 +108,7 @@
     <li><b>Capture scope:</b> active window only; own UI surfaces excluded from screenshots. Freefall defaults to full-screen capture with Private mode as an option.</li>
     <li><b>Policy control plane:</b> dry-run / review / auto modes, per-action limits, rate limits, loop guards and single-use time-bounded approvals enforced in the runtime.</li>
     <li><b>Approval UX:</b> a Confirm Pill anchored next to the target with countdown, hover-to-pause and Return/Esc; a per-display overlay rings the target and draws drag lines.</li>
-    <li><b>Agent voice:</b> one voice, one task, one result — call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay as desktop actions.</li>
+    <li><b>The Orb for coding agents.</b> Realtime eyes and voice capture the visuals and ground rough speech into a prompt; you confirm by voice; your coding agent executes in a structured headless session.</li>
     <li><b>Offline voice by default:</b> hold Ctrl+Shift+Space; AudioWorklet capture, VAD and a managed local whisper.cpp server. No cloud STT required.</li>
     <li><b>Auditable runs:</b> human-readable steps, raw events, local JSONL journal and frames, renderer-only replay that never executes anything.</li>
     <li><b>Cross-platform.</b> One Go harness for Windows, Linux and macOS, CI-tested on all three. Native desktop bridges, fixture apps and packaging are handled per OS across Windows, Linux and macOS. Freefall is macOS-first with Windows/Linux clients unfinished.</li>
@@ -131,13 +131,13 @@
   <p>Yes: Freefall is MIT and iCode Dive is Apache-2.0.</p>
   <h3>Does iCode Dive have an MCP server?</h3>
   <p>Freefall ships an MCP server. iCode Dive exposes the whole runtime behind JSON-RPC 2.0 over NDJSON stdio; MCP is a thin bridge on top of that, not the core.</p>
-  <h3>Does iCode Dive have agent voice?</h3>
-  <p>Yes. One voice, one task, one result: Dive clicks, types, or calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay.</p>
+  <h3>Does iCode Dive have an Orb for coding agents?</h3>
+  <p>The Orb for coding agents: a realtime model sees the screen, captures the visuals, turns rough speech into a grounded prompt, you confirm by voice, then your coding agent executes in a structured headless session.</p>
 </article>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">The Orb for coding agents</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-macos/">For macOS</a> · <a href="../openai-skydive-alternative-wayland/">Wayland</a> · <a href="../local-first/">Local-first</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

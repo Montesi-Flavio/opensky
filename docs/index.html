@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive: the open-source alternative to OpenAI Skydive — voice-first computer-use harness</title>
-<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, auditable replay, cross-platform packaging (Windows, Linux, macOS), and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, auditable replay, cross-platform packaging (Windows, Linux, macOS), and the Orb for coding agents: captured visuals, grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
@@ -13,13 +13,13 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="iCode Dive">
 <meta property="og:title" content="iCode Dive: the open-source alternative to OpenAI Skydive — voice-first computer-use harness">
-<meta property="og:description" content="Say it. Dive does it. The open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, enforced policy, auditable replay, cross-platform, and agent voice for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
+<meta property="og:description" content="Say it. Dive does it. The open-source alternative to OpenAI Skydive — a voice-first computer-use harness, and the Orb for coding agents with captured visuals and voice-confirmed handoffs to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.">
 <meta property="og:url" content="https://icodehq.github.io/icode-dive/">
-<meta property="og:image" content="https://icodehq.github.io/icode-dive/og.png">
-<meta property="og:image:width" content="1280">
-<meta property="og:image:height" content="640">
+<meta property="og:image" content="https://icodehq.github.io/icode-dive/assets/screenshots/orb-agent-handoff.png">
+<meta property="og:image:width" content="2880">
+<meta property="og:image:height" content="1800">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/og.png">
+<meta name="twitter:image" content="https://icodehq.github.io/icode-dive/assets/screenshots/orb-agent-handoff.png">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css?v=20261216g">
 <script type="application/ld+json">
@@ -30,7 +30,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://icodehq.github.io/icode-dive/#app",
       "name": "iCode Dive",
-      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first computer-use harness with a Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy, target-anchored approvals, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. Agent voice brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the same voice-first loop.",
+      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first computer-use harness with a Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy, target-anchored approvals, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. The Orb for coding agents adds captured visuals, a grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.",
       "url": "https://icodehq.github.io/icode-dive/",
       "sameAs": ["https://github.com/icodehq/icode-dive"],
       "downloadUrl": "https://github.com/icodehq/icode-dive/releases",
@@ -39,18 +39,17 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.3.13",
+      "softwareVersion": "0.5.5",
       "featureList": [
-        "Realtime-only harness: Qwen-Omni-Realtime and Gemini Live handle microphone audio, spoken replies, vision and tool calls in one session",
-        "Active-window capture only; UI surfaces excluded from model screenshots",
-        "dry-run, review and auto policy modes with per-action limits, rate limits and loop guards",
-        "Target-anchored Confirm Pill with countdown, hover-to-pause and Return/Esc keys",
-        "Readable task steps, raw events, local JSONL run journal and renderer-only replay",
-        "Agent voice: call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same voice-first harness loop",
-        "Electron UI shell with all runtime logic in a Go sidecar over JSON-RPC 2.0 / NDJSON stdio",
+        "Voice-first computer-use harness: realtime voice, vision, policy, approvals, Overlay, local journal and replay",
+        "Orb for coding agents: captured visuals with the grounded prompt, voice confirmation, structured headless sessions",
+        "Final prompt and captured visuals shown before sending; voice confirmation required",
+        "Structured headless agent sessions for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi — no TUI scraping, no harness picker",
+        "Go sidecar computer-use harness with active-window capture, dry-run/review/auto policy, Confirm Pill, Overlay, local journal and replay",
+        "Cross-platform: Windows, Linux and macOS",
         "No account, no analytics SDK, no telemetry; API keys in OS secure storage"
       ],
-      "dateModified": "2026-12-18"
+      "dateModified": "2026-12-22"
     },
     {
       "@type": "WebSite",
@@ -72,7 +71,7 @@
       <a href="icode-dive-vs-openai-skydive/">Vs OpenAI Skydive</a>
       <a href="best-openai-skydive-alternatives/">Alternatives</a>
       <a href="what-leaves-your-computer/">Privacy</a>
-      <a href="agent-voice/">Agent voice</a>
+      <a href="agent-voice/">The Orb</a>
       <a href="realtime-models/">Realtime models</a>
       <a href="evaluating-realtime-models/">Realtime eval</a>
       <a href="zh/" lang="zh-CN">中文</a>
@@ -83,44 +82,180 @@
 
 <main>
   <section class="hero wrap">
-    <h1>The #1 open-source alternative to OpenAI Skydive</h1>
-    <p class="lede"><strong>Say it. Dive does it.</strong> The voice-first computer-use harness — one voice for desktop actions and your coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot and more.</p>
-    <a class="btn" href="https://github.com/icodehq/icode-dive">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95z"/></svg>
-      Star on GitHub
-    </a>
     <p class="stars">Voice-first computer-use harness · Skydive alternative · Apache-2.0 · Windows / Linux / macOS</p>
-    <div class="hero-next">
-      <div class="tag"><span class="dot" aria-hidden="true"></span> Agent voice · One loop, every capability</div>
-      <h2>Skydive gave your voice a mouse. <span>Dive gives your voice a team.</span></h2>
-      <p>Dive clicks, types and scrolls your desktop. When a task needs real code, it calls the right coding agent inside the same voice-first loop — no new mode, no new interface, same policy, approvals, journal and replay.</p>
-      <div class="agent-pills" aria-label="Coding agents in the same loop">
-        <span class="agent-pill"><img src="assets/icons/claude-code.svg" alt="" width="22" height="22">Claude Code</span>
-        <span class="agent-pill"><img src="assets/icons/codex.svg" alt="" width="22" height="22">Codex</span>
-        <span class="agent-pill"><img src="assets/icons/gemini-cli.svg" alt="" width="22" height="22">Gemini CLI</span>
-        <span class="agent-pill"><img src="assets/icons/cursor.svg" alt="" width="22" height="22">Cursor</span>
-        <span class="agent-pill"><img src="assets/icons/github-copilot.svg" alt="" width="22" height="22">GitHub Copilot</span>
-        <span class="agent-pill"><img src="assets/icons/windsurf.svg" alt="" width="22" height="22">Windsurf</span>
-        <span class="agent-pill"><img src="assets/icons/cline.svg" alt="" width="22" height="22">Cline</span>
-        <span class="agent-pill"><img src="assets/icons/amp.svg" alt="" width="22" height="22">Amp</span>
-        <span class="agent-pill"><img src="assets/icons/qwen-code.svg" alt="" width="22" height="22">Qwen Code</span>
-        <span class="agent-pill"><img src="assets/icons/goose.svg" alt="" width="22" height="22">Goose</span>
-        <span class="agent-pill"><img src="assets/icons/opencode.svg" alt="" width="22" height="22">OpenCode</span>
-        <span class="agent-pill"><img src="assets/icons/pi.svg" alt="" width="22" height="22">Pi</span>
-        <span class="agent-pill more"><img src="assets/icons/more.svg" alt="" width="22" height="22">More to come</span>
-      </div>
-      <a class="more-link" href="agent-voice/">See how agent voice works →</a>
-    </div>
+    <h1>The #1 open-source alternative to OpenAI Skydive</h1>
+    <p class="lede"><strong>Say it. Dive does it.</strong> The voice-first computer-use harness — one voice for desktop actions and your coding agents: Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi.</p>
+    <p><a class="btn" href="preview/dive-orb.html">Try the Orb preview</a></p>
+    <p class="stars">One Orb. One active session. You approve every step. No terminal scraping. No harness picker.</p>
     <div class="hero-media">
-      <img src="assets/demo/demo.gif?v=20261216g" alt="iCode Dive demo: type a goal in the Dive Bar, review the Confirm Pill, execute, verify and inspect readable steps in Console" width="1200" height="920" loading="eager">
+      <img src="assets/screenshots/orb-agent-handoff.png" alt="Dive Orb showing a grounded prompt with visual context and voice confirmation" width="1440" height="900" loading="eager">
     </div>
-    <p class="muted small">Demo recorded on Windows with the offline mock realtime provider and mock desktop bridge. Real sessions use Qwen-Omni-Realtime or Gemini Live and the native desktop bridge.</p>
+    <p class="muted small">Voice in. Context grounded. Prompt visible. Nothing is sent until you confirm.</p>
   </section>
 
   <section class="wrap">
-    <div class="note"><b>The harness:</b> iCode Dive is not another voice assistant or Electron wrapper. The Go sidecar runs the realtime session loop, tools, policy, approvals, local run storage and model adapters behind JSON-RPC 2.0 / NDJSON stdio; the Electron UI is a disposable shell. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles audio, optional active-window frames and tool calls — no whisper pipeline and no separate text-planning model. <a href="#build">Build from source</a>.</div>
-    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> The same voice-first loop goes beyond the screen: when a task calls for real code, Dive brings Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi into the room — no new mode, no new interface. You say it; Dive decides whether to click, type, or call the right agent, and finishes the job. <a href="agent-voice/">See how agent voice works →</a></div>
-    <p><b>Freefall is a 30-minute macOS assistant. Opensky is an Electron wrapper. localdive is a local audio assistant. iCode Dive is the harness they are not.</b> It owns the runtime, realtime session loop, policy engine, approvals, run journal and replay instead of bolting them around a single chat window.</p>
+    <div class="note"><b>Open-source Skydive alternative — and more than that.</b> Skydive makes the realtime model do the work. Dive gives the realtime model eyes and a voice — and adds the Orb for coding agents: captured visuals, grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session. <a href="agent-voice/">Explore the Orb →</a></div>
+
+    <h2 id="why">Why Dive</h2>
+    <ul>
+      <li><b>A full voice-first computer-use harness.</b> One realtime model sees the active window, hears you, answers aloud and operates the desktop under your policy — active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
+      <li><b>STT is blind.</b> Claude Code <code>/voice</code> can hear “fix this.” It cannot see the error, the button, or the window you are pointing at.</li>
+      <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive makes the realtime model the eyes and voice.</li>
+      <li><b>Coding agents are strong — and stuck in a terminal.</b> Dive gives them a clean, confirmed handoff — with the captured visuals — without taking over their loop.</li>
+    </ul>
+    <p><b>Realtime model = eyes, ears, voice. Dive computer-use = screen actions. Your coding agent = planning, tools and code. You = the approval.</b></p>
+
+  <div class="hero-media" style="max-width:100%">
+    <img src="assets/screenshots/orb-agent-relationship.png" alt="The Orb is the interface. The agent does the work. You speak to the Orb; the Orb captures your screen context, grounds the prompt, waits for voice confirmation, and hands the prompt plus visuals to your coding agent; your coding agent keeps its structured loop." width="1600" height="900" loading="lazy">
+  </div>
+  <p class="muted small">You ↔ Dive Orb ↔ your coding agent. Dive captures the visuals and sends them with your confirmed prompt; your coding agent keeps its own loop.</p>
+
+    <h2 id="how-orb">How the Orb works</h2>
+    <ol class="steps">
+      <li><b>Talk and point.</b> Press the Orb and say what you want: “Fix this error, move that button to the right.”</li>
+      <li><b>Dive looks.</b> The realtime model reads the active window, resolves “this” and “that,” and drafts the exact prompt.</li>
+      <li><b>You see the handoff.</b> The original words, final prompt, referenced UI elements, and captured visuals are laid out in front of you.</li>
+      <li><b>Confirm by voice.</b> Say “confirm.” Edit or cancel before anything reaches the agent.</li>
+      <li><b>Your coding agent works.</b> It runs in its own headless session and keeps its own loop.</li>
+      <li><b>Dive checks the result.</b> The Orb watches the screen, speaks a short summary, and records the run in the local journal. Tap the Orb to peek at the plan, tool calls, and diff.</li>
+    </ol>
+    <div class="hero-media">
+      <img src="assets/demo/orb-agent-preview.gif" alt="Animated preview: talk and point, see the exact prompt, the Orb works, tap for details, Dive checks the screen" width="960" height="600" loading="lazy">
+    </div>
+    <p class="muted small">Five steps, one Orb. <a href="preview/dive-orb.html">Try the interactive preview</a>.</p>
+    <h2 id="gallery">Gallery</h2>
+    <div class="gallery-grid">
+      <figure>
+        <img src="assets/screenshots/orb-agent-listen.png" alt="The Orb sees the screen and grounds vague references." width="1440" height="900" loading="lazy">
+        <figcaption><b>Talk and point.</b> The Orb sees the screen and grounds vague references.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-handoff.png" alt="Your words, the final prompt, and visual context." width="1440" height="900" loading="lazy">
+        <figcaption><b>See the exact prompt.</b> Your words, the final prompt, and visual context.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing reaches the coding agent until you confirm by voice." width="1440" height="900" loading="lazy">
+        <figcaption><b>Confirm before sending.</b> Nothing reaches the coding agent until you confirm by voice.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-edit.png" alt="Change the final prompt or cancel the handoff." width="1440" height="900" loading="lazy">
+        <figcaption><b>Edit before send.</b> Change the final prompt or cancel the handoff.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-working.png" alt="One Orb and a caption — no Console, no terminal." width="1440" height="900" loading="lazy">
+        <figcaption><b>The Orb works.</b> One Orb and a caption — no Console, no terminal.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-peek.png" alt="Plan, tool calls, and diff appear only when you ask." width="1440" height="900" loading="lazy">
+        <figcaption><b>Tap for details.</b> Plan, tool calls, and diff appear only when you ask.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-done.png" alt="A short spoken-style summary and a local journal record." width="1440" height="900" loading="lazy">
+        <figcaption><b>Dive checks the screen.</b> A short spoken-style summary and a local journal record.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-done-peek.png" alt="Inspect the result diff and usage only when you want it." width="1440" height="900" loading="lazy">
+        <figcaption><b>Expand the result.</b> Inspect the result diff and usage only when you want it.</figcaption>
+      </figure>
+    </div>
+
+
+    <h2 id="trust">Setup, approvals &amp; journal</h2>
+    <p class="note">The Orb stays alone in the live loop. Approvals, setup and the local journal appear only when they are needed.</p>
+
+    <div class="gallery-grid">
+      <figure>
+        <img src="assets/screenshots/orb-agent-approval.png" alt="A target-anchored Confirm Pill asks before Dive clicks Play." width="1440" height="900" loading="lazy">
+        <figcaption><b>Approval where the action lands.</b> A target-anchored Confirm Pill asks before Dive clicks Play.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-journal.png" alt="Confirmed prompt, tool calls, diff, result and replay — all in one Orb card." width="1440" height="900" loading="lazy">
+        <figcaption><b>Every step, locally journaled.</b> Confirmed prompt, tool calls, diff, result and replay — all in one Orb card.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-menu.png" alt="Active session, history, settings and quit — no harness picker." width="1440" height="900" loading="lazy">
+        <figcaption><b>Right-click the Orb.</b> Active session, history, settings and quit — no harness picker.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-onboarding.png" alt="Connect a model, share the active window, choose an approval policy." width="1440" height="900" loading="lazy">
+        <figcaption><b>A quiet first run.</b> Connect a model, share the active window, choose an approval policy.</figcaption>
+      </figure>
+      <figure>
+        <img src="assets/screenshots/orb-agent-privacy.png" alt="Active window only, content protection, local Journal, OS-backed keys." width="1440" height="900" loading="lazy">
+        <figcaption><b>Private by default.</b> Active window only, content protection, local Journal, OS-backed keys.</figcaption>
+      </figure>
+    </div>
+
+    <h2>The Orb is the interface</h2>
+    <ul>
+      <li><b>One Orb. No Console in the live loop.</b> Details appear only when you ask.</li>
+      <li><b>No TUI automation.</b> Dive does not read or drive a terminal. The agent runs as a structured headless session; Dive sends the confirmed prompt and receives structured events.</li>
+      <li><b>No harness picker.</b> One active session. You stay in the conversation; Dive handles the link.</li>
+      <li><b>No auto-send.</b> The exact prompt is visible before it goes to the agent.</li>
+    </ul>
+
+    <h2 id="harnesses">The harness lineup</h2>
+    <p><b>Dive orchestrates your coding agents through one adapter contract:</b> Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi. No terminal scraping, no TUI automation, no harness picker: one active agent at a time, every prompt confirmed before it is sent.</p>
+  <div class="harness-grid featured">
+    <img src="assets/harness/orb-harness-claude-code.png" alt="Claude Code — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-codex.png" alt="Codex — harness adapter" width="960" height="540" loading="lazy">
+  </div>
+  <div class="harness-grid">
+    <img src="assets/harness/orb-harness-gemini-cli.png" alt="Gemini CLI — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-cursor.png" alt="Cursor — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-github-copilot.png" alt="GitHub Copilot — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-windsurf.png" alt="Windsurf — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-cline.png" alt="Cline — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-amp.png" alt="Amp — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-qwen-code.png" alt="Qwen Code — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-goose.png" alt="Goose — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-opencode.png" alt="OpenCode — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-pi.png" alt="Pi — harness adapter" width="960" height="540" loading="lazy">
+    <img src="assets/harness/orb-harness-more.png" alt="More to come — open adapter contract" width="960" height="540" loading="lazy">
+  </div>
+    <p class="muted small">Agent names and logos are trademarks of their respective owners, shown for identification only. </p>
+
+    <h2>More than a Skydive alternative</h2>
+    <div style="overflow-x:auto">
+      <table class="compare">
+        <thead>
+          <tr><th></th><th>Skydive</th><th>Claude Code /voice</th><th>Dive</th></tr>
+        </thead>
+        <tbody>
+          <tr><th>Sees your screen</th><td>✓</td><td>—</td><td>✓</td></tr>
+          <tr><th>Uses your computer directly</th><td>✓</td><td>—</td><td>✓</td></tr>
+          <tr><th>Voice-first</th><td>✓</td><td>✓</td><td>✓</td></tr>
+          <tr><th>Strong coding-agent loop</th><td>—</td><td>✓</td><td>✓</td></tr>
+          <tr><th>Captures visuals with the prompt</th><td>—</td><td>—</td><td>✓</td></tr>
+          <tr><th>Orchestrates your coding agents</th><td>—</td><td>—</td><td>✓</td></tr>
+          <tr><th>Final prompt shown before send</th><td>—</td><td>—</td><td>✓</td></tr>
+          <tr><th>Voice confirmation before send</th><td>—</td><td>—</td><td>✓</td></tr>
+          <tr><th>Orb-only interface</th><td>—</td><td>—</td><td>✓</td></tr>
+          <tr><th>Open source</th><td>—</td><td>—</td><td>✓</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p><b>Skydive makes the realtime model do the work. Dive gives the realtime model eyes and a voice — and gives the work to a stronger agent, with the visuals attached.</b></p>
+
+    <h2>Why the realtime model alone is not enough</h2>
+    <p>Our 16-task voice-first suite shows today's flagship realtime models are reliable executors for explicit, short multi-step commands — not independent planners for ambiguous or long-horizon work. <a href="evaluating-realtime-models/">Read the evaluation framework</a> and <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">reports</a>.</p>
+
+    <h2 id="today">Available today: the voice-first computer-use harness</h2>
+    <div class="note"><b>Status:</b> v0.5.5 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
+    <p>iCode Dive today is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console, a transparent target Overlay, a target-anchored Confirm Pill, and a Go sidecar runtime. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar owns the harness around it — desktop bridges, policy, approvals, local journal/history and JSON-RPC — while Electron is a thin shell.</p>
+
+    <h2>Why iCode Dive</h2>
+    <ul>
+      <li><b>A harness, not an assistant.</b> The Go sidecar owns the realtime session loop, tools, policy engine, approvals, local run journal and model adapters behind JSON-RPC 2.0 over NDJSON stdio. Electron is a disposable shell that any CLI, test harness or client can bypass.</li>
+      <li><b>One realtime model, end to end.</b> Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over one session — no whisper pipeline and no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.</li>
+      <li><b>Safe by default.</b> Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards.</li>
+      <li><b>Approval where your eyes are.</b> Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, <code>Return</code>/<code>Esc</code> shortcuts and focus release back to the target. A per-display overlay shows an AI action layer: a cursor halo and trail, click ripples, drag paths, scroll and keyboard HUDs, amber approval boxes and success/failure marks, while Windows, macOS and Linux X11/XWayland glide the real OS cursor to each target and yield immediately when you move the mouse.</li>
+      <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
+      <li><b>Policy and replay.</b> Choose <code>review</code> for side-effect approvals, <code>auto</code> for unattended runs, or <code>dry-run</code> to observe without acting. Replay past sessions step by step with frame-local target highlights.</li>
+      <li><b>Realtime voice + vision.</b> Click the Orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. Click the orb while Dive works to interrupt; Esc ends the session.</li>
+      <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, realtime session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with packaging handled per OS.</li>
+      <li><b>Tested.</b> Sidecar tests with the race detector, realtime adapter tests, desktop typecheck/build and packaged smoke in CI.</li>
+    </ul>
 
     <h2 id="build">Build from source</h2>
     <p>Requirements: Go 1.26+, Node.js 24+ and Git. The Go harness builds and runs on Windows, Linux and macOS. Installer packaging is handled per OS — Windows NSIS, Linux AppImage and macOS DMG builds are produced in CI; the example below shows the Windows NSIS flow.</p>
@@ -140,80 +275,21 @@ npm start
 npm run package -- --platform win --arch x64</code></pre>
     <p class="muted small">Full setup, realtime model configuration and CI details are in the <a href="https://github.com/icodehq/icode-dive#install">README</a>.</p>
 
-    <h2>Why iCode Dive</h2>
-    <ul>
-      <li><b>A harness, not an assistant.</b> The Go sidecar owns the realtime session loop, tools, policy engine, approvals, local run journal and model adapters behind JSON-RPC 2.0 over NDJSON stdio. Electron is a disposable shell that any CLI, test harness or client can bypass.</li>
-      <li><b>One realtime model, end to end.</b> Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over one session — no whisper pipeline and no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.</li>
-      <li><b>Safe by default.</b> Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards.</li>
-      <li><b>Approval where your eyes are.</b> Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, <code>Return</code>/<code>Esc</code> shortcuts and focus release back to the target. A per-display overlay shows an AI action layer: a cursor halo and trail, click ripples, drag paths, scroll and keyboard HUDs, amber approval boxes and success/failure marks, while Windows, macOS and Linux X11/XWayland glide the real OS cursor to each target and yield immediately when you move the mouse.</li>
-      <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
-      <li><b>Policy and replay.</b> Choose <code>review</code> for side-effect approvals, <code>auto</code> for unattended runs, or <code>dry-run</code> to observe without acting. Replay past sessions step by step with frame-local target highlights.</li>
-      <li><b>Realtime voice + vision.</b> Click the Dive Bar orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. Click the orb while Dive works to interrupt; Esc ends the session.</li>
-      <li><b>Agent voice.</b> One voice, one task, one result: Dive calls Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop — with the same policy engine, approvals, journal and replay as desktop actions.</li>
-      <li><b>Agent-native architecture.</b> Electron is a pure UI shell. All runtime logic lives in a Go sidecar behind JSON-RPC 2.0 over NDJSON stdio, so the same core can be driven by a CLI, a test harness or another client.</li>
-      <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, realtime session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with packaging handled per OS.</li>
-      <li><b>Tested.</b> Sidecar tests with the race detector, realtime adapter tests, desktop typecheck/build and packaged smoke in CI.</li>
-    </ul>
-    <div class="hero-media">
-      <img src="assets/harness/harness-vs-assistant.png?v=20261216g" alt="Harness vs assistant: who owns the loop, what it can see, what stops a bad click, who asks before side effects, context, audit, evaluation, and whether another app can drive it" width="1600" height="900" loading="lazy">
-    </div>
-    <p class="muted small">A chat box is not a runtime. iCode Dive ships the runtime boundaries that make computer use trustworthy.</p>
-
-    <h2>How a session runs</h2>
+    <h2>How the computer-use harness runs</h2>
     <ol class="steps">
-      <li><b>Start</b> — click the Dive Bar orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. Voice sessions stream 16 kHz PCM audio to the realtime model; the active window can be shared as optional frames.</li>
+      <li><b>Start</b> — click the Orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. Voice sessions stream 16 kHz PCM audio to the realtime model; the active window can be shared as optional frames.</li>
       <li><b>Respond</b> — the realtime model receives audio, frames and tool definitions in one WebSocket session, and returns live transcripts, spoken/text output and tool calls.</li>
       <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
       <li><b>Act</b> — the sidecar runs approved tools through the desktop bridge and emits structured events.</li>
       <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
     </ol>
 
-    <h2>Product tour</h2>
-    <div class="hero-media">
-      <img src="assets/screenshots/dive-bar.png" alt="The floating one-orb Dive Bar with a transient state caption and right-click menu" width="560" loading="lazy">
-    </div>
-    <p class="muted small">First-run Onboarding connects Qwen-Omni-Realtime or Gemini Live, checks runtime, screen and microphone access, and lets you choose an approval policy. The Dive Bar orb starts voice sessions; right-click opens history, settings and quit.</p>
-    <div class="hero-media">
-      <img src="assets/screenshots/confirm-pill.png" alt="Confirm Pill asking to review a Click action with Deny and Allow buttons and a countdown" width="520" height="137" loading="lazy">
-    </div>
-    <p class="muted small">Confirm Pill: side-effect actions raise an approval next to the target with a countdown ring, hover-to-pause and Deny / Allow.</p>
-    <div class="hero-media">
-      <img src="assets/screenshots/console-replay.png" alt="Console Replay showing a saved session step with a target highlight on the frame and Pause and Stop controls" width="1064" height="761" loading="lazy">
-    </div>
-    <p class="muted small">Replay: step through a saved session with frame-local target highlights. It never executes tools or writes new history.</p>
-
-    <h2 id="agent-voice">Voice for your agents</h2>
-    <div class="note"><b>Skydive gave your voice a mouse. Dive gives your voice a team.</b> Dive routes work inside the same voice-first loop: click, type, or call Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi. No new mode, no new interface — same policy, approvals, journal and replay. <a href="agent-voice/">Explore agent voice →</a></div>
-    <div class="agent-grid" aria-label="Coding agents in the same loop">
-      <div class="agent-card"><img src="assets/icons/claude-code.svg" alt="Claude Code logo" width="38" height="38"><div><b>Claude Code</b><span>repo-scale code · tools</span></div></div>
-      <div class="agent-card"><img src="assets/icons/codex.svg" alt="Codex logo" width="38" height="38"><div><b>Codex</b><span>code generation · tests</span></div></div>
-      <div class="agent-card"><img src="assets/icons/gemini-cli.svg" alt="Gemini CLI logo" width="38" height="38"><div><b>Gemini CLI</b><span>terminal agent · Google models</span></div></div>
-      <div class="agent-card"><img src="assets/icons/cursor.svg" alt="Cursor logo" width="38" height="38"><div><b>Cursor</b><span>agent-first editor · CLI</span></div></div>
-      <div class="agent-card"><img src="assets/icons/github-copilot.svg" alt="GitHub Copilot logo" width="38" height="38"><div><b>GitHub Copilot</b><span>coding agent · pull requests</span></div></div>
-      <div class="agent-card"><img src="assets/icons/windsurf.svg" alt="Windsurf logo" width="38" height="38"><div><b>Windsurf</b><span>agentic IDE · flows</span></div></div>
-      <div class="agent-card"><img src="assets/icons/cline.svg" alt="Cline logo" width="38" height="38"><div><b>Cline</b><span>open-source IDE agent</span></div></div>
-      <div class="agent-card"><img src="assets/icons/amp.svg" alt="Amp logo" width="38" height="38"><div><b>Amp</b><span>agentic coding · tools</span></div></div>
-      <div class="agent-card"><img src="assets/icons/qwen-code.svg" alt="Qwen Code logo" width="38" height="38"><div><b>Qwen Code</b><span>open-source Qwen agent</span></div></div>
-      <div class="agent-card"><img src="assets/icons/goose.svg" alt="Goose logo" width="38" height="38"><div><b>Goose</b><span>open-source local agent</span></div></div>
-      <div class="agent-card"><img src="assets/icons/opencode.svg" alt="OpenCode logo" width="38" height="38"><div><b>OpenCode</b><span>open coding agent</span></div></div>
-      <div class="agent-card"><img src="assets/icons/pi.svg" alt="Pi logo" width="38" height="38"><div><b>Pi</b><span>agent automation</span></div></div>
-      <div class="agent-card more"><img src="assets/icons/more.svg" alt="" width="38" height="38"><div><b>More to come</b><span>More coding agents will join the same loop.</span></div></div>
-        </div>
-    <p class="muted small">Agent names and logos are trademarks of their respective owners, shown for identification only.</p>
-    <div class="hero-media">
-      <img src="assets/harness/agent-voice-demo.gif?v=20261216g" alt="Say it. Dive does it. One loop, every capability. From clicks to code. Skydive gave your voice a mouse, Dive gives your voice a team." width="960" height="540" loading="lazy">
-    </div>
-    <p class="muted small">One voice, one task, one result — Dive routes work across desktop actions and coding agents in the same harness loop.</p>
-    <div class="hero-media">
-      <img src="assets/harness/agent-voice-loop.png?v=20261216g" alt="One voice input routes to click, type or call an agent through the harness to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi; one voice, one task, one result" width="1600" height="900" loading="lazy">
-    </div>
-    <p class="muted small">One voice routes work through the harness: click, type or call an agent. Every path still runs through policy, approvals, journal and replay.</p>
-
     <h2>The runtime</h2>
-    <div class="hero-media">
-      <img src="assets/harness/harness-architecture.png?v=20261216g" alt="Electron is the shell. The Go sidecar is the harness: realtime session loop, policy engine, approvals, tools, run journal, replay, realtime adapters, desktop bridge and machine interface" width="1600" height="1000" loading="lazy">
-    </div>
     <p class="muted small">Electron is the disposable UI shell. The Go sidecar is the harness — the realtime session loop, policy decisions, approvals, run journal, replay and desktop bridges run in one platform-neutral Go runtime.</p>
+    <div class="hero-media" style="max-width:100%">
+      <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="1600" height="900" loading="lazy">
+    </div>
+    <p class="muted small">Architecture: v0.5.5 runtime with the Orb for coding agents.</p>
     <ul>
       <li><b>Realtime session loop:</b> audio and optional screen frames go to Qwen-Omni-Realtime or Gemini Live; tool calls go through policy → execute → observe and return to the same session.</li>
       <li><b>Policy engine:</b> dry-run / review / auto, per-action limits, rate limits, loop guards, single-use approvals.</li>
@@ -224,17 +300,16 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>Read next</h2>
     <ul class="links">
-      <li><a href="agent-voice/">Agent voice: voice for your agents</a><br><span class="muted small">One voice, one harness loop, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi as another capability inside the same task.</span></li>
+      <li><a href="agent-voice/">The Orb for coding agents</a><br><span class="muted small">Captured visuals, grounded prompt, voice confirmation, and your coding agent in a structured headless session.</span></li>
+      <li><a href="preview/dive-orb.html">Orb prototype</a><br><span class="muted small">Interactive preview: talk, see the grounded prompt, confirm by voice, then watch the agent work.</span></li>
       <li><a href="realtime-models/">What is a Realtime model? A primer</a><br><span class="muted small">What Realtime models are, how sessions, VAD, images, tools and WebSocket vs WebRTC work. Also in <a href="zh/realtime-models/" lang="zh-CN">中文</a>.</span></li>
       <li><a href="evaluating-realtime-models/">How do you evaluate a Realtime model?</a><br><span class="muted small">A practical four-layer voice-first framework: protocol conformance, capability micro-benchmarks, end-to-end tasks, latency, cost and release gates.</span></li>
-      <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Realtime evaluation reports (17–18 Dec 2026)</a><br><span class="muted small">Qualified voice-first results × 3 runs: Qwen-Omni-Realtime 12/16 (75%) per run, Doubao-Seed-Realtime-1.0 28/48 (58%), Gemini 4 Live 35/48 (73%); OpenAI gpt-realtime-2.1 pending; GLM-Realtime retained as not qualified.</span></li>
+      <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Realtime evaluation reports (17–18 Dec 2026)</a><br><span class="muted small">Qualified voice-first results × 3 runs: Qwen-Omni-Realtime 12/16 (75%) per run, Doubao-Seed-Realtime-1.0 28/48 (58%), Gemini 4 Live 35/48 (73%); OpenAI gpt-realtime-2.1 pending.</span></li>
       <li><a href="blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">The long-form thesis: assistants and wrappers vs the runtime harness.</span></li>
       <li><a href="architecture/">Architecture</a><br><span class="muted small">Electron UI shell, Go sidecar realtime loop, JSON-RPC 2.0 over NDJSON stdio and trust boundaries.</span></li>
-      <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime models</a><br><span class="muted small">Qwen-Omni-Realtime and Gemini Live setup, credentials and model options.</span></li>
       <li><a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a><br><span class="muted small">Head-to-head: iCode Dive vs the 30-minute macOS story, the Electron wrappers and the local-model experiments.</span></li>
       <li><a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a><br><span class="muted small">Open, cross-platform harness vs closed, macOS-only assistant.</span></li>
-      <li><a href="icode-dive-vs-freefall/">iCode Dive vs Freefall</a><br><span class="muted small">Runtime vs 30-minute story: capture scope, policy, voice, audit and cross-platform packaging compared.</span></li>
-      <li><a href="icode-dive-vs-opensky/">iCode Dive vs Opensky</a><br><span class="muted small">Two projects, one similar name: icodehq/icode-dive and saadkamal/opensky.</span></li>
+      <li><a href="icode-dive-vs-freefall/">iCode Dive vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a><br><span class="muted small">Capture scope, policy, voice, audit and cross-platform packaging compared.</span></li>
       <li><a href="openai-skydive-alternative-windows/">OpenAI Skydive alternative for Windows</a> and <a href="openai-skydive-alternative-linux/">for Linux</a><br><span class="muted small">What runs there today — desktop actions and voice for your coding agents.</span></li>
       <li><a href="openai-skydive-alternative-macos/">For macOS</a> · <a href="openai-skydive-alternative-wayland/">Wayland</a> · <a href="local-first/">Local-first</a><br><span class="muted small">All three platforms are equal targets; 中文首页 also available at <a href="zh/">/zh/</a>.</span></li>
       <li><a href="openai-skydive-alternative-france-eu/">OpenAI Skydive alternative in France and the EU</a><br><span class="muted small">Launch limits in the EEA, UK and Switzerland, and local data options.</span></li>
@@ -249,7 +324,7 @@ npm run package -- --platform win --arch x64</code></pre>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="realtime-models/">Realtime models</a> · <a href="evaluating-realtime-models/">Realtime model evaluation</a> · <a href="agent-voice/">Agent voice</a> · <a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="icode-dive-vs-freefall/">vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a> · <a href="architecture/">Architecture</a> · <a href="evaluation/">Evaluation</a> · <a href="blog/why-a-harness/">Why a harness</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="realtime-models/">Realtime models</a> · <a href="evaluating-realtime-models/">Realtime model evaluation</a> · <a href="agent-voice/">The Orb</a> · <a href="preview/dive-orb.html">Orb preview</a> · <a href="best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="icode-dive-vs-freefall/">vs Freefall</a> · <a href="icode-dive-vs-opensky/">vs Opensky</a> · <a href="architecture/">Architecture</a> · <a href="evaluation/">Evaluation</a> · <a href="blog/why-a-harness/">Why a harness</a> · <a href="openai-skydive-alternative-windows/">For Windows</a> · <a href="openai-skydive-alternative-linux/">For Linux</a> · <a href="openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="llms.txt">llms.txt</a> · <a href="sitemap.xml">Sitemap</a></span>

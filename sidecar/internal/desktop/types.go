@@ -43,16 +43,51 @@ type Frame struct {
 	Height   int     `json:"height"`
 	Scale    float64 `json:"scale,omitempty"`
 	Hash     string  `json:"hash,omitempty"`
+	// Crop records the normalized 0-1000 region of the active window that this
+	// frame shows. It is set for observe_region inspection frames only.
+	Crop *Rect `json:"crop,omitempty"`
 }
 
 // ObservationSnapshot is the immutable screen state a tool call or verifier
-// check refers to. Thumbnail is kept in memory for fast diff checks.
+// check refers to. Thumbnail is kept in memory for fast diff checks; Image is
+// the full captured frame (when available) for target-local verification.
 type ObservationSnapshot struct {
-	Window     WindowInfo `json:"window"`
-	Frame      Frame      `json:"frame"`
-	Thumbnail  Thumbnail  `json:"-"`
-	CapturedAt time.Time  `json:"capturedAt"`
-	Revision   uint64     `json:"revision,omitempty"`
+	Window     WindowInfo  `json:"window"`
+	Frame      Frame       `json:"frame"`
+	Thumbnail  Thumbnail   `json:"-"`
+	Image      image.Image `json:"-"`
+	CapturedAt time.Time   `json:"capturedAt"`
+	Revision   uint64      `json:"revision,omitempty"`
+}
+
+// Element is one accessibility element from the active window's control tree.
+// Rect uses desktop screen pixels (the same coordinate space as WindowInfo.Rect
+// and Target.bounds).
+type Element struct {
+	ID          string `json:"id"`
+	Role        string `json:"role"`
+	Name        string `json:"name,omitempty"`
+	Value       string `json:"value,omitempty"`
+	Description string `json:"description,omitempty"`
+	Identifier  string `json:"identifier,omitempty"`
+	Rect        Rect   `json:"rect"`
+	Enabled     bool   `json:"enabled"`
+	Focused     bool   `json:"focused,omitempty"`
+	Layer       string `json:"layer,omitempty"`
+	Sensitive   bool   `json:"sensitive,omitempty"`
+	Source      string `json:"source,omitempty"`
+}
+
+// ElementInspector is optionally implemented by platform bridges that can read
+// the active window's accessibility tree.
+type ElementInspector interface {
+	ListElements(ctx context.Context, window WindowInfo, limit int) ([]Element, error)
+}
+
+// WindowLister is optionally implemented by platform bridges that can enumerate
+// top-level application windows.
+type WindowLister interface {
+	ListWindows(ctx context.Context) ([]WindowInfo, error)
 }
 
 type Action struct {
@@ -71,6 +106,8 @@ type Action struct {
 	DurationMs int      `json:"durationMs,omitempty"`
 	GlideMs    int      `json:"glideMs,omitempty"`
 	Args       []string `json:"args,omitempty"`
+	// NameLookup distinguishes open_app by display/app name from an executable path.
+	NameLookup bool `json:"nameLookup,omitempty"`
 }
 
 type ActionResult struct {

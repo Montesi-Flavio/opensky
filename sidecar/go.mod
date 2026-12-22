@@ -6,6 +6,7 @@ require github.com/BurntSushi/xgb v0.0.0-20210121224620-deaf085860bc
 
 require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.24.0
+	github.com/godbus/dbus/v5 v5.2.4
 	github.com/gorilla/websocket v1.5.3
 )
 
@@ -27,4 +28,5 @@ require (
 	go.opentelemetry.io/otel/trace v1.33.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0-rc.2 // indirect
 	golang.org/x/sync v0.16.0 // indirect
+	golang.org/x/sys v0.35.0 // indirect
 )

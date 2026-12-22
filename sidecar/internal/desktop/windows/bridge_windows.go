@@ -698,6 +698,23 @@ func hasCaptureContent(pixels []byte) bool {
 	return false
 }
 
+// ListWindows enumerates visible top-level application windows in Z-order.
+func (b *Bridge) ListWindows(ctx context.Context) ([]desktop.WindowInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]desktop.WindowInfo, 0, 16)
+	hwnd, _, _ := procGetTopWindow.Call(0)
+	for hwnd != 0 && len(out) < 50 {
+		next, _, _ := procGetWindow.Call(hwnd, gwHwndNext)
+		if info, ok := usableFallbackWindow(hwnd, appProcesses); ok {
+			out = append(out, info)
+		}
+		hwnd = next
+	}
+	return out, nil
+}
+
 func formatWindowID(hwnd uintptr) string {
 	return fmt.Sprintf("0x%X", hwnd)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/BurntSushi/xgb"
 	"github.com/BurntSushi/xgb/xproto"
 	"github.com/BurntSushi/xgb/xtest"
+	"github.com/godbus/dbus/v5"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 )
@@ -35,6 +36,7 @@ type atoms struct {
 	wmPid        xproto.Atom
 	wmState      xproto.Atom
 	stateHidden  xproto.Atom
+	clientList   xproto.Atom
 }
 
 type keyDef struct {
@@ -43,12 +45,14 @@ type keyDef struct {
 }
 
 type Bridge struct {
-	mu     sync.Mutex
-	conn   *xgb.Conn
-	setup  *xproto.SetupInfo
-	screen *xproto.ScreenInfo
-	root   xproto.Window
-	atoms  atoms
+	mu        sync.Mutex
+	atspiMu   sync.Mutex
+	atspiConn *dbus.Conn
+	conn      *xgb.Conn
+	setup     *xproto.SetupInfo
+	screen    *xproto.ScreenInfo
+	root      xproto.Window
+	atoms     atoms
 
 	width, height int
 	dpiScale      float64
@@ -125,6 +129,7 @@ func (b *Bridge) initAtoms() error {
 		"_NET_WM_PID":          &b.atoms.wmPid,
 		"_NET_WM_STATE":        &b.atoms.wmState,
 		"_NET_WM_STATE_HIDDEN": &b.atoms.stateHidden,
+		"_NET_CLIENT_LIST":     &b.atoms.clientList,
 	}
 	for name, target := range names {
 		reply, err := xproto.InternAtom(b.conn, false, uint16(len(name)), name).Reply()
@@ -206,7 +211,7 @@ func (b *Bridge) getPropertyLocked(win xproto.Window, prop xproto.Atom, typ xpro
 func (b *Bridge) activeWindowLocked() (xproto.Window, error) {
 	if value, _, _, err := b.getPropertyLocked(b.root, b.atoms.activeWindow, xproto.AtomWindow, 1); err == nil && len(value) >= 4 {
 		win := xproto.Window(binary.LittleEndian.Uint32(value[:4]))
-		if win != 0 && win != b.root {
+		if win != 0 && win != b.root && b.windowViewableLocked(win) {
 			return win, nil
 		}
 	}
@@ -232,6 +237,11 @@ func (b *Bridge) activeWindowLocked() (xproto.Window, error) {
 		win = tree.Parent
 	}
 	return win, nil
+}
+
+func (b *Bridge) windowViewableLocked(win xproto.Window) bool {
+	attrs, err := xproto.GetWindowAttributes(b.conn, win).Reply()
+	return err == nil && attrs != nil && attrs.MapState == xproto.MapStateViewable
 }
 
 func (b *Bridge) windowHiddenLocked(win xproto.Window) bool {
@@ -339,6 +349,85 @@ func (b *Bridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
 	return b.windowInfoLocked(win)
 }
 
+// ListWindows enumerates EWMH top-level client windows, falling back to
+// descendants of the X11 root when the window manager does not publish
+// _NET_CLIENT_LIST (for example Weston/XWayland on WSLg).
+func (b *Bridge) ListWindows(ctx context.Context) ([]desktop.WindowInfo, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	value, _, format, err := b.getPropertyLocked(b.root, b.atoms.clientList, xproto.AtomWindow, 512)
+	if err == nil && format == 32 {
+		capacity := len(value) / 4
+		if capacity > 50 {
+			capacity = 50
+		}
+		out := make([]desktop.WindowInfo, 0, capacity)
+		for i := 0; i+4 <= len(value) && len(out) < 50; i += 4 {
+			win := xproto.Window(binary.LittleEndian.Uint32(value[i : i+4]))
+			if info, infoErr := b.windowInfoLocked(win); infoErr == nil {
+				out = append(out, info)
+			}
+		}
+		if len(out) > 0 {
+			return out, nil
+		}
+	}
+	if out := b.listWindowsTreeLocked(); len(out) > 0 {
+		return out, nil
+	}
+	active, activeErr := b.activeWindowLocked()
+	if activeErr != nil {
+		return nil, nil
+	}
+	if info, infoErr := b.windowInfoLocked(active); infoErr == nil {
+		return []desktop.WindowInfo{info}, nil
+	}
+	return nil, nil
+}
+
+func (b *Bridge) listWindowsTreeLocked() []desktop.WindowInfo {
+	tree, err := xproto.QueryTree(b.conn, b.root).Reply()
+	if err != nil || tree == nil {
+		return nil
+	}
+	out := make([]desktop.WindowInfo, 0, 8)
+	visited := 0
+	var walk func(win xproto.Window, depth int)
+	walk = func(win xproto.Window, depth int) {
+		if win == 0 || win == b.root || depth > 2 || visited >= 256 || len(out) >= 50 {
+			return
+		}
+		visited++
+		if info, err := b.windowInfoLocked(win); err == nil &&
+			strings.TrimSpace(info.Title) != "" &&
+			info.Rect.Width >= 64 && info.Rect.Height >= 40 {
+			out = append(out, info)
+			// A client window can contain child widgets; do not recurse into it.
+			return
+		}
+		children, err := xproto.QueryTree(b.conn, win).Reply()
+		if err != nil || children == nil {
+			return
+		}
+		for _, child := range children.Children {
+			if len(out) >= 50 || visited >= 256 {
+				return
+			}
+			walk(child, depth+1)
+		}
+	}
+	for _, child := range tree.Children {
+		if len(out) >= 50 || visited >= 256 {
+			break
+		}
+		walk(child, 0)
+	}
+	return out
+}
+
 func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -356,7 +445,7 @@ func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
 		Format: 32,
 		Window: win,
 		Type:   b.atoms.activeWindow,
-		Data:   xproto.ClientMessageDataUnion{Data32: []uint32{2, uint32(xproto.TimeCurrentTime), 0, 0, 0}},
+		Data:   xproto.ClientMessageDataUnionData32New([]uint32{2, uint32(xproto.TimeCurrentTime), 0, 0, 0}),
 	}
 	mask := uint32(xproto.EventMaskSubstructureRedirect | xproto.EventMaskSubstructureNotify)
 	if err := xproto.SendEventChecked(b.conn, false, b.root, mask, string(event.Bytes())).Check(); err != nil {
@@ -365,12 +454,72 @@ func (b *Bridge) FocusWindow(ctx context.Context, windowID string) error {
 	_ = xproto.ConfigureWindowChecked(b.conn, win, xproto.ConfigWindowStackMode, []uint32{uint32(xproto.StackModeAbove)}).Check()
 	_ = xproto.SetInputFocusChecked(b.conn, 1, win, xproto.TimeCurrentTime).Check()
 	b.conn.Sync()
-	return nil
+
+	// Activation is asynchronous: wait briefly for the window manager or the
+	// X server to make the requested window active, and fail closed if focus
+	// stayed elsewhere (for example a compositor that ignores _NET_ACTIVE_WINDOW).
+	deadline := time.Now().Add(350 * time.Millisecond)
+	for {
+		if active, activeErr := b.activeWindowLocked(); activeErr == nil && active == win {
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			activeID := "none"
+			if active, activeErr := b.activeWindowLocked(); activeErr == nil {
+				activeID = formatWindowID(active)
+			}
+			return fmt.Errorf("desktop: window %s did not become active (active=%s); the window manager may not support programmatic activation", formatWindowID(win), activeID)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// captureWindowDrawable reads the window itself when the X server allows it.
+// XWayland and some compositors reject root-window GetImage (BadMatch), while
+// per-window capture works and also avoids unrelated overlapping windows.
+func (b *Bridge) captureWindowDrawable(info desktop.WindowInfo) (*image.RGBA, error) {
+	win, err := parseWindowID(info.ID)
+	if err != nil {
+		return nil, err
+	}
+	if info.Rect.Width <= 0 || info.Rect.Height <= 0 || info.Rect.Width > 65535 || info.Rect.Height > 65535 {
+		return nil, errors.New("desktop: invalid window capture size")
+	}
+	reply, err := xproto.GetImage(
+		b.conn,
+		xproto.ImageFormatZPixmap,
+		xproto.Drawable(win),
+		0,
+		0,
+		uint16(info.Rect.Width),
+		uint16(info.Rect.Height),
+		^uint32(0),
+	).Reply()
+	if err != nil {
+		return nil, err
+	}
+	if reply == nil {
+		return nil, errors.New("desktop: X11 window GetImage returned no image")
+	}
+	bytesPerPixel := (b.bpp + 7) / 8
+	bytesPerRow := ((info.Rect.Width*b.bpp + b.scanlinePad - 1) / b.scanlinePad) * (b.scanlinePad / 8)
+	img, err := x11ImageToRGBA(reply.Data, info.Rect.Width, info.Rect.Height, bytesPerPixel, bytesPerRow, b.redMask, b.greenMask, b.blueMask)
+	if err != nil {
+		return nil, err
+	}
+	return img, nil
 }
 
 func (b *Bridge) captureLocked(info desktop.WindowInfo) (image.Image, error) {
 	if info.Rect.Width <= 0 || info.Rect.Height <= 0 {
 		return nil, errors.New("desktop: window has invalid dimensions")
+	}
+	if img, err := b.captureWindowDrawable(info); err == nil && img != nil {
+		return img, nil
 	}
 	x0, y0 := info.Rect.X, info.Rect.Y
 	x1, y1 := x0+info.Rect.Width, y0+info.Rect.Height
@@ -537,7 +686,11 @@ func (b *Bridge) Execute(ctx context.Context, action desktop.Action) (desktop.Ac
 		}
 		return desktop.ActionResult{OK: true, Message: "url opened"}, nil
 	case "open_app":
-		if err := launchDetached(action.Text, action.Args...); err != nil {
+		if action.NameLookup {
+			if err := launchAppName(action.Text, action.Args); err != nil {
+				return desktop.ActionResult{}, err
+			}
+		} else if err := launchDetached(action.Text, action.Args...); err != nil {
 			return desktop.ActionResult{}, err
 		}
 		return desktop.ActionResult{OK: true, Message: "application opened"}, nil

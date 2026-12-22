@@ -4,7 +4,7 @@ iCode Dive evaluates Realtime models with a **voice-first** 16-task suite: every
 
 ## Current Realtime evaluation (18 Dec 2026)
 
-Qualification gate: a model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. GLM-Realtime Flash does not qualify (video mode lacks Function Calling) and is retained below as a non-qualifying report. OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key.
+Qualification gate: a model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key.
 
 | Model | Voice-first 16-task suite (3 runs) | Notes |
 |---|---|---|
@@ -13,13 +13,11 @@ Qualification gate: a model enters the main table only if its hosted realtime AP
 | Doubao-Seed-Realtime-1.0 | **28/48 (58%) — runs 9/16, 11/16, 8/16** | tool-argument corruption; 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; text input unsupported |
 | OpenAI gpt-realtime-2.1 | **pending** | Qualified candidate; adapter + API key not yet available |
 
-Not qualified: **GLM-Realtime Flash** — 15/48 (31%), video mode lacks Function Calling ([report](./evaluation/results/2026-12-18-glm-realtime.md)).
-
 **Harness update (18 Dec 2026):** with the clarification prompt, pre-action clarification gate and structured `ask_clarification` tool enabled by default, the same suite improved without changing adapters: Qwen **36/48 → 44/48 (92%)**, Gemini **35/48 → 42/48 (88%)**; ambiguous-instruction tasks went **0/9 → 8/9 (Qwen)** and **0/9 → 7/9 (Gemini, 9/9 by semantic review)**; clear tasks did not regress and had **0/39 false blocks** for both models. Qwen sessions auto-enable the Qwen 3.8 Omni grounder from workspace + API key; it lifted Qwen scroll-to-Launch from 0/3 to 2–3/3 in prefer mode (2/3 in query-only require mode) but added ~4–6 s p95 tool latency and remains unreliable on Gemini (1/3). The numbers in the table above are the original baseline runs; see [Harness update](./evaluation/results/2026-12-18-harness-clarify-grounder.md).
 
 **Verdict:** today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. All three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
 
-Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [GLM-Realtime (not qualified)](./evaluation/results/2026-12-18-glm-realtime.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
 
 Reproduce locally with `sidecar/cmd/dive-bench`, `sidecar/internal/eval`, `eval/tasks-voice.json` and the fixture assets under `eval/fixtures/`; see [`eval/README.md`](../eval/README.md). Credentials are read from environment variables only and are never passed as flags or written to reports.
 
@@ -82,9 +80,9 @@ For every run, publish at least:
 Raw data should ship as the run `journal.jsonl` + `run.json` (and frame files when
 needed) alongside the summarized report.
 
-Agent voice runs through the same journaled loop: calls to Claude Code, Codex,
-Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose,
-OpenCode or Pi become steps with inputs, results, timings and raw events, so they
+The Orb for coding agents is designed to follow the same journaled
+loop: after voice confirmation, the grounded prompt and your coding agent
+execution events become steps with inputs, results, timings and raw events, so they
 can be inspected and replayed alongside desktop actions.
 
 ## Current status (as of 18 Dec 2026)
@@ -94,7 +92,7 @@ can be inspected and replayed alongside desktop actions.
 - Evaluation harness: `sidecar/internal/eval` and `sidecar/cmd/dive-eval` are in the
   repository with the 10 fixed task definitions above and a Win32 fixture app.
 - Desktop shell: typecheck, build and packaged smoke run in CI.
-- Real-model Realtime benchmark runs: qualified results published for Qwen-Omni-Realtime, Doubao-Seed-Realtime-1.0 and Gemini 4 Live on the voice-first 16-task suite (see reports above). GLM-Realtime Flash is retained as a non-qualifying case (video mode lacks Function Calling); OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key. `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
+- Real-model Realtime benchmark runs: qualified results published for Qwen-Omni-Realtime, Doubao-Seed-Realtime-1.0 and Gemini 4 Live on the voice-first 16-task suite (see reports above). OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key. `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
 
 ## Reproducing locally
 
@@ -129,6 +127,6 @@ active-window frames on the machine. See the README for model and voice setup.
 ## Related
 
 - [Architecture](architecture.md)
-- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/)
+- [The Orb for coding agents](https://icodehq.github.io/icode-dive/agent-voice/)
 - [Protocol](protocol.md)
 - [README · Desktop bridge and evaluation](../README.md#desktop-bridge-and-evaluation)

@@ -69,7 +69,7 @@ Usage:
       or written to reports.
 
 Run flags:
-  --provider mock|qwen|gemini|doubao|glm   Provider id (default mock)
+  --provider mock|qwen|gemini|doubao   Provider id (default mock)
   --model ID                    Model id (provider default if empty)
   --region REGION               Provider region (qwen: cn-beijing or cn-singapore)
   --workspace-id ID             Qwen Workspace ID (required for qwen)
@@ -145,7 +145,7 @@ func runBenchmark(args []string) int {
 	tasksPath := fs.String("tasks", "", "task suite JSON path")
 	outDir := fs.String("out", "eval-results/run", "output directory")
 	dataDir := fs.String("data-dir", "", "sidecar data directory (default OUT/sidecar-data)")
-	provider := fs.String("provider", "mock", "provider id: mock, qwen, gemini, doubao, glm")
+	provider := fs.String("provider", "mock", "provider id: mock, qwen, gemini, doubao")
 	model := fs.String("model", "", "model id")
 	region := fs.String("region", "", "provider region")
 	workspaceID := fs.String("workspace-id", "", "qwen workspace id")

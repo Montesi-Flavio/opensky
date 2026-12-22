@@ -56,7 +56,7 @@ func checkPointerDeviation(driver PointerDriver, expectedX, expectedY int) error
 		return nil
 	}
 	if PointerTakeover(actualX, actualY, expectedX, expectedY) {
-		return fmt.Errorf("%w: pointer moved away from the intended path", ErrUserTakeover)
+		return fmt.Errorf("%w: pointer moved away from the intended path (actual %d,%d expected %d,%d)", ErrUserTakeover, actualX, actualY, expectedX, expectedY)
 	}
 	return nil
 }

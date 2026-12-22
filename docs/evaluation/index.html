@@ -40,7 +40,7 @@
         { "@type": "Question", "name": "How does iCode Dive measure computer-use performance?",
           "acceptedAnswer": { "@type": "Answer", "text": "The current Realtime benchmark is a voice-first 16-task suite: all prompts are 16 kHz audio, screen frames come from a deterministic fixture, and success is verified by fixture events or output keywords. It reports task success, tool calls, latency, first-audio time, ambiguity safety and interruption/recovery separately. Typed text input is tracked only as an input-modality compatibility check. The older Win32 dive-eval protocol below is kept for history." } },
         { "@type": "Question", "name": "Are real-model benchmark results published yet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. A model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. On the voice-first 16-task suite (17–18 Dec 2026), Qwen-Omni-Realtime passed 12/16 (75%) in each of three runs (36/48 attempts), Doubao-Seed-Realtime-1.0 passed 28/48 (58%), and Gemini 4 Live passed 35/48 (73%; corrected from a 33/48 strict keyword score for spoken-number transcripts). OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash was evaluated (15/48) but does not qualify because its video mode lacks Function Calling. Reports are published under docs/evaluation/results/." } }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes. A model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. On the voice-first 16-task suite (17–18 Dec 2026), Qwen-Omni-Realtime passed 12/16 (75%) in each of three runs (36/48 attempts), Doubao-Seed-Realtime-1.0 passed 28/48 (58%), and Gemini 4 Live passed 35/48 (73%; corrected from a 33/48 strict keyword score for spoken-number transcripts). OpenAI gpt-realtime-2.1 is a qualified candidate; results pending adapter and API key. Reports are published under docs/evaluation/results/." } }
       ]
     }
   ]
@@ -65,11 +65,11 @@
   <h1>Evaluation protocol</h1>
   <p class="dateline">Updated 18 Dec 2026. Latest Realtime-model checks are published below; the older fixed-task protocol is kept for history.</p>
 
-  <div class="note"><b>Latest Realtime evaluation (18 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> · <b>Gemini 4 Live 35/48 (73%)</b> (2 spoken-form answers accepted as 4821; strict keyword score 33/48). <b>OpenAI gpt-realtime-2.1</b> is a qualified candidate; results pending adapter and API key. GLM-Realtime Flash was evaluated (15/48) but does not qualify because its video mode lacks Function Calling. Typed text input is tracked separately: Qwen and Gemini support native text turns; Doubao does not. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
+  <div class="note"><b>Latest Realtime evaluation (18 Dec 2026):</b> voice-first 16-task suite, all prompts spoken — <b>Qwen-Omni-Realtime 12/16 (75%) in each of 3 runs (36/48)</b> · <b>Doubao-Seed-Realtime-1.0 28/48 (58%)</b> · <b>Gemini 4 Live 35/48 (73%)</b> (2 spoken-form answers accepted as 4821; strict keyword score 33/48). <b>OpenAI gpt-realtime-2.1</b> is a qualified candidate; results pending adapter and API key. Typed text input is tracked separately: Qwen and Gemini support native text turns; Doubao does not. <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Read the evaluation reports →</a> · <a href="../evaluating-realtime-models/">Realtime evaluation framework →</a></div>
 
   <h2>Voice-first Realtime evaluation (17–18 Dec 2026)</h2>
   <p>iCode Dive's primary scenario is voice-first: one spoken request, screen frames, a tool loop and a spoken reply. The 16-task core suite therefore uses audio prompts for every task; typed text input is a separate compatibility row, not part of the score. Success is verified by fixture events or explicit output checks, repeated over three runs.</p>
-  <p><b>Qualification gate:</b> a model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. GLM-Realtime Flash fails the gate (video mode lacks Function Calling) and is kept as a non-qualifying report; OpenAI gpt-realtime-2.1 is included as a candidate pending its adapter and API key.</p>
+  <p><b>Qualification gate:</b> a model enters the main table only if its hosted realtime API supports native audio in/out, screen frames and structured Function Calling in the same session. OpenAI gpt-realtime-2.1 is included as a candidate pending its adapter and API key.</p>
   <div class="table">
   <table>
     <thead><tr><th>Capability dimension</th><th>Qwen-Omni-Realtime</th><th>Doubao-Seed-Realtime-1.0</th><th>Gemini 4 Live</th><th>OpenAI gpt-realtime-2.1</th></tr></thead>
@@ -91,14 +91,14 @@
     <strong>Verdict: explicit short-step executors, not independent planners</strong>
     <p>Today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. On this suite all three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.</p>
   </div>
-  <p><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Qwen-Omni-Realtime full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-doubao-seedrealtime.md">Doubao-Seed-Realtime-1.0 full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-gemini-live.md">Gemini 4 Live full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-glm-realtime.md">GLM-Realtime report (not qualified) →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Reports index →</a></p>
+  <p><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-qwen.md">Qwen-Omni-Realtime full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-17-doubao-seedrealtime.md">Doubao-Seed-Realtime-1.0 full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-gemini-live.md">Gemini 4 Live full report →</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Reports index →</a></p>
 
   <div class="verdict">
     <strong>Measure the harness, not the demo — legacy Win32 protocol</strong>
     <p>iCode Dive ships <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>. Success is checked against fixture state, not against what the model says it did. Each run writes a report plus per-task <code>run.json</code>, <code>journal.jsonl</code> and JPEG frames. Every published number will come with the exact command, environment, policy mode, approval handler, model endpoint and raw artifacts.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>The Orb for coding agents:</b> realtime eyes and voice capture the visuals and turn rough speech into a grounded prompt; you confirm by voice; your coding agent executes in a structured headless session. <a href="../agent-voice/">Explore The Orb →</a></div>
 
   <h2>Legacy Win32 protocol: the 10 fixed tasks</h2>
   <div class="table">
@@ -149,7 +149,7 @@ go vet ./...
   --state-dir ./eval-runs --report ./report.json</code></pre>
   <p class="muted small">Full details and flags: <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation.md">docs/evaluation.md</a>.</p>
 
-  <p><b>Agent voice</b> runs through the same journaled loop: calls to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">See how agent voice works →</a></p>
+  <p><b>The Orb for coding agents</b> runs through the same journaled loop: calls to your coding agent become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">Explore The Orb for coding agents →</a></p>
 
   <h2>Current status (16 Dec 2026)</h2>
   <ul>
@@ -167,7 +167,7 @@ go vet ./...
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">The Orb for coding agents</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"image"
 	"sync"
 	"time"
 
@@ -10,15 +11,20 @@ import (
 // RunState holds per-run observation state. It is intentionally isolated per
 // task so tools can validate windows and frames without cross-task leakage.
 type RunState struct {
-	mu         sync.Mutex
-	window     *desktop.WindowInfo
-	frame      *desktop.Frame
-	thumb      *desktop.Thumbnail
-	diff       *desktop.DiffResult
-	plan       []string
-	revision   uint64
-	capturedAt time.Time
-	lastSent   *desktop.ObservationSnapshot
+	mu             sync.Mutex
+	window         *desktop.WindowInfo
+	frame          *desktop.Frame
+	thumb          *desktop.Thumbnail
+	diff           *desktop.DiffResult
+	img            image.Image
+	elements       []desktop.Element
+	elementFrameID string
+	crops          map[string]desktop.Rect
+	cropOrder      []string
+	plan           []string
+	revision       uint64
+	capturedAt     time.Time
+	lastSent       *desktop.ObservationSnapshot
 }
 
 func NewRunState() *RunState {
@@ -27,6 +33,15 @@ func NewRunState() *RunState {
 
 func (s *RunState) SetObservation(window *desktop.WindowInfo, frame *desktop.Frame) {
 	s.RecordObservation(window, frame, nil, nil)
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.elements = nil
+	s.elementFrameID = ""
+	s.crops = nil
+	s.cropOrder = nil
+	s.mu.Unlock()
 }
 
 func (s *RunState) RecordObservation(
@@ -34,6 +49,18 @@ func (s *RunState) RecordObservation(
 	frame *desktop.Frame,
 	thumb *desktop.Thumbnail,
 	diff *desktop.DiffResult,
+) {
+	s.RecordObservationWithImage(window, frame, thumb, diff, nil)
+}
+
+// RecordObservationWithImage records an observation and the raw captured
+// image used for target-local verification and precise post-action diffs.
+func (s *RunState) RecordObservationWithImage(
+	window *desktop.WindowInfo,
+	frame *desktop.Frame,
+	thumb *desktop.Thumbnail,
+	diff *desktop.DiffResult,
+	img image.Image,
 ) {
 	if s == nil {
 		return
@@ -50,6 +77,7 @@ func (s *RunState) RecordObservation(
 	}
 	if frame != nil {
 		copied := *frame
+		copied.Crop = cloneRectPtr(frame.Crop)
 		s.frame = &copied
 	} else {
 		s.frame = nil
@@ -68,6 +96,7 @@ func (s *RunState) RecordObservation(
 	} else {
 		s.diff = nil
 	}
+	s.img = img
 }
 
 func (s *RunState) Observation() (*desktop.WindowInfo, *desktop.Frame) {
@@ -84,6 +113,7 @@ func (s *RunState) Observation() (*desktop.WindowInfo, *desktop.Frame) {
 	}
 	if s.frame != nil {
 		copied := *s.frame
+		copied.Crop = cloneRectPtr(s.frame.Crop)
 		frame = &copied
 	}
 	return window, frame
@@ -127,10 +157,13 @@ func (s *RunState) Snapshot() *desktop.ObservationSnapshot {
 	if s.window == nil || s.frame == nil {
 		return nil
 	}
+	frame := *s.frame
+	frame.Crop = cloneRectPtr(s.frame.Crop)
 	return &desktop.ObservationSnapshot{
 		Window:     *s.window,
-		Frame:      *s.frame,
+		Frame:      frame,
 		Thumbnail:  cloneThumbnail(s.thumb),
+		Image:      s.img,
 		CapturedAt: s.capturedAt,
 		Revision:   s.revision,
 	}
@@ -145,6 +178,7 @@ func (s *RunState) MarkSent(snapshot desktop.ObservationSnapshot) {
 	defer s.mu.Unlock()
 	copied := snapshot
 	copied.Thumbnail = cloneThumbnail(&snapshot.Thumbnail)
+	copied.Frame.Crop = cloneRectPtr(snapshot.Frame.Crop)
 	s.lastSent = &copied
 }
 
@@ -160,6 +194,7 @@ func (s *RunState) LastSent() *desktop.ObservationSnapshot {
 	}
 	copied := *s.lastSent
 	copied.Thumbnail = cloneThumbnail(&s.lastSent.Thumbnail)
+	copied.Frame.Crop = cloneRectPtr(s.lastSent.Frame.Crop)
 	return &copied
 }
 
@@ -188,4 +223,81 @@ func (s *RunState) Plan() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.plan...)
+}
+
+func cloneRectPtr(r *desktop.Rect) *desktop.Rect {
+	if r == nil {
+		return nil
+	}
+	copied := *r
+	return &copied
+}
+
+// Image returns the raw captured image for the current observation, if any.
+func (s *RunState) Image() image.Image {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.img
+}
+
+// SetElements installs the accessibility element table for frameID.
+func (s *RunState) SetElements(frameID string, elements []desktop.Element) {
+	if s == nil {
+		return
+	}
+	copied := make([]desktop.Element, len(elements))
+	copy(copied, elements)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.elementFrameID = frameID
+	s.elements = copied
+}
+
+// Elements returns the most recent accessibility element table and its frame.
+func (s *RunState) Elements() (string, []desktop.Element) {
+	if s == nil {
+		return "", nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.elementFrameID, append([]desktop.Element(nil), s.elements...)
+}
+
+// RecordCrop registers a cropped inspection frame's normalized full-window
+// region so targets can address coordinates inside that crop by frame_id.
+func (s *RunState) RecordCrop(frameID string, crop desktop.Rect) {
+	if s == nil || frameID == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.crops == nil {
+		s.crops = make(map[string]desktop.Rect)
+	}
+	if _, exists := s.crops[frameID]; !exists {
+		s.cropOrder = append(s.cropOrder, frameID)
+	}
+	s.crops[frameID] = crop
+	for len(s.cropOrder) > 8 {
+		oldest := s.cropOrder[0]
+		s.cropOrder = s.cropOrder[1:]
+		delete(s.crops, oldest)
+	}
+}
+
+// Crop returns the normalized region for a cropped inspection frame.
+func (s *RunState) Crop(frameID string) (desktop.Rect, bool) {
+	if s == nil {
+		return desktop.Rect{}, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.crops == nil {
+		return desktop.Rect{}, false
+	}
+	crop, ok := s.crops[frameID]
+	return crop, ok
 }

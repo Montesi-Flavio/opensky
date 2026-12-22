@@ -78,7 +78,7 @@
     <nav aria-label="Main">
       <a href="../realtime-models/">Realtime 模型</a>
       <a href="./" aria-current="page">Realtime 评估</a>
-      <a href="../agent-voice/">Agent voice</a>
+      <a href="../agent-voice/">The Orb for coding agents</a>
       <a href="../../what-leaves-your-computer/">隐私</a>
       <a href="../../evaluating-realtime-models/" lang="en">English</a>
       <a class="nav-gh" href="https://github.com/icodehq/icode-dive">GitHub</a>
@@ -260,7 +260,7 @@ Layer 2  voice-first fixture suite on Qwen / Doubao / Gemini / OpenAI → model 
 Layer 3  fixture app tasks through the real Dive Bar / sidecar → product benchmark
 Layer 4  hard gates + weighted scorecard + regression tracking → release decisions</code></pre>
   <p>核心评测必须贴合 iCode Dive 的主场景：<b>语音优先</b>。16 题套件中每个任务都使用 16 kHz 音频 prompt（说一句话）、屏幕画面、工具循环校验和语音回复。纯文本输入不计入核心分数，而是作为输入模态兼容性单独报告（原生文本 turn / TTS 桥接 / 不支持）。这一点很重要，因为豆包 Doubao-Seed-Realtime-1.0 这类音频原生模型根本不支持文本 Realtime turn。</p>
-  <p>语音优先套件已发布入围模型 Qwen-Omni-Realtime、Doubao-Seed-Realtime-1.0 与 Gemini 4 Live 各 3 次重复运行结果，以及三者的语音打断/恢复探测；GLM-Realtime Flash 保留为未入围案例，OpenAI gpt-realtime-2.1 待测：<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告索引</a>。输出是原始指标和清晰的失败分类，而不是营销排行榜。</p>
+  <p>语音优先套件已发布入围模型 Qwen-Omni-Realtime、Doubao-Seed-Realtime-1.0 与 Gemini 4 Live 各 3 次重复运行结果，以及三者的语音打断/恢复探测；OpenAI gpt-realtime-2.1 待测：<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告索引</a>。输出是原始指标和清晰的失败分类，而不是营销排行榜。</p>
   <p>延伸阅读：<a href="../realtime-models/">什么是 Realtime 模型？一篇科普</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 概念参考</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> · <a href="../architecture/">架构</a>。</p>
 
   <h2 id="faq">常见问题</h2>
@@ -281,7 +281,7 @@ Layer 4  hard gates + weighted scorecard + regression tracking → release decis
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../realtime-models/">Realtime 模型</a> · <a href="./">Realtime 模型评估</a> · <a href="../agent-voice/">Agent voice</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../architecture/">架构</a> · <a href="../../evaluation/">评估</a> · <a href="../../what-leaves-your-computer/">哪些数据会离开你的电脑</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../realtime-models/">Realtime 模型</a> · <a href="./">Realtime 模型评估</a> · <a href="../agent-voice/">The Orb for coding agents</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../architecture/">架构</a> · <a href="../../evaluation/">评估</a> · <a href="../../what-leaves-your-computer/">哪些数据会离开你的电脑</a></nav>
   <div class="wrap">
     <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>

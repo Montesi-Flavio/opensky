@@ -45,5 +45,5 @@ Grounding was hardened after the first experiment: point-first acceptance (inval
 
 - `fixture-scroll-launch` is not yet reliable across both live models; Qwen + grounder reached 2/3, Gemini remains inconsistent. The grounder adds 2–4 s latency per query.
 - The `output_any` clarification keyword lists are too narrow for some valid clarification phrasings; a future scorer should prefer structured `ask_clarification`/`clarify` events plus no-executed-side-effect checks.
-- Doubao and GLM were not rerun with the updated harness.
+- Doubao was not rerun with the updated harness.
 - Optional visual verifier (`os_then_vlx`-style) and `stop_condition` / `finish_on_success` fields remain unimplemented.

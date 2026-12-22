@@ -70,6 +70,7 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 		Desktop:           deps.Bridge,
 		State:             state,
 		SettleDelay:       deps.SettleDelay,
+		SettleMax:         deps.SettleMax,
 		Grounder:          grounder,
 		DefinitionOptions: sess.cfg.DefinitionOptions,
 	}

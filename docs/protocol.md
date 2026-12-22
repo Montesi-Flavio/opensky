@@ -56,7 +56,7 @@ plus application errors:
 | `config.get` | Read non-secret configuration (version, bridge, policy) from the sidecar. |
 | `window.active` | Query the current active-window observation/bounds used by the desktop bridge. |
 | `window.focus` | Return focus to the target window before an approval resumes. |
-| `live.providers.list` | List registered realtime providers (`qwen`, `gemini`, `doubao`, `glm`; plus `mock` with `--enable-mock-provider`), their models, regions and capabilities. |
+| `live.providers.list` | List registered realtime providers (`qwen`, `gemini`, `doubao`, `claude`; plus `mock` with `--enable-mock-provider`), their models, regions and capabilities. |
 | `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `fileSearch` (opt-in; declares and allows the `find_files` tool for this session), `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
 | `live.audio` | Append a microphone chunk to the active session: `sessionId`, `seq`, base64 16 kHz mono PCM16 `pcm`, `sampleRate`, `timestampMs`. |
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
@@ -85,7 +85,7 @@ plus application errors:
 | `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
 | `tool_call` | `callId`, `name`, `arguments` |
 | `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
-| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` |
+| `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `changed` (the provider receives the structured result JSON, including optional `elements`/`windows`/`steps`; the UI event keeps the compact fields) |
 | `tool_cancelled` | `callIds`, `reason` |
 | `clarification` | `callId`, `status`, `question`, `options` |
 | `approval_request` | `requestId`, `callId`, `name`, `reason`, `input`, `app`/`appTitle` (target process name and window title), `grantable` |
@@ -164,8 +164,14 @@ fallback.
 - No raw provider credentials in RPC responses. The live API key stays in OS secure
   storage and is passed to the sidecar only through its process environment at
   launch.
-- No arbitrary shell tool in the tool set. Tools are observation, coordinate
-  input, app/URL launch, wait/mark and done/fail.
+- No arbitrary shell tool in the tool set. Tools are observation (active-window
+  frame/ROI plus optional accessibility element table), element/coordinate
+  input, focus/window listing, app/URL launch, wait/mark, the policy-preserving
+  `act` batch envelope and done/fail.
+- No accessibility handles in RPC. Element ids are scoped to the latest
+  `observe` result; the sidecar re-reads and revalidates them before dispatch
+  and returns `stale_target` when they changed. Accessibility goes through
+  `ElementInspector` in the sidecar, not through client payloads.
 
 ## Related
 
