@@ -281,6 +281,10 @@ export const zhCN: Record<MessageKey, string> = {
     '连接一个实时模型。它负责听取你的语音、查看共享的屏幕帧并调用 harness 工具。',
   'onboarding.model.cardTitle': '实时模型',
   'onboarding.model.mockHint': '内置 Mock Live 用于离线测试 — 无需凭据或网络。',
+  'onboarding.demo.title': '没有 API key？先试玩演示',
+  'onboarding.demo.description':
+    '使用内置 Mock Live 在本地走一遍引导和 Dive Bar，无需网络或凭据。',
+  'onboarding.demo.cta': '试玩演示',
   'onboarding.model.qwenHint':
     '在阿里云百炼中复制 API key 和 Workspace ID（以 ws- 开头）。',
   'onboarding.model.geminiHint':
@@ -303,6 +307,8 @@ export const zhCN: Record<MessageKey, string> = {
   'onboarding.done.title': '准备开始',
   'onboarding.done.subtitle': '设置完成。iCode Dive 将以悬浮 Dive Bar 和托盘图标的形式运行。',
   'onboarding.done.hint': '在 Dive Bar 中按下麦克风即可开始实时会话，也可以直接输入。',
+  'onboarding.done.demoHint':
+    '当前是演示模式（Mock Live）。之后可在 设置 → 模型 中切换到 Qwen-Omni-Realtime 或 Gemini Live。',
   'onboarding.summary.model': '模型',
   'onboarding.summary.voice': '语音',
   'onboarding.summary.screen': '屏幕',

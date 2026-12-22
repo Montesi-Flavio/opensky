@@ -251,9 +251,8 @@ export default function OnboardingApp() {
     );
   }
 
-  const orderedProviders = [...providers].sort(
-    (left, right) => Number(left.id === 'mock') - Number(right.id === 'mock'),
-  );
+  const mockProvider = providers.find((provider) => provider.id === 'mock');
+  const orderedProviders = providers.filter((provider) => provider.id !== 'mock');
   const selectedProvider = providers.find((provider) => provider.id === form.liveProvider);
   const isQwen = form.liveProvider === 'qwen';
   const isMock = form.liveProvider === 'mock';
@@ -349,6 +348,23 @@ export default function OnboardingApp() {
     try {
       const key = liveKeyInput.trim();
       await applySettings(form, key ? { liveApiKey: key } : undefined);
+      await waitForRuntime();
+      setStep(1);
+    } catch {
+      // Error banner is set by applySettings.
+    }
+  }
+
+  async function handleDemoContinue(): Promise<void> {
+    if (saving || !form || !mockProvider) return;
+    const model =
+      mockProvider.models.find((item) => item.default)?.id ??
+      mockProvider.models[0]?.id ??
+      'mock-live';
+    const demoForm: AppSettings = { ...form, liveProvider: 'mock', liveModel: model };
+    try {
+      const next = await applySettings(demoForm);
+      setForm({ ...next.settings });
       await waitForRuntime();
       setStep(1);
     } catch {
@@ -517,6 +533,25 @@ export default function OnboardingApp() {
         {step === 0 && (
           <>
             <p className="onboarding-lead">{t('onboarding.model.lead')}</p>
+            {mockProvider && (
+              <section className="onboarding-card onboarding-demo-card">
+                <div className="onboarding-demo-copy">
+                  <div className="onboarding-policy-title">{t('onboarding.demo.title')}</div>
+                  <div className="onboarding-policy-description">
+                    {t('onboarding.demo.description')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="onboarding-button secondary"
+                  data-action="demo-continue"
+                  onClick={() => void handleDemoContinue()}
+                  disabled={saving}
+                >
+                  {t('onboarding.demo.cta')}
+                </button>
+              </section>
+            )}
             <section className="onboarding-card">
               <div className="onboarding-card-title">{t('onboarding.model.cardTitle')}</div>
               {localizedProvidersError && (
@@ -792,6 +827,7 @@ export default function OnboardingApp() {
               </div>
             </div>
             <div className="onboarding-hint">{t('onboarding.done.hint')}</div>
+            {isMock && <div className="onboarding-hint">{t('onboarding.done.demoHint')}</div>}
           </section>
         )}
       </main>

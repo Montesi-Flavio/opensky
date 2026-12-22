@@ -61,5 +61,6 @@ export function buildSidecarArgs(options: {
     options.dataDir,
     '--bridge',
     options.env.ICODE_DIVE_BRIDGE || 'auto',
+    '--enable-mock-provider',
   ];
 }

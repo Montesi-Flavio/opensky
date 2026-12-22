@@ -288,6 +288,10 @@ export const en = {
   'onboarding.model.cardTitle': 'Realtime model',
   'onboarding.model.mockHint':
     'Mock Live is built in for offline testing — no credentials or network needed.',
+  'onboarding.demo.title': 'Try the demo without an API key',
+  'onboarding.demo.description':
+    'Use the built-in Mock Live provider to try onboarding and the Dive Bar locally. No network or credentials needed.',
+  'onboarding.demo.cta': 'Try demo',
   'onboarding.model.qwenHint':
     'In Alibaba Cloud Bailian, copy an API key and your Workspace ID (starts with ws-).',
   'onboarding.model.geminiHint':
@@ -315,6 +319,8 @@ export const en = {
     'Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.',
   'onboarding.done.hint':
     'Press the mic in the Dive Bar to start a realtime session, or type in the bar.',
+  'onboarding.done.demoHint':
+    'Demo mode is on (Mock Live). You can switch to Qwen-Omni-Realtime or Gemini Live later in Settings → Model.',
   'onboarding.summary.model': 'Model',
   'onboarding.summary.voice': 'Voice',
   'onboarding.summary.screen': 'Screen',
