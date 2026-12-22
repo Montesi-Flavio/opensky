@@ -214,7 +214,9 @@ func (b *Bridge) ListElements(ctx context.Context, window desktop.WindowInfo, li
 	if comFailed(comCall(array, vtArrayGetLength, uintptr(unsafe.Pointer(&length)))) || length <= 0 {
 		return nil, nil
 	}
+	page := findZoomedPage(array, int(length))
 	out := make([]desktop.Element, 0, minUIALen(int(length), limit))
+	seen := make(map[desktop.Element]bool, limit)
 	for i := 0; i < int(length) && len(out) < limit; i++ {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -223,7 +225,10 @@ func (b *Bridge) ListElements(ctx context.Context, window desktop.WindowInfo, li
 		if comFailed(comCall(array, vtArrayGetElement, uintptr(i), uintptr(unsafe.Pointer(&elem)))) || elem == nil {
 			continue
 		}
-		if el, ok := extractUIAElement(elem, window); ok {
+		place := func(role string, rect desktop.Rect) desktop.Rect { return page.place(i, role, rect) }
+		// Some WebView2 hosts list the page's tree over and over.
+		if el, ok := extractUIAElement(elem, window, place); ok && !seen[el] {
+			seen[el] = true
 			out = append(out, el)
 		}
 		comCall(elem, vtRelease)
@@ -238,7 +243,7 @@ func minUIALen(a, b int) int {
 	return b
 }
 
-func extractUIAElement(elem unsafe.Pointer, window desktop.WindowInfo) (desktop.Element, bool) {
+func extractUIAElement(elem unsafe.Pointer, window desktop.WindowInfo, place func(role string, rect desktop.Rect) desktop.Rect) (desktop.Element, bool) {
 	var offscreen int32
 	if !comFailed(comCall(elem, vtCachedIsOffscreen, uintptr(unsafe.Pointer(&offscreen)))) && offscreen != 0 {
 		return desktop.Element{}, false
@@ -251,14 +256,11 @@ func extractUIAElement(elem unsafe.Pointer, window desktop.WindowInfo) (desktop.
 	if role == "" {
 		role = "control-" + strconv.Itoa(int(controlType))
 	}
-	var rect uiaRect
-	if comFailed(comCall(elem, vtCachedBoundingRect, uintptr(unsafe.Pointer(&rect)))) {
+	bounds, ok := cachedUIARect(elem)
+	if !ok {
 		return desktop.Element{}, false
 	}
-	bounds := desktop.Rect{
-		X: int(rect.Left), Y: int(rect.Top),
-		Width: int(rect.Right - rect.Left), Height: int(rect.Bottom - rect.Top),
-	}
+	bounds = place(role, bounds)
 	if window.Rect.Width > 0 && window.Rect.Height > 0 {
 		bounds = clipUIAElementRect(bounds, window.Rect)
 	}
@@ -284,6 +286,17 @@ func extractUIAElement(elem unsafe.Pointer, window desktop.WindowInfo) (desktop.
 		Focused:     cachedUIABool(elem, vtCachedHasFocus, false),
 		Sensitive:   sensitive,
 		Source:      "uia",
+	}, true
+}
+
+func cachedUIARect(elem unsafe.Pointer) (desktop.Rect, bool) {
+	var rect uiaRect
+	if comFailed(comCall(elem, vtCachedBoundingRect, uintptr(unsafe.Pointer(&rect)))) {
+		return desktop.Rect{}, false
+	}
+	return desktop.Rect{
+		X: int(rect.Left), Y: int(rect.Top),
+		Width: int(rect.Right - rect.Left), Height: int(rect.Bottom - rect.Top),
 	}, true
 }
 

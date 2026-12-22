@@ -529,3 +529,65 @@ func TestNormalizeToolInputExtractsEmbeddedObject(t *testing.T) {
 		t.Fatalf("array-unwrapped input = %s (%v)", gotArray, err)
 	}
 }
+
+// Calls sent together with the one that switched windows are refused, and done
+// cannot announce their outcome.
+func TestToolBridgeRefusesDoneAfterAFailedAction(t *testing.T) {
+	tool := &testTool{name: "type", result: tools.ToolResult{OK: true, Text: "typed"}}
+	bridge, events, state := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, &fakeLiveSession{}, nil, nil)
+	bridge.deps.Tools = tools.NewRegistry(tool, tools.DoneTool{})
+	window, err := desktop.NewMockBridge().ActiveWindow(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	window.ID = "other-window"
+	state.RecordObservation(&window, &desktop.Frame{WindowID: window.ID, Width: 320, Height: 180}, nil, nil)
+	state.MarkSent(*state.Snapshot())
+	call := func(id, name, input string) Event {
+		t.Helper()
+		if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: id, Name: name, Arguments: json.RawMessage(input)}); err != nil {
+			t.Fatal(err)
+		}
+		return waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == id })
+	}
+	if got := call("c1", "type", `{"text":"x"}`); *got.OK || !strings.Contains(got.Error, "have not seen its content") || tool.calls != 0 {
+		t.Fatalf("type in an unseen window: %+v", got)
+	}
+	if got := call("c2", "done", `{"summary":"written"}`); *got.OK || got.Terminal || !strings.Contains(got.Error, "your last type did not succeed") {
+		t.Fatalf("done after a failure: %+v", got)
+	}
+	if got := call("c3", "done", `{"summary":"not written"}`); !*got.OK || !got.Terminal {
+		t.Fatalf("done the second time: %+v", got)
+	}
+}
+
+func TestFailedActions(t *testing.T) {
+	ok, failed := tools.ToolResult{OK: true}, tools.ToolResult{Error: "stale"}
+	for name, tc := range map[string]struct {
+		steps   []string // "-" marks a failure
+		turn    uint64
+		blocked bool
+	}{
+		"nothing failed":        {[]string{"type"}, 1, false},
+		"failed":                {[]string{"type-"}, 1, true},
+		"retried":               {[]string{"type-", "type"}, 1, false},
+		"other way":             {[]string{"click-", "press"}, 1, false},
+		"only switched windows": {[]string{"type-", "focus_window"}, 1, true},
+		"reads do not count":    {[]string{"type-", "observe"}, 1, true},
+		"failed batch":          {[]string{"act-"}, 1, true},
+		"earlier request":       {[]string{"type-"}, 2, false},
+	} {
+		var f failedActions
+		for _, step := range tc.steps {
+			tool, bad := strings.CutSuffix(step, "-")
+			result := ok
+			if bad {
+				result = failed
+			}
+			f.record(tool, result, 1)
+		}
+		if got := f.blockDone("done", tc.turn); (got != "") != tc.blocked {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

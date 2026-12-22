@@ -184,6 +184,19 @@ func TestOpenAppByNameAndWindowsTools(t *testing.T) {
 	}
 }
 
+// A click on the field that has the focus could close the dialog it is in.
+func TestFocusedElementIsNotClicked(t *testing.T) {
+	env, bridge := observedEnv(t)
+	window, _ := bridge.ActiveWindow(context.Background())
+	for _, focused := range []bool{true, false} {
+		before := len(bridge.Actions())
+		err := focusResolvedTarget(context.Background(), env, ResolvedTarget{NormX: 5, NormY: 5, Element: &desktop.Element{Role: "textfield", Focused: focused}}, window)
+		if clicks := len(bridge.Actions()) - before; err != nil || (clicks == 0) != focused {
+			t.Errorf("focused %v: %d clicks, %v", focused, clicks, err)
+		}
+	}
+}
+
 func TestTypePressFocusElementTarget(t *testing.T) {
 	env, bridge := observedEnv(t)
 	res := (TypeTool{}).Execute(context.Background(), model.ToolCall{

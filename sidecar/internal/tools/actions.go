@@ -308,6 +308,10 @@ func focusResolvedTarget(ctx context.Context, env ToolEnv, resolved ResolvedTarg
 	if env.Desktop == nil {
 		return errors.New("desktop bridge is not configured")
 	}
+	if resolved.Element != nil && resolved.Element.Focused {
+		// A click could only do harm: move the caret, press the button.
+		return nil
+	}
 	result, err := env.Desktop.Execute(ctx, desktop.Action{
 		Type:       "click",
 		WindowID:   window.ID,

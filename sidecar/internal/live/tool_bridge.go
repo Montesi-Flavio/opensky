@@ -85,6 +85,7 @@ type ToolBridge struct {
 	recentTurns           []clarification.Turn
 	pendingUserText       string
 	clarifyBlocks         int
+	failedActions         failedActions
 	clarificationPrompted bool
 
 	// Loop guard/malformed state is only accessed by the single run goroutine.
@@ -470,6 +471,8 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 		result = rejectedResult(reason)
 	} else if reason := b.loopGuardReason(call); reason != "" {
 		result = rejectedResult(reason)
+	} else if reason := b.failedActions.blockDone(call.Name, b.userTurns.Load()); reason != "" {
+		result = rejectedResult(reason)
 	} else {
 		b.malformedCalls = 0
 		result = b.runCall(callCtx, call, item.scene, item.generation)
@@ -477,6 +480,7 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 			result = cancelledResult("interrupted")
 		} else {
 			b.recordActionResult(call, result)
+			b.failedActions.record(call.Name, result, b.userTurns.Load())
 		}
 	}
 
@@ -585,6 +589,44 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 	}
 }
 
+// failedActions remembers the last action that failed in a user turn, so that
+// done is refused once: a model may announce success over a failed action. Only
+// the tool worker uses it.
+type failedActions struct {
+	tool, reason string
+	turn         uint64
+}
+
+func (f *failedActions) record(tool string, result tools.ToolResult, turn uint64) {
+	if tool != "act" && !policy.IsSideEffect(tool) {
+		return
+	}
+	if !result.OK {
+		*f = failedActions{tool: tool, reason: result.Error, turn: turn}
+		return
+	}
+	switch tool {
+	case "focus_window", "open_app", "open_url":
+		// Getting to a window does not make up for what failed in it.
+		if tool != f.tool {
+			return
+		}
+	}
+	*f = failedActions{}
+}
+
+func (f *failedActions) blockDone(tool string, turn uint64) string {
+	if tool != "done" || f.tool == "" {
+		return ""
+	}
+	failed := *f
+	*f = failedActions{}
+	if failed.turn != turn {
+		return ""
+	}
+	return fmt.Sprintf("not done: your last %s did not succeed (%s). Observe the screen and finish the task, or call fail and tell the user what is missing. Call done again only if the screen shows the result", failed.tool, failed.reason)
+}
+
 func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, generation uint64) tools.ToolResult {
 	if !b.disableFencing && generation != b.generation.Load() {
 		return cancelledResult("interrupted")
@@ -662,6 +704,10 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		}
 		if !b.disableStale && scene != nil && !sceneFresh(*scene, fresh) {
 			b.refreshModelFrame(ctx)
+			if scene.Window.ID != fresh.Window.ID {
+				// Typically calls sent together with the one that switched.
+				return rejectedResult(fmt.Sprintf("stale observation: the window in front is now %q and you have not seen its content; nothing was done. Call observe, look at what it holds, then act", fresh.Window.Title))
+			}
 			return rejectedResult("stale observation: the screen changed since you last observed it; call observe again before acting")
 		}
 		preflight = &fresh

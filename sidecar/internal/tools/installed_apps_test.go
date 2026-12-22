@@ -149,6 +149,7 @@ type appBridge struct {
 	// opens are the windows that starting an app shows; active is in front.
 	opens  map[string]desktop.WindowInfo
 	active string
+	stuck  bool // no window can be brought to the front
 }
 
 func (b *appBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
@@ -182,7 +183,7 @@ func (b *appBridge) AppWindows(_ context.Context, app desktop.InstalledApp) ([]d
 
 func (b *appBridge) FocusWindow(_ context.Context, id string) error {
 	b.focused = append(b.focused, id)
-	if _, launched := b.opens[notepadLaunch]; launched {
+	if _, launched := b.opens[notepadLaunch]; launched && !b.stuck {
 		b.active = id
 	}
 	return nil
@@ -246,6 +247,15 @@ func TestOpenAppShowsTheNewWindow(t *testing.T) {
 	}
 	if len(bridge.focused) != 1 || bridge.focused[0] != "new-win" {
 		t.Fatalf("focused %v", bridge.focused)
+	}
+	// Left behind, it is reported with what to do, not as if nothing opened.
+	env, bridge = openAppEnv(t)
+	env.SettleDelay = time.Millisecond
+	bridge.stuck = true
+	bridge.opens = map[string]desktop.WindowInfo{notepadLaunch: {ID: "new-win", Title: "Senza titolo - Blocco note", ProcessID: 99}}
+	res = openApp(env, `{"name":"Notepad"}`)
+	if !res.OK || res.Verdict != nil || !strings.Contains(res.Text, "(new-win) is behind") {
+		t.Fatalf("ok=%v %q verdict %+v", res.OK, res.Text, res.Verdict)
 	}
 }
 

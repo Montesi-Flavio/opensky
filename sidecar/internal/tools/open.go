@@ -257,7 +257,13 @@ func openAndShow(ctx context.Context, env ToolEnv, app installedApp, action desk
 		}
 	}
 	result := executeAndObserveWithDelay(ctx, env, action, description, settle, report)
-	if result.OK && opened != nil && result.Window != nil && (result.Window.ID == opened.ID || result.Window.ProcessID == opened.ProcessID) {
+	if !result.OK || opened == nil || result.Window == nil {
+		return result
+	}
+	if result.Window.ID != opened.ID && result.Window.ProcessID != opened.ProcessID {
+		result.Text += fmt.Sprintf(" The app is open, but its window %q (%s) is behind the current one: call focus_window, do not open it again.", opened.Title, opened.ID)
+	} else {
+		result.Text += fmt.Sprintf(" Its window %q is in front.", result.Window.Title)
 		result.Verdict = &verify.Verdict{
 			Kind: verify.VerdictConfirmed, Source: "window",
 			Reason: "the application's window is open and in front", Confidence: 0.95,

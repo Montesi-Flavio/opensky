@@ -304,6 +304,14 @@ the global pointer and falls back to static target visuals without takeover.
   never read, and a field that cannot tell (not readable, emptied by a submit,
   another field) leaves the visual verdict in place. The excerpt goes to the
   model and the local run journal. The check is off when the verifier is.
+- **`done` does not cover a failed action.** When the last action of the user's
+  request failed or was rejected, the first `done` is refused with that error;
+  the model has to finish, `fail`, or confirm with a second `done`. Input meant
+  for a window the model has not seen since switching to it is rejected.
+- **Element positions follow the page zoom (Windows).** A WebView2 page zoomed by
+  its application can report its elements at their unzoomed positions. When the
+  document is its pane at another scale, the element table is corrected by that
+  factor. `type` and `press` do not click a target that already has the focus.
 - **Windows typing inserts or uses real keys.** A focused multi-line edit
   control (`Edit`/`RichEdit*`, such as Notepad's) gets the whole text in one
   undoable `EM_REPLACESEL` message, because the Windows 11 Notepad loses fast
@@ -436,7 +444,8 @@ artifacts in CI.
     windows. Windows are matched by AppUserModelID, then by executable. The
     tool's `new_window: true` input, or any `args`, starts the app anyway.
     After a start, the app's new window is awaited (up to 4 s) and brought to
-    the front if Windows left it behind.
+    the front if Windows left it behind, on any display; if that fails, the result names the
+    window so that the model focuses it instead of opening the app again.
 - File search is opt-in (Settings → Privacy → File search, sent as
   `live.start` `fileSearch`; off by default). Without it the session neither
   declares nor executes `find_files`, and a failed `open_app` path only tells
