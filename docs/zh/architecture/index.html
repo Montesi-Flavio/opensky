@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>架构：可丢弃 Electron 壳背后的 Go sidecar harness | iCode Dive</title>
-<meta name="description" content="iCode Dive 架构：Electron UI 壳、基于 JSON-RPC 2.0 / NDJSON stdio 的 Go sidecar、harness 循环、工具、策略、审批、上下文预算、会话 journal、桌面 bridge、语音、评估与信任边界。支持用语音指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。">
+<meta name="description" content="iCode Dive 架构：Electron UI 壳、基于 JSON-RPC 2.0 / NDJSON stdio 的 Go sidecar、harness 循环、工具、策略、审批、上下文预算、会话 journal、桌面 bridge、语音、评估与信任边界。给 coding agents 用的 Orb：捕获视觉上下文、grounded Prompt、语音确认，然后由 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 里执行。">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/architecture/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/architecture/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/architecture/">
@@ -64,10 +64,15 @@
 
   <div class="verdict">
     <strong>Electron 是壳，Go sidecar 才是 harness。</strong>
-    <p>sidecar 拥有 harness 循环、工具、策略引擎、审批、上下文预算、会话 journal、存储、语音流水线、面向 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 的 agent voice、评估 harness 以及 JSON-RPC 2.0 边界。渲染进程不能直接执行工具或调用模型。任何能通过 NDJSON stdio 说 JSON-RPC 2.0 的客户端都可以驱动同一个 harness。</p>
+    <p>sidecar 拥有 harness 循环、工具、策略引擎、审批、上下文预算、会话 journal、存储、语音流水线、The Orb for coding agents、评估 harness 以及 JSON-RPC 2.0 边界。渲染进程不能直接执行工具或调用模型。任何能通过 NDJSON stdio 说 JSON-RPC 2.0 的客户端都可以驱动同一个 harness。</p>
   </div>
 
-  <div class="note"><b>Agent voice：</b> 一个声音，一个任务，一个结果——Dive 在同一条 harness 循环里点击、输入，或调用 <b>Claude Code</b>、<b>Codex</b>、<b>Gemini CLI</b>、<b>Cursor</b>、<b>GitHub Copilot</b>、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi，沿用同一套 policy、审批、journal 和 replay。<a href="../agent-voice/">了解 agent voice 如何工作 →</a></div>
+  <div class="note"><b>给 coding agents 用的 Orb：</b> realtime 眼睛和嘴捕获视觉上下文并把模糊口语 grounding 成精确 Prompt，你语音确认后，Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 里执行。<a href="../agent-voice/">了解 The Orb →</a></div>
+
+  <div class="hero-media" style="max-width:100%">
+    <img src="../../assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环，并接收捕获的视觉上下文。" width="1600" height="900" loading="lazy">
+  </div>
+  <p class="muted small">架构：v0.5.5 运行时加上给 coding agents 用的 Orb。下方运行时结构图描述 sidecar 组件。</p>
 
   <h2>运行时结构图</h2>
 <pre><code>Text or push-to-talk voice
@@ -99,11 +104,12 @@
 │                   or mock                    │
 │  storage          run.json, journal.jsonl,   │
 │                   JPEG frames; preview temp  │
-│  voice            VAD/WAV, whisper.cpp, STT  │
-│  agent voice   Claude Code, Codex, Cursor    │
-│                Gemini CLI, Copilot, Windsurf │
-│                Cline, Amp, Qwen, Goose       │
-│                OpenCode, Pi, + more          │
+│  voice            AudioWorklet, realtime PCM │
+│                   Qwen / Gemini / mock        │
+│  Orb for coding agents: captured visuals,     │
+│                   grounded prompt, voice      │
+│                   confirmation, structured    │
+│                   headless session            │
 └──────────────────────────────────────────────┘</code></pre>
 
   <h2>一个任务如何运行</h2>
@@ -121,7 +127,7 @@
     <li><b>Electron UI 壳</b> — React + TypeScript 渲染进程、主进程和命名 preload bridge。<code>contextIsolation: true</code>、<code>nodeIntegration: false</code>；不能直接执行工具。</li>
     <li><b>Harness 循环</b>（<code>sidecar/internal/agent</code>）— 循环、结构化事件、上下文预算、压缩和循环保护。</li>
     <li><b>工具与策略</b>（<code>sidecar/internal/tools</code>、<code>policy</code>）— 观察、坐标操作、URL/应用启动、模式评估、限制和审批。</li>
-    <li><b>Agent voice</b> — Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在同一条 harness 循环里被调用，共享策略、审批、上下文预算、journal 和 replay。</li>
+    <li><b>The Orb for coding agents</b> — realtime 眼睛和嘴、捕获视觉上下文、可见的最终 Prompt、语音确认，然后由 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 里执行。</li>
     <li><b>模型客户端</b>（<code>sidecar/internal/model</code>）— 流式 OpenAI 兼容 Chat Completions、Anthropic 兼容 Messages、mock 模型和连通性检查。</li>
     <li><b>桌面 bridge</b>（<code>sidecar/internal/desktop</code>）— bridge 接口、缩略图 diff、几何、Per-Monitor DPI 映射以及原生/mock 实现。</li>
     <li><b>服务与存储</b>（<code>internal/service</code>、<code>internal/store</code>）— 任务生命周期、预览会话、审批、运行历史、JSONL journal 和画面帧。</li>
@@ -148,13 +154,13 @@
     <li><a href="../evaluating-realtime-models/">Realtime 模型评估</a><br><span class="muted small">如何评估 Realtime 模型：协议一致性、能力微基准、端到端任务与发布门槛。</span></li>
     <li><a href="../../evaluation/">评估协议</a><br><span class="muted small">固定任务、指标、原始产物与当前状态（英文）。</span></li>
     <li><a href="../../blog/why-a-harness/">为什么 iCode Dive 是一个 harness</a><br><span class="muted small">长文：产品论点（英文）。</span></li>
-    <li><a href="../agent-voice/">Agent voice</a><br><span class="muted small">在同一条 harness 循环里，用一个声音指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。</span></li>
+    <li><a href="../agent-voice/">The Orb for coding agents</a><br><span class="muted small">捕获视觉上下文、grounded Prompt、语音确认，以及结构化 headless session 里的 coding agent。</span></li>
   </ul>
 </article>
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../realtime-models/">Realtime 模型</a> · <a href="../evaluating-realtime-models/">Realtime 模型评估</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../../icode-dive-vs-freefall/">对比 Freefall</a> · <a href="../../icode-dive-vs-opensky/">对比 Opensky</a> · <a href="../../evaluation/">评估</a> · <a href="../../blog/why-a-harness/">为什么是 harness</a> · <a href="../../what-leaves-your-computer/">隐私</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">The Orb for coding agents</a> · <a href="../realtime-models/">Realtime 模型</a> · <a href="../evaluating-realtime-models/">Realtime 模型评估</a> · <a href="../../best-openai-skydive-alternatives/">最佳 OpenAI Skydive 替代方案</a> · <a href="../../icode-dive-vs-openai-skydive/">对比 OpenAI Skydive</a> · <a href="../../icode-dive-vs-freefall/">对比 Freefall</a> · <a href="../../icode-dive-vs-opensky/">对比 Opensky</a> · <a href="../../evaluation/">评估</a> · <a href="../../blog/why-a-harness/">为什么是 harness</a> · <a href="../../what-leaves-your-computer/">隐私</a></nav>
   <div class="wrap">
     <span>iCode Dive 使用 Apache-2.0 开源协议，与 OpenAI、Freefall、Opensky 无关联。</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../../llms.txt">llms.txt</a> · <a href="../../sitemap.xml">Sitemap</a></span>

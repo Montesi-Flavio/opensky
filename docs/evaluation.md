@@ -82,9 +82,9 @@ For every run, publish at least:
 Raw data should ship as the run `journal.jsonl` + `run.json` (and frame files when
 needed) alongside the summarized report.
 
-Agent voice runs through the same journaled loop: calls to Claude Code, Codex,
-Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose,
-OpenCode or Pi become steps with inputs, results, timings and raw events, so they
+The Orb for coding agents is designed to follow the same journaled
+loop: after voice confirmation, the grounded prompt and your coding agent
+execution events become steps with inputs, results, timings and raw events, so they
 can be inspected and replayed alongside desktop actions.
 
 ## Current status (as of 18 Dec 2026)
@@ -129,6 +129,6 @@ active-window frames on the machine. See the README for model and voice setup.
 ## Related
 
 - [Architecture](architecture.md)
-- [Agent voice](https://icodehq.github.io/icode-dive/agent-voice/)
+- [The Orb for coding agents](https://icodehq.github.io/icode-dive/agent-voice/)
 - [Protocol](protocol.md)
 - [README · Desktop bridge and evaluation](../README.md#desktop-bridge-and-evaluation)

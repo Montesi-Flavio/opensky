@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://icodehq.github.io/icode-dive/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/</loc><lastmod>2026-12-22</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/</loc><lastmod>2026-12-16</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/</loc><lastmod>2026-12-16</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/</loc><lastmod>2026-12-16</lastmod></url>
@@ -15,9 +15,11 @@
   <url><loc>https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/</loc><lastmod>2026-12-16</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/</loc><lastmod>2026-12-16</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/local-first/</loc><lastmod>2026-12-16</lastmod></url>
-  <url><loc>https://icodehq.github.io/icode-dive/zh/</loc><lastmod>2026-12-16</lastmod></url>
-  <url><loc>https://icodehq.github.io/icode-dive/agent-voice/</loc><lastmod>2026-12-16</lastmod></url>
-  <url><loc>https://icodehq.github.io/icode-dive/zh/agent-voice/</loc><lastmod>2026-12-16</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/zh/</loc><lastmod>2026-12-22</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/agent-voice/</loc><lastmod>2026-12-22</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/preview/dive-orb.html</loc><lastmod>2026-12-22</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/zh/agent-voice/</loc><lastmod>2026-12-22</lastmod></url>
+  <url><loc>https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html</loc><lastmod>2026-12-22</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/realtime-models/</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/evaluating-realtime-models/</loc><lastmod>2026-12-17</lastmod></url>
   <url><loc>https://icodehq.github.io/icode-dive/zh/realtime-models/</loc><lastmod>2026-12-17</lastmod></url>

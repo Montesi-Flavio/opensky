@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="en" data-orb="confirm">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>iCode Dive · Orb-only prototype</title>
+<style>
+  :root {
+    --bg: #080f1c;
+    --panel: #121e34;
+    --panel-2: #0d1729;
+    --panel-border: #223352;
+    --text: #e6edf7;
+    --muted: #8ea2c0;
+    --faint: #60738f;
+    --accent: #5eead4;
+    --accent-strong: #2dd4bf;
+    --blue: #7dd3fc;
+    --amber: #fbbf24;
+    --red: #f87171;
+    --green: #34d399;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+    --sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    font-family: var(--sans);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    min-width: 1180px;
+    overflow: hidden;
+    color: var(--text);
+    background:
+      radial-gradient(1100px 680px at 10% 0%, rgba(45, 212, 191, 0.13), transparent 60%),
+      radial-gradient(1000px 700px at 100% 10%, rgba(99, 102, 241, 0.14), transparent 58%),
+      radial-gradient(800px 600px at 65% 100%, rgba(14, 116, 144, 0.12), transparent 60%),
+      #070d18;
+    user-select: none;
+  }
+
+  button { font: inherit; }
+
+  /* ---------------------------------------------------------------- */
+  /* Prototype controls (not product UI)                               */
+  /* ---------------------------------------------------------------- */
+  .proto-bar {
+    position: fixed; left: 24px; top: 14px; z-index: 120;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+    max-width: calc(100vw - 48px);
+    padding: 7px 10px;
+    border-radius: 12px;
+    border: 1px dashed rgba(142, 162, 192, 0.34);
+    background: rgba(8, 15, 28, 0.94);
+    backdrop-filter: blur(18px);
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .proto-bar strong { color: #d6e2f3; font-weight: 650; margin-right: 2px; }
+  .proto-bar button {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 4px 8px;
+    background: rgba(142, 162, 192, 0.1);
+    color: #cbd5e1;
+    font-size: 11px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .proto-bar button:hover { background: rgba(142, 162, 192, 0.2); }
+  .proto-bar button.active {
+    border-color: var(--accent-strong);
+    color: var(--accent);
+    background: rgba(14, 44, 54, 0.62);
+  }
+  .proto-bar .sep { width: 1px; height: 16px; background: var(--panel-border); margin: 0 2px; }
+  .proto-bar .proto-note { color: var(--faint); margin-left: 2px; }
+  body.clean .proto-bar { display: none; }
+
+  /* ---------------------------------------------------------------- */
+  /* Mock desktop windows                                              */
+  /* ---------------------------------------------------------------- */
+  .studio-window {
+    position: fixed;
+    left: 28px; top: 76px;
+    width: calc(100vw - 490px);
+    min-width: 660px;
+    height: calc(100vh - 116px);
+    min-height: 560px;
+    border-radius: 16px;
+    border: 1px solid rgba(34, 51, 82, 0.92);
+    background:
+      radial-gradient(circle at 88% 0%, rgba(99, 102, 241, 0.08), transparent 34%),
+      linear-gradient(180deg, #101a2e, #0c1526);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.55);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    opacity: 0.96;
+  }
+  .win-bar {
+    height: 40px; flex: none;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px;
+    border-bottom: 1px solid rgba(34, 51, 82, 0.82);
+    background: rgba(15, 25, 44, 0.92);
+  }
+  .win-dots { display: flex; gap: 6px; }
+  .win-dot { width: 8px; height: 8px; border-radius: 50%; opacity: 0.84; }
+  .win-dot.r { background: #f87171; }
+  .win-dot.a { background: #fbbf24; }
+  .win-dot.g { background: #34d399; }
+  .win-title { font-size: 11.5px; font-weight: 600; color: #c8d6ea; letter-spacing: 0.01em; }
+  .win-tools { margin-left: auto; display: flex; align-items: center; gap: 5px; }
+  .tool {
+    height: 22px; padding: 0 8px; border-radius: 6px;
+    display: inline-flex; align-items: center;
+    border: 1px solid rgba(34, 51, 82, 0.82);
+    background: rgba(18, 30, 52, 0.72);
+    color: var(--muted);
+    font-size: 9.5px;
+  }
+  .tool.active { color: var(--blue); border-color: rgba(125, 211, 252, 0.35); }
+  .tool.play { color: var(--green); border-color: rgba(52, 211, 153, 0.28); }
+
+  .studio-body {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: 178px minmax(0, 1fr) 190px;
+  }
+  .panel {
+    min-height: 0;
+    background: rgba(9, 17, 31, 0.5);
+    overflow: hidden;
+  }
+  .panel.explorer { border-right: 1px solid rgba(34, 51, 82, 0.72); }
+  .panel.props { border-left: 1px solid rgba(34, 51, 82, 0.72); }
+  .panel-head {
+    height: 31px; padding: 0 11px;
+    display: flex; align-items: center; gap: 7px;
+    border-bottom: 1px solid rgba(34, 51, 82, 0.62);
+    color: #a8b9d1;
+    font-size: 10px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase;
+  }
+
+  .tree { padding: 8px 6px; display: grid; gap: 1px; }
+  .tree-row {
+    height: 25px; padding: 0 6px;
+    display: flex; align-items: center; gap: 6px;
+    border-radius: 6px;
+    color: #aebed4; font-size: 10.5px;
+    white-space: nowrap;
+  }
+  .tree-row.indent { padding-left: 17px; }
+  .tree-row.indent2 { padding-left: 30px; }
+  .tree-row.selected {
+    background: rgba(94, 234, 212, 0.1);
+    color: #d9fff8;
+    box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.2);
+  }
+  .tw { width: 8px; color: var(--faint); font-size: 8px; }
+  .ico { width: 8px; height: 8px; border-radius: 2px; background: #3b5170; flex: none; }
+  .ico.blue { background: #60a5fa; }
+  .ico.cyan { background: #22d3ee; }
+  .ico.green { background: #34d399; }
+  .ico.teal { background: #5eead4; }
+  .ico.amber { background: #fbbf24; }
+
+  .center-col { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .viewport {
+    flex: 1; min-height: 0;
+    position: relative;
+    overflow: hidden;
+    background:
+      radial-gradient(620px 260px at 50% 42%, rgba(37, 99, 235, 0.17), transparent 68%),
+      linear-gradient(180deg, #0a1424, #08111f);
+  }
+  .viewport::before {
+    content: "";
+    position: absolute; inset: 0;
+    background-image: radial-gradient(rgba(142, 162, 192, 0.13) 1px, transparent 1px);
+    background-size: 22px 22px;
+    mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent 80%);
+  }
+  .scene { position: absolute; inset: 0; }
+  .road {
+    position: absolute; left: 50%; top: -12%; width: 280px; height: 124%;
+    transform: translateX(-50%) perspective(500px) rotateX(8deg);
+    background: linear-gradient(180deg, #182a43, #0d1a2e);
+    border-left: 1px solid rgba(125, 211, 252, 0.18);
+    border-right: 1px solid rgba(125, 211, 252, 0.18);
+    box-shadow: 0 0 80px rgba(0, 0, 0, 0.45);
+  }
+  .road::before, .road::after {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 4px;
+    background: repeating-linear-gradient(180deg, rgba(125, 211, 252, 0.28) 0 26px, transparent 26px 58px);
+    opacity: 0.7;
+  }
+  .road::before { left: 50%; transform: translateX(-50%); }
+  .road::after { display: none; }
+  .car-svg {
+    position: absolute; left: 50%; top: 47%;
+    width: min(46%, 280px);
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 26px 30px rgba(0, 0, 0, 0.5));
+  }
+  .speed {
+    position: absolute; left: 16px; top: 14px;
+    padding: 6px 9px; border-radius: 8px;
+    background: rgba(8, 15, 28, 0.7);
+    border: 1px solid rgba(34, 51, 82, 0.8);
+    color: var(--muted); font-size: 9px; letter-spacing: 0.08em;
+    backdrop-filter: blur(12px);
+  }
+  .speed b { color: var(--text); font-size: 14px; letter-spacing: 0; margin: 0 2px 0 4px; }
+  .speed span { color: var(--faint); font-size: 8px; letter-spacing: 0; }
+  .viewport-hint {
+    position: absolute; left: 16px; bottom: 12px;
+    color: rgba(142, 162, 192, 0.55); font-size: 9px; letter-spacing: 0.04em;
+  }
+  .move-btn {
+    position: absolute; left: 22px; top: 50%;
+    transform: translateY(-50%);
+    width: 100px; height: 38px;
+    border-radius: 10px;
+    border: 1px solid rgba(94, 234, 212, 0.36);
+    background: linear-gradient(180deg, rgba(18, 42, 56, 0.96), rgba(10, 26, 38, 0.96));
+    color: #d9fff8;
+    font-size: 10px; font-weight: 750; letter-spacing: 0.13em;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    cursor: default;
+    transition: left 680ms cubic-bezier(0.2, 0.8, 0.2, 1), border-color 240ms ease;
+  }
+  body[data-step="5"] .move-btn { left: calc(100% - 122px); }
+
+  .output-panel {
+    flex: none; height: 116px;
+    border-top: 1px solid rgba(34, 51, 82, 0.82);
+    background: rgba(9, 16, 29, 0.9);
+  }
+  .output-head { justify-content: space-between; }
+  .err-count {
+    height: 17px; padding: 0 7px; border-radius: 999px;
+    display: inline-flex; align-items: center;
+    background: rgba(248, 113, 113, 0.13);
+    border: 1px solid rgba(248, 113, 113, 0.28);
+    color: #fca5a5; font-size: 8.5px; font-weight: 700; letter-spacing: 0;
+    text-transform: none;
+  }
+  .err-count.clean {
+    background: rgba(52, 211, 153, 0.12);
+    border-color: rgba(52, 211, 153, 0.28);
+    color: #86efac;
+  }
+  .output-lines { position: relative; height: 78px; }
+  .output-line {
+    position: absolute; left: 10px; right: 10px; top: 9px;
+    min-height: 34px;
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 9px;
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 10px;
+    transition: opacity 320ms ease, transform 320ms ease;
+  }
+  .error-line {
+    background: rgba(248, 113, 113, 0.08);
+    border: 1px solid rgba(248, 113, 113, 0.25);
+    color: #fecaca;
+  }
+  .ok-line {
+    background: rgba(52, 211, 153, 0.08);
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    color: #bbf7d0;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  body[data-step="5"] .error-line { opacity: 0; transform: translateY(-4px); }
+  body[data-step="5"] .ok-line { opacity: 1; transform: none; }
+  .out-ico {
+    width: 16px; height: 16px; border-radius: 50%; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(248, 113, 113, 0.2);
+    color: #fca5a5; font-weight: 800; font-size: 10px;
+  }
+  .out-ico.ok { background: rgba(52, 211, 153, 0.18); color: #86efac; }
+  .out-msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .out-src { margin-left: auto; color: var(--faint); font-size: 9px; white-space: nowrap; }
+
+  .props { padding-bottom: 12px; }
+  .prop-name {
+    margin: 12px 11px 10px;
+    display: flex; align-items: center; gap: 7px;
+    font-size: 11px; font-weight: 650; color: #d9e5f5;
+  }
+  .prop-section {
+    padding: 8px 11px 4px;
+    color: var(--faint); font-size: 8.5px; font-weight: 700;
+    letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .prop-row {
+    height: 27px; padding: 0 11px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-top: 1px solid rgba(34, 51, 82, 0.36);
+    color: var(--muted); font-size: 10px;
+  }
+  .prop-row b { color: #d2deee; font-weight: 550; font-family: var(--mono); font-size: 9.5px; }
+
+  /* ---------------------------------------------------------------- */
+  /* Orb-attached Peek Card (expanded details, not a separate window)  */
+  /* ---------------------------------------------------------------- */
+  .peek-card {
+    position: fixed;
+    right: 24px; bottom: 110px;
+    width: 430px;
+    max-height: min(520px, calc(100vh - 200px));
+    z-index: 80;
+    border-radius: 16px;
+    border: 1px solid rgba(34, 51, 82, 0.95);
+    background:
+      radial-gradient(360px 180px at 100% 0%, rgba(56, 189, 248, 0.06), transparent 62%),
+      linear-gradient(180deg, rgba(18, 30, 52, 0.99), rgba(9, 17, 31, 0.99));
+    backdrop-filter: blur(22px);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.3);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+    opacity: 0; visibility: hidden; transform: translateY(10px) scale(0.985);
+    transition: opacity 180ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 180ms;
+  }
+  body.peek-open .peek-card {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity 180ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
+  }
+  .peek-head {
+    height: 42px; flex: none;
+    padding: 0 12px 0 14px;
+    display: flex; align-items: center; gap: 8px;
+    border-bottom: 1px solid rgba(34, 51, 82, 0.72);
+    background: rgba(14, 23, 41, 0.72);
+  }
+  .peek-title { font-family: var(--mono); font-size: 11px; font-weight: 600; color: #d6e3f4; }
+  .peek-status {
+    margin-left: auto; height: 20px; padding: 0 8px; border-radius: 999px;
+    display: inline-flex; align-items: center;
+    font-size: 8.5px; font-weight: 650; letter-spacing: 0.04em;
+    border: 1px solid rgba(125, 211, 252, 0.28);
+    background: rgba(125, 211, 252, 0.08); color: var(--blue);
+  }
+  .peek-status.done { color: var(--green); border-color: rgba(52, 211, 153, 0.28); background: rgba(52, 211, 153, 0.08); }
+  .peek-meta { color: var(--faint); font-family: var(--mono); font-size: 8.5px; white-space: nowrap; }
+  .peek-body {
+    flex: 1; min-height: 0; overflow: auto;
+    padding: 11px 12px 12px;
+    font-size: 10px; color: #a9bbd3;
+  }
+  .peek-body::-webkit-scrollbar { width: 5px; }
+  .peek-body::-webkit-scrollbar-thumb { background: rgba(142, 162, 192, 0.2); border-radius: 999px; }
+  .raw-line { min-height: 16px; }
+  .raw-line.dim { color: var(--faint); }
+  .raw-line .str { color: #86efac; }
+  .raw-line .key { color: #7dd3fc; }
+  .raw-line .num { color: #fcd34d; }
+
+  .sess-empty { padding: 14px 3px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+  .sess-empty b { display: block; color: #c9d8eb; font-size: 11px; margin-bottom: 4px; }
+  .sess-block {
+    margin-bottom: 9px; padding: 9px 10px;
+    border-radius: 10px;
+    border: 1px solid rgba(34, 51, 82, 0.72);
+    background: rgba(11, 19, 34, 0.55);
+  }
+  .sess-block:last-child { margin-bottom: 0; }
+  .sess-block.prompt {
+    border-color: rgba(94, 234, 212, 0.24);
+    background: rgba(94, 234, 212, 0.045);
+  }
+  .sess-block-title {
+    display: flex; align-items: center; gap: 6px;
+    margin-bottom: 6px;
+    color: #aebed4; font-size: 8.5px; font-weight: 700;
+    letter-spacing: 0.07em; text-transform: uppercase;
+  }
+  .sess-block-title .badge {
+    margin-left: auto; text-transform: none; letter-spacing: 0;
+    font-family: var(--mono); font-size: 8px; font-weight: 500; color: var(--muted);
+  }
+  .sess-prompt-text {
+    font-family: var(--mono); font-size: 9px; line-height: 1.55;
+    color: #c5d5e9; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .plan-row { display: flex; align-items: flex-start; gap: 7px; min-height: 19px; font-size: 10px; line-height: 1.45; color: #b9cae0; }
+  .plan-mark { width: 13px; flex: none; color: var(--green); font-size: 10px; line-height: 1.45; }
+  .plan-mark.running { color: var(--blue); }
+  .plan-row.done { color: #8fa4be; }
+  .plan-row.running { color: #d8e6f7; }
+  .spinner-dots { display: inline-flex; gap: 3px; margin-left: 5px; vertical-align: middle; }
+  .spinner-dots i {
+    width: 3px; height: 3px; border-radius: 50%; background: var(--blue);
+    animation: dotBounce 1.1s infinite ease-in-out;
+  }
+  .spinner-dots i:nth-child(2) { animation-delay: 0.15s; }
+  .spinner-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+  .tool-row { padding: 7px 0; border-top: 1px solid rgba(34, 51, 82, 0.42); }
+  .tool-row:first-child { border-top: none; padding-top: 0; }
+  .tool-row:last-child { padding-bottom: 0; }
+  .tool-head { display: flex; align-items: center; gap: 6px; font-size: 10px; color: #c5d5e9; min-width: 0; }
+  .tool-kind {
+    height: 18px; padding: 0 5px; border-radius: 5px; flex: none;
+    display: inline-flex; align-items: center;
+    font-family: var(--mono); font-size: 8px; font-weight: 750; letter-spacing: 0.04em;
+  }
+  .tool-kind.edit { color: #fcd34d; background: rgba(251, 191, 36, 0.1); border: 1px solid rgba(251, 191, 36, 0.25); }
+  .tool-kind.bash { color: #c4b5fd; background: rgba(167, 139, 250, 0.1); border: 1px solid rgba(167, 139, 250, 0.25); }
+  .tool-kind.mcp { color: #7dd3fc; background: rgba(125, 211, 252, 0.1); border: 1px solid rgba(125, 211, 252, 0.25); }
+  .tool-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 9px; color: #a8bbd3; }
+  .tool-stat { margin-left: auto; flex: none; font-family: var(--mono); font-size: 8.5px; color: var(--muted); white-space: nowrap; }
+  .tool-stat.ok { color: #86efac; }
+  .tool-stat.running { color: var(--blue); }
+  .tool-diff {
+    margin-top: 6px; padding: 6px 8px; border-radius: 7px;
+    background: rgba(5, 10, 20, 0.7);
+    border: 1px solid rgba(34, 51, 82, 0.5);
+    font-family: var(--mono); font-size: 8.5px; line-height: 1.55;
+    overflow: hidden; white-space: pre; text-overflow: ellipsis;
+  }
+  .diff-add { color: #86efac; }
+  .diff-del { color: #fca5a5; }
+  .diff-ctx { color: #7b8fa9; }
+  .tool-cmd {
+    margin-top: 5px; padding: 5px 7px; border-radius: 6px;
+    background: rgba(5, 10, 20, 0.65);
+    font-family: var(--mono); font-size: 8.5px; color: #b9cae0;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .sess-result {
+    margin-bottom: 9px; padding: 9px 10px; border-radius: 10px;
+    border: 1px solid rgba(52, 211, 153, 0.25);
+    background: rgba(52, 211, 153, 0.055);
+    color: #c7f5dc; font-size: 10px; line-height: 1.5;
+  }
+  .sess-result b { display: block; color: #86efac; font-size: 8.5px; letter-spacing: 0.07em; text-transform: uppercase; margin-bottom: 3px; }
+  .sess-usage { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 9px; color: var(--faint); font-family: var(--mono); font-size: 8.5px; }
+
+  /* ---------------------------------------------------------------- */
+  /* Dive vision overlay boxes                                         */
+  /* ---------------------------------------------------------------- */
+  .vision-layer { position: fixed; inset: 0; z-index: 40; pointer-events: none; }
+  .vision-box {
+    position: fixed;
+    border-radius: 9px;
+    border: 1.5px solid rgba(94, 234, 212, 0.72);
+    background: rgba(94, 234, 212, 0.045);
+    box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.12), 0 0 26px rgba(94, 234, 212, 0.1);
+    transition: opacity 220ms ease, visibility 220ms ease;
+  }
+  .vision-box .vision-label {
+    position: absolute; left: -1px; top: -23px;
+    display: inline-flex; align-items: center; gap: 5px;
+    height: 20px; padding: 0 7px;
+    border-radius: 6px;
+    border: 1px solid rgba(94, 234, 212, 0.38);
+    background: rgba(9, 25, 34, 0.96);
+    color: #99f6e4;
+    font-size: 9px; font-weight: 650; letter-spacing: 0.01em;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+  }
+  .vision-box .vision-label::before {
+    content: ""; width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 8px rgba(94, 234, 212, 0.8);
+  }
+  /* The Output error sits directly under its panel header; put this label below the box. */
+  #visionError .vision-label { top: auto; bottom: -23px; }
+  body[data-step="3"] .vision-box,
+  body[data-step="4"] .vision-box,
+  body[data-step="5"] .vision-box {
+    opacity: 0; visibility: hidden;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* Dive handoff card (transient confirmation surface)                */
+  /* ---------------------------------------------------------------- */
+  .handoff-card {
+    position: fixed;
+    right: 24px; bottom: 110px;
+    z-index: 80;
+    width: 442px;
+    max-height: calc(100vh - 168px);
+    overflow: auto;
+    padding: 15px 16px 14px;
+    border-radius: 17px;
+    border: 1px solid rgba(251, 191, 36, 0.38);
+    background:
+      radial-gradient(420px 180px at 100% 0%, rgba(251, 191, 36, 0.08), transparent 62%),
+      linear-gradient(180deg, rgba(18, 30, 52, 0.99), rgba(9, 17, 31, 0.99));
+    backdrop-filter: blur(22px);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.62), 0 2px 10px rgba(0, 0, 0, 0.3);
+    opacity: 0; visibility: hidden; transform: translateY(10px) scale(0.985);
+    transition: opacity 180ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 180ms;
+  }
+  body[data-step="2"] .handoff-card {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity 180ms ease, transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
+  }
+  .handoff-card::-webkit-scrollbar { width: 6px; }
+  .handoff-card::-webkit-scrollbar-thumb { background: rgba(142, 162, 192, 0.22); border-radius: 999px; }
+
+  .hc-head { display: flex; align-items: flex-start; gap: 9px; }
+  .hc-icon {
+    width: 26px; height: 26px; border-radius: 9px; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #fde68a, #f59e0b);
+    color: #2a1a03; font-size: 13px; font-weight: 850;
+    box-shadow: 0 6px 16px rgba(245, 158, 11, 0.24);
+  }
+  .hc-title { font-size: 13px; font-weight: 700; color: #f7fbff; letter-spacing: 0.01em; }
+  .hc-sub { margin-top: 2px; font-size: 10px; color: var(--muted); }
+  .hc-target {
+    margin-left: auto; flex: none;
+    height: 23px; padding: 0 8px; border-radius: 7px;
+    display: inline-flex; align-items: center;
+    border: 1px solid rgba(125, 211, 252, 0.24);
+    background: rgba(125, 211, 252, 0.08);
+    color: #bae6fd;
+    font-family: var(--mono); font-size: 9px; white-space: nowrap;
+  }
+
+  .hc-section { margin-top: 11px; }
+  .hc-label-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hc-label {
+    font-size: 9px; font-weight: 700; letter-spacing: 0.07em;
+    color: var(--muted); text-transform: uppercase;
+  }
+  .hc-diff-legend { font-size: 8.5px; color: #7dd3fc; opacity: 0.88; }
+  .hc-quote {
+    margin-top: 5px;
+    padding: 8px 10px;
+    border-left: 2px solid rgba(94, 234, 212, 0.62);
+    border-radius: 0 8px 8px 0;
+    background: rgba(94, 234, 212, 0.045);
+    color: #d8e9f8;
+    font-size: 11px; line-height: 1.5;
+  }
+  .hc-prompt {
+    margin-top: 5px;
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(34, 51, 82, 0.86);
+    background: rgba(7, 13, 25, 0.78);
+    color: #c5d5e9;
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.58;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .hc-prompt .ctx {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: rgba(94, 234, 212, 0.11);
+    color: #a7f3e9;
+    box-shadow: inset 0 -1px 0 rgba(94, 234, 212, 0.36);
+  }
+  .hc-prompt-edit {
+    display: none;
+    margin-top: 5px;
+    width: 100%;
+    min-height: 138px;
+    resize: vertical;
+    padding: 10px 11px;
+    border-radius: 10px;
+    border: 1px solid rgba(94, 234, 212, 0.42);
+    background: rgba(7, 13, 25, 0.9);
+    color: #d8e8fb;
+    font-family: var(--mono);
+    font-size: 10px;
+    line-height: 1.55;
+    outline: none;
+  }
+  body.editing .hc-prompt { display: none; }
+  body.editing .hc-prompt-edit { display: block; }
+
+  .hc-chips { margin-top: 5px; display: flex; flex-wrap: wrap; gap: 5px; }
+  .hc-chip {
+    height: 23px; padding: 0 7px;
+    display: inline-flex; align-items: center; gap: 5px;
+    border-radius: 7px;
+    border: 1px solid rgba(34, 51, 82, 0.9);
+    background: rgba(18, 30, 52, 0.68);
+    color: #b7c8de;
+    font-size: 9px;
+    white-space: nowrap;
+  }
+  .hc-chip i { font-style: normal; color: var(--blue); font-size: 9px; }
+  .hc-grounding {
+    margin-top: 6px;
+    color: var(--muted);
+    font-size: 9.5px;
+    line-height: 1.45;
+  }
+  .hc-grounding b { color: #a7f3e9; font-weight: 600; }
+
+  .hc-voice {
+    width: 100%;
+    margin-top: 11px;
+    padding: 8px 10px;
+    display: flex; align-items: center; gap: 9px;
+    border-radius: 10px;
+    border: 1px solid rgba(94, 234, 212, 0.24);
+    background: rgba(94, 234, 212, 0.055);
+    color: #d8f8f2;
+    text-align: left;
+    cursor: pointer;
+  }
+  .hc-voice:hover { background: rgba(94, 234, 212, 0.09); border-color: rgba(94, 234, 212, 0.4); }
+  .voice-ico {
+    width: 24px; height: 24px; border-radius: 50%; flex: none;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(94, 234, 212, 0.14);
+    color: var(--accent);
+    font-size: 11px;
+  }
+  .hc-voice > span:nth-child(2) { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .hc-voice b { font-size: 10.5px; font-weight: 650; }
+  .hc-voice small { font-size: 9px; color: var(--muted); }
+  .voice-wave { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; height: 14px; flex: none; }
+  .voice-wave i {
+    width: 2px; border-radius: 2px; height: 5px; background: var(--accent);
+    animation: eq 0.78s ease-in-out infinite alternate;
+  }
+  .voice-wave i:nth-child(2) { height: 11px; animation-delay: -0.25s; }
+  .voice-wave i:nth-child(3) { height: 7px; animation-delay: -0.1s; }
+  .voice-wave i:nth-child(4) { height: 13px; animation-delay: -0.4s; }
+  .voice-wave i:nth-child(5) { height: 6px; animation-delay: -0.52s; }
+
+  .hc-actions { margin-top: 10px; display: flex; align-items: center; gap: 7px; }
+  .hc-btn {
+    height: 32px; padding: 0 11px; border-radius: 9px;
+    border: 1px solid rgba(34, 51, 82, 0.95);
+    background: rgba(18, 30, 52, 0.66);
+    color: #c4d3e7;
+    font-size: 10.5px; font-weight: 600;
+    cursor: pointer;
+  }
+  .hc-btn:hover { background: rgba(34, 51, 82, 0.62); }
+  .hc-btn.primary {
+    margin-left: auto;
+    border-color: rgba(94, 234, 212, 0.45);
+    background: linear-gradient(180deg, rgba(45, 212, 191, 0.22), rgba(13, 148, 136, 0.18));
+    color: #ccfbf1;
+    box-shadow: 0 8px 20px rgba(20, 184, 166, 0.14);
+  }
+  .hc-btn.primary:hover { background: linear-gradient(180deg, rgba(45, 212, 191, 0.3), rgba(13, 148, 136, 0.24)); }
+
+  /* ---------------------------------------------------------------- */
+  /* Dive orb + transient caption                                      */
+  /* ---------------------------------------------------------------- */
+  .orb-root {
+    position: fixed; right: 28px; bottom: 28px;
+    width: 68px; height: 68px;
+    z-index: 90;
+    user-select: none; touch-action: none;
+  }
+  .orb {
+    position: relative; width: 68px; height: 68px;
+    border: none; border-radius: 50%; padding: 0;
+    background: transparent; color: var(--text);
+    cursor: pointer; outline: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .orb-body {
+    position: absolute; inset: 0; border-radius: 50%;
+    border: 1px solid var(--state-border);
+    background:
+      linear-gradient(180deg, rgba(255, 255, 255, 0.055), transparent 46%),
+      linear-gradient(180deg, rgba(19, 32, 54, 0.99), rgba(10, 18, 33, 0.985));
+    backdrop-filter: blur(18px);
+    box-shadow:
+      0 16px 40px rgba(0, 0, 0, 0.5),
+      0 2px 8px rgba(0, 0, 0, 0.28),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform 140ms ease, border-color 140ms ease, box-shadow 160ms ease;
+  }
+  .orb:hover .orb-body { transform: scale(1.025); }
+  .orb:active .orb-body { transform: scale(0.975); }
+  .orb:focus-visible .orb-body {
+    box-shadow: 0 0 0 3px rgba(94, 234, 212, 0.35), 0 16px 40px rgba(0, 0, 0, 0.5);
+  }
+  .orb-mark { width: 36px; height: 36px; border-radius: 50%; background: var(--mark-bg); color: #fff; display: grid; place-items: center; box-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.28), 0 4px 12px var(--mark-glow); }
+  .orb-mark svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .orb-badge {
+    position: absolute; top: -2px; right: -2px; z-index: 3;
+    min-width: 19px; height: 19px; border-radius: 999px; padding: 0 5px;
+    display: none; align-items: center; justify-content: center;
+    background: linear-gradient(180deg, #fde68a, #f59e0b);
+    color: #261703; font-size: 10px; font-weight: 800; line-height: 1;
+    border: 2px solid #09101d;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  }
+  body[data-step="2"] .orb-badge { display: flex; animation: badgePop 180ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .orb-ring { position: absolute; inset: -2px; border-radius: 50%; border: 1px solid var(--state-color); opacity: 0; pointer-events: none; }
+  :root[data-orb="listening"] .orb-ring.r1,
+  :root[data-orb="speaking"] .orb-ring.r1,
+  :root[data-orb="confirm"] .orb-ring.r1 { animation: ringPulse 1.7s cubic-bezier(0.2, 0.7, 0.3, 1) infinite; }
+  :root[data-orb="listening"] .orb-ring.r2,
+  :root[data-orb="speaking"] .orb-ring.r2,
+  :root[data-orb="confirm"] .orb-ring.r2 { animation: ringPulse 1.7s cubic-bezier(0.2, 0.7, 0.3, 1) 0.6s infinite; }
+  :root[data-orb="listening"] .orb-body,
+  :root[data-orb="speaking"] .orb-body { box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.28), 0 0 0 4px rgba(94,234,212,.1), inset 0 1px 0 rgba(255,255,255,.07); }
+  :root[data-orb="confirm"] .orb-body { box-shadow: 0 16px 40px rgba(0,0,0,.5), 0 2px 8px rgba(0,0,0,.28), 0 0 0 4px rgba(251,191,36,.14), inset 0 1px 0 rgba(255,255,255,.07); }
+
+  .eq { display: flex; align-items: center; gap: 2px; height: 18px; }
+  .eq i { display: block; width: 2.2px; border-radius: 999px; height: 7px; background: #fff; animation: eq 0.78s ease-in-out infinite alternate; }
+  .eq i:nth-child(1) { height: 6px; animation-delay: -0.4s; }
+  .eq i:nth-child(2) { height: 12px; animation-delay: -0.15s; }
+  .eq i:nth-child(3) { height: 16px; animation-delay: -0.55s; }
+  .eq i:nth-child(4) { height: 10px; animation-delay: -0.3s; }
+  .eq i:nth-child(5) { height: 7px; animation-delay: -0.05s; }
+  .orbit { position: relative; width: 18px; height: 18px; animation: spin 1.9s linear infinite; }
+  .orbit i { position: absolute; width: 3.5px; height: 3.5px; border-radius: 50%; background: #fff; }
+  .orbit i:nth-child(1) { left: 7px; top: 0; }
+  .orbit i:nth-child(2) { right: 1px; bottom: 2px; opacity: 0.78; }
+  .orbit i:nth-child(3) { left: 1px; bottom: 2px; opacity: 0.45; }
+
+  .orb-caption {
+    position: absolute; right: 0; bottom: 84px;
+    width: max-content; max-width: 350px;
+    padding: 10px 12px 11px;
+    border-radius: 16px;
+    border: 1px solid var(--panel-border);
+    background: rgba(11, 19, 34, 0.975);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.46), 0 2px 8px rgba(0, 0, 0, 0.25);
+    pointer-events: none;
+    opacity: 0; visibility: hidden; transform: translateY(6px) scale(0.985);
+    transition: opacity 160ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 180ms;
+  }
+  .orb-caption.show {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity 160ms ease, transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 0s;
+  }
+  body.peek-open .orb-caption { opacity: 0 !important; visibility: hidden !important; }
+  .cap-head { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .cap-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--state-color); flex: none; }
+  .cap-title { font-size: 11.5px; font-weight: 650; color: var(--state-color); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cap-title.plain { color: var(--text); }
+  .cap-wave { margin-left: auto; display: inline-flex; align-items: center; gap: 2px; height: 12px; flex: none; }
+  .cap-wave i { width: 2px; height: 4px; border-radius: 2px; background: var(--state-color); animation: eq 0.7s ease-in-out infinite alternate; }
+  .cap-wave i:nth-child(2) { height: 9px; animation-delay: -0.25s; }
+  .cap-wave i:nth-child(3) { height: 6px; animation-delay: -0.1s; }
+  .cap-wave i:nth-child(4) { height: 10px; animation-delay: -0.4s; }
+  .cap-text { margin-top: 5px; font-size: 12.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
+  .cap-sub { margin-top: 4px; font-size: 10px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+  .typing-dots { display: none; gap: 3px; margin-left: 1px; }
+  .typing-dots.show { display: inline-flex; }
+  .typing-dots i { width: 3px; height: 3px; border-radius: 50%; background: var(--state-color); animation: dotBounce 1.1s infinite ease-in-out; }
+  .typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+  .typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+
+  .voice-bubble {
+    position: fixed; right: 110px; bottom: 40px; z-index: 88;
+    height: 31px; padding: 0 11px; border-radius: 999px;
+    display: flex; align-items: center; gap: 6px;
+    border: 1px solid rgba(94, 234, 212, 0.38);
+    background: rgba(9, 25, 34, 0.96);
+    color: #d9fff8; font-size: 10px; font-weight: 600;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+    opacity: 0; visibility: hidden; transform: translateY(4px) scale(0.96);
+    transition: opacity 160ms ease, transform 180ms ease, visibility 0s linear 180ms;
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .voice-bubble.show { opacity: 1; visibility: visible; transform: none; transition: opacity 160ms ease, transform 180ms ease, visibility 0s linear 0s; }
+  .voice-bubble b { color: var(--accent); }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; z-index: 130;
+    transform: translate(-50%, 8px);
+    max-width: min(620px, calc(100vw - 40px));
+    padding: 8px 13px; border-radius: 10px;
+    border: 1px solid rgba(125, 211, 252, 0.25);
+    background: rgba(8, 15, 28, 0.96);
+    color: #cfe4f8; font-size: 10.5px;
+    box-shadow: 0 16px 42px rgba(0, 0, 0, 0.45);
+    opacity: 0; visibility: hidden;
+    transition: opacity 140ms ease, transform 160ms ease, visibility 0s linear 160ms;
+    pointer-events: none;
+  }
+  .toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity 140ms ease, transform 160ms ease, visibility 0s linear 0s; }
+
+  /* orb state variables */
+  :root {
+    --state-color: #8ea2c0;
+    --state-border: #2a3d5f;
+    --mark-bg: linear-gradient(145deg, #3b82f6, #22d3ee);
+    --mark-glow: rgba(37, 99, 235, 0.35);
+  }
+  :root[data-orb="listening"] {
+    --state-color: #5eead4;
+    --state-border: rgba(94, 234, 212, 0.62);
+    --mark-bg: linear-gradient(145deg, #2dd4bf, #0d9488);
+    --mark-glow: rgba(45, 212, 191, 0.38);
+  }
+  :root[data-orb="thinking"] {
+    --state-color: #7dd3fc;
+    --state-border: rgba(125, 211, 252, 0.58);
+    --mark-bg: linear-gradient(145deg, #38bdf8, #2563eb);
+    --mark-glow: rgba(56, 189, 248, 0.36);
+  }
+  :root[data-orb="confirm"] {
+    --state-color: #fbbf24;
+    --state-border: rgba(251, 191, 36, 0.72);
+    --mark-bg: linear-gradient(145deg, #fbbf24, #d97706);
+    --mark-glow: rgba(245, 158, 11, 0.4);
+  }
+  :root[data-orb="speaking"] {
+    --state-color: #5eead4;
+    --state-border: rgba(94, 234, 212, 0.62);
+    --mark-bg: linear-gradient(145deg, #2dd4bf, #0d9488);
+    --mark-glow: rgba(45, 212, 191, 0.4);
+  }
+  :root[data-orb="acting"] {
+    --state-color: #fbbf24;
+    --state-border: rgba(251, 191, 36, 0.7);
+    --mark-bg: linear-gradient(145deg, #fbbf24, #d97706);
+    --mark-glow: rgba(245, 158, 11, 0.38);
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes eq { from { transform: scaleY(0.35); } to { transform: scaleY(1); } }
+  @keyframes ringPulse {
+    0% { transform: scale(0.96); opacity: 0.62; }
+    100% { transform: scale(1.42); opacity: 0; }
+  }
+  @keyframes badgePop { from { transform: scale(0.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @keyframes dotBounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
+    30% { transform: translateY(-3px); opacity: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
+  }
+</style>
+</head>
+<body data-step="2">
+
+<!-- Prototype controls: not part of the product UI -->
+<div class="proto-bar" role="group" aria-label="Prototype controls">
+  <strong>Prototype · Orb</strong>
+  <span class="sep"></span>
+  <button type="button" data-step-btn="1">1 Listen</button>
+  <button type="button" data-step-btn="2">2 Confirm</button>
+  <button type="button" data-step-btn="3">3 Working</button>
+  <button type="button" data-step-btn="4">4 Details</button>
+  <button type="button" data-step-btn="5">5 Done</button>
+  <span class="sep"></span>
+  <button type="button" id="playBtn">▶ Auto demo</button>
+  <span class="proto-note">Prototype only · click the Orb to expand/collapse</span>
+</div>
+
+<!-- Mock Studio window: the UI the realtime model "sees" -->
+<section class="studio-window" aria-label="Mock Studio window">
+  <header class="win-bar">
+    <div class="win-dots">
+      <span class="win-dot r"></span><span class="win-dot a"></span><span class="win-dot g"></span>
+    </div>
+    <div class="win-title">Studio — CarGame</div>
+    <div class="win-tools">
+      <span class="tool active">Select</span>
+      <span class="tool">Move</span>
+      <span class="tool">Scale</span>
+      <span class="tool">Rotate</span>
+      <span class="tool play">▶ Play</span>
+    </div>
+  </header>
+  <div class="studio-body">
+    <aside class="panel explorer">
+      <div class="panel-head">Explorer</div>
+      <div class="tree">
+        <div class="tree-row"><span class="tw">▾</span><span class="ico blue"></span>Workspace</div>
+        <div class="tree-row indent"><span class="tw">▾</span><span class="ico cyan"></span>Car</div>
+        <div class="tree-row indent2"><span class="ico"></span>Body</div>
+        <div class="tree-row indent2"><span class="ico"></span>WheelFL</div>
+        <div class="tree-row indent2"><span class="ico"></span>WheelFR</div>
+        <div class="tree-row indent"><span class="ico"></span>Track</div>
+        <div class="tree-row"><span class="tw">▾</span><span class="ico green"></span>StarterGui</div>
+        <div class="tree-row indent"><span class="tw">▾</span><span class="ico green"></span>CarHUD</div>
+        <div class="tree-row indent2"><span class="ico"></span>SpeedLabel</div>
+        <div class="tree-row indent2 selected"><span class="ico teal"></span>MoveButton</div>
+        <div class="tree-row indent2"><span class="ico"></span>BoostButton</div>
+      </div>
+    </aside>
+
+    <div class="center-col">
+      <div class="viewport">
+        <div class="scene">
+          <div class="road"></div>
+          <svg class="car-svg" viewBox="0 0 320 190" aria-hidden="true">
+            <defs>
+              <linearGradient id="carBody" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#38bdf8"/>
+                <stop offset="1" stop-color="#1d4ed8"/>
+              </linearGradient>
+              <linearGradient id="carRoof" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#0f2749"/>
+                <stop offset="1" stop-color="#071426"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="160" cy="172" rx="118" ry="13" fill="rgba(0,0,0,0.38)"/>
+            <rect x="58" y="40" width="36" height="112" rx="13" fill="#0b1628" stroke="#2c4b70"/>
+            <rect x="226" y="40" width="36" height="112" rx="13" fill="#0b1628" stroke="#2c4b70"/>
+            <rect x="78" y="24" width="164" height="142" rx="34" fill="url(#carBody)" stroke="#7dd3fc" stroke-opacity="0.45"/>
+            <rect x="96" y="42" width="128" height="48" rx="14" fill="url(#carRoof)" stroke="rgba(125,211,252,0.25)"/>
+            <rect x="96" y="102" width="128" height="46" rx="14" fill="url(#carRoof)" stroke="rgba(125,211,252,0.25)"/>
+            <path d="M110 66h98M110 122h98" stroke="rgba(125,211,252,0.25)" stroke-width="2" stroke-linecap="round"/>
+            <rect x="140" y="30" width="40" height="8" rx="4" fill="#fef08a" opacity="0.8"/>
+            <rect x="140" y="152" width="40" height="8" rx="4" fill="#f87171" opacity="0.82"/>
+            <circle cx="98" cy="54" r="4" fill="#5eead4"/>
+            <circle cx="222" cy="54" r="4" fill="#5eead4"/>
+            <circle cx="98" cy="138" r="4" fill="#5eead4"/>
+            <circle cx="222" cy="138" r="4" fill="#5eead4"/>
+          </svg>
+          <div class="speed">SPEED <b>128</b> <span>km/h</span></div>
+          <button class="move-btn" id="moveBtn" type="button">MOVE</button>
+          <div class="viewport-hint">CarGame · client preview</div>
+        </div>
+      </div>
+      <div class="output-panel">
+        <div class="panel-head output-head">
+          <span>Output</span>
+          <span class="err-count" id="outBadge">1 error</span>
+        </div>
+        <div class="output-lines">
+          <div class="output-line error-line" id="errorLine">
+            <span class="out-ico">!</span>
+            <span class="out-msg">Attempt to index nil with 'Button'</span>
+            <span class="out-src">CarHUD.client.lua:18</span>
+          </div>
+          <div class="output-line ok-line" id="okLine">
+            <span class="out-ico ok">✓</span>
+            <span class="out-msg">No errors — Output is clean</span>
+            <span class="out-src">13:42:19</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="panel props">
+      <div class="panel-head">Properties</div>
+      <div class="prop-name"><span class="ico teal"></span> MoveButton</div>
+      <div class="prop-section">Transform</div>
+      <div class="prop-row"><span>Position X</span><b id="propX">24</b></div>
+      <div class="prop-row"><span>Position Y</span><b>210</b></div>
+      <div class="prop-row"><span>Size</span><b>100 × 38</b></div>
+      <div class="prop-section">Appearance</div>
+      <div class="prop-row"><span>Visible</span><b>✓</b></div>
+      <div class="prop-row"><span>Text</span><b>MOVE</b></div>
+    </aside>
+  </div>
+</section>
+
+<!-- Orb-attached Peek Card: expanded only when the user asks to see details -->
+<section class="peek-card" id="peekCard" aria-label="Codex session details">
+  <header class="peek-head">
+    <div class="peek-title">Codex · game-build</div>
+    <span class="peek-status" id="peekStatus">working</span>
+    <span class="peek-meta" id="peekMeta">4/7 · 2 edits</span>
+  </header>
+  <div class="peek-body" id="peekBody"></div>
+</section>
+
+<!-- Dive vision overlay: what the realtime model sees -->
+<div class="vision-layer" aria-hidden="true">
+  <div class="vision-box" id="visionError">
+    <span class="vision-label">Dive sees · Output error</span>
+  </div>
+  <div class="vision-box" id="visionBtn">
+    <span class="vision-label">Dive sees · MoveButton</span>
+  </div>
+</div>
+
+<!-- Dive handoff card: transient confirmation surface -->
+<div class="handoff-card" id="handoffCard" role="dialog" aria-label="Confirm before sending">
+  <div class="hc-head">
+    <span class="hc-icon">!</span>
+    <div>
+      <div class="hc-title">Confirm before sending</div>
+      <div class="hc-sub">Nothing reaches the coding agent until you confirm.</div>
+    </div>
+    <span class="hc-target">→ Codex · game-build</span>
+  </div>
+
+  <div class="hc-section">
+    <div class="hc-label">You said</div>
+    <div class="hc-quote">“Fix this error, and move that button to the right.”</div>
+  </div>
+
+  <div class="hc-section">
+    <div class="hc-label-row">
+      <span class="hc-label">Final prompt for Codex</span>
+      <span class="hc-diff-legend">Cyan = added from visual context</span>
+    </div>
+    <div class="hc-prompt" id="promptDisplay">Fix the error shown in the Output panel of <span class="ctx">Studio · CarGame</span>:
+<span class="ctx">CarHUD.client.lua:18 — Attempt to index nil with 'Button'</span>
+
+Also move <span class="ctx">StarterGui.CarHUD.MoveButton</span> from the left (<span class="ctx">X=24</span>)
+to the right side of the HUD (<span class="ctx">X=210</span>), keeping size and style unchanged.
+
+Acceptance: Output has no errors; the button is on the right; Play shows the UI correctly.</div>
+    <textarea class="hc-prompt-edit" id="promptEdit" spellcheck="false" aria-label="Edit final prompt"></textarea>
+  </div>
+
+  <div class="hc-section">
+    <div class="hc-label">Visual context</div>
+    <div class="hc-chips">
+      <span class="hc-chip"><i>▣</i> Studio · CarGame</span>
+      <span class="hc-chip"><i>⚠</i> Output error</span>
+      <span class="hc-chip"><i>◈</i> MoveButton</span>
+      <span class="hc-chip"><i>✥</i> Cursor + screen region</span>
+    </div>
+    <div class="hc-grounding">Resolved 2 references: <b>this error</b> → Output error; <b>that button</b> → MoveButton</div>
+  </div>
+
+  <button class="hc-voice" id="voiceConfirm" type="button" title="Prototype: click to simulate voice confirmation">
+    <span class="voice-ico">🎙</span>
+    <span>
+      <b>Waiting for voice confirmation</b>
+      <small>Say “confirm send” / “cancel” / “edit” · click to simulate voice confirm</small>
+    </span>
+    <span class="voice-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+  </button>
+
+  <div class="hc-actions">
+    <button class="hc-btn" id="cancelBtn" type="button">Cancel</button>
+    <button class="hc-btn" id="editBtn" type="button">Edit</button>
+    <button class="hc-btn primary" id="confirmBtn" type="button">Confirm &amp; send</button>
+  </div>
+</div>
+
+<!-- Dive voice confirmation bubble -->
+<div class="voice-bubble" id="voiceBubble">“Confirm send” <b>✓</b></div>
+
+<!-- Dive ball + transient caption -->
+<div class="orb-root" id="orbRoot">
+  <div class="orb-caption" id="orbCaption">
+    <div class="cap-head">
+      <span class="cap-dot"></span>
+      <span class="cap-title" id="capTitle"></span>
+      <span class="typing-dots" id="capDots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span class="cap-wave" id="capWave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+    </div>
+    <div class="cap-text" id="capText"></div>
+    <div class="cap-sub" id="capSub"></div>
+  </div>
+  <button class="orb" id="orb" type="button" aria-label="iCode Dive Orb">
+    <span class="orb-ring r1"></span>
+    <span class="orb-ring r2"></span>
+    <span class="orb-body">
+      <span class="orb-mark" id="orbMark"></span>
+    </span>
+    <span class="orb-badge" id="orbBadge">1</span>
+  </button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+  const icons = {
+    listening: '<span class="eq"><i></i><i></i><i></i><i></i><i></i></span>',
+    thinking: '<span class="orbit"><i></i><i></i><i></i></span>',
+    confirm: '<svg viewBox="0 0 24 24"><path d="M12 7.2v6"/><circle cx="12" cy="16.6" r="1" fill="currentColor" stroke="none"/></svg>',
+    speaking: '<span class="eq"><i></i><i></i><i></i><i></i><i></i></span>',
+    acting: '<svg viewBox="0 0 24 24"><path d="M6.2 4.6 18.6 10.8l-5.3 1.6-2.2 5.2z"/><path d="M15.5 15.5c1.3.4 2.2 1.3 2.6 2.6" opacity="0.5"/></svg>',
+  };
+
+  const orbStateFor = { 1: 'listening', 2: 'confirm', 3: 'thinking', 4: 'thinking', 5: 'speaking' };
+
+  const captions = {
+    1: {
+      title: 'Listening → Codex · game-build',
+      text: '“Fix this error, and move that button to the right.”',
+      sub: 'Visual context: Studio · CarGame · Output error · MoveButton',
+      wave: true, dots: false, plain: false,
+    },
+    3: {
+      title: 'Codex working',
+      text: 'Fixing CarHUD.client.lua and moving MoveButton to the right…',
+      sub: '4/7 · 2 edits · 1 command',
+      wave: false, dots: true, plain: false,
+    },
+    4: {
+      title: 'Codex working',
+      text: 'Fixing CarHUD.client.lua and moving MoveButton to the right…',
+      sub: '4/7 · 2 edits · 1 command',
+      wave: false, dots: true, plain: false,
+    },
+    5: {
+      title: 'Dive',
+      text: 'Done. The Output error is gone and MoveButton is on the right.',
+      sub: 'Screen verified · saved to Journal',
+      wave: true, dots: false, plain: true,
+    },
+  };
+
+  const timelineByStep = {
+    1: '<div class="sess-empty"><b>Waiting for a confirmed prompt</b>Nothing has been sent to Codex. Dive sends only after your voice confirmation.</div>',
+    2: '<div class="sess-empty"><b>Waiting for your confirmation</b>Nothing has been sent to Codex yet. Confirm the handoff card to send the final prompt.</div>',
+    3: `
+      <div class="sess-block prompt">
+        <div class="sess-block-title">Prompt sent <span class="badge">confirmed by voice · 13:42:10</span></div>
+        <div class="sess-prompt-text">Fix the error in the Output panel of Studio · CarGame:
+CarHUD.client.lua:18 — Attempt to index nil with 'Button'
+MoveButton: X=24 → X=210 · keep size and style</div>
+      </div>
+      <div class="sess-block">
+        <div class="sess-block-title">Status <span class="badge">working</span></div>
+        <div class="plan-row running"><span class="plan-mark running">●</span><span>Reading CarHUD.client.lua<span class="spinner-dots"><i></i><i></i><i></i></span></span></div>
+      </div>`,
+    4: `
+      <div class="sess-block">
+        <div class="sess-block-title">Plan <span class="badge">2 / 3</span></div>
+        <div class="plan-row done"><span class="plan-mark">✓</span><span>Fix the nil Button in CarHUD.client.lua</span></div>
+        <div class="plan-row done"><span class="plan-mark">✓</span><span>Move MoveButton X=24 → 210</span></div>
+        <div class="plan-row running"><span class="plan-mark running">●</span><span>Run Play UI verification<span class="spinner-dots"><i></i><i></i><i></i></span></span></div>
+      </div>
+      <div class="sess-block">
+        <div class="sess-block-title">Tool calls <span class="badge">3 events</span></div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind edit">Edit</span><span class="tool-path">CarHUD.client.lua</span><span class="tool-stat ok">✓ +4 −1</span></div>
+          <div class="tool-diff"><span class="diff-del">- local button = CarHUD.Button</span>
+<span class="diff-add">+ local button = CarHUD:FindFirstChild("Button")</span>
+<span class="diff-add">+ if not button then return end</span></div>
+        </div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind edit">Edit</span><span class="tool-path">CarHUD.client.lua</span><span class="tool-stat ok">✓ +2 −2</span></div>
+          <div class="tool-diff"><span class="diff-del">- MoveButton.Position = UDim2.new(0, 24, 0, 210)</span>
+<span class="diff-add">+ MoveButton.Position = UDim2.new(0, 210, 0, 210)</span></div>
+        </div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind bash">Bash</span><span class="tool-path">run Play verification</span><span class="tool-stat running">running…</span></div>
+        </div>
+      </div>`,
+    5: `
+      <div class="sess-block">
+        <div class="sess-block-title">Plan <span class="badge">3 / 3</span></div>
+        <div class="plan-row done"><span class="plan-mark">✓</span><span>Fix the nil Button in CarHUD.client.lua</span></div>
+        <div class="plan-row done"><span class="plan-mark">✓</span><span>Move MoveButton X=24 → 210</span></div>
+        <div class="plan-row done"><span class="plan-mark">✓</span><span>Play UI verification</span></div>
+      </div>
+      <div class="sess-block">
+        <div class="sess-block-title">Tool calls <span class="badge">2 edits · 1 command</span></div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind edit">Edit</span><span class="tool-path">CarHUD.client.lua</span><span class="tool-stat ok">✓ +4 −1</span></div>
+        </div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind edit">Edit</span><span class="tool-path">CarHUD.client.lua</span><span class="tool-stat ok">✓ +2 −2</span></div>
+        </div>
+        <div class="tool-row">
+          <div class="tool-head"><span class="tool-kind bash">Bash</span><span class="tool-path">run Play verification</span><span class="tool-stat ok">✓ exit 0</span></div>
+        </div>
+      </div>
+      <div class="sess-result"><b>Result</b>Output clean — no errors. MoveButton is on the right.</div>
+      <div class="sess-usage"><span>2 edits</span><span>12.4s</span><span>input 21.4k</span><span>output 1.1k</span></div>`,
+  };
+
+
+  const $ = (sel) => document.querySelector(sel);
+  const body = document.body;
+  const orb = $('#orb');
+  const orbMark = $('#orbMark');
+  const orbBadge = $('#orbBadge');
+  const caption = $('#orbCaption');
+  const capTitle = $('#capTitle');
+  const capText = $('#capText');
+  const capSub = $('#capSub');
+  const capWave = $('#capWave');
+  const capDots = $('#capDots');
+  const peekStatus = $('#peekStatus');
+  const peekMeta = $('#peekMeta');
+  const peekBody = $('#peekBody');
+  const outBadge = $('#outBadge');
+  const propX = $('#propX');
+  const errorLine = $('#errorLine');
+  const moveBtn = $('#moveBtn');
+  const visionError = $('#visionError');
+  const visionBtn = $('#visionBtn');
+  const voiceBubble = $('#voiceBubble');
+  const toastEl = $('#toast');
+  const promptDisplay = $('#promptDisplay');
+  const promptEdit = $('#promptEdit');
+  const editBtn = $('#editBtn');
+  const playBtn = $('#playBtn');
+  const stepButtons = Array.from(document.querySelectorAll('[data-step-btn]'));
+
+  const state = { step: 2, peek: false, editing: false, autoRunning: false, autoTimers: [], toastTimer: null, editingText: '' };
+  const autoPlan = [
+    [1, 2200],
+    [2, 3200],
+    [3, 2000],
+    [4, 3000],
+    [5, 3400],
+  ];
+
+  function showToast(message) {
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  function stopAuto() {
+    state.autoRunning = false;
+    state.autoTimers.forEach((timer) => clearTimeout(timer));
+    state.autoTimers = [];
+    playBtn.classList.remove('active');
+    playBtn.textContent = '▶ Auto demo';
+  }
+
+  function renderCaption(step) {
+    const info = captions[step];
+    if (!info) {
+      caption.classList.remove('show');
+      return;
+    }
+    capTitle.textContent = info.title;
+    capTitle.classList.toggle('plain', Boolean(info.plain));
+    capText.textContent = info.text;
+    capSub.textContent = info.sub || '';
+    capSub.style.display = info.sub ? '' : 'none';
+    capWave.hidden = !info.wave;
+    capDots.classList.toggle('show', Boolean(info.dots));
+    // retrigger the entrance transition
+    caption.classList.remove('show');
+    void caption.offsetWidth;
+    caption.classList.add('show');
+  }
+
+  function renderPeek() {
+    if (!state.peek) return;
+    const done = state.step === 5;
+    peekBody.innerHTML = timelineByStep[done ? 5 : 4];
+    peekStatus.className = `peek-status${done ? ' done' : ''}`;
+    peekStatus.textContent = done ? 'done' : 'working';
+    peekMeta.textContent = done ? '12.4s' : '4/7 · 2 edits';
+  }
+
+  function renderAll() {
+    const step = state.step;
+    body.classList.toggle('peek-open', state.peek);
+    document.documentElement.dataset.orb = orbStateFor[step];
+    orbMark.innerHTML = icons[orbStateFor[step]] || icons.confirm;
+    orbBadge.style.display = step === 2 ? 'flex' : 'none';
+    orb.setAttribute('aria-label', `iCode Dive Orb: ${captions[step]?.title || 'Confirm before sending'}`);
+
+    if (state.peek || !captions[step]) {
+      caption.classList.remove('show');
+    } else {
+      renderCaption(step);
+    }
+
+    voiceBubble.classList.toggle('show', step === 3 && !state.peek);
+    renderPeek();
+    renderStudio(step);
+
+    stepButtons.forEach((button) => {
+      button.classList.toggle('active', Number(button.dataset.stepBtn) === step);
+    });
+  }
+
+  function renderStudio(step) {
+    outBadge.textContent = step === 5 ? '0 errors' : '1 error';
+    outBadge.classList.toggle('clean', step === 5);
+    propX.textContent = step === 5 ? '210' : '24';
+  }
+
+  function positionVision() {
+    const layerVisible = state.step >= 1 && state.step <= 2;
+    if (!layerVisible) return;
+
+    const place = (box, el, label) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const pad = 5;
+      box.style.left = `${r.left - pad}px`;
+      box.style.top = `${r.top - pad}px`;
+      box.style.width = `${r.width + pad * 2}px`;
+      box.style.height = `${r.height + pad * 2}px`;
+      const labelEl = box.querySelector('.vision-label');
+      if (labelEl && !labelEl.textContent.trim()) labelEl.textContent = label;
+    };
+
+    place(visionError, errorLine, 'Dive sees · Output error');
+    place(visionBtn, moveBtn, 'Dive sees · MoveButton');
+  }
+
+  function enterEditMode() {
+    if (state.step !== 2) return;
+    state.editing = true;
+    state.editingText = promptEdit.value || promptDisplay.innerText.trim();
+    promptEdit.value = state.editingText;
+    body.classList.add('editing');
+    editBtn.textContent = 'Done editing';
+    promptEdit.focus();
+    promptEdit.setSelectionRange(promptEdit.value.length, promptEdit.value.length);
+    showToast('Prototype: edit the final prompt directly; click Confirm & send to send it');
+  }
+
+  function exitEditMode() {
+    state.editing = false;
+    body.classList.remove('editing');
+    editBtn.textContent = 'Edit';
+    state.editingText = promptEdit.value;
+  }
+
+  function setStep(step, options = {}) {
+    step = Math.max(1, Math.min(5, Number(step) || 1));
+    state.step = step;
+    state.peek = step === 4;
+    body.dataset.step = String(step);
+
+    if (step !== 2 && state.editing) {
+      state.editing = false;
+      body.classList.remove('editing');
+      editBtn.textContent = 'Edit';
+    }
+
+    renderAll();
+
+    if (!options.fromAuto) stopAuto();
+
+    requestAnimationFrame(positionVision);
+    // The button may move with a CSS transition; keep the overlay aligned if visible.
+    setTimeout(positionVision, 720);
+  }
+
+  function confirmSend(source) {
+    if (state.step !== 2) return;
+    if (state.editing) {
+      state.editingText = promptEdit.value;
+    }
+    state.editing = false;
+    body.classList.remove('editing');
+    editBtn.textContent = 'Edit';
+    voiceBubble.classList.add('show');
+    setStep(3);
+    showToast(source === 'voice'
+      ? 'Voice confirmation “confirm send” recognized · sent to Codex'
+      : 'Confirmed and sent to Codex · game-build');
+  }
+
+  function cancelSend() {
+    if (state.step !== 2) return;
+    exitEditMode();
+    setStep(1);
+    showToast('Cancelled — nothing was sent to the coding agent');
+  }
+
+  function playAuto() {
+    stopAuto();
+    state.autoRunning = true;
+    playBtn.classList.add('active');
+    playBtn.textContent = '■ Stop demo';
+    let index = 0;
+    const run = () => {
+      if (!state.autoRunning) return;
+      if (index >= autoPlan.length) {
+        stopAuto();
+        return;
+      }
+      const [step, delay] = autoPlan[index++];
+      setStep(step, { fromAuto: true });
+      state.autoTimers.push(setTimeout(run, delay));
+    };
+    run();
+  }
+
+  // Step control
+  stepButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      stopAuto();
+      setStep(Number(button.dataset.stepBtn));
+    });
+  });
+
+  // Handoff card actions
+  $('#confirmBtn').addEventListener('click', () => confirmSend('button'));
+  $('#voiceConfirm').addEventListener('click', () => confirmSend('voice'));
+  $('#cancelBtn').addEventListener('click', cancelSend);
+  editBtn.addEventListener('click', () => {
+    if (state.step !== 2) return;
+    if (state.editing) exitEditMode();
+    else enterEditMode();
+  });
+  promptEdit.addEventListener('input', () => {
+    state.editingText = promptEdit.value;
+  });
+
+  // Orb click: the only control surface in the real product
+  orb.addEventListener('click', () => {
+    stopAuto();
+    if (state.step === 1) {
+      setStep(2);
+    } else if (state.step === 2) {
+      showToast('Waiting for confirmation: say “confirm send” or click Confirm & send');
+    } else if (state.step === 3) {
+      setStep(4);
+    } else if (state.step === 4) {
+      setStep(3);
+    } else if (state.step === 5) {
+      state.peek = !state.peek;
+      renderAll();
+    }
+  });
+
+  // Keyboard
+  window.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      if (state.step === 2) {
+        cancelSend();
+      } else if (state.peek) {
+        if (state.step === 5) {
+          state.peek = false;
+          renderAll();
+        } else {
+          setStep(3);
+        }
+      } else if (state.step === 5 || state.step === 1) {
+        setStep(1);
+      }
+    }
+  });
+
+  // Keep vision boxes anchored on resize
+  window.addEventListener('resize', () => requestAnimationFrame(positionVision));
+
+  // Query parameters for static previews
+  const params = new URLSearchParams(location.search);
+  if (params.get('clean') === '1') body.classList.add('clean');
+  const initialStep = Number(params.get('step'));
+  setStep(Number.isFinite(initialStep) && initialStep >= 1 && initialStep <= 5 ? initialStep : 2);
+  if (params.get('peek') === '1' && (state.step === 3 || state.step === 5)) {
+    state.peek = true;
+    renderAll();
+  }
+  if (params.get('edit') === '1' && state.step === 2) {
+    enterEditMode();
+  }
+  if (params.get('autoplay') === '1') {
+    playAuto();
+  }
+</script>
+</body>
+</html>
