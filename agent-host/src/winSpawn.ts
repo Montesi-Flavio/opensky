@@ -32,7 +32,7 @@ export function commandForSpawn(
     const comspec =
       env.ComSpec ??
       env.COMSPEC ??
-      (env.SystemRoot ? path.join(env.SystemRoot, 'System32', 'cmd.exe') : 'cmd.exe')
+      (env.SystemRoot ? path.win32.join(env.SystemRoot, 'System32', 'cmd.exe') : 'cmd.exe')
     const script = [quoteWindowsArg(command), ...args.map(quoteWindowsArg)].join(' ')
     return {
       command: comspec,
