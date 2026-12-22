@@ -143,7 +143,6 @@ export const zhCN: Record<MessageKey, string> = {
   'bar.harness.promptEditable': '发送前可编辑',
   'bar.harness.visualContext': '视觉上下文',
   'bar.harness.screenshotAlt': '当前窗口截图',
-  'bar.harness.screenshotChip': '已附截图',
   'bar.harness.noVisualContext': '未附带当前窗口截图。',
   'bar.harness.target': '目标',
   'bar.harness.noFolder': '请选择项目文件夹后继续。',

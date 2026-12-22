@@ -418,9 +418,10 @@ body {
 .orb-handoff-thumb {
   display: block;
   width: 100%;
-  max-height: 92px;
+  height: 92px;
   margin-top: 5px;
-  object-fit: contain;
+  object-fit: cover;
+  object-position: top center;
   border-radius: 9px;
   border: 1px solid rgba(34, 51, 82, 0.86);
   background: #060c17;

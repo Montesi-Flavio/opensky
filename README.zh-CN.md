@@ -136,7 +136,7 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 1. **对着 Orb 说，顺便指。** 按一下 Orb：“把这个报错修一下，顺便把那个按钮移到右边。”
 2. **Dive 看。** realtime 模型读取当前窗口，理解“这个”和“那个”，生成精确 Prompt。
 3. **你看到 handoff。** 原话、最终 Prompt、引用的 UI 元素和捕获的视觉上下文全部摊开。
-4. **语音确认。** 说“确认发送”。发送前可以改，也可以取消。
+4. **确认。** 说“确认”，或点击 **确认并发送**。发送前可以改，也可以取消。
 5. **你的 coding agent 干活。** 它在自己的 headless session 里运行，保持自己的 loop。
 6. **Dive 看结果。** Orb 看屏幕，用一句话汇报，并记录到本地 journal。点一下 Orb 可以展开 Plan、Tool calls 和 diff。
 
@@ -154,12 +154,15 @@ Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding 
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="语音确认之前，什么都不会发给 coding agent。" width="49%" />
+  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="确认之前，什么都不会发给 coding agent。" width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-edit.png" alt="发送前改 Prompt 或取消 handoff。" width="49%" />
 </p>
 <p align="center">
-  <sub>语音确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
+  <sub>确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
+</p>
+<p align="center">
+  <sub>Handoff 卡片取自真实桌面界面，Studio 窗口为演示场景。</sub>
 </p>
 
 <p align="center">

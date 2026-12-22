@@ -146,7 +146,6 @@ export const en = {
   'bar.harness.promptEditable': 'Editable before sending',
   'bar.harness.visualContext': 'Visual context',
   'bar.harness.screenshotAlt': 'Active window screenshot',
-  'bar.harness.screenshotChip': 'Screenshot attached',
   'bar.harness.noVisualContext': 'No active-window snapshot attached.',
   'bar.harness.target': 'Target',
   'bar.harness.noFolder': 'Choose a project folder to continue.',

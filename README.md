@@ -136,7 +136,7 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 1. **Talk and point.** Press the Orb and say what you want: "Fix this error, move that button to the right."
 2. **Dive looks.** The realtime model reads the active window, resolves "this" and "that," and drafts the exact prompt.
 3. **You see the handoff.** The original words, final prompt, referenced UI elements, and captured visuals are laid out in front of you.
-4. **Confirm by voice.** Say "confirm." Edit or cancel before anything reaches the agent.
+4. **Confirm.** Say "confirm" or click **Confirm & send**. Edit or cancel before anything reaches the agent.
 5. **Your coding agent works.** It runs in its own headless session and keeps its own loop.
 6. **Dive checks the result.** The Orb watches the screen, speaks a short summary, and records the run in the local journal. Tap the Orb to peek at the plan, tool calls, and diff.
 
@@ -154,12 +154,15 @@ The Orb-only loop: nothing is sent to a coding agent without your explicit confi
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing is sent until you confirm by voice." width="49%" />
+  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="Nothing is sent until you confirm." width="49%" />
   &nbsp;
   <img src="assets/screenshots/orb-agent-edit.png" alt="Edit the prompt before sending." width="49%" />
 </p>
 <p align="center">
-  <sub>Nothing is sent until you confirm by voice. &nbsp;&nbsp;·&nbsp;&nbsp; Edit the prompt before sending.</sub>
+  <sub>Nothing is sent until you confirm. &nbsp;&nbsp;·&nbsp;&nbsp; Edit the prompt before sending.</sub>
+</p>
+<p align="center">
+  <sub>Handoff card captured from the real desktop UI over an illustrative Studio demo scene.</sub>
 </p>
 
 <p align="center">

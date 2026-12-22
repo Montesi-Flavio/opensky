@@ -1000,12 +1000,6 @@ export default function BarApp() {
                     {element.name || element.role}
                   </span>
                 ))}
-                {visualContext?.framePath && (
-                  <span className="orb-handoff-chip">
-                    <i>▤</i>
-                    {t('bar.harness.screenshotChip')}
-                  </span>
-                )}
               </div>
             ) : (
               <div className="orb-handoff-empty">{t('bar.harness.noVisualContext')}</div>
