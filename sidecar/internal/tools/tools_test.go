@@ -486,7 +486,9 @@ type failAfterFirstCaptureBridge struct {
 }
 
 func (b *failAfterFirstCaptureBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
-	if b.captures >= 1 {
+	// First capture is observe, second is the target-local freshness guard;
+	// the post-action observation is the one that fails.
+	if b.captures >= 2 {
 		return desktop.CaptureResult{}, errors.New("capture offline")
 	}
 	b.captures++

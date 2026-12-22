@@ -122,6 +122,9 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		fromX, fromY = from.NormX, from.NormY
 		toX, toY = to.NormX, to.NormY
 		targetROI = unionROI(from.ROI, to.ROI)
+		if targetROI == nil {
+			targetROI = unionROI(from.CheckRect, to.CheckRect)
+		}
 		outcome = combinedTargetOutcome(from, to)
 	} else {
 		if in.FromX == nil || in.FromY == nil || in.ToX == nil || in.ToY == nil {

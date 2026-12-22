@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"math"
 	"strings"
 	"time"
@@ -15,7 +16,10 @@ import (
 )
 
 const (
-	DefaultActionSettle = 150 * time.Millisecond
+	DefaultActionSettle    = 150 * time.Millisecond
+	DefaultActionSettleMax = 1200 * time.Millisecond
+	actionWaitPoll         = 100 * time.Millisecond
+	actionWaitStabilize    = 100 * time.Millisecond
 	// PointerGlideDurationMs is shared by the desktop cursor animation and the
 	// overlay AI cursor animation so both finish together.
 	PointerGlideDurationMs = 180
@@ -130,8 +134,10 @@ func executeAndObserveWithDelay(
 	// Capture the pre-action baseline before execution so a concurrent frame
 	// scheduler update cannot turn the post-action diff into a false no-change.
 	var baseline *desktop.Thumbnail
+	var baselineImage image.Image
 	if env.State != nil {
 		baseline = env.State.Thumbnail()
+		baselineImage = env.State.Image()
 	}
 	action.WindowID = window.ID
 	result, err := env.Desktop.Execute(ctx, action)
@@ -163,8 +169,15 @@ func executeAndObserveWithDelay(
 		}
 	}
 
-	outcome, err := captureFrameWithBaseline(ctx, env, baseline)
+	outcome, err := capturePostAction(ctx, env, baseline, baselineImage, settle)
 	if err != nil {
+		if ctx.Err() != nil {
+			return ToolResult{
+				OK:     true,
+				Text:   fmt.Sprintf("%s Action executed, but post-action observation was canceled.", actionDescription),
+				Window: &window,
+			}
+		}
 		return ToolResult{
 			OK:     true,
 			Text:   fmt.Sprintf("%s Action executed, but post-action observation failed: %v", actionDescription, err),
@@ -175,6 +188,7 @@ func executeAndObserveWithDelay(
 		Window:     outcome.Window,
 		Frame:      outcome.Frame,
 		Thumbnail:  outcome.Thumb,
+		Image:      outcome.Image,
 		CapturedAt: time.Now().UTC(),
 	}
 	toolResult := ToolResult{
@@ -193,6 +207,130 @@ func executeAndObserveWithDelay(
 		}
 	}
 	return toolResult
+}
+
+func capturePostAction(
+	ctx context.Context,
+	env ToolEnv,
+	baseline *desktop.Thumbnail,
+	baselineImage image.Image,
+	settle time.Duration,
+) (captureOutcome, error) {
+	if env.SettleMax <= settle {
+		return captureFrameWithBaseline(ctx, env, baseline)
+	}
+	if baseline == nil && baselineImage == nil {
+		capture, thumb, err := captureDesktop(ctx, env)
+		if err != nil {
+			return captureOutcome{}, err
+		}
+		return savePostActionCapture(env, capture, thumb, nil)
+	}
+	deadline := time.Now().Add(env.SettleMax - settle)
+	for {
+		capture, thumb, err := captureDesktop(ctx, env)
+		if err != nil {
+			return captureOutcome{}, err
+		}
+		changed := postActionChanged(baseline, baselineImage, thumb, capture)
+		if changed {
+			remaining := time.Until(deadline)
+			if remaining > 0 {
+				stabilize := actionWaitStabilize
+				if remaining < stabilize {
+					stabilize = remaining
+				}
+				if err := sleepContext(ctx, stabilize); err != nil {
+					return captureOutcome{}, err
+				}
+				finalCapture, finalThumb, err := captureDesktop(ctx, env)
+				if err == nil {
+					capture, thumb = finalCapture, finalThumb
+				}
+			}
+			return savePostActionCapture(env, capture, thumb, baseline)
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return savePostActionCapture(env, capture, thumb, baseline)
+		}
+		wait := actionWaitPoll
+		if remaining < wait {
+			wait = remaining
+		}
+		if err := sleepContext(ctx, wait); err != nil {
+			return captureOutcome{}, err
+		}
+	}
+}
+
+func postActionChanged(baseline *desktop.Thumbnail, baselineImage image.Image, current desktop.Thumbnail, capture desktop.CaptureResult) bool {
+	if baseline != nil {
+		diff := desktop.CompareThumbnails(*baseline, current, desktop.DefaultDiffOptions())
+		return diff.Changed
+	}
+	if baselineImage != nil && capture.Image != nil {
+		win := capture.Window
+		diff := desktop.CompareImageRegions(baselineImage, capture.Image, win, win, nil, desktop.DefaultRegionDiffOptions())
+		return diff.Comparable && diff.Changed
+	}
+	return false
+}
+
+func savePostActionCapture(
+	env ToolEnv,
+	capture desktop.CaptureResult,
+	thumb desktop.Thumbnail,
+	baseline *desktop.Thumbnail,
+) (captureOutcome, error) {
+	var diff *desktop.DiffResult
+	if baseline != nil {
+		result := desktop.CompareThumbnails(*baseline, thumb, desktop.DefaultDiffOptions())
+		diff = &result
+	}
+	window, frame, err := saveCapture(env, capture, thumb, diff)
+	if err != nil {
+		return captureOutcome{}, err
+	}
+	return captureOutcome{
+		Window: window,
+		Frame:  frame,
+		Thumb:  thumb,
+		Diff:   diff,
+		Image:  capture.Image,
+	}, nil
+}
+
+func focusResolvedTarget(ctx context.Context, env ToolEnv, resolved ResolvedTarget, window desktop.WindowInfo) error {
+	if env.Desktop == nil {
+		return errors.New("desktop bridge is not configured")
+	}
+	result, err := env.Desktop.Execute(ctx, desktop.Action{
+		Type:       "click",
+		WindowID:   window.ID,
+		NormX:      resolved.NormX,
+		NormY:      resolved.NormY,
+		Button:     "left",
+		Count:      1,
+		DurationMs: PointerGlideDurationMs,
+	})
+	if err != nil {
+		return err
+	}
+	if !result.OK {
+		if strings.TrimSpace(result.Message) != "" {
+			return errors.New(result.Message)
+		}
+		return errors.New("focus click failed")
+	}
+	delay := env.SettleDelay
+	if delay > 100*time.Millisecond {
+		delay = 100 * time.Millisecond
+	}
+	if delay > 0 {
+		return sleepContext(ctx, delay)
+	}
+	return nil
 }
 
 type ClickTool struct{}
@@ -216,12 +354,12 @@ func (ClickTool) Description() string {
 
 func (ClickTool) DescriptionWithOptions(opts DefinitionOptions) string {
 	if opts.Grounding && opts.GroundingRequireQuery {
-		return "Click a visible target. A grounding model is active and target.query is required: provide a short 2-4 word visible label and let the grounding model locate it; point/bounds are not available in this mode. If the target is absent or ambiguous, call ask_clarification or explain without acting. After clicking, inspect the returned frame and verification verdict before deciding the next step."
+		return "Click a visible target. Prefer target.element_id when the latest observe returned an element table; otherwise provide target.query with a short 2-4 word visible label and let the grounding model locate it; point/bounds are not available in this mode. If the target is absent or ambiguous, call ask_clarification or explain without acting. After clicking, inspect the returned frame and verification verdict before deciding the next step."
 	}
 	if opts.Grounding {
-		return "Click a visible target. A grounding model is configured: use target.query with a short 2-4 word visible label for any labeled control and let the grounding model locate it; do not estimate target.point coordinates for a labeled target. Use target.point with normalized 0-1000 coordinates or target.bounds with desktop pixels only when the target is unlabeled or you already know the exact position. If the target is absent, obscured or ambiguous, call ask_clarification or explain without acting; never guess its position. After clicking, inspect the returned frame and verification verdict before deciding the next step."
+		return "Click a visible target. Prefer target.element_id when the latest observe returned an element table. Otherwise use target.query with a short 2-4 word visible label for a labeled control; use target.point (0-1000) or target.bounds (desktop pixels) only when the target is unlabeled or exact position is known. If the target is absent, obscured or ambiguous, call ask_clarification or explain without acting; never guess its position. After clicking, inspect the returned frame and verification verdict before deciding the next step."
 	}
-	return "Click a visible target. Use target.point with normalized 0-1000 coordinates from the latest frame, or target.bounds with desktop pixels; target.query requires a configured grounding model. If the target is absent, obscured or ambiguous, call ask_clarification or explain without acting; never guess its position. After clicking, inspect the returned frame and verification verdict before deciding the next step."
+	return "Click a visible target. Prefer target.element_id when the latest observe returned an element table; otherwise use target.point with normalized 0-1000 coordinates from the latest frame, or target.bounds with desktop pixels; target.query requires a configured grounding model. If the target is absent, obscured or ambiguous, call ask_clarification or explain without acting; never guess its position. After clicking, inspect the returned frame and verification verdict before deciding the next step."
 }
 
 func (ClickTool) InputSchema() map[string]any {
@@ -310,6 +448,9 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 	})
 	if result.OK {
 		result.TargetROI = resolved.ROI
+		if result.TargetROI == nil {
+			result.TargetROI = resolved.CheckRect
+		}
 		result.Target = targetOutcome(resolved)
 	}
 	return result
@@ -318,7 +459,8 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 type TypeTool struct{}
 
 type typeInput struct {
-	Text *string `json:"text"`
+	Text   *string `json:"text"`
+	Target *Target `json:"target,omitempty"`
 }
 
 func (TypeTool) Name() string {
@@ -326,14 +468,15 @@ func (TypeTool) Name() string {
 }
 
 func (TypeTool) Description() string {
-	return "Type text into the focused control of the active window. Returns a new observation frame."
+	return "Type text into the focused control of the active window. If target is provided, focus that element/point first, then type. Returns a new observation frame."
 }
 
 func (TypeTool) InputSchema() map[string]any {
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"text": map[string]any{"type": "string"},
+			"text":   map[string]any{"type": "string"},
+			"target": targetSchema(DefinitionOptions{}),
 			"expected_effect": map[string]any{
 				"type":        "string",
 				"maxLength":   300,
@@ -358,17 +501,41 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		return ToolResult{OK: false, Error: "text is required"}
 	}
 	text := *in.Text
+	var resolved *ResolvedTarget
+	if in.Target != nil {
+		r, err := resolveToolTarget(ctx, in.Target, nil, nil, env)
+		if err != nil {
+			return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+		}
+		window, err := validateActiveObservation(ctx, env)
+		if err != nil {
+			return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+		}
+		if err := focusResolvedTarget(ctx, env, r, window); err != nil {
+			return ToolResult{OK: false, Status: StatusFailed, Error: "focus target: " + err.Error()}
+		}
+		resolved = &r
+	}
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
-	return executeAndObserveReported(ctx, env, desktop.Action{
+	result := executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "type",
 		Text: text,
 	}, description, ActionReport{Text: text})
+	if result.OK && resolved != nil {
+		result.TargetROI = resolved.ROI
+		if result.TargetROI == nil {
+			result.TargetROI = resolved.CheckRect
+		}
+		result.Target = targetOutcome(*resolved)
+	}
+	return result
 }
 
 type PressTool struct{}
 
 type pressInput struct {
-	Keys []string `json:"keys"`
+	Keys   []string `json:"keys"`
+	Target *Target  `json:"target,omitempty"`
 }
 
 func (PressTool) Name() string {
@@ -376,7 +543,7 @@ func (PressTool) Name() string {
 }
 
 func (PressTool) Description() string {
-	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. Use [\"end\"] or [\"home\"] to jump to the bottom or top of a scrollable page; if the page does not react, click its content first. Returns a new observation frame."
+	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. If target is provided, focus that element/point first, then press. Use [\"end\"] or [\"home\"] to jump to the bottom or top of a scrollable page. Returns a new observation frame."
 }
 
 func (PressTool) InputSchema() map[string]any {
@@ -389,6 +556,7 @@ func (PressTool) InputSchema() map[string]any {
 				"minItems": 1,
 				"maxItems": 5,
 			},
+			"target": targetSchema(DefinitionOptions{}),
 			"expected_effect": map[string]any{
 				"type":        "string",
 				"maxLength":   300,
@@ -420,11 +588,34 @@ func (PressTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 		}
 		keys = append(keys, normalized)
 	}
+	var resolved *ResolvedTarget
+	if in.Target != nil {
+		r, err := resolveToolTarget(ctx, in.Target, nil, nil, env)
+		if err != nil {
+			return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+		}
+		window, err := validateActiveObservation(ctx, env)
+		if err != nil {
+			return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+		}
+		if err := focusResolvedTarget(ctx, env, r, window); err != nil {
+			return ToolResult{OK: false, Status: StatusFailed, Error: "focus target: " + err.Error()}
+		}
+		resolved = &r
+	}
 	description := fmt.Sprintf("Pressed %s.", strings.Join(keys, "+"))
-	return executeAndObserveReported(ctx, env, desktop.Action{
+	result := executeAndObserveReported(ctx, env, desktop.Action{
 		Type: "press",
 		Keys: keys,
 	}, description, ActionReport{Keys: append([]string(nil), keys...)})
+	if result.OK && resolved != nil {
+		result.TargetROI = resolved.ROI
+		if result.TargetROI == nil {
+			result.TargetROI = resolved.CheckRect
+		}
+		result.Target = targetOutcome(*resolved)
+	}
+	return result
 }
 
 type ScrollTool struct{}

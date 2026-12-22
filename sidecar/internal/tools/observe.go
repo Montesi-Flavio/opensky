@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"image"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
@@ -17,6 +18,7 @@ type captureOutcome struct {
 	Frame  desktop.Frame
 	Thumb  desktop.Thumbnail
 	Diff   *desktop.DiffResult
+	Image  image.Image
 }
 
 func (ObserveTool) Name() string {
@@ -24,7 +26,7 @@ func (ObserveTool) Name() string {
 }
 
 func (ObserveTool) Description() string {
-	return "Capture the active window and return its latest frame. Action tools use normalized 0-1000 coordinates relative to this frame."
+	return "Capture the active window and return its latest frame. When accessibility is available, also returns a numbered element table; prefer target.element_id for controls shown in that table. Action tools otherwise use normalized 0-1000 coordinates relative to this frame."
 }
 
 func (ObserveTool) InputSchema() map[string]any {
@@ -54,6 +56,18 @@ func (ObserveTool) Execute(ctx context.Context, _ model.ToolCall, env ToolEnv) T
 		Text:   fmt.Sprintf("Captured frame %s of window %q (%dx%d).", outcome.Frame.ID, title, outcome.Frame.Width, outcome.Frame.Height),
 		Frame:  &outcome.Frame,
 		Window: &outcome.Window,
+	}
+	if env.State != nil {
+		env.State.SetElements(outcome.Frame.ID, nil)
+	}
+	if elements, ok := inspectElements(ctx, env, outcome.Window); ok {
+		if env.State != nil {
+			env.State.SetElements(outcome.Frame.ID, elements)
+		}
+		if len(elements) > 0 {
+			result.Elements = elementInfoList(elements, outcome.Window)
+			result.Text += fmt.Sprintf(" Accessibility table has %d elements; use target.element_id for a listed control.", len(result.Elements))
+		}
 	}
 	if outcome.Diff != nil {
 		changed := outcome.Diff.Changed
@@ -104,7 +118,7 @@ func saveCapture(
 			copied.DirtyRects = append([]desktop.DirtyRect(nil), diff.DirtyRects...)
 			diffCopy = &copied
 		}
-		env.State.RecordObservation(&window, &frame, &thumb, diffCopy)
+		env.State.RecordObservationWithImage(&window, &frame, &thumb, diffCopy, capture.Image)
 	}
 	return window, frame, nil
 }
@@ -144,5 +158,6 @@ func captureFrameWithBaseline(ctx context.Context, env ToolEnv, prev *desktop.Th
 		Frame:  frame,
 		Thumb:  thumb,
 		Diff:   diff,
+		Image:  capture.Image,
 	}, nil
 }

@@ -81,12 +81,17 @@ func (ObserveRegionTool) Execute(ctx context.Context, call model.ToolCall, env T
 	if err != nil {
 		return ToolResult{OK: false, Error: fmt.Sprintf("save frame: %v", err)}
 	}
+	crop := desktop.Rect{X: x, Y: y, Width: width, Height: height}
+	frame.Crop = &crop
+	if env.State != nil {
+		env.State.RecordCrop(frame.ID, crop)
+	}
 	window := capture.Window
 	return ToolResult{
 		OK: true,
 		Text: fmt.Sprintf(
-			"Cropped inspection frame %s (region %d,%d %dx%d). Action coordinates remain normalized 0-1000 relative to the full window; call observe for a full view if needed.",
-			frame.ID, x, y, width, height,
+			"Cropped inspection frame %s (region %d,%d %dx%d). Action coordinates remain normalized 0-1000 relative to the full window; to act in this crop's coordinates, pass target.frame_id=%s with point coordinates normalized to the crop. Call observe for a full view if needed.",
+			frame.ID, x, y, width, height, frame.ID,
 		),
 		Frame:  &frame,
 		Window: &window,

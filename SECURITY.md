@@ -41,6 +41,11 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
 - **Active-window capture is the default boundary.** iCode Dive does not stream the
   whole desktop or microphone continuously. Dive Bar, Console, Overlay and Confirm
   Pill are excluded from model screenshots and screen-sharing capture by default.
+- **Accessibility data stays in the active window.** Optional element tables are
+  read from the active window only, capped at 150 items, drop off-window
+  elements, and redact values for secure/password fields. Element ids are
+  re-read and revalidated in the sidecar before any action; no native
+  accessibility handle crosses the RPC boundary.
 - **Side-effect tools pass through policy.** Dry-run / review / auto modes, per-action
   limits, rate limits, loop guards and single-use time-bounded approvals are enforced
   in the sidecar, not by prompt instructions.
