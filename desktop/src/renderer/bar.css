@@ -260,10 +260,9 @@ body {
 
 .orb-harness-choice {
   width: 442px;
-  max-width: calc(100vw - 64px);
-  max-height: 600px;
+  max-height: 620px;
   overflow-y: auto;
-  padding: 15px 16px 14px;
+  padding: 13px 16px 12px;
   border-radius: 17px;
   border: 1px solid rgba(251, 191, 36, 0.38);
   background:
@@ -350,7 +349,7 @@ body {
 }
 
 .orb-handoff-section {
-  margin-top: 11px;
+  margin-top: 9px;
 }
 
 .orb-handoff-label-row {
@@ -392,8 +391,8 @@ body {
   display: block;
   margin-top: 5px;
   width: 100%;
-  min-height: 112px;
-  max-height: 210px;
+  min-height: 88px;
+  max-height: 180px;
   resize: vertical;
   padding: 10px 11px;
   border-radius: 10px;
@@ -419,7 +418,7 @@ body {
 .orb-handoff-thumb {
   display: block;
   width: 100%;
-  max-height: 140px;
+  max-height: 92px;
   margin-top: 5px;
   object-fit: contain;
   border-radius: 9px;
@@ -512,8 +511,8 @@ body {
 }
 
 .orb-handoff-voice {
-  margin-top: 11px;
-  padding: 8px 10px;
+  margin-top: 9px;
+  padding: 7px 10px;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -570,7 +569,7 @@ body {
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .orb-harness-button {
