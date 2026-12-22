@@ -244,8 +244,15 @@ type Config struct {
 	VADMode           string                  `json:"vadMode,omitempty"`
 	OutputAudio       bool                    `json:"outputAudio,omitempty"`
 	FileSearch        bool                    `json:"fileSearch,omitempty"`
-	Video             VideoConfig             `json:"video,omitempty"`
-	MaxDuration       time.Duration           `json:"-"`
+	// SaveTranscript journals what the user and the model say, so a later
+	// session can continue the conversation.
+	SaveTranscript bool `json:"-"`
+	// ContinuedFrom is the saved run this session carries on; Conversation is
+	// its record, added to the instructions.
+	ContinuedFrom string        `json:"-"`
+	Conversation  string        `json:"-"`
+	Video         VideoConfig   `json:"video,omitempty"`
+	MaxDuration   time.Duration `json:"-"`
 }
 
 // ModelInfo describes one model exposed by a provider.
@@ -286,11 +293,13 @@ type ProviderInfo struct {
 
 // StartResult is returned by live.start.
 type StartResult struct {
-	SessionID    string       `json:"sessionId"`
-	Provider     string       `json:"provider"`
-	Model        string       `json:"model,omitempty"`
-	State        string       `json:"state"`
-	Capabilities Capabilities `json:"capabilities"`
+	SessionID string `json:"sessionId"`
+	Provider  string `json:"provider"`
+	Model     string `json:"model,omitempty"`
+	State     string `json:"state"`
+	// ContinuedFrom is the saved run this session carries on, if any.
+	ContinuedFrom string       `json:"continuedFrom,omitempty"`
+	Capabilities  Capabilities `json:"capabilities"`
 }
 
 // OpenError lets an adapter report a normalized connect/handshake failure.

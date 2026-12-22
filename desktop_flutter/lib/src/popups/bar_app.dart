@@ -153,7 +153,7 @@ class BarAppState extends State<BarApp> {
   final _orbFocus = FocusNode(debugLabel: 'orb');
   final _input = TextEditingController();
   final _inputFocus = FocusNode(debugLabel: 'bar-input');
-  final List<FocusNode> _menuFocus = List.generate(5, (i) => FocusNode(debugLabel: 'orb-menu-$i'));
+  final List<FocusNode> _menuFocus = List.generate(6, (i) => FocusNode(debugLabel: 'orb-menu-$i'));
   String _lastRegions = '';
   StreamSubscription<Map<String, dynamic>>? _subscription;
 
@@ -418,6 +418,17 @@ class BarAppState extends State<BarApp> {
   Future<void> _startSession() async {
     if (liveActive || !_prepareSession()) return;
     await _request('liveMic');
+  }
+
+  /// Starts listening without the context of the last session (fork addition).
+  Future<void> _startNewConversation() async {
+    if (_toggleInFlight || !_prepareSession()) return;
+    _toggleInFlight = true;
+    try {
+      await _request('liveNew');
+    } finally {
+      _toggleInFlight = false;
+    }
   }
 
   Future<void> _stopLive() async {
@@ -756,6 +767,10 @@ class BarAppState extends State<BarApp> {
               _closeMenu();
               unawaited(toggleListening());
             }, kbd: listeningToggleLabel),
+            item('orb-menu-new', Icons.add_comment_outlined, t('flutter.bar.menu.newConversation'), () {
+              _closeMenu();
+              unawaited(_startNewConversation());
+            }),
             item('orb-menu-type', Icons.keyboard_outlined, t('flutter.bar.menu.type'), _openTyping),
             item('orb-menu-history', Icons.history_rounded, t('bar.button.history'),
                 () => _openConsole(ConsoleSection.history)),

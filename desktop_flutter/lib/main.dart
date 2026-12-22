@@ -152,6 +152,7 @@ class DiveConsoleApp extends StatelessWidget {
                           openOnboarding: () => unawaited(shell.openOnboarding()),
                           openExternal: _openExternal,
                           exportLogs: _exportLogs,
+                          continueConversation: (runId) => unawaited(shell.continueConversation(runId)),
                           platform: _platform,
                         ),
                       ),

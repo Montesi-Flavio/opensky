@@ -72,17 +72,25 @@ type LiveProvidersListResult struct {
 // LiveStartParams starts one realtime session. The provider API key is read
 // from the sidecar process environment by the handler and never crosses RPC.
 type LiveStartParams struct {
-	Provider     string           `json:"provider"`
-	Model        string           `json:"model,omitempty"`
-	Region       string           `json:"region,omitempty"`
-	WorkspaceID  string           `json:"workspaceId,omitempty"`
-	Instructions string           `json:"instructions,omitempty"`
-	VADMode      string           `json:"vadMode,omitempty"`
-	OutputAudio  bool             `json:"outputAudio,omitempty"`
+	Provider     string `json:"provider"`
+	Model        string `json:"model,omitempty"`
+	Region       string `json:"region,omitempty"`
+	WorkspaceID  string `json:"workspaceId,omitempty"`
+	Instructions string `json:"instructions,omitempty"`
+	VADMode      string `json:"vadMode,omitempty"`
+	OutputAudio  bool   `json:"outputAudio,omitempty"`
 	// FileSearch enables the find_files tool (search file and folder names on
 	// the local disks) for this session. Off unless the user turned it on.
-	FileSearch bool             `json:"fileSearch,omitempty"`
-	Video      live.VideoConfig `json:"video,omitempty"`
+	FileSearch bool `json:"fileSearch,omitempty"`
+	// SaveTranscript saves what the user and the model say in the run journal,
+	// so a later session can continue the conversation.
+	SaveTranscript bool `json:"saveTranscript,omitempty"`
+	// ContinueRunID gives the model the conversation of this saved run.
+	ContinueRunID string `json:"continueRunId,omitempty"`
+	// ContinueRecent does the same with the latest run, if it was with the
+	// same provider and ended a short while ago. ContinueRunID wins.
+	ContinueRecent bool             `json:"continueRecent,omitempty"`
+	Video          live.VideoConfig `json:"video,omitempty"`
 }
 
 // LiveStartResult is returned by live.start.

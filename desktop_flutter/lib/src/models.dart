@@ -354,6 +354,9 @@ class LiveStartParams {
     this.vadMode,
     this.outputAudio = false,
     this.fileSearch = false,
+    this.saveTranscript = false,
+    this.continueRunId,
+    this.continueRecent = false,
     this.video,
   });
 
@@ -369,6 +372,14 @@ class LiveStartParams {
 
   /// Enables the sidecar's `find_files` tool for this session.
   final bool fileSearch;
+
+  /// Saves what is said in the run's journal.
+  final bool saveTranscript;
+
+  /// Gives the model the conversation of this saved run or, with
+  /// [continueRecent], of the latest one if it just ended.
+  final String? continueRunId;
+  final bool continueRecent;
   final LiveVideoConfig? video;
 
   /// Like the Electron LIVE_START handler: strings trimmed, empty values left out.
@@ -387,6 +398,9 @@ class LiveStartParams {
       'vadMode': ?vadMode,
       'outputAudio': outputAudio,
       if (fileSearch) 'fileSearch': true,
+      if (saveTranscript) 'saveTranscript': true,
+      'continueRunId': ?trimmed(continueRunId),
+      if (continueRecent) 'continueRecent': true,
       'video': ?video?.toJson(),
     };
   }

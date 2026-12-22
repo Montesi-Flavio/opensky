@@ -495,6 +495,14 @@ class SettingsViewState extends State<SettingsView> {
               (v) => _update(_form.copyWith(fileSearch: v)),
             ),
           ]),
+          _Card(t('settings.privacy.conversationsTitle'), [
+            _toggle(
+              'rememberConversations',
+              t('settings.privacy.conversationsLabel'),
+              t('settings.privacy.conversationsHint'),
+              (v) => _update(_form.copyWith(rememberConversations: v)),
+            ),
+          ]),
           _Card(t('settings.privacy.dataTitle'), [
             Text(
               t('settings.privacy.dataDir'),

@@ -1026,6 +1026,26 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     }
   }
 
+  void _hideConsole() {
+    if (!consoleVisible) return;
+    consoleVisible = false;
+    unawaited(shell.flashMain(false));
+    unawaited(shell.hideMain());
+    overlays.resume();
+  }
+
+  /// Continues a saved session from the Console: back to the Bar, listening
+  /// (fork addition).
+  Future<void> continueConversation(String runId) async {
+    _hideConsole();
+    showBarInactive();
+    try {
+      await app.startConversation(continueRunId: runId);
+    } on Object catch (err) {
+      onLiveError('$err');
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Tray
 
@@ -1064,12 +1084,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
             // Upstream ignores this item while the Console is open (the Bar
             // and the Console are never shown together), which looks like a
             // dead menu entry: hide the Console first, then show the Bar.
-            if (consoleVisible) {
-              consoleVisible = false;
-              unawaited(shell.flashMain(false));
-              unawaited(shell.hideMain());
-              overlays.resume();
-            }
+            _hideConsole();
             showBarFocus();
           case 'console':
             showMainWindow(ConsoleSection.history);
@@ -1405,6 +1420,11 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       case 'liveMic':
         await _reply(message, () async {
           await app.startOrInterruptLive();
+          return null;
+        });
+      case 'liveNew':
+        await _reply(message, () async {
+          await app.startConversation();
           return null;
         });
       case 'liveText':

@@ -135,6 +135,7 @@ class TaskDetail extends StatefulWidget {
     this.emptyStepsText,
     this.autoScrollRaw = false,
     this.canReplay = false,
+    this.onContinue,
   });
 
   final TaskDetailHeader header;
@@ -150,6 +151,9 @@ class TaskDetail extends StatefulWidget {
   /// Offers a dry-run replay: the steps are walked through on their frames
   /// and nothing is executed.
   final bool canReplay;
+
+  /// Starts a session that carries on this one's conversation (fork addition).
+  final VoidCallback? onContinue;
 
   @override
   State<TaskDetail> createState() => _TaskDetailState();
@@ -482,6 +486,17 @@ class _TaskDetailState extends State<TaskDetail> {
           ),
         ),
         const SizedBox(width: 16),
+        if (widget.onContinue != null) ...[
+          Tooltip(
+            message: t('taskDetail.action.continueTitle'),
+            child: SmallButton(
+              key: const ValueKey('continue-conversation'),
+              label: t('taskDetail.action.continue'),
+              onPressed: widget.onContinue,
+            ),
+          ),
+          const SizedBox(width: 8),
+        ],
         if (widget.canReplay && progress.steps.isNotEmpty && !_replayActive) ...[
           SmallButton(
             key: const ValueKey('replay-dry-run'),

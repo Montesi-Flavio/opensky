@@ -63,6 +63,12 @@ void main() {
     });
   });
 
+  test('conversations are remembered unless switched off', () {
+    expect(AppSettings.fromJson(const {}).rememberConversations, isTrue);
+    final off = const AppSettings().copyWith(rememberConversations: false);
+    expect(AppSettings.fromJson(off.toJson()).rememberConversations, isFalse);
+  });
+
   test('file search is off by default and round-trips', () {
     expect(const AppSettings().fileSearch, isFalse);
     expect(AppSettings.fromJson(const {}).fileSearch, isFalse);

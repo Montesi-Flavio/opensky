@@ -6,6 +6,15 @@
 // exist upstream (e.g. settings.mockNoCreds) override the upstream text.
 
 const Map<String, String> forkMessagesEn = {
+  // Conversations carried on in later sessions (fork addition).
+  'flutter.bar.menu.newConversation': 'New conversation',
+  'event.userText': 'You',
+  'event.assistantText': 'Dive',
+  'taskDetail.action.continue': 'Continue',
+  'taskDetail.action.continueTitle': 'Start listening with the context of this session',
+  'settings.privacy.conversationsTitle': 'Conversations',
+  'settings.privacy.conversationsLabel': 'Remember what was said in earlier sessions',
+  'settings.privacy.conversationsHint': 'Saves what you and the model say, as text, in the session history on this machine. A session started within 30 minutes of the last one, with the same provider, continues it; “New conversation” in the orb menu starts from scratch, and Continue in the history picks up any saved session. Continuing sends the earlier text and actions to the model provider. Clear the history to delete what is saved. Applies to the next session.',
   'flutter.onboarding.micPermissionDenied': 'permission denied',
   'flutter.onboarding.micNoInputDevice': 'no input device found',
   'flutter.onboarding.micCheckTimedOut': 'microphone check timed out',
@@ -59,6 +68,15 @@ const Map<String, String> forkMessagesEn = {
 };
 
 const Map<String, String> forkMessagesZhCn = {
+  // Conversations carried on in later sessions (fork addition).
+  'flutter.bar.menu.newConversation': '新对话',
+  'event.userText': '你',
+  'event.assistantText': 'Dive',
+  'taskDetail.action.continue': '继续对话',
+  'taskDetail.action.continueTitle': '带着此会话的上下文开始聆听',
+  'settings.privacy.conversationsTitle': '对话',
+  'settings.privacy.conversationsLabel': '记住之前会话中说过的内容',
+  'settings.privacy.conversationsHint': '将你和模型所说的内容以文字形式保存在本机的会话历史中。在上一次会话结束后 30 分钟内用同一服务商开始的会话会接着继续；悬浮球菜单中的“新对话”会从头开始，历史记录中的“继续对话”可以接续任何已保存的会话。继续对话时，之前的文字和操作会发送给模型服务商。清除历史记录即可删除已保存的内容。从下一次会话开始生效。',
   'flutter.onboarding.micPermissionDenied': '权限被拒绝',
   'flutter.onboarding.micNoInputDevice': '未找到输入设备',
   'flutter.onboarding.micCheckTimedOut': '麦克风检查超时',
@@ -111,6 +129,15 @@ const Map<String, String> forkMessagesZhCn = {
 };
 
 const Map<String, String> forkMessagesIt = {
+  // Conversations carried on in later sessions (fork addition).
+  'flutter.bar.menu.newConversation': 'Nuova conversazione',
+  'event.userText': 'Tu',
+  'event.assistantText': 'Dive',
+  'taskDetail.action.continue': 'Continua',
+  'taskDetail.action.continueTitle': 'Inizia ad ascoltare con il contesto di questa sessione',
+  'settings.privacy.conversationsTitle': 'Conversazioni',
+  'settings.privacy.conversationsLabel': 'Ricorda cosa è stato detto nelle sessioni precedenti',
+  'settings.privacy.conversationsHint': 'Salva come testo ciò che dite tu e il modello, nella cronologia delle sessioni su questo computer. Una sessione avviata entro 30 minuti dalla precedente, con lo stesso fornitore, la continua; «Nuova conversazione» nel menu della sfera riparte da zero e «Continua» nella cronologia riprende qualsiasi sessione salvata. Continuando, il testo e le azioni precedenti vengono inviati al fornitore del modello. Cancella la cronologia per eliminare ciò che è salvato. Vale dalla sessione successiva.',
   'flutter.onboarding.micPermissionDenied': 'permesso negato',
   'flutter.onboarding.micNoInputDevice': 'nessun dispositivo di input trovato',
   'flutter.onboarding.micCheckTimedOut': 'verifica del microfono scaduta',

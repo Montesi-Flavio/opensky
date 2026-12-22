@@ -138,6 +138,11 @@ func (FocusWindowTool) Execute(ctx context.Context, call model.ToolCall, env Too
 		}
 		windowID = matches[0].ID
 	}
+	return focusAndObserve(ctx, env, windowID, min(env.SettleDelay, 200*time.Millisecond))
+}
+
+// focusAndObserve brings a window to the front and observes it after delay.
+func focusAndObserve(ctx context.Context, env ToolEnv, windowID string, delay time.Duration) ToolResult {
 	if err := env.Desktop.FocusWindow(ctx, windowID); err != nil {
 		return ToolResult{OK: false, Error: fmt.Sprintf("focus window: %v", err)}
 	}
@@ -146,11 +151,7 @@ func (FocusWindowTool) Execute(ctx context.Context, call model.ToolCall, env Too
 		return ToolResult{OK: true, Text: fmt.Sprintf("Focused window %s.", active.ID), Window: &active}
 	}
 	// Give the compositor a moment to raise the window before observing it.
-	if env.SettleDelay > 0 {
-		delay := env.SettleDelay
-		if delay > 200*time.Millisecond {
-			delay = 200 * time.Millisecond
-		}
+	if delay > 0 {
 		if err := sleepContext(ctx, delay); err != nil {
 			return ToolResult{OK: false, Error: err.Error()}
 		}

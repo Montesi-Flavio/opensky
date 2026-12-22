@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 func shortcutRoots(t *testing.T) []string {
@@ -128,11 +130,120 @@ func TestResolveInstalledAppFallsBackToPath(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("PATH executables need the .exe extension only on Windows")
 	}
-	app, msg := resolveInstalledApp("divetool")
+	app, msg := resolveInstalledApp(context.Background(), nil, "divetool")
 	if app == nil || app.Path != exe {
 		t.Fatalf("app=%+v msg=%q", app, msg)
 	}
-	if app, _ := resolveInstalledApp(`sub\divetool`); app != nil {
+	if app, _ := resolveInstalledApp(context.Background(), nil, `sub\divetool`); app != nil {
 		t.Fatal("a name with a path separator must not use PATH")
+	}
+}
+
+// appBridge is a desktop that knows its apps and their windows.
+type appBridge struct {
+	*desktop.MockBridge
+	apps    []desktop.InstalledApp
+	windows map[string][]desktop.WindowInfo // by launch id
+	focused []string
+}
+
+func (b *appBridge) ListApps(context.Context) ([]desktop.InstalledApp, error) { return b.apps, nil }
+
+func (b *appBridge) AppWindows(_ context.Context, app desktop.InstalledApp) ([]desktop.WindowInfo, error) {
+	return b.windows[app.Launch], nil
+}
+
+func (b *appBridge) FocusWindow(_ context.Context, id string) error {
+	b.focused = append(b.focused, id)
+	return nil
+}
+
+const notepadLaunch = `shell:AppsFolder\Microsoft.WindowsNotepad_8wekyb3d8bbwe!App`
+
+func openAppEnv(t *testing.T) (ToolEnv, *appBridge) {
+	t.Helper()
+	root := t.TempDir()
+	writeTestFile(t, filepath.Join(root, "Notepad++.lnk"))
+	old := installedAppRootsFunc
+	installedAppRootsFunc = func() []string { return []string{root} }
+	t.Cleanup(func() { installedAppRootsFunc = old })
+	env, mock := observedEnv(t)
+	bridge := &appBridge{MockBridge: mock, windows: map[string][]desktop.WindowInfo{}, apps: []desktop.InstalledApp{
+		{Name: "Blocco note", Launch: notepadLaunch},
+		{Name: "Notepad++", Launch: `shell:AppsFolder\{6D809377}\Notepad++\notepad++.exe`},
+		{Name: "Uninstall Tool", Launch: `shell:AppsFolder\tool`},
+	}}
+	env.Desktop = bridge
+	return env, bridge
+}
+
+func openApp(env ToolEnv, input string) ToolResult {
+	return (OpenAppTool{}).Execute(context.Background(), model.ToolCall{Name: "open_app", Input: json.RawMessage(input)}, env)
+}
+
+func TestNotepadIsNotNotepadPlusPlus(t *testing.T) {
+	env, bridge := openAppEnv(t)
+	for query, want := range map[string]string{
+		"Blocco note": "Blocco note", "blocco note": "Blocco note", "Notepad": "Blocco note", "notepad.exe": "Blocco note",
+		"Notepad++": "Notepad++", "notepad plus plus": "Notepad++",
+	} {
+		app, msg := resolveInstalledApp(context.Background(), bridge, query)
+		if app == nil || app.Name != want {
+			t.Errorf("%q resolved to %+v %q, want %q", query, app, msg, want)
+		}
+	}
+	if res := openApp(env, `{"name":"Blocco note"}`); !res.OK {
+		t.Fatal(res.Error)
+	}
+	if actions := bridge.Actions(); len(actions) != 1 || actions[0].Text != notepadLaunch {
+		t.Fatalf("launched %+v", actions)
+	}
+	// Without the Store app, the similar name is only suggested.
+	m := matchInstalledApp("Notepad", listInstalledApps(installedAppRootsFunc()))
+	if m.Launch != nil || len(m.Close) != 1 || m.Close[0].Name != "Notepad++" {
+		t.Fatalf("Notepad alone matched %+v", m)
+	}
+}
+
+func TestPackageAlias(t *testing.T) {
+	for launch, want := range map[string]string{
+		notepadLaunch: "notepad",
+		`shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App`: "calculator",
+		`shell:AppsFolder\Microsoft.Paint_8wekyb3d8bbwe!App`:             "paint",
+		`shell:AppsFolder\{6D809377}\Notepad++\notepad++.exe`:            "",
+		`shell:AppsFolder\Chrome`:                                        "",
+	} {
+		if got := packageAlias(launch); got != want {
+			t.Errorf("packageAlias(%q) = %q, want %q", launch, got, want)
+		}
+	}
+}
+
+func TestOpenAppShowsTheOpenWindow(t *testing.T) {
+	env, bridge := openAppEnv(t)
+	bridge.windows[notepadLaunch] = []desktop.WindowInfo{
+		{ID: "mock-win", Title: "Poesia - Blocco note", ProcessID: 4242},
+		{ID: "other-win", Title: "Lista - Blocco note", ProcessID: 4242},
+	}
+	res := openApp(env, `{"name":"Blocco note"}`)
+	if !res.OK || !strings.Contains(res.Text, "already open") || !strings.Contains(res.Text, "2 windows") || len(res.Windows) != 2 {
+		t.Fatalf("result %+v", res)
+	}
+	if res.Verdict == nil || res.Verdict.Kind != verify.VerdictConfirmed || res.Frame == nil {
+		t.Fatalf("verdict %+v frame %+v", res.Verdict, res.Frame)
+	}
+	if len(bridge.Actions()) != 0 || len(bridge.focused) != 1 || bridge.focused[0] != "mock-win" {
+		t.Fatalf("launched %+v, focused %v", bridge.Actions(), bridge.focused)
+	}
+	// Another window, or arguments, start it.
+	for i, input := range []string{`{"name":"Blocco note","new_window":true}`, `{"name":"Blocco note","args":["a.txt"]}`} {
+		if res := openApp(env, input); !res.OK || len(bridge.Actions()) != i+1 {
+			t.Fatalf("%s: ok=%v %q, launched %+v", input, res.OK, res.Error, bridge.Actions())
+		}
+	}
+	// A window that stays behind is an error, not a second launch.
+	bridge.windows[notepadLaunch] = []desktop.WindowInfo{{ID: "behind", Title: "x", ProcessID: 7}}
+	if res := openApp(env, `{"name":"Blocco note"}`); res.OK || !strings.Contains(res.Error, "already open") || len(bridge.Actions()) != 2 {
+		t.Fatalf("ok=%v %q, launched %+v", res.OK, res.Error, bridge.Actions())
 	}
 }

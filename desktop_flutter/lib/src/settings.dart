@@ -45,6 +45,7 @@ class AppSettings {
     this.policy = 'review',
     this.contentProtection = true,
     this.fileSearch = false,
+    this.rememberConversations = true,
     this.actionFeedback = 'auto',
     this.onboardingComplete = false,
     this.language = 'system',
@@ -81,6 +82,7 @@ class AppSettings {
       policy: policy is String && policyModes.contains(policy) ? policy : d.policy,
       contentProtection: flag('contentProtection', d.contentProtection),
       fileSearch: flag('fileSearch', d.fileSearch),
+      rememberConversations: flag('rememberConversations', d.rememberConversations),
       actionFeedback: parseActionFeedback(input['actionFeedback']) ?? d.actionFeedback,
       onboardingComplete: flag('onboardingComplete', d.onboardingComplete),
       language: isLanguageSetting(input['language']) ? input['language'] as String : d.language,
@@ -116,6 +118,10 @@ class AppSettings {
   /// (`find_files`). Off until the user turns it on.
   final bool fileSearch;
 
+  /// Saves what is said in a session and gives it to the next one when that
+  /// starts shortly after (fork addition).
+  final bool rememberConversations;
+
   /// Overlay feedback for AI actions: `auto`, `full`, `subtle` or `off`.
   final String actionFeedback;
 
@@ -138,6 +144,7 @@ class AppSettings {
         'policy': policy,
         'contentProtection': contentProtection,
         'fileSearch': fileSearch,
+        'rememberConversations': rememberConversations,
         'actionFeedback': actionFeedback,
         'onboardingComplete': onboardingComplete,
         'language': language,
@@ -155,6 +162,7 @@ class AppSettings {
     String? policy,
     bool? contentProtection,
     bool? fileSearch,
+    bool? rememberConversations,
     String? actionFeedback,
     bool? onboardingComplete,
     String? language,
@@ -171,6 +179,7 @@ class AppSettings {
         policy: policy ?? this.policy,
         contentProtection: contentProtection ?? this.contentProtection,
         fileSearch: fileSearch ?? this.fileSearch,
+        rememberConversations: rememberConversations ?? this.rememberConversations,
         actionFeedback: actionFeedback ?? this.actionFeedback,
         onboardingComplete: onboardingComplete ?? this.onboardingComplete,
         language: language ?? this.language,

@@ -77,8 +77,19 @@ class _OnlineApp extends AppController {
   @override
   Future<List<LiveProviderInfo>> listLiveProviders() async => _providers;
 
+  List<RunMeta> runs = const [];
+
   @override
-  Future<List<RunMeta>> listRuns({int limit = 100}) async => const [];
+  Future<List<RunMeta>> listRuns({int limit = 100}) async => runs;
+
+  @override
+  Future<RunDetail> getRun(String runId) async => RunDetail(
+        meta: RunMeta({'runId': runId, 'text': 'ciao'}),
+        events: const [
+          RunEvent({'type': 'user_text', 'text': 'ciao'}),
+          RunEvent({'type': 'assistant_text', 'text': 'Come posso aiutarti?'}),
+        ],
+      );
 }
 
 void main() {
@@ -86,6 +97,7 @@ void main() {
   late StreamController<ConsoleCommand> commands;
   late List<AppSettings> saved;
   late List<SecretUpdate?> secrets;
+  late List<String> continued;
 
   setUp(() {
     controller = AppController(
@@ -97,6 +109,7 @@ void main() {
     commands = StreamController<ConsoleCommand>.broadcast(sync: true);
     saved = [];
     secrets = [];
+    continued = [];
   });
 
   tearDown(() => commands.close());
@@ -118,6 +131,7 @@ void main() {
           },
           openDataFolder: () async {},
           exportLogs: exportLogs,
+          continueConversation: continued.add,
         ),
       ),
     ));
@@ -140,6 +154,16 @@ void main() {
     commands.add(const ConsoleNavigate(ConsoleSection.settings));
     await tester.pump(const Duration(milliseconds: 400));
     expect(app.stops, 1);
+  });
+
+  testWidgets('Continue carries on the selected session', (tester) async {
+    controller = _OnlineApp()..runs = const [RunMeta({'runId': 'live-1', 'text': 'ciao'})];
+    await pumpConsole(tester);
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('continue-conversation')));
+    await tester.pump();
+    expect(continued, ['live-1']);
   });
 
   testWidgets('shows the empty Console before the sidecar connects', (tester) async {

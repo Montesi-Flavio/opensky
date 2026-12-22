@@ -14,6 +14,7 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 const maxOpenAppArgs = 10
@@ -78,13 +79,15 @@ type openAppInput struct {
 	Path string   `json:"path,omitempty"`
 	Name string   `json:"name,omitempty"`
 	Args []string `json:"args,omitempty"`
+	// NewWindow starts the app even if it is already open.
+	NewWindow bool `json:"new_window,omitempty"`
 }
 
 func (OpenAppTool) Name() string {
 	return "open_app"
 }
 
-const openAppDescription = "Open an application. Prefer name: the app's name as it appears to the user (on Windows, as its shortcut is named in the Start menu or on the desktop, for example \"DGPresenze\" or \"Google Chrome\"; on macOS and Linux, its app name, for example Safari or Firefox). Use path only for the absolute path of an existing executable. On Windows a name that matches no shortcut exactly is not opened: the error lists the closest app names, so call open_app again with the exact one the user means, or ask the user. Never guess a path, and never press Enter in the Start menu search unless the app itself is the selected result: otherwise Windows searches the web."
+const openAppDescription = "Open an application. Prefer name: the app's name as it appears to the user (on Windows, as the Start menu or the desktop shows it, for example \"DGPresenze\" or \"Google Chrome\"; say it as the user did, do not translate it: \"Blocco note\", not \"Notepad\"; on macOS and Linux, its app name, for example Safari or Firefox). Use path only for the absolute path of an existing executable. On Windows, if the app is already open its window is brought to the front instead of opening it again; set new_window only when the user asks for another window. On Windows a name that matches no app exactly is not opened: the error lists the closest app names, so call open_app again with the exact one the user means, or ask the user. Never guess a path, and never press Enter in the Start menu search unless the app itself is the selected result: otherwise Windows searches the web."
 
 func (OpenAppTool) Description() string {
 	return openAppDescription
@@ -115,6 +118,10 @@ func (OpenAppTool) InputSchema() map[string]any {
 				"type":     "array",
 				"maxItems": maxOpenAppArgs,
 				"items":    map[string]any{"type": "string"},
+			},
+			"new_window": map[string]any{
+				"type":        "boolean",
+				"description": "Open another window or instance although the app is already open. Only when the user asks for one.",
 			},
 		},
 		"additionalProperties": false,
@@ -168,7 +175,7 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		rawPath = rawName
 	}
 	if !filepath.IsAbs(rawPath) {
-		target, errText := resolveInstalledApp(rawPath)
+		target, errText := resolveInstalledApp(ctx, env.Desktop, rawPath)
 		if target == nil {
 			if errText == "" {
 				return ToolResult{OK: false, Error: hint("path must be absolute or the name of an installed app")}
@@ -177,6 +184,11 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 				errText += " You can also look for its executable with find_files."
 			}
 			return ToolResult{OK: false, Error: errText}
+		}
+		if !in.NewWindow && len(args) == 0 {
+			if result, open := showOpenApp(ctx, openEnv, *target); open {
+				return result
+			}
 		}
 		description := fmt.Sprintf("Opened application %s.", target.Name)
 		report := ActionReport{Text: target.Name}
@@ -196,6 +208,11 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 		}
 		return ToolResult{OK: false, Error: err.Error()}
 	}
+	if !in.NewWindow && len(args) == 0 {
+		if result, open := showOpenApp(ctx, openEnv, installedApp{Name: filepath.Base(rawPath), Path: rawPath}); open {
+			return result
+		}
+	}
 	description := fmt.Sprintf("Opened application %s.", filepath.Base(rawPath))
 	report := ActionReport{Text: filepath.Base(rawPath)}
 	return executeAndObserveWithDelay(ctx, openEnv, desktop.Action{
@@ -205,19 +222,61 @@ func (OpenAppTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv
 	}, description, openActionSettle(env), &report)
 }
 
+// showOpenApp brings an app that is already open to the front. It reports false
+// when the app has no window or the platform cannot tell.
+func showOpenApp(ctx context.Context, env ToolEnv, app installedApp) (ToolResult, bool) {
+	directory, ok := env.Desktop.(desktop.AppDirectory)
+	if !ok {
+		return ToolResult{}, false
+	}
+	lookup, cancel := context.WithTimeout(ctx, appDirectoryTimeout)
+	windows, err := directory.AppWindows(lookup, desktop.InstalledApp{Name: app.Name, Launch: app.Path})
+	cancel()
+	if err != nil || len(windows) == 0 {
+		return ToolResult{}, false
+	}
+	// A minimized window takes a moment to restore.
+	result := focusAndObserve(ctx, env, windows[0].ID, min(env.SettleDelay, 400*time.Millisecond))
+	if !result.OK {
+		// The window closed meanwhile.
+		return ToolResult{}, false
+	}
+	if result.Window == nil || (result.Window.ID != windows[0].ID && result.Window.ProcessID != windows[0].ProcessID) {
+		return ToolResult{
+			OK: false, Status: StatusFailed, Windows: windows,
+			Error: fmt.Sprintf("%s is already open in window %s (%q) but could not be brought to the front. Do not open it again: call focus_window, or ask the user to switch to it.", app.Name, windows[0].ID, windows[0].Title),
+		}, true
+	}
+	text := fmt.Sprintf("%s was already open; nothing was started. Its window %q is now in front.", app.Name, windows[0].Title)
+	if len(windows) > 1 {
+		text += fmt.Sprintf(" It has %d windows; use focus_window for another one.", len(windows))
+		result.Windows = windows
+	}
+	if result.Frame != nil {
+		text += fmt.Sprintf(" Observed frame %s.", result.Frame.ID)
+	}
+	result.Text = text
+	// An unchanged screen is fine here: the window may have been in front.
+	result.Verdict = &verify.Verdict{
+		Kind: verify.VerdictConfirmed, Source: "window",
+		Reason: "the application was already open and its window is in front", Confidence: 0.95,
+	}
+	return result, true
+}
+
 // installedAppRootsFunc lists the shortcut folders; tests replace it.
 var installedAppRootsFunc = installedAppRoots
 
 // resolveInstalledApp looks name up among the Start menu and desktop
-// shortcuts. It returns the app to launch, or nil and the error for the
+// shortcuts and the platform's list of apps. It returns the app to launch, or nil and the error for the
 // model: the closest names when nothing matches, or "" when there are no
 // shortcut folders on this platform.
-func resolveInstalledApp(name string) (*installedApp, string) {
+func resolveInstalledApp(ctx context.Context, bridge desktop.Bridge, name string) (*installedApp, string) {
 	roots := installedAppRootsFunc()
 	if len(roots) == 0 {
 		return nil, ""
 	}
-	match := matchInstalledApp(name, listInstalledApps(roots))
+	match := matchInstalledApp(name, addListedApps(ctx, bridge, listInstalledApps(roots)))
 	if match.Launch != nil {
 		return match.Launch, ""
 	}
@@ -235,7 +294,7 @@ func resolveInstalledApp(name string) (*installedApp, string) {
 		}
 	}
 	if len(match.Close) == 0 {
-		return nil, fmt.Sprintf("no app named %q is in the Start menu or on the desktop. Ask the user for the app's exact name or path; do not search the web for it.", name)
+		return nil, fmt.Sprintf("no app named %q is in the Start menu or on the desktop. If it is a Windows program, try once more with its name in the other language (\"File Explorer\" for \"Esplora file\"); otherwise ask the user for the app's exact name or path. Do not search the web for it.", name)
 	}
 	names := make([]string, len(match.Close))
 	for i, app := range match.Close {

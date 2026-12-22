@@ -363,8 +363,11 @@ artifacts in CI.
    continues the same turn. Terminal `done` / `fail` tools end the live
    session instead of continuing: the run is finalized with
    `finishReason: done` / `failed` and the tool's summary or failure reason.
-6. **Record** — the runtime writes run metadata, transcripts, tool events,
-   approval events and errors to `runs/<id>/run.json` and `journal.jsonl`; Console
+6. **Record** — the runtime writes run metadata, tool events, approval events
+   and errors to `runs/<id>/run.json` and `journal.jsonl`, plus the transcript
+   of both sides when the session asks for it (`saveTranscript`). A later session
+   can continue a saved one: its text and actions then go to that session's
+   provider as part of the instructions (`internal/service/conversation.go`). Console
    history and renderer-only replay read from local data. Raw audio is not saved
    by default.
 
@@ -410,15 +413,23 @@ artifacts in CI.
   bounds enter the tool result. It runs only after the action passed
   validation, policy and approval, like any grounder.
 - `open_app` takes an absolute executable path or, on Windows, the name of an
-  installed app. A name is matched (case, spaces and punctuation ignored)
-  against the `.lnk`, `.url` and `.appref-ms` shortcuts of the user's and the
-  shared Start menu and desktop, then against `.exe` programs on `PATH`. Only
-  an exact name, or the single shortcut whose name contains it, is launched
-  (`ShellExecute` on the shortcut). Otherwise nothing is launched and the
-  error lists up to five similar shortcut names (edit-distance similarity),
+  installed app. A name is matched (case, spaces and punctuation ignored, but
+  not `+` and `#`: "Notepad" is not "Notepad++") against the `.lnk`, `.url` and
+  `.appref-ms` shortcuts of the user's and the shared Start menu and desktop,
+  against the shell's Applications folder, which also has the Store apps
+  ("Blocco note"), also by the English name in their package id ("Notepad"),
+  then against `.exe` programs on `PATH`. Only an exact name, or the single app
+  whose name contains it, is launched (`ShellExecute` on the shortcut or on
+  `shell:AppsFolder\<id>`). Otherwise nothing is launched and the
+  error lists up to five similar app names (edit-distance similarity),
   so a misheard name ("DigiPresenza" for "DGPresenze") needs a second,
   exact call. Only those matching names are disclosed to the model, and the
   launch still goes through policy and approval.
+  - On Windows, an app that is already open is not started again: after the
+    same approval, its front-most window (restored if minimized) is brought to
+    the front, and the result says so and lists the titles of its other
+    windows. Windows are matched by AppUserModelID, then by executable. The
+    tool's `new_window: true` input, or any `args`, starts the app anyway.
 - File search is opt-in (Settings → Privacy → File search, sent as
   `live.start` `fileSearch`; off by default). Without it the session neither
   declares nor executes `find_files`, and a failed `open_app` path only tells

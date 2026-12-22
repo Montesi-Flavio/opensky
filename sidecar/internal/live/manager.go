@@ -214,11 +214,12 @@ func (m *Manager) Start(cfg Config) (StartResult, error) {
 	go m.run(sess)
 
 	return StartResult{
-		SessionID:    id,
-		Provider:     cfg.Provider,
-		Model:        cfg.Model,
-		State:        StateConnecting,
-		Capabilities: info.Capabilities,
+		SessionID:     id,
+		Provider:      cfg.Provider,
+		Model:         cfg.Model,
+		State:         StateConnecting,
+		ContinuedFrom: cfg.ContinuedFrom,
+		Capabilities:  info.Capabilities,
 	}, nil
 }
 
@@ -357,6 +358,7 @@ func (m *Manager) run(sess *session) {
 		case text := <-sess.textCh:
 			if runtime != nil {
 				runtime.noteUserText(text)
+				runtime.transcript.typed(text)
 				if runtime.toolBridge != nil {
 					runtime.toolBridge.RecordUserText(text)
 				}

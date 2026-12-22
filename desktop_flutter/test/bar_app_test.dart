@@ -164,6 +164,16 @@ void main() {
     expect(channel.sent.map((m) => m.type), contains('quit'));
   });
 
+  testWidgets('New conversation starts one from the menu (fork addition)', (tester) async {
+    final channel = await _pumpBar(tester);
+    await tester.tap(find.byKey(const ValueKey('orb')), buttons: kSecondaryButton);
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('orb-menu-new')));
+    await _settle(tester);
+    expect(channel.requests, ['liveNew']);
+    expect(_bar(tester).menuOpen, isFalse);
+  });
+
   testWidgets('typed turns go through the menu (fork addition)', (tester) async {
     final channel = await _pumpBar(tester);
     await tester.tap(find.byKey(const ValueKey('orb')), buttons: kSecondaryButton);

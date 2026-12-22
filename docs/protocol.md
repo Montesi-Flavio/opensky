@@ -57,7 +57,7 @@ plus application errors:
 | `window.active` | Query the current active-window observation/bounds used by the desktop bridge. |
 | `window.focus` | Return focus to the target window before an approval resumes. |
 | `live.providers.list` | List registered realtime providers (`qwen`, `gemini`, `doubao`, `claude`; plus `mock` with `--enable-mock-provider`), their models, regions and capabilities. |
-| `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `fileSearch` (opt-in; declares and allows the `find_files` tool for this session), `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
+| `live.start` | Start a realtime session: `provider`, optional `model`, `region`, `workspaceId`, `instructions`, `vadMode`, `outputAudio`, `fileSearch` (opt-in; declares and allows the `find_files` tool for this session), `saveTranscript` (journal what is said, as text), `continueRunId` or `continueRecent` (see [Continuing a conversation](#continuing-a-conversation)), `video` (`enabled`, `fps`, `maxWidth`, `quality`). The provider API key is read from the sidecar's `ICODE_DIVE_LIVE_API_KEY` environment variable. One active session at a time. |
 | `live.audio` | Append a microphone chunk to the active session: `sessionId`, `seq`, base64 16 kHz mono PCM16 `pcm`, `sampleRate`, `timestampMs`. |
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
 | `live.interrupt` | Interrupt the current model response/playback: `sessionId`. |
@@ -152,6 +152,24 @@ following `tool_result` (including its `verdict`) supplies the final ok/warning/
 error state. Keys and typed text in `action` duplicate the tool arguments already
 delivered on `tool_call`; overlay windows are click-through, non-focusable and
 content-protected.
+
+### Continuing a conversation
+
+Every `live.start` opens a new provider session. With `continueRunId` the
+sidecar adds the record of that saved run, and of the runs it continued, to the
+session's instructions. With `continueRecent` it does so for the latest run, if
+that was with the same provider and ended at most 30 minutes ago; otherwise the
+session starts empty. `continueRunId` wins when both are set, and an unknown run
+is an error. The result's `continuedFrom`, also saved in `run.json`, names the
+run that was continued.
+
+The record holds what was said and the actions with their arguments and
+outcome, newest 8,000 characters; results' texts and frames are left out. What
+was said is only there for runs started with `saveTranscript`, which journals
+`user_text` and `assistant_text` entries (`text`); other runs contribute the
+first request, the actions and the summary. The record is marked as reference,
+not instructions, and earlier approvals do not carry over: each action still
+passes policy and approval. All three parameters are off by default.
 
 ## Approvals
 

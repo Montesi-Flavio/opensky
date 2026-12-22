@@ -306,6 +306,9 @@ export interface LiveStartParams {
   vadMode?: string;
   outputAudio?: boolean;
   fileSearch?: boolean;
+  saveTranscript?: boolean;
+  continueRunId?: string;
+  continueRecent?: boolean;
   video?: VideoConfig;
 }
 
@@ -370,6 +373,7 @@ export interface RunMeta {
   policy?: string;
   mode?: string;
   model?: string;
+  continuedFrom?: string;
 }
 
 export interface RunsClearResult {
@@ -398,6 +402,7 @@ export interface StartResult {
   provider: string;
   model?: string;
   state: string;
+  continuedFrom?: string;
   capabilities: Capabilities;
 }
 

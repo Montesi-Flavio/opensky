@@ -201,6 +201,20 @@ class AppController extends ChangeNotifier {
   // ---------------------------------------------------------------------------
   // Realtime session (ensureSession, stopLive, … in BarApp.tsx)
 
+  /// What the next session continues when the user chose: a saved run, or
+  /// nothing ([_newConversation]). Kept until a session really opens.
+  String? _continueRunId;
+  bool _newConversation = false;
+
+  /// Starts listening in a new conversation or, with [continueRunId], in that
+  /// of a saved run (fork addition). A running session ends first.
+  Future<void> startConversation({String? continueRunId}) async {
+    if (liveActive) await stopLive();
+    _continueRunId = continueRunId;
+    _newConversation = continueRunId == null;
+    await ensureLiveSession();
+  }
+
   /// Opens a realtime session with the saved provider unless one is open.
   /// [captureAudio] false opens it for typed turns: no microphone, and manual
   /// turn detection when the screen is shared. Throws [SidecarException] with
@@ -230,6 +244,9 @@ class AppController extends ChangeNotifier {
           vadMode: !captureAudio && s.liveVideoEnabled ? 'manual' : null,
           outputAudio: s.liveSpeakReplies,
           fileSearch: s.fileSearch,
+          saveTranscript: s.rememberConversations,
+          continueRunId: _continueRunId,
+          continueRecent: s.rememberConversations && !_newConversation && _continueRunId == null,
           video: LiveVideoConfig(enabled: s.liveVideoEnabled, fps: s.liveFps),
         ),
         captureAudio: captureAudio,
@@ -240,6 +257,10 @@ class AppController extends ChangeNotifier {
     }
     final failure = error;
     if (failure != null && !liveActive) {
+      if (failure.contains(t('errors.sidecar.runNotFound')) || failure.contains(t('errors.sidecar.runUnreadable'))) {
+        // The picked run is gone: do not fail on it again.
+        _continueRunId = null;
+      }
       throw SidecarException(failure);
     }
     if (failure != null) {
@@ -284,7 +305,10 @@ class AppController extends ChangeNotifier {
 
   Future<RunDetail> getRun(String runId) => requireClient().getRun(runId);
 
-  Future<void> clearRuns() => requireClient().clearRuns();
+  Future<void> clearRuns() async {
+    await requireClient().clearRuns();
+    _continueRunId = null;
+  }
 
   Future<List<ApprovalGrant>> listGrants() => requireClient().listGrants();
 
@@ -475,6 +499,10 @@ class AppController extends ChangeNotifier {
 
   void _onLiveState(LiveState state) {
     liveState = state;
+    if (state == LiveState.ready || state == LiveState.listening) {
+      _continueRunId = null;
+      _newConversation = false;
+    }
     _keepAwake.set(state.isActive);
     _notify();
     hooks?.onLiveState(state);

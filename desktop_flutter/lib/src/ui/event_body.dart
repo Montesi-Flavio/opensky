@@ -65,6 +65,11 @@ class EventBody extends StatelessWidget {
     switch (e.type) {
       case 'state':
         return [TextSpan(text: t('event.state', {'state': e.stateName ?? ''}))];
+      case 'user_text' || 'assistant_text':
+        return [
+          TextSpan(text: t(e.type == 'user_text' ? 'event.userText' : 'event.assistantText'), style: _tool),
+          TextSpan(text: '  ${e.text ?? ''}'),
+        ];
       case 'tool_call':
         return [
           TextSpan(text: e.name ?? '', style: _tool),

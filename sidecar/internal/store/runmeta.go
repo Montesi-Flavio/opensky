@@ -30,6 +30,8 @@ type RunMeta struct {
 	Policy       string     `json:"policy,omitempty"`
 	Mode         string     `json:"mode,omitempty"`
 	Model        string     `json:"model,omitempty"`
+	// ContinuedFrom is the run whose conversation this one carries on.
+	ContinuedFrom string `json:"continuedFrom,omitempty"`
 }
 
 // WriteRunMeta atomically writes run.json in runDir.

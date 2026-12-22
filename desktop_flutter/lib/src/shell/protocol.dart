@@ -9,7 +9,7 @@ import 'dart:convert';
 // `error` {message}, `focusInput`, `toggleListening`, `capture` {path}.
 // Bar → Main: `ready`, `resize` {width, height}, `dragStart`, `hide`, `focus`,
 // `openConsole` {section}, `quit`, `setClickThrough` {enabled, regions},
-// `captured`, and the requests `liveMic`, `liveText` {text}, `liveStart`,
+// `captured`, and the requests `liveMic`, `liveNew`, `liveText` {text}, `liveStart`,
 // `liveStop`, `liveInterrupt`, `confirm` {requestId, allow}.
 
 enum ConsoleSection { task, history, settings }

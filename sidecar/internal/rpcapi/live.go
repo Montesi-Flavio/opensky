@@ -18,18 +18,19 @@ func registerLive(srv *rpc.Server, svc *service.Service) {
 	})
 
 	handle(srv, protocol.MethodLiveStart, func(_ context.Context, p protocol.LiveStartParams) (protocol.LiveStartResult, *rpc.Error) {
-		result, err := svc.StartLive(live.Config{
-			Provider:     p.Provider,
-			Model:        p.Model,
-			Region:       p.Region,
-			WorkspaceID:  p.WorkspaceID,
-			APIKey:       os.Getenv("ICODE_DIVE_LIVE_API_KEY"),
-			Instructions: p.Instructions,
-			VADMode:      p.VADMode,
-			OutputAudio:  p.OutputAudio,
-			FileSearch:   p.FileSearch,
-			Video:        p.Video,
-		})
+		result, err := svc.StartConversation(live.Config{
+			Provider:       p.Provider,
+			Model:          p.Model,
+			Region:         p.Region,
+			WorkspaceID:    p.WorkspaceID,
+			APIKey:         os.Getenv("ICODE_DIVE_LIVE_API_KEY"),
+			Instructions:   p.Instructions,
+			VADMode:        p.VADMode,
+			OutputAudio:    p.OutputAudio,
+			FileSearch:     p.FileSearch,
+			Video:          p.Video,
+			SaveTranscript: p.SaveTranscript,
+		}, p.ContinueRunID, p.ContinueRecent)
 		if err != nil {
 			return protocol.LiveStartResult{}, toRPCError(err)
 		}

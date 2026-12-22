@@ -34,6 +34,7 @@ class ConsolePage extends StatefulWidget {
     this.openOnboarding,
     this.openExternal,
     this.exportLogs,
+    this.continueConversation,
     this.platform = 'win32',
   });
 
@@ -47,6 +48,9 @@ class ConsolePage extends StatefulWidget {
   /// Bundles the local logs into a file the user picks (Settings → Privacy);
   /// returns the saved path, or null when canceled.
   final Future<String?> Function(String dialogTitle)? exportLogs;
+
+  /// Starts a session that carries on a saved one (fork addition).
+  final void Function(String runId)? continueConversation;
 
   /// Node-style platform name for Settings → Desktop & Bridge.
   final String platform;
@@ -402,6 +406,9 @@ class ConsolePageState extends State<ConsolePage> {
       loading: _historyLoading || _historyDetail == null,
       emptyStepsText: t('task.emptySteps.history'),
       canReplay: true,
+      onContinue: widget.continueConversation == null || !_app.sidecarAlive
+          ? null
+          : () => widget.continueConversation!(selection.runId),
     );
   }
 }

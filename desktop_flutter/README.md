@@ -76,7 +76,8 @@ orb anywhere: it stays where it is dropped (saved in `ui-state.json`), and the
 corner it is closest to decides which way captions and the menu open.
 Right-click (or `Shift+F10`) opens the menu: start/stop listening, **Type a
 message** (fork addition: typed turns, needed for the Claude provider without a
-local whisper.cpp), History, Settings and Quit. The **Console** window also opens
+local whisper.cpp), **New conversation** (fork addition, see below), History,
+Settings and Quit. The **Console** window also opens
 from the tray icon or with a second launch of the exe. Closing the Console hides
 it to the tray; **Quit** in the tray or orb menu exits. Opening Settings ends a
 running session, microphone included (fork addition). `Ctrl+Alt+Space` shows
@@ -193,6 +194,17 @@ readable steps, frames, plan and raw events, with **Copy log**, **Copy JSONL**
 and **Open folder**. **Replay dry-run** steps through a saved run (900 ms per
 step, pause/stop, click a step to jump) and rings each click target on its frame;
 nothing is clicked or typed.
+
+**Conversations (fork addition).** With Settings → Privacy & Logs → *Remember
+what was said in earlier sessions* (on by default) the app saves what you and the
+model say, as text, in the session's `journal.jsonl`. A session started within 30
+minutes of the last one, with the same provider, gets that conversation as
+context; so the model still knows what you were talking about after a task ends
+the session. **New conversation** in the orb menu starts without it, and
+**Continue** on a saved session picks that one up, however old and with whatever
+provider is selected. Continuing sends the earlier text and actions (not the
+screenshots) to the provider. Sessions saved before this feature, or with the
+setting off, only bring their first request, actions and summary.
 
 Everything lives in `%APPDATA%\dev.opensky\icode_dive_desktop\`: `settings.json`,
 `secrets.json`, `ui-state.json`, `data/` (runs and frames) and `logs/sidecar.log`. It is separate from the

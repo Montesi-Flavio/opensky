@@ -1,28 +1,35 @@
 package tools
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
 	"strings"
+	"time"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 )
 
 const (
 	installedAppsDepth      = 4
 	installedAppsMaxEntries = 20000
+	appDirectoryTimeout     = 3 * time.Second
 	maxCloseApps            = 5
 	// minAppSimilarity is the edit-distance similarity under which a
 	// shortcut name is not even offered as a close match.
 	minAppSimilarity = 0.6
 )
 
-// installedApp is a launchable shortcut of the Start menu or the desktop.
+// installedApp is a launchable app of the Start menu or the desktop.
 type installedApp struct {
 	Name string // display name, as the user sees it
-	Path string // the .lnk, .url or .appref-ms file
+	Path string // the .lnk, .url or .appref-ms file, or the bridge's launch id
 	norm string
+	// alias is another name the app answers to, if any.
+	alias string
 }
 
 var shortcutExtensions = map[string]bool{".lnk": true, ".url": true, ".appref-ms": true}
@@ -82,8 +89,8 @@ func listInstalledApps(roots []string) []installedApp {
 				continue
 			}
 			display := strings.TrimSpace(shortcutSuffix.ReplaceAllString(strings.TrimSuffix(name, filepath.Ext(name)), ""))
-			norm := normalizeExecutableName(display)
-			if norm == "" || seen[norm] || strings.HasPrefix(norm, "uninstall") || strings.HasPrefix(norm, "disinstalla") {
+			norm := normalizeAppName(display)
+			if seen[norm] || !isAppName(norm) {
 				continue
 			}
 			seen[norm] = true
@@ -94,6 +101,68 @@ func listInstalledApps(roots []string) []installedApp {
 		walk(root, 1)
 	}
 	return apps
+}
+
+func isAppName(norm string) bool {
+	return norm != "" && !strings.HasPrefix(norm, "uninstall") && !strings.HasPrefix(norm, "disinstalla")
+}
+
+// normalizeAppName ignores case, spaces and punctuation, except the signs that
+// tell apps apart: Notepad++ is not Notepad.
+func normalizeAppName(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127 || r == '+' || r == '#' {
+			b.WriteRune(r)
+		}
+	}
+	return strings.ReplaceAll(b.String(), "plusplus", "++")
+}
+
+// addListedApps adds the platform's own list of apps, which also has those
+// without a shortcut, such as Store apps ("Blocco note").
+func addListedApps(ctx context.Context, bridge desktop.Bridge, apps []installedApp) []installedApp {
+	directory, ok := bridge.(desktop.AppDirectory)
+	if !ok {
+		return apps
+	}
+	ctx, cancel := context.WithTimeout(ctx, appDirectoryTimeout)
+	defer cancel()
+	listed, err := directory.ListApps(ctx)
+	if err != nil {
+		return apps
+	}
+	seen := map[string]bool{}
+	for _, app := range apps {
+		seen[app.norm] = true
+	}
+	for _, app := range listed {
+		norm := normalizeAppName(app.Name)
+		if seen[norm] || !isAppName(norm) {
+			continue
+		}
+		seen[norm] = true
+		apps = append(apps, installedApp{Name: app.Name, Path: app.Launch, norm: norm, alias: packageAlias(app.Launch)})
+	}
+	return apps
+}
+
+// packageAlias is the English name inside a Store app's id, whatever language
+// Windows shows its name in: "notepad" for Microsoft.WindowsNotepad_8wek…!App.
+func packageAlias(launch string) string {
+	id := launch[strings.LastIndexByte(launch, '\\')+1:]
+	family, _, ok := strings.Cut(id, "!")
+	if !ok {
+		return ""
+	}
+	name, _, _ := strings.Cut(family, "_")
+	alias := normalizeAppName(name[strings.LastIndexByte(name, '.')+1:])
+	for _, prefix := range []string{"microsoft", "windows"} {
+		if rest := strings.TrimPrefix(alias, prefix); rest != "" {
+			alias = rest
+		}
+	}
+	return alias
 }
 
 // appMatch is the outcome of looking an app name up among the shortcuts.
@@ -107,7 +176,11 @@ type appMatch struct {
 }
 
 func matchInstalledApp(query string, apps []installedApp) appMatch {
-	q := normalizeExecutableName(strings.TrimSuffix(strings.TrimSpace(query), filepath.Ext(query)))
+	q := strings.TrimSpace(query)
+	if strings.EqualFold(filepath.Ext(q), ".exe") {
+		q = q[:len(q)-len(".exe")]
+	}
+	q = normalizeAppName(q)
 	if len(q) < 2 {
 		return appMatch{}
 	}
@@ -116,8 +189,14 @@ func matchInstalledApp(query string, apps []installedApp) appMatch {
 		if app.norm == q {
 			return appMatch{Launch: &apps[i]}
 		}
-		if len(q) >= 3 && strings.Contains(app.norm, q) {
+		// Notepad++ is close to "Notepad", not a longer name for it.
+		if len(q) >= 3 && strings.Contains(app.norm, q) && strings.TrimRight(app.norm, "+#") != q {
 			containing = append(containing, app)
+		}
+	}
+	for i, app := range apps {
+		if app.alias == q {
+			return appMatch{Launch: &apps[i]}
 		}
 	}
 	if len(containing) == 1 {

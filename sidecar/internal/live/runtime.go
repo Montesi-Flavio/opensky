@@ -16,6 +16,8 @@ type sessionRuntime struct {
 	scheduler  *FrameScheduler
 	toolBridge *ToolBridge
 	journal    store.Journal
+	// transcript is nil unless the session saves its conversation.
+	transcript *transcriptRecorder
 
 	runID           string
 	runDir          string
@@ -79,17 +81,23 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 		runtime.runID = fmt.Sprintf("live-%s-%d", sess.id, time.Now().UnixMilli())
 		runtime.runDir = filepath.Join(deps.DataDir, "runs", runtime.runID)
 		runtime.meta = store.RunMeta{
-			RunID:     runtime.runID,
-			TaskID:    sess.id,
-			Text:      "Realtime session",
-			StartedAt: time.Now().UTC(),
-			Policy:    string(deps.PolicyConfig.Mode),
-			Mode:      sess.cfg.Provider,
-			Model:     sess.cfg.Model,
+			RunID:         runtime.runID,
+			TaskID:        sess.id,
+			Text:          "Realtime session",
+			StartedAt:     time.Now().UTC(),
+			Policy:        string(deps.PolicyConfig.Mode),
+			Mode:          sess.cfg.Provider,
+			Model:         sess.cfg.Model,
+			ContinuedFrom: sess.cfg.ContinuedFrom,
 		}
 		_ = store.WriteRunMeta(runtime.runDir, runtime.meta)
 		if journal, err := store.NewFileJournal(filepath.Join(runtime.runDir, "journal.jsonl")); err == nil {
 			runtime.journal = journal
+			if sess.cfg.SaveTranscript {
+				runtime.transcript = newTranscriptRecorder(func(kind, timestamp, text string) {
+					_ = journal.Append(consoleEvent{Type: kind, TaskID: sess.id, Timestamp: timestamp, Text: text})
+				})
+			}
 		}
 		if deps.Tools != nil {
 			if frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{
@@ -157,6 +165,7 @@ func (r *sessionRuntime) recordEvent(ev Event) {
 			r.lastError = ev.Message
 		}
 	}
+	r.transcript.record(ev)
 	recorded := consoleEventFor(ev)
 	if recorded != nil && r.journal != nil {
 		_ = r.journal.Append(recorded)
@@ -214,6 +223,7 @@ func (r *sessionRuntime) finish(reason string, errText string) {
 		summary = r.terminalSummary
 	}
 	now := time.Now().UTC()
+	r.transcript.flush(now.Format(time.RFC3339Nano))
 	r.meta.FinishedAt = &now
 	r.meta.FinishReason = finishReason
 	r.meta.Error = errText

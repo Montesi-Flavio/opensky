@@ -108,6 +108,22 @@ type WindowLister interface {
 	ListWindows(ctx context.Context) ([]WindowInfo, error)
 }
 
+// InstalledApp is an application the user can start.
+type InstalledApp struct {
+	Name string // as the user sees it
+	// Launch is what an open_app action's Text starts it with.
+	Launch string
+}
+
+// AppDirectory is optionally implemented by platform bridges that know the
+// installed applications and which windows belong to them.
+type AppDirectory interface {
+	ListApps(ctx context.Context) ([]InstalledApp, error)
+	// AppWindows lists app's main windows front to back, minimized ones
+	// included (their Rect is empty).
+	AppWindows(ctx context.Context, app InstalledApp) ([]WindowInfo, error)
+}
+
 type Action struct {
 	Type     string `json:"type"`
 	WindowID string `json:"windowId,omitempty"`
