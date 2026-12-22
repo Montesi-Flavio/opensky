@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <img src="assets/branding/banner.png" alt="iCode Dive — OpenAI Skydive 的开源替代。一句话，Dive 搞定。一个声音同时驱动桌面操作与 coding agents：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi，以及更多即将支持。" width="100%" />
+  <img src="assets/branding/orb-banner.png" alt="iCode Dive——一句话，Dive 搞定。OpenAI Skydive 的开源替代——语音优先的 computer-use harness，以及给 coding agents 用的 Orb。" width="100%" />
 </p>
 
 <p align="center">
   <strong>一句话，Dive 搞定。</strong><br/>
-  OpenAI Skydive 的开源替代 —— 语音优先、跨平台的 computer-use harness。<br/>
-  一个声音，同时驱动桌面操作和你的 coding agents：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。
+  OpenAI Skydive 的开源替代——语音优先、跨平台的 computer-use harness。<br/>
+  一个声音，同时驱动桌面操作和你的 coding agents：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。
 </p>
 
 <p align="center">
@@ -17,12 +17,13 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/github/license/icodehq/icode-dive?style=flat&color=08C"></a>
   <img alt="平台：跨平台" src="https://img.shields.io/badge/platform-cross--platform-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.3.13" src="https://img.shields.io/badge/version-v0.3.13-08C?style=flat">
+  <img alt="版本：v0.5.5" src="https://img.shields.io/badge/version-v0.5.5-08C?style=flat">
 </p>
 
 <p align="center">
   <a href="https://icodehq.vercel.app/"><strong>官网</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/"><strong>文档站</strong></a> &nbsp;·&nbsp;
+  <a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html"><strong>Orb 原型</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/realtime-models/"><strong>Realtime 模型科普</strong></a> &nbsp;·&nbsp;
   <a href="https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/"><strong>Realtime 评估</strong></a> &nbsp;·&nbsp;
   <a href="#功能"><strong>功能</strong></a> &nbsp;·&nbsp;
@@ -46,6 +47,10 @@
 
 <p align="center">
   🛠️ <strong>拒绝炒作，只做硬核工程（Hard Engineering）。</strong> 我们公开结果，包括失败。
+</p>
+
+<p align="center">
+  <strong>为什么只靠 realtime 模型不够。</strong> 今天的 realtime 模型是优秀的眼睛、耳朵和嘴——还不是独立的长链路规划者。我们评测过，数据说的也是同一件事。
 </p>
 
 <table align="center">
@@ -88,72 +93,48 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/demo.gif" alt="iCode Dive 演示：Dive Bar 任务、Confirm Pill 审批、Console 中已完成的步骤" width="960" />
+  <img src="docs/assets/demo/orb-agent-preview.gif" alt="iCode Dive Orb 预览：说话指屏幕、看到精确 Prompt、语音确认、Orb 工作、点开细节、Dive 看屏幕验证" width="960" />
+</p>
+<p align="center">
+  <sub>The Orb for coding agents：捕获视觉上下文、grounded Prompt、语音确认。</sub>
 </p>
 
 <p align="center">
-  <sub>演示使用离线脚本化演示模型与 mock 桌面桥接录制；真实任务使用你配置的视觉模型和原生桌面桥接。</sub>
+  <img src="assets/screenshots/orb-agent-handoff.png" alt="Dive Orb 展示带视觉上下文的最终 Prompt 与语音确认" width="960" />
 </p>
-
 <p align="center">
-  <img src="assets/screenshots/console-history.png" alt="iCode Dive Console 展示任务的可读步骤、帧预览、计划、原始事件和已保存的任务历史" width="960" />
-</p>
-
-<p align="center">
-  <sub>统一的 Console：可搜索历史、可读步骤、帧预览和完整原始事件，全部在一个工作区里。</sub>
+  <sub>Handoff：你的原话、最终 Prompt 与视觉上下文——在任何内容发送之前。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
 </p>
 
 ## 什么是 iCode Dive？
 
-**一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Dive Bar、按需打开的 Console 工作区、透明目标 Overlay 和锚定目标的 Confirm Pill，全部由单个 Go sidecar 驱动。一个声音，一个任务，一个结果：Dive 在同一条循环里点击、输入，或调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。
+**一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-说出一个目标。iCode Dive 观察活动窗口，询问具备视觉能力的模型该怎么做，按你的策略检查操作，在目标上用 AI 光标光环、点击波纹、拖拽路径和键盘/滚动 HUD 展示动作（Windows 上还会平滑移动真实光标），并记录每一步。副作用操作可以要求显式审批、自动执行，或在试运行计划处停止。你的交互界面默认不会出现在模型截图中。
+**状态：v0.5.5。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
-**状态：v0.5.5。** iCode Dive 是纯实时的 computer-use harness：一个实时模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 仍然是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史与 JSON-RPC——而 Electron 只是薄壳。旧的 whisper.cpp 和文本规划模型路径已经移除。下载发行版或从源码构建。
-
-**Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。** 同一条语音优先循环延伸到了屏幕之外：当任务需要真正写代码时，Dive 会把 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 叫进同一个任务——一个声音，一个任务，一个结果。
-
-<p align="center">
-  <img src="assets/branding/harness-agent-voice.png" alt="Skydive 给你的声音一只鼠标，Dive 给你的声音一支团队。一个声音在同一条 harness 循环里路由到点击、输入或调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。" width="100%" />
-</p>
-
-<p align="center">
-  <sub>一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里把工作路由到桌面操作和 coding agents。<a href="https://icodehq.github.io/icode-dive/zh/agent-voice/">了解 agent voice 如何工作</a>。</sub>
-</p>
-
-<p align="center">
-  <img src="docs/assets/icons/claude-code.svg" alt="Claude Code" width="28" height="28" /> <strong>Claude Code</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/codex.svg" alt="Codex" width="28" height="28" /> <strong>Codex</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/gemini-cli.svg" alt="Gemini CLI" width="28" height="28" /> <strong>Gemini CLI</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/cursor.svg" alt="Cursor" width="28" height="28" /> <strong>Cursor</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/github-copilot.svg" alt="GitHub Copilot" width="28" height="28" /> <strong>GitHub Copilot</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/windsurf.svg" alt="Windsurf" width="28" height="28" /> <strong>Windsurf</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/cline.svg" alt="Cline" width="28" height="28" /> <strong>Cline</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/amp.svg" alt="Amp" width="28" height="28" /> <strong>Amp</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/qwen-code.svg" alt="Qwen Code" width="28" height="28" /> <strong>Qwen Code</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/goose.svg" alt="Goose" width="28" height="28" /> <strong>Goose</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/opencode.svg" alt="OpenCode" width="28" height="28" /> <strong>OpenCode</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/pi.svg" alt="Pi" width="28" height="28" /> <strong>Pi</strong>
-  &nbsp;&nbsp;
-  <img src="docs/assets/icons/more.svg" alt="" width="28" height="28" /> <strong>更多即将支持</strong>
-</p>
-
-<p align="center">
-  <sub>Agent voice：Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi 以及更多即将支持。相关智能体名称与标志归各自所有者所有，此处仅用于识别。</sub>
-</p>
+**不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
 ## 为什么选择 iCode Dive？
+
+**完整的语音优先 computer-use harness。** 一个 realtime 模型看活动窗口、听你说话、语音回复，并按你的策略操作桌面——只捕获活动窗口，带 Confirm Pill、Overlay、本地 journal 和回放，Windows、Linux、macOS 跨平台。
+
+**STT 是瞎的。** Claude Code `/voice` 能听见“把这个修一下”，但它看不见报错、按钮，也看不见你正指着的那个窗口。
+
+**realtime computer-use 还扛不起整件事。** Skydive 让 realtime 模型自己干活；Dive 让 realtime 模型只做眼睛和嘴。
+
+**coding agents 很强，但被困在终端里。** Dive 给它们一个干净、经过确认、并附带视觉上下文的 handoff，同时不接管它们的循环。
+
+- **Realtime 模型** → 眼睛、耳朵、嘴
+- **Dive computer-use** → 策略与审批下的屏幕操作
+- **你的 coding agent** → 规划、工具和代码
+- **你** → 批准
+
+<p align="center">
+  <img src="assets/screenshots/orb-agent-relationship.png" alt="The Orb is the interface. The agent does the work. 你对 Orb 说话；Orb 捕获屏幕上下文、生成 grounded Prompt、等待语音确认，再把 Prompt 和视觉上下文交给你的 coding agent；你的 coding agent 保持自己的结构化循环。" width="100%" />
+</p>
+<p align="center">
+  <sub>你 ↔ Dive Orb ↔ 你的 coding agent。Dive 捕获视觉上下文并随确认后的 Prompt 一起发送；你的 coding agent 保持自己的循环。</sub>
+</p>
 
 - **一个实时模型，端到端。** Qwen-Omni-Realtime 和 Gemini Live 适配器在单个实时会话中流式传输麦克风音频、可选的活动窗口画面和工具定义。没有 whisper 流水线，也没有独立的文本规划端点。确定性的 mock provider 让开发、测试和打包 smoke 可以完全离线运行。
 - **默认安全。** 只捕获活动窗口。副作用工具经过 dry-run / review / auto 策略、可选审批、操作次数限制、频率限制以及无变化 / 重复调用 / 重复点击循环保护。运行历史以 JSONL 和画面帧形式保存在本地。
@@ -161,49 +142,146 @@
 - **可读、可审计的运行记录。** 结构化事件会聚合成人类可读步骤（`已查看屏幕`、`已点击`、`已输入 "..."`、`已完成 — ...`），包含耗时、输入、结果、原始事件、帧条、Copy log 和 Copy JSONL。历史回放只在渲染层进行，永不执行任何操作。
 - **历史回放。** 已保存的实时会话可以逐步回放，带帧内目标高亮；回放只在渲染层运行，永不执行工具。
 - **实时语音 + 视觉。** 点击右下角 Dive 悬浮球（或按 `Ctrl+Shift+Space`）即可开始或停止会话；Dive 工作时点击可打断，右键打开历史记录、设置和退出。模型接收原始 16 kHz PCM 音频（以及可选的活动窗口画面），以文字和语音回复，并可调用 harness 工具。`Esc` 结束会话。不使用 whisper，也没有独立的文本规划模型。
-- **Agent voice。** 一个声音，一个任务，一个结果：Dive 在同一条 harness 循环里调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi——沿用与桌面操作相同的策略引擎、审批、journal 和 replay。
+- **The Orb for coding agents。** 一个声音，同时驱动桌面操作和你的 coding agents。Dive 看你的屏幕，把模糊口语变成 grounded Prompt，捕获相关视觉上下文，把两者在发送前摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 的结构化 headless session——沿用和桌面操作相同的策略、审批、journal 和回放。
 - **跨平台设计。** 原生桌面 bridge 负责活动窗口捕获、窗口边界、输入和 Per-Monitor DPI 映射。harness、工具、策略、实时会话和 RPC 层与平台无关，并在 CI 中于 Linux、Windows 和 macOS 上测试。
 - **Agent-native。** Electron 是纯 UI 壳。所有运行时逻辑都在 NDJSON stdio 之上的 JSON-RPC 2.0 sidecar 后面，因此同一个核心可以被 CLI、测试 harness 或其他客户端驱动。
 - **无账号、无遥测。** 没有托管服务、分析 SDK、安装 ID 或账号要求。API key 使用操作系统安全存储加密，永不出现在 RPC 或日志中。
 
-<p align="center">
-  <img src="assets/branding/harness-vs-assistant.png" alt="Harness 与助手对比：谁拥有循环、能看到什么、什么能拦住错误点击、谁在副作用前询问、上下文、审计、评估，以及其他应用能否驱动它。" width="100%" />
-</p>
+### 不止是 Skydive 替代品
+
+| | Skydive | Claude Code `/voice` | Dive |
+|---|:---:|:---:|:---:|
+| 看得见屏幕 | ✓ | — | ✓ |
+| 直接操作你的电脑 | ✓ | — | ✓ |
+| 语音优先 | ✓ | ✓ | ✓ |
+| 强 coding-agent 循环 | — | ✓ | ✓ |
+| 随 Prompt 发送视觉上下文 | — | — | ✓ |
+| 编排你的 coding agents | — | — | ✓ |
+| 发送前展示最终 Prompt | — | — | ✓ |
+| 发送前语音确认 | — | — | ✓ |
+| Orb-only 界面 | — | — | ✓ |
+| 开源 | — | — | ✓ |
+
+**Skydive 让 realtime 模型自己干活。Dive 给 realtime 模型眼睛和嘴，把活交给更强的 agent，并把视觉上下文一起带上。**
 
 ## 产品导览
 
+### The Orb for coding agents
+
+Orb-only 循环：没有你的明确确认，任何内容都不会发给 coding agent。
+
+1. **对着 Orb 说，顺便指。** 按一下 Orb：“把这个报错修一下，顺便把那个按钮移到右边。”
+2. **Dive 看。** realtime 模型读取当前窗口，理解“这个”和“那个”，生成精确 Prompt。
+3. **你看到 handoff。** 原话、最终 Prompt、引用的 UI 元素和捕获的视觉上下文全部摊开。
+4. **语音确认。** 说“确认发送”。发送前可以改，也可以取消。
+5. **你的 coding agent 干活。** 它在自己的 headless session 里运行，保持自己的 loop。
+6. **Dive 看结果。** Orb 看屏幕，用一句话汇报，并记录到本地 journal。点一下 Orb 可以展开 Plan、Tool calls 和 diff。
+
 <p align="center">
-  <img src="assets/screenshots/onboarding-dry-run.png" alt="iCode Dive Setup 安全步骤，展示一次已完成的 dry-run：规划了一次点击但没有执行" width="380" />
-  &nbsp;&nbsp;
-  <img src="assets/screenshots/confirm-pill.png" alt="Confirm Pill 要求审查一次 Click 操作，包含拒绝和允许按钮以及倒计时" width="470" />
+  <img src="assets/screenshots/orb-agent-storyboard.png" alt="The Orb for coding agents — 五步流程：说话指屏幕、看到精确 Prompt、Orb 工作、点开细节、Dive 看屏幕验证" width="100%" />
 </p>
 
 <p align="center">
-  <sub>首次运行 Onboarding 会连接实时模型、选择是否共享活动窗口，并检查运行时、屏幕和麦克风权限；副作用操作会弹出锚定目标的 Confirm Pill，带倒计时、拒绝和允许。</sub>
+  <img src="assets/screenshots/orb-agent-listen.png" alt="说话指屏幕——Orb 看得见界面。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-handoff.png" alt="原话、最终 Prompt、视觉上下文，全部摊开。" width="49%" />
+</p>
+<p align="center">
+  <sub>说话指屏幕——Orb 看得见界面。 &nbsp;&nbsp;·&nbsp;&nbsp; 原话、最终 Prompt、视觉上下文，全部摊开。</sub>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/console-replay.png" alt="Console Replay dry-run 显示第 2/3 步，画面中有目标高亮，以及暂停和停止控制" width="960" />
+  <img src="assets/screenshots/orb-agent-handoff-detail.png" alt="语音确认之前，什么都不会发给 coding agent。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-edit.png" alt="发送前改 Prompt 或取消 handoff。" width="49%" />
+</p>
+<p align="center">
+  <sub>语音确认之前，什么都不会发给 coding agent。 &nbsp;&nbsp;·&nbsp;&nbsp; 发送前改 Prompt 或取消 handoff。</sub>
 </p>
 
 <p align="center">
-  <sub>Replay dry-run 在渲染层内回放已保存任务，并显示帧内目标高亮——不执行任何操作，也不会创建新的历史记录。</sub>
+  <img src="assets/screenshots/orb-agent-working.png" alt="一个 Orb 加一条 caption。没有 Console，没有终端。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-peek.png" alt="点一下 Orb，看 Plan、Tool calls 和 diff。" width="49%" />
+</p>
+<p align="center">
+  <sub>一个 Orb 加一条 caption。没有 Console，没有终端。 &nbsp;&nbsp;·&nbsp;&nbsp; 点一下 Orb，看 Plan、Tool calls 和 diff。</sub>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/settings-privacy.png" alt="隐私与日志设置，展示已开启的屏幕捕获保护与本地数据目录" width="960" />
+  <img src="assets/screenshots/orb-agent-done.png" alt="Dive 看屏幕验证并汇报结果。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-done-peek.png" alt="想看结果细节时，再展开。" width="49%" />
+</p>
+<p align="center">
+  <sub>Dive 看屏幕验证并汇报结果。 &nbsp;&nbsp;·&nbsp;&nbsp; 想看结果细节时，再展开。</sub>
+</p>
+
+### 设置、审批与 Journal
+
+<p align="center">
+  <img src="assets/screenshots/orb-agent-approval.png" alt="Dive 点击之前，目标旁弹出 Confirm Pill。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-journal.png" alt="本地 Journal：每个确认过的 Prompt、步骤和结果。" width="49%" />
+</p>
+<p align="center">
+  <sub>Dive 点击之前，目标旁弹出 Confirm Pill。 &nbsp;&nbsp;·&nbsp;&nbsp; 本地 Journal：每个确认过的 Prompt、步骤和结果。</sub>
 </p>
 
 <p align="center">
-  <sub>分组 Settings，包含安全 API key 存储、实时屏幕捕获保护和仅本地数据存储。</sub>
+  <img src="assets/screenshots/orb-agent-menu.png" alt="右键 Orb：当前会话、历史、设置、退出。" width="49%" />
+  &nbsp;
+  <img src="assets/screenshots/orb-agent-onboarding.png" alt="首次设置：模型、活动窗口、审批策略。" width="49%" />
+</p>
+<p align="center">
+  <sub>右键 Orb：当前会话、历史、设置、退出。 &nbsp;&nbsp;·&nbsp;&nbsp; 首次设置：模型、活动窗口、审批策略。</sub>
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/dive-bar.png" alt="右下角紧凑 Dive 悬浮球与临时状态气泡" width="560" />
+  <img src="assets/screenshots/orb-agent-privacy.png" alt="隐私与捕获：仅活动窗口、内容保护、本地 Journal。" width="49%" />
+</p>
+<p align="center">
+  <sub>隐私与捕获：仅活动窗口、内容保护、本地 Journal。</sub>
+</p>
+
+### Harness 阵容
+
+**Dive 通过一套适配器契约编排你的 coding agents：** Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。不抓终端、不操作 TUI、不用选 harness：同一时间只有一个 active agent，每次发送前都由你确认。
+
+<p align="center">
+  <img src="assets/harness/orb-harness-claude-code.png" alt="Claude Code——harness 适配器" width="49%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-codex.png" alt="Codex——harness 适配器" width="49%" />
+</p>
+<p align="center">
+  <img src="assets/harness/orb-harness-gemini-cli.png" alt="Gemini CLI——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-cursor.png" alt="Cursor——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-github-copilot.png" alt="GitHub Copilot——harness 适配器" width="32%" />
+</p>
+<p align="center">
+  <img src="assets/harness/orb-harness-windsurf.png" alt="Windsurf——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-cline.png" alt="Cline——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-amp.png" alt="Amp——harness 适配器" width="32%" />
+</p>
+<p align="center">
+  <img src="assets/harness/orb-harness-qwen-code.png" alt="Qwen Code——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-goose.png" alt="Goose——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-opencode.png" alt="OpenCode——harness 适配器" width="32%" />
+</p>
+<p align="center">
+  <img src="assets/harness/orb-harness-pi.png" alt="Pi——harness 适配器" width="32%" />
+  &nbsp;
+  <img src="assets/harness/orb-harness-more.png" alt="更多即将支持——开放适配器契约" width="32%" />
 </p>
 
 <p align="center">
-  <sub>右下角 Dive 悬浮球平时只占一个小圆球，用临时状态气泡和右键菜单完成交互，实时显示状态、审批和结果。</sub>
+  <sub>Agent 名称与 logo 是各自所有者的商标，仅用于识别。</sub>
 </p>
 
 ## 功能
@@ -234,11 +312,14 @@
 - **Gemini Live** — WebSocket 适配器，支持 setup 握手、实时音频/文本/视频输入、输入/输出转写、工具调用和语音回复。需要 API key。
 - **Harness 指令与工具** — sidecar 会把共享 harness 提示词、可用工具 schema 和当前策略模式注入每个会话。工具调用仍然经过同一套策略、审批和 journal 路径。
 
-### Agent voice
+### The Orb for coding agents
 
-- **一个循环，所有能力** — Dive 在同一条 harness 循环里路由工作：点击、输入，或调用 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。没有新模式，也没有新界面。
-- **同样的护栏** — 智能体调用与桌面操作共享同一套策略引擎、审批、操作与频率限制、本地 journal 和仅渲染层 replay。
-- **更多即将支持** — 更多 coding agents 将加入同一条循环。
+- **眼睛 + 嘴 + 你的 agent** — realtime 模型读取活动窗口、消解模糊指代，生成精确 Prompt；你选择的 coding agent 保持自己的 loop。
+- **附带视觉上下文** — Dive 捕获活动窗口和引用的 UI 元素，随确认后的 Prompt 一起发送，让你的 coding agent 从真实屏幕状态开始工作。
+- **Harness 适配器契约** — Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 共享一套结构化 session 契约。
+- **每个 Prompt 都由你确认** — 原话、最终 Prompt、捕获的视觉上下文在发送前全部可见；必须语音确认后才发送。
+- **Orb-only** — 实时流程里没有 Console；点 Orb 展开 Peek Card，查看 Plan、Tool calls 和 diff。
+- **不操作 TUI** — 结构化 headless session，不读终端、不模拟按键。
 
 ### 桌面桥接与历史
 
@@ -275,8 +356,12 @@ iCode Dive 没有托管账号服务、分析 SDK 或遥测端点。设置、运�
 Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中。
 
 <p align="center">
-  <img src="assets/branding/harness-architecture.png" alt="Electron 是壳，Go sidecar 是 harness：实时会话循环、策略引擎、审批、工具、运行 journal、回放、实时适配器、桌面 bridge 与 JSON-RPC 机器接口。" width="100%" />
+  <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
+<p align="center">
+  <sub>目标架构：v0.5.5 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.5 sidecar 运行时结构见下方。</sub>
+</p>
+
 
 ```text
        Dive Bar: microphone audio
@@ -487,7 +572,7 @@ npm run build
 | 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
 | 捕获 | 仅活动窗口；自身 UI 被排除 | 桌面视频 + 音频流 | 全屏；Private 模式绑定单个应用 | 屏幕捕获 |
 | 安全 | dry-run/review/auto、限制、循环保护、Confirm Pill、Esc×2、本地审计 + replay | 停止控制和 Esc×2 | 安全门、模式、不可逆操作确认、Esc×2 | 权限和输入保护 |
-| Agent voice | 一个声音在同一条 harness 循环里指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi —— 同一套 policy、journal 和 replay | 用于屏幕的 computer-use 语音 | 为 Claude Code、Codex、Cursor 提供 MCP server；未发现集成语音循环 | 应用代码中未发现（2026-12-15） |
+| Orb for coding agents | realtime 模型看屏幕、语音确认带视觉上下文的 grounded Prompt；你的 coding agent 在结构化 headless session 里保持自己的循环。没有 Console、没有 TUI、不用选 harness | 用于屏幕的 computer-use 语音 | 为 Claude Code、Codex、Cursor 提供 MCP server；未发现集成语音循环 | 应用代码中未发现（2026-12-15） |
 | 智能体接口 | JSON-RPC 2.0 / NDJSON stdio sidecar —— 可从 CLI、测试或任意客户端驱动 | — | MCP server（stdio + 本地 HTTP） | 应用代码中未发现（2026-12-15） |
 
 指南与带日期的对比：[为什么 iCode Dive 是一个 harness](https://icodehq.github.io/icode-dive/blog/why-a-harness/) · [架构](https://icodehq.github.io/icode-dive/zh/architecture/) · [Realtime 模型](docs/realtime-models.md) · [最佳 OpenAI Skydive 替代方案](https://icodehq.github.io/icode-dive/best-openai-skydive-alternatives/) · [对比 OpenAI Skydive](https://icodehq.github.io/icode-dive/icode-dive-vs-openai-skydive/) · [对比 Freefall](https://icodehq.github.io/icode-dive/icode-dive-vs-freefall/) · [对比 Opensky](https://icodehq.github.io/icode-dive/icode-dive-vs-opensky/) · [Windows](https://icodehq.github.io/icode-dive/openai-skydive-alternative-windows/) · [Linux](https://icodehq.github.io/icode-dive/openai-skydive-alternative-linux/) · [macOS](https://icodehq.github.io/icode-dive/openai-skydive-alternative-macos/) · [Wayland](https://icodehq.github.io/icode-dive/openai-skydive-alternative-wayland/) · [Local-first](https://icodehq.github.io/icode-dive/local-first/) · [中文](https://icodehq.github.io/icode-dive/zh/) · [法国与欧盟](https://icodehq.github.io/icode-dive/openai-skydive-alternative-france-eu/) · [哪些数据会离开你的电脑](https://icodehq.github.io/icode-dive/what-leaves-your-computer/) · [llms.txt](https://icodehq.github.io/icode-dive/llms.txt)
@@ -496,7 +581,7 @@ npm run build
 
 - [如何评估 Realtime 模型？](https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/) — 协议一致性、能力微基准、端到端任务、发布门槛与评分卡。
 - [架构](https://icodehq.github.io/icode-dive/zh/architecture/) — Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。
-- [Agent voice](https://icodehq.github.io/icode-dive/zh/agent-voice/) — 一个声音在同一条 harness 循环里指挥 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode、Pi。
+- [The Orb for coding agents](https://icodehq.github.io/icode-dive/zh/agent-voice/) — 捕获视觉上下文、grounded Prompt、语音确认，以及结构化 headless session 里的 coding agent。
 - [协议](docs/protocol.md) — JSON-RPC 方法、错误码、通知和审批流程。
 - [Realtime 概念](docs/realtime-concepts.md) — Realtime 模型是什么、会话、VAD、图像、工具和音频如何工作，以及如何评估。
 - [Realtime 设计](docs/realtime-design.md) 与 [Realtime 模型](docs/realtime-models.md) — 会话架构、提供商配置和模型选项。

@@ -98,7 +98,7 @@
     <p>iCode Dive ships <code>dive-eval</code>, a Win32 fixture app and 10 fixed tasks under <code>tests/tasks/</code>. Success is checked against fixture state, not against what the model says it did. Each run writes a report plus per-task <code>run.json</code>, <code>journal.jsonl</code> and JPEG frames. Every published number will come with the exact command, environment, policy mode, approval handler, model endpoint and raw artifacts.</p>
   </div>
 
-  <div class="note"><b>Agent voice:</b> one voice, one task, one result — Dive clicks, types, or calls <b>Claude Code</b>, <b>Codex</b>, <b>Gemini CLI</b>, <b>Cursor</b>, <b>GitHub Copilot</b>, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi inside the same harness loop, with the same policy, approvals, journal and replay. <a href="../agent-voice/">See how agent voice works →</a></div>
+  <div class="note"><b>The Orb for coding agents:</b> realtime eyes and voice capture the visuals and turn rough speech into a grounded prompt; you confirm by voice; your coding agent executes in a structured headless session. <a href="../agent-voice/">Explore The Orb →</a></div>
 
   <h2>Legacy Win32 protocol: the 10 fixed tasks</h2>
   <div class="table">
@@ -149,7 +149,7 @@ go vet ./...
   --state-dir ./eval-runs --report ./report.json</code></pre>
   <p class="muted small">Full details and flags: <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation.md">docs/evaluation.md</a>.</p>
 
-  <p><b>Agent voice</b> runs through the same journaled loop: calls to Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">See how agent voice works →</a></p>
+  <p><b>The Orb for coding agents</b> runs through the same journaled loop: calls to your coding agent become steps with inputs, results, timings and raw events, so they can be inspected and replayed alongside desktop actions. <a href="../agent-voice/">Explore The Orb for coding agents →</a></p>
 
   <h2>Current status (16 Dec 2026)</h2>
   <ul>
@@ -167,7 +167,7 @@ go vet ./...
 </main>
 
 <footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">Agent voice</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
+  <nav class="wrap guides" aria-label="Guides"><a href="../agent-voice/">The Orb for coding agents</a> · <a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../icode-dive-vs-openai-skydive/">iCode Dive vs OpenAI Skydive</a> · <a href="../icode-dive-vs-freefall/">vs Freefall</a> · <a href="../icode-dive-vs-opensky/">vs Opensky</a> · <a href="../evaluation/">Evaluation</a> · <a href="../architecture/">Architecture</a> · <a href="../blog/why-a-harness/">Why a harness</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
   <div class="wrap">
     <span>iCode Dive is open source under the Apache-2.0 license. Not affiliated with OpenAI, Freefall or Opensky.</span>
     <span><a href="https://github.com/icodehq/icode-dive">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
