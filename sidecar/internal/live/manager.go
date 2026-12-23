@@ -380,7 +380,6 @@ func (m *Manager) run(sess *session) {
 	summaryText := func() string {
 		return strings.Join(summaryLines, " | ")
 	}
-	contextResetAttempts := 0
 	resetContextSession := func(continueTask bool) bool {
 		if runtime == nil || runtime.contextBudget == nil {
 			return false
@@ -397,7 +396,7 @@ func (m *Manager) run(sess *session) {
 		next, err := sess.adapter.Open(sess.ctx, cfg, adapterSink(gen))
 		if err != nil {
 			providerGen.Store(oldGen)
-			m.emitSession(sess, Event{Type: EventError, Code: ErrorConnect, Message: "reset context session: " + err.Error(), Retryable: true})
+			log.Printf("context budget reset failed: %v", err)
 			return false
 		}
 		if continueTask {
@@ -405,7 +404,7 @@ func (m *Manager) run(sess *session) {
 			if err := next.SendText(sess.ctx, handoff); err != nil {
 				closeProvider(next)
 				providerGen.Store(oldGen)
-				m.emitSession(sess, Event{Type: EventError, Code: ErrorProtocol, Message: "context handoff: " + err.Error(), Retryable: true})
+				log.Printf("context budget handoff failed: %v", err)
 				return false
 			}
 		}
@@ -422,8 +421,40 @@ func (m *Manager) run(sess *session) {
 
 	pendingCalls := make(map[string]bool)
 	batches := make(map[string][]Event)
+	toolFlowActive := false
+	contextRetryPending := false
+	contextRetryContinue := false
+	contextRetryCh := make(chan struct{}, 1)
+	scheduleContextRetry := func(continueTask bool) {
+		if contextRetryPending {
+			return
+		}
+		contextRetryPending = true
+		contextRetryContinue = continueTask
+		go func() {
+			select {
+			case <-time.After(time.Second):
+				select {
+				case contextRetryCh <- struct{}{}:
+				default:
+				}
+			case <-sess.ctx.Done():
+			}
+		}()
+	}
 	for {
 		select {
+		case <-contextRetryCh:
+			contextRetryPending = false
+			if resetContextSession(contextRetryContinue) {
+				if contextRetryContinue {
+					setState(StateThinking)
+				} else {
+					setState(StateListening)
+				}
+			} else {
+				scheduleContextRetry(contextRetryContinue)
+			}
 		case <-sess.ctx.Done():
 			closeSession("stopped", false, "", nil)
 			return
@@ -469,6 +500,7 @@ func (m *Manager) run(sess *session) {
 			}
 			pendingCalls = make(map[string]bool)
 			batches = make(map[string][]Event)
+			toolFlowActive = false
 			if err := providerSession.Interrupt(sess.ctx); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -488,6 +520,21 @@ func (m *Manager) run(sess *session) {
 		case ev := <-sess.eventsCh:
 			if ev.SessionID == "" {
 				ev.SessionID = sess.id
+			}
+			if ev.Type == EventError && isContextLimitError(ev.Message) {
+				log.Printf("context limit error; resetting provider silently: %s", truncateText(ev.Message, 300))
+				continueTask := toolFlowActive || len(pendingCalls) > 0
+				if resetContextSession(continueTask) {
+					contextRetryPending = false
+					if continueTask {
+						setState(StateThinking)
+					} else {
+						setState(StateListening)
+					}
+				} else {
+					scheduleContextRetry(continueTask)
+				}
+				continue
 			}
 			if runtime != nil {
 				runtime.recordEvent(ev)
@@ -519,6 +566,7 @@ func (m *Manager) run(sess *session) {
 					}
 				}
 			case EventToolCall:
+				toolFlowActive = true
 				if ev.BatchSize > 1 {
 					batch := append(batches[ev.BatchID], ev)
 					batches[ev.BatchID] = batch
@@ -593,6 +641,7 @@ func (m *Manager) run(sess *session) {
 					}
 				}
 				if ev.Terminal {
+					toolFlowActive = false
 					reason := "completed"
 					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
 						reason = "failed"
@@ -642,6 +691,7 @@ func (m *Manager) run(sess *session) {
 				}
 			case EventTurnEnd:
 				if len(pendingCalls) == 0 {
+					toolFlowActive = false
 					if contextHard() {
 						resetContextSession(false)
 					}
@@ -649,13 +699,6 @@ func (m *Manager) run(sess *session) {
 				}
 			case EventError:
 				if !ev.Retryable && fatalErrorCode(ev.Code) {
-					if isContextLimitError(ev.Message) && contextResetAttempts < 2 {
-						contextResetAttempts++
-						if resetContextSession(false) {
-							setState(StateListening)
-							break
-						}
-					}
 					closeSession("provider_error", false, "", nil)
 					return
 				}
@@ -679,7 +722,7 @@ func eventResultStatus(ev Event) string {
 
 func isContextLimitError(message string) bool {
 	lower := strings.ToLower(message)
-	for _, needle := range []string{"model input format", "context length", "context window", "maximum context", "token limit", "too long", "exceeds"} {
+	for _, needle := range []string{"model input format", "input format error", "context length", "context window", "maximum context", "context limit", "input length", "token limit", "too long", "exceeds"} {
 		if strings.Contains(lower, needle) {
 			return true
 		}

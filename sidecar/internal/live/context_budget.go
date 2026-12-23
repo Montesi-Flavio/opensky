@@ -8,8 +8,8 @@ import (
 
 const (
 	defaultContextMaxTokens = 128_000
-	contextSoftRatio        = 0.55
-	contextHardRatio        = 0.75
+	contextSoftRatio        = 0.45
+	contextHardRatio        = 0.65
 	contextImageTokensMin   = 256
 	contextImageTokensMax   = 2048
 	contextPCMBytesPerToken = 1200

@@ -99,6 +99,9 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 	runtime.contextBudget.Reset(sess.cfg.Instructions)
 	sendFrame := func(ctx context.Context, frame ImageFrame) error {
 		if runtime.contextBudget != nil {
+			if runtime.contextBudget.Hard() {
+				return nil
+			}
 			runtime.contextBudget.AddImage(frame.Width, frame.Height)
 		}
 		return providerSession.SendFrame(ctx, frame)

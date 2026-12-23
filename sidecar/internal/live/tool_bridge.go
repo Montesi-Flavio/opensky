@@ -30,7 +30,6 @@ const (
 	loopGuardHistoryLimit      = 8
 	sceneDriftThreshold        = 0.01
 	malformedCallLimit         = 3
-	toolCallLimit              = 16
 )
 
 var screenDependentTools = map[string]bool{
@@ -94,7 +93,6 @@ type ToolBridge struct {
 	loopTurn       uint64
 	noChangeBySig  map[string]int
 	noChangeOrder  []string
-	loopToolCalls  int
 	malformedCalls int
 	userTurns      atomic.Uint64
 
@@ -450,7 +448,6 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 	}
 	defer b.releaseCallID(call.ID)
 	b.syncLoopGuardTurn()
-	b.loopToolCalls++
 
 	if !b.disableFencing && item.generation != b.generation.Load() {
 		result := cancelledResult("interrupted")
@@ -1133,7 +1130,6 @@ func (b *ToolBridge) syncLoopGuardTurn() {
 		return
 	}
 	b.loopTurn = turns
-	b.loopToolCalls = 0
 	b.noChangeBySig = nil
 	b.noChangeOrder = nil
 }
@@ -1141,12 +1137,6 @@ func (b *ToolBridge) syncLoopGuardTurn() {
 func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {
 	if !policy.IsSideEffect(call.Name) {
 		return ""
-	}
-	if b.loopToolCalls > toolCallLimit {
-		return fmt.Sprintf(
-			"step limit reached (%d actions for this task); stop acting and summarize what was completed and what remains, or ask the user whether to continue",
-			toolCallLimit,
-		)
 	}
 	count := b.noChangeBySig[actionSignature(call)]
 	if count < loopGuardNoChangeLimit {

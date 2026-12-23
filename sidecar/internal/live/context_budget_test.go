@@ -17,11 +17,11 @@ func TestContextBudgetLevelsAndReset(t *testing.T) {
 	if budget.Soft() || budget.Hard() {
 		t.Fatalf("unexpected level after system prompt: used=%d", budget.Used())
 	}
-	budget.AddTextTokens(400) // 650 used, soft threshold 550
+	budget.AddTextTokens(250) // 500 used, soft threshold 450
 	if !budget.Soft() || budget.Hard() {
 		t.Fatalf("expected soft level, used=%d", budget.Used())
 	}
-	budget.AddTextTokens(200) // 850 used, hard threshold 750
+	budget.AddTextTokens(200) // 700 used, hard threshold 650
 	if !budget.Hard() {
 		t.Fatalf("expected hard level, used=%d", budget.Used())
 	}
@@ -123,11 +123,14 @@ func TestManagerContextBudgetMidTaskResetSendsHandoff(t *testing.T) {
 func TestManagerContextLimitErrorResetsInsteadOfClosing(t *testing.T) {
 	adapter := &voiceTestAdapter{opened: make(chan *voiceTestSession, 4)}
 	sink := newRecordingSink()
-	var closed atomic.Bool
+	var closed, errorEmitted atomic.Bool
 	mgr := NewManager(NewRegistry(adapter), context.Background())
 	mgr.SetSink(func(ev Event) error {
 		if ev.Type == EventClosed {
 			closed.Store(true)
+		}
+		if ev.Type == EventError {
+			errorEmitted.Store(true)
 		}
 		sink.emit(ev)
 		return nil
@@ -159,5 +162,50 @@ func TestManagerContextLimitErrorResetsInsteadOfClosing(t *testing.T) {
 	}
 	if closed.Load() {
 		t.Fatal("context limit error should reset instead of closing the live session")
+	}
+	if errorEmitted.Load() {
+		t.Fatal("context limit error should be handled silently without surfacing an error event")
+	}
+}
+
+func TestManagerContextBudgetResetsRepeatedly(t *testing.T) {
+	adapter := &voiceTestAdapter{opened: make(chan *voiceTestSession, 8)}
+	sink := newRecordingSink()
+	mgr := NewManager(NewRegistry(adapter), context.Background())
+	mgr.SetSink(func(ev Event) error {
+		sink.emit(ev)
+		return nil
+	})
+	defer func() {
+		_ = mgr.Stop("")
+		mgr.Wait()
+	}()
+	if _, err := mgr.Start(Config{Provider: "voice-test"}); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	current := waitVoiceSession(t, adapter)
+	sink.waitFor(t, time.Second, func(ev Event) bool {
+		return ev.Type == EventState && ev.State == StateListening
+	})
+	large := strings.Repeat("中", 26000)
+	for i := 0; i < 3; i++ {
+		current.emit(Event{Type: EventOutputText, Delta: large})
+		current.emit(Event{Type: EventTurnEnd, Reason: "completed"})
+		next := waitVoiceSession(t, adapter)
+		if next == current {
+			t.Fatalf("reset %d reused the old provider session", i+1)
+		}
+		current = next
+	}
+}
+
+func waitVoiceSession(t *testing.T, adapter *voiceTestAdapter) *voiceTestSession {
+	t.Helper()
+	select {
+	case session := <-adapter.opened:
+		return session
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for voice-test session")
+		return nil
 	}
 }
