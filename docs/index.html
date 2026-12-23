@@ -39,7 +39,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.8",
+      "softwareVersion": "0.5.9",
       "featureList": [
         "Voice-first computer-use harness: realtime voice, vision, policy, approvals, Overlay, local journal and replay",
         "Orb for coding agents: captured visuals with the grounded prompt, voice confirmation, structured headless sessions",
@@ -256,7 +256,7 @@
     <p>Our 16-task voice-first suite shows today's flagship realtime models are reliable executors for explicit, short multi-step commands — not independent planners for ambiguous or long-horizon work. <a href="evaluating-realtime-models/">Read the evaluation framework</a> and <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">reports</a>.</p>
 
     <h2 id="today">Available today: the voice-first computer-use harness</h2>
-    <div class="note"><b>Status:</b> v0.5.8 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
+    <div class="note"><b>Status:</b> v0.5.9 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
     <p>iCode Dive today is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console, a transparent target Overlay, a target-anchored Confirm Pill, and a Go sidecar runtime. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar owns the harness around it — desktop bridges, policy, approvals, local journal/history and JSON-RPC — while Electron is a thin shell.</p>
 
     <h2>Why iCode Dive</h2>
@@ -304,7 +304,7 @@ npm run package -- --platform win --arch x64</code></pre>
     <div class="hero-media" style="max-width:100%">
       <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="1600" height="900" loading="lazy">
     </div>
-    <p class="muted small">Architecture: v0.5.8 runtime with the Orb for coding agents.</p>
+    <p class="muted small">Architecture: v0.5.9 runtime with the Orb for coding agents.</p>
     <ul>
       <li><b>Realtime session loop:</b> audio and optional screen frames go to Qwen-Omni-Realtime or Gemini Live; tool calls go through policy → execute → observe and return to the same session.</li>
       <li><b>Policy engine:</b> dry-run / review / auto, per-action limits, rate limits, loop guards, single-use approvals.</li>
