@@ -185,7 +185,7 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 		t.Fatalf("unexpected modalities: %#v", sessionCfg["modalities"])
 	}
 	turn, _ := sessionCfg["turn_detection"].(map[string]any)
-	if turn["type"] != "server_vad" {
+	if turn["type"] != "semantic_vad" {
 		t.Fatalf("unexpected turn_detection: %#v", sessionCfg["turn_detection"])
 	}
 	if sessionCfg["instructions"] != "Be concise." {

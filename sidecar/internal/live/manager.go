@@ -2,11 +2,14 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -228,17 +231,24 @@ func (m *Manager) run(sess *session) {
 	defer close(sess.done)
 	defer sess.cancel()
 
-	adapterSink := SinkFunc(func(ev Event) {
-		if ev.SessionID == "" {
-			ev.SessionID = sess.id
-		}
-		select {
-		case sess.eventsCh <- ev:
-		case <-sess.ctx.Done():
-		}
-	})
+	var providerGen atomic.Uint64
+	providerGen.Store(1)
+	adapterSink := func(gen uint64) SinkFunc {
+		return SinkFunc(func(ev Event) {
+			if providerGen.Load() != gen {
+				return
+			}
+			if ev.SessionID == "" {
+				ev.SessionID = sess.id
+			}
+			select {
+			case sess.eventsCh <- ev:
+			case <-sess.ctx.Done():
+			}
+		})
+	}
 
-	providerSession, err := sess.adapter.Open(sess.ctx, sess.cfg, adapterSink)
+	initialSession, err := sess.adapter.Open(sess.ctx, sess.cfg, adapterSink(1))
 	if err != nil {
 		if sess.ctx.Err() != nil {
 			m.emitSession(sess, Event{Type: EventState, State: StateClosing})
@@ -264,6 +274,7 @@ func (m *Manager) run(sess *session) {
 		return
 	}
 
+	providerSession := newSwitchingSession(initialSession)
 	runtime := m.startRuntime(sess, providerSession)
 	if runtime != nil && runtime.runID != "" {
 		m.mu.Lock()
@@ -273,14 +284,18 @@ func (m *Manager) run(sess *session) {
 		m.mu.Unlock()
 	}
 
-	m.emitSession(sess, Event{Type: EventState, State: StateReady})
-	m.emitSession(sess, Event{Type: EventState, State: StateListening})
+	setState := func(state string) {
+		m.emitSession(sess, Event{Type: EventState, State: state})
+		if runtime != nil && runtime.scheduler != nil {
+			runtime.scheduler.SetPaused(state == StateActing || state == StateThinking || state == StateSpeaking)
+		}
+	}
+	setState(StateReady)
+	setState(StateListening)
 
 	pendingApprovalCallID := ""
 	setApprovalPending := func(pending bool) {
-		if aware, ok := providerSession.(ApprovalModeSession); ok {
-			aware.SetApprovalPending(pending)
-		}
+		providerSession.SetApprovalPending(pending)
 	}
 	clearApproval := func() {
 		if pendingApprovalCallID == "" {
@@ -299,6 +314,9 @@ func (m *Manager) run(sess *session) {
 			case frame, ok := <-sess.audioCh:
 				if !ok {
 					return
+				}
+				if runtime != nil && runtime.contextBudget != nil {
+					runtime.contextBudget.AddAudioIn(len(frame.PCM))
 				}
 				if err := providerSession.SendAudio(sess.ctx, frame); err != nil {
 					select {
@@ -320,7 +338,7 @@ func (m *Manager) run(sess *session) {
 				Retryable: false,
 			})
 		}
-		m.emitSession(sess, Event{Type: EventState, State: StateClosing})
+		setState(StateClosing)
 		sess.cancel()
 		if runtime != nil {
 			errText := ""
@@ -341,10 +359,103 @@ func (m *Manager) run(sess *session) {
 		m.clearActive(sess)
 	}
 
+	closeProvider := func(old Session) {
+		if old == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), closeGraceTimeout)
+		_ = old.Close(ctx)
+		cancel()
+	}
+	summaryLines := make([]string, 0, 8)
+	addSummary := func(line string) {
+		line = truncateText(strings.TrimSpace(line), 140)
+		if line == "" {
+			return
+		}
+		summaryLines = append(summaryLines, line)
+		if len(summaryLines) > 8 {
+			summaryLines = append([]string(nil), summaryLines[len(summaryLines)-8:]...)
+		}
+	}
+	summaryText := func() string {
+		return strings.Join(summaryLines, " | ")
+	}
+	resetContextSession := func(continueTask bool) bool {
+		if runtime == nil || runtime.contextBudget == nil {
+			return false
+		}
+		oldGen := providerGen.Load()
+		gen := oldGen + 1
+		cfg := sess.cfg
+		if summary := summaryText(); summary != "" {
+			cfg.Instructions = strings.TrimSpace(cfg.Instructions +
+				"\nCompacted conversation context (earlier history was cleared to stay within the model context limit; follow the latest user request):\n" +
+				truncateText(summary, 800))
+		}
+		providerGen.Store(gen)
+		next, err := sess.adapter.Open(sess.ctx, cfg, adapterSink(gen))
+		if err != nil {
+			providerGen.Store(oldGen)
+			log.Printf("context budget reset failed: %v", err)
+			return false
+		}
+		if continueTask {
+			handoff := "Continue the desktop task from the compacted context. Call the next tool, or finish with a short summary."
+			if err := next.SendText(sess.ctx, handoff); err != nil {
+				closeProvider(next)
+				providerGen.Store(oldGen)
+				log.Printf("context budget handoff failed: %v", err)
+				return false
+			}
+		}
+		usedBefore := runtime.contextBudget.Used()
+		old := providerSession.Swap(next)
+		closeProvider(old)
+		runtime.contextBudget.Reset(cfg.Instructions)
+		log.Printf("context budget reset: used_before=%d max=%d continue=%v", usedBefore, runtime.contextBudget.Max(), continueTask)
+		return true
+	}
+	contextHard := func() bool {
+		return runtime != nil && runtime.contextBudget != nil && runtime.contextBudget.Hard()
+	}
+
 	pendingCalls := make(map[string]bool)
 	batches := make(map[string][]Event)
+	toolFlowActive := false
+	contextRetryPending := false
+	contextRetryContinue := false
+	contextRetryCh := make(chan struct{}, 1)
+	scheduleContextRetry := func(continueTask bool) {
+		if contextRetryPending {
+			return
+		}
+		contextRetryPending = true
+		contextRetryContinue = continueTask
+		go func() {
+			select {
+			case <-time.After(time.Second):
+				select {
+				case contextRetryCh <- struct{}{}:
+				default:
+				}
+			case <-sess.ctx.Done():
+			}
+		}()
+	}
 	for {
 		select {
+		case <-contextRetryCh:
+			contextRetryPending = false
+			if resetContextSession(contextRetryContinue) {
+				if contextRetryContinue {
+					setState(StateThinking)
+				} else {
+					setState(StateListening)
+				}
+			} else {
+				scheduleContextRetry(contextRetryContinue)
+			}
 		case <-sess.ctx.Done():
 			closeSession("stopped", false, "", nil)
 			return
@@ -356,9 +467,16 @@ func (m *Manager) run(sess *session) {
 			}
 			return
 		case text := <-sess.textCh:
+			addSummary("user: " + text)
+			if contextHard() {
+				resetContextSession(false)
+			}
 			if runtime != nil {
 				runtime.noteUserText(text)
 				runtime.transcript.typed(text)
+				if runtime.contextBudget != nil {
+					runtime.contextBudget.AddText(text)
+				}
 				if runtime.toolBridge != nil {
 					runtime.toolBridge.RecordUserText(text)
 				}
@@ -384,6 +502,7 @@ func (m *Manager) run(sess *session) {
 			}
 			pendingCalls = make(map[string]bool)
 			batches = make(map[string][]Event)
+			toolFlowActive = false
 			if err := providerSession.Interrupt(sess.ctx); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -396,7 +515,7 @@ func (m *Manager) run(sess *session) {
 				}
 				continue
 			}
-			m.emitSession(sess, Event{Type: EventState, State: StateListening})
+			setState(StateListening)
 			if ack != nil {
 				ack <- nil
 			}
@@ -404,12 +523,41 @@ func (m *Manager) run(sess *session) {
 			if ev.SessionID == "" {
 				ev.SessionID = sess.id
 			}
+			if ev.Type == EventError && isContextLimitError(ev.Message) {
+				log.Printf("context limit error; resetting provider silently: %s", truncateText(ev.Message, 300))
+				continueTask := toolFlowActive || len(pendingCalls) > 0
+				if resetContextSession(continueTask) {
+					contextRetryPending = false
+					if continueTask {
+						setState(StateThinking)
+					} else {
+						setState(StateListening)
+					}
+				} else {
+					scheduleContextRetry(continueTask)
+				}
+				continue
+			}
 			if runtime != nil {
 				runtime.recordEvent(ev)
 			}
 			m.emit(ev)
 			switch ev.Type {
 			case EventInputTranscript:
+				if runtime != nil {
+					if runtime.contextBudget != nil {
+						if ev.Final && strings.TrimSpace(ev.Text) != "" {
+							runtime.contextBudget.AddText(ev.Text)
+						} else if ev.Delta != "" {
+							runtime.contextBudget.AddText(ev.Delta)
+						}
+					}
+					if ev.Final {
+						if text := strings.TrimSpace(ev.Text); text != "" {
+							addSummary("user: " + text)
+						}
+					}
+				}
 				if runtime != nil && runtime.toolBridge != nil {
 					if ev.Final {
 						if text := strings.TrimSpace(ev.Text); text != "" {
@@ -420,6 +568,7 @@ func (m *Manager) run(sess *session) {
 					}
 				}
 			case EventToolCall:
+				toolFlowActive = true
 				if ev.BatchSize > 1 {
 					batch := append(batches[ev.BatchID], ev)
 					batches[ev.BatchID] = batch
@@ -449,11 +598,11 @@ func (m *Manager) run(sess *session) {
 					for _, call := range batch {
 						pendingCalls[call.CallID] = true
 					}
-					m.emitSession(sess, Event{Type: EventState, State: StateActing})
+					setState(StateActing)
 					continue
 				}
 				pendingCalls[ev.CallID] = true
-				m.emitSession(sess, Event{Type: EventState, State: StateActing})
+				setState(StateActing)
 				if runtime == nil || runtime.toolBridge == nil {
 					m.emitSession(sess, Event{
 						Type:      EventError,
@@ -478,16 +627,14 @@ func (m *Manager) run(sess *session) {
 					runtime.toolBridge.CancelCalls("provider cancelled", ev.CallIDs)
 				}
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+					setState(StateListening)
 				}
 			case EventApprovalRequest:
 				pendingApprovalCallID = ev.CallID
 				setApprovalPending(true)
 			case EventApprovalResolved:
 				if ev.RequestID != "" {
-					if aware, ok := providerSession.(ApprovalAnswerSession); ok {
-						aware.ApprovalAnswered()
-					}
+					providerSession.ApprovalAnswered()
 				}
 			case EventToolResult:
 				if pendingApprovalCallID != "" &&
@@ -497,10 +644,11 @@ func (m *Manager) run(sess *session) {
 				if _, ok := pendingCalls[ev.CallID]; ok {
 					delete(pendingCalls, ev.CallID)
 					if len(pendingCalls) == 0 {
-						m.emitSession(sess, Event{Type: EventState, State: StateThinking})
+						setState(StateThinking)
 					}
 				}
 				if ev.Terminal {
+					toolFlowActive = false
 					reason := "completed"
 					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
 						reason = "failed"
@@ -519,7 +667,22 @@ func (m *Manager) run(sess *session) {
 					closeSession(reason, false, "", nil)
 					return
 				}
+				addSummary("tool " + ev.Name + ": " + eventResultStatus(ev))
+				if contextHard() && len(pendingCalls) == 0 {
+					if !resetContextSession(true) {
+						_ = providerSession.SendToolResult(sess.ctx, toolResultFromEvent(ev))
+					}
+				}
 			case EventOutputText, EventOutputAudio:
+				if runtime != nil && runtime.contextBudget != nil {
+					if ev.Type == EventOutputAudio {
+						runtime.contextBudget.AddAudioOut(len(ev.PCM))
+					} else if ev.Delta != "" {
+						runtime.contextBudget.AddText(ev.Delta)
+					} else if ev.Final && ev.Text != "" {
+						runtime.contextBudget.AddText(ev.Text)
+					}
+				}
 				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
 					text := strings.TrimSpace(ev.Text)
 					if text == "" {
@@ -527,14 +690,19 @@ func (m *Manager) run(sess *session) {
 					}
 					if text != "" {
 						runtime.toolBridge.RecordAssistantText(text)
+						addSummary("assistant: " + text)
 					}
 				}
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateSpeaking})
+					setState(StateSpeaking)
 				}
 			case EventTurnEnd:
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+					toolFlowActive = false
+					if contextHard() {
+						resetContextSession(false)
+					}
+					setState(StateListening)
 				}
 			case EventError:
 				if !ev.Retryable && fatalErrorCode(ev.Code) {
@@ -543,6 +711,65 @@ func (m *Manager) run(sess *session) {
 				}
 			}
 		}
+	}
+}
+
+func eventResultStatus(ev Event) string {
+	if ev.Error != "" {
+		return "failed: " + truncateText(ev.Error, 100)
+	}
+	if ev.Status != "" {
+		return ev.Status
+	}
+	if ev.OK != nil && *ev.OK {
+		return "ok"
+	}
+	return "failed"
+}
+
+func isContextLimitError(message string) bool {
+	lower := strings.ToLower(message)
+	for _, needle := range []string{"model input format", "input format error", "context length", "context window", "maximum context", "context limit", "input length", "token limit", "too long", "exceeds"} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func toolResultFromEvent(ev Event) ToolResult {
+	ok := ev.OK != nil && *ev.OK
+	payload := map[string]any{
+		"status": ev.Status,
+		"ok":     ok,
+	}
+	if ev.Changed != nil {
+		payload["changed"] = *ev.Changed
+	}
+	if ev.Verdict != nil && ev.Verdict.Kind != "" {
+		payload["verdict"] = map[string]any{"kind": string(ev.Verdict.Kind)}
+	}
+	if ev.Error != "" {
+		payload["error"] = ev.Error
+	}
+	if ev.Output != "" {
+		payload["message"] = ev.Output
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		data = []byte(`{}`)
+	}
+	return ToolResult{
+		CallID:        ev.CallID,
+		Name:          ev.Name,
+		OK:            ok,
+		Output:        ev.Output,
+		ResultJSON:    string(data),
+		Error:         ev.Error,
+		Status:        ev.Status,
+		ObservationID: ev.ObservationID,
+		Verdict:       ev.Verdict,
+		Changed:       ev.Changed,
 	}
 }
 

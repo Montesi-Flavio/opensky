@@ -42,7 +42,7 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.9",
+      "softwareVersion": "0.5.12",
       "dateModified": "2026-12-22"
     },
     {
@@ -249,7 +249,7 @@
     <p>我们的 16 任务语音优先套件显示：今天旗舰 realtime 模型适合执行明确的短多步指令，还不能独立规划歧义或长链路任务。<a href="evaluating-realtime-models/">阅读评估框架</a>和<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告</a>。</p>
 
     <h2 id="today">当前可用：语音优先的 computer-use harness</h2>
-    <div class="note"><b>状态：</b>v0.5.9 发货语音优先的 computer-use harness 和给 coding agents 用的 Orb——<a href="preview/dive-orb.html">体验 Orb 原型</a>。</div>
+    <div class="note"><b>状态：</b>v0.5.12 发货语音优先的 computer-use harness 和给 coding agents 用的 Orb——<a href="preview/dive-orb.html">体验 Orb 原型</a>。</div>
     <p>今天的 iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console、透明目标 Overlay、锚定目标的 Confirm Pill，以及 Go sidecar 运行时。一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 承载外围 harness——桌面 bridge、策略、审批、本地 journal/历史与 JSON-RPC——Electron 只是薄壳。</p>
 
     <h2>为什么是 iCode Dive</h2>
@@ -292,7 +292,7 @@ npm start</code></pre>
     <div class="hero-media" style="max-width:100%">
       <img src="../assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="1600" height="900" loading="lazy">
     </div>
-    <p class="muted small">架构：v0.5.9 运行时加上给 coding agents 用的 Orb。</p>
+    <p class="muted small">架构：v0.5.12 运行时加上给 coding agents 用的 Orb。</p>
 
     <h2>接下来读</h2>
     <ul class="links">
@@ -300,7 +300,7 @@ npm start</code></pre>
       <li><a href="preview/dive-orb.html">Orb 原型</a><br><span class="muted small">交互预览：说话、看到带上下文的 Prompt、语音确认，然后看 agent 干活。</span></li>
       <li><a href="realtime-models/">Realtime 模型科普：什么是 Realtime 模型？</a><br><span class="muted small">概念、内部原理、WebSocket 与 WebRTC、VAD 与 commit、工具调用、常见工程坑和选型评估。</span></li>
       <li><a href="evaluating-realtime-models/">如何评估一个 Realtime 模型？一套实用框架</a><br><span class="muted small">语音优先的 Realtime 模型评估框架：协议一致性、能力微基准、端到端任务、延迟成本与发布门禁。</span></li>
-      <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Realtime 评估报告（2026-12-17～18）</a><br><span class="muted small">入围模型语音优先 16 任务套件 × 3 次：Qwen-Omni-Realtime 每次 12/16（75%），Doubao-Seed-Realtime-1.0 共 28/48（58%），Gemini 4 Live 共 35/48（73%）；OpenAI gpt-realtime-2.1 待测。</span></li>
+      <li><a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">Realtime 评估报告（2026-12-17～18）</a><br><span class="muted small">入围模型语音优先 16 任务套件 × 3 次：Qwen-Omni-Realtime 每次 12/16（75%），Gemini 4 Live 共 35/48（73%）；OpenAI gpt-realtime-2.1 待测。</span></li>
       <li><a href="../blog/why-a-harness/">Why iCode Dive is a harness</a><br><span class="muted small">长文：助手、包装器与 harness 的区别（英文）。</span></li>
       <li><a href="architecture/">架构：可丢弃 Electron 壳背后的 Go sidecar harness</a><br><span class="muted small">Electron UI 壳、Go sidecar、JSON-RPC 2.0 / NDJSON stdio、信任边界。</span></li>
       <li><a href="../local-first/">Local-first computer use</a><br><span class="muted small">数据留在本机、密钥加密、无遥测、离线 mock provider。</span></li>

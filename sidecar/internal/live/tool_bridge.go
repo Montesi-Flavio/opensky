@@ -60,16 +60,17 @@ type queuedToolCall struct {
 // ToolBridge executes provider-neutral tool calls with the same policy,
 // approval, observation, verification and audit model as the agent loop.
 type ToolBridge struct {
-	sessionID string
-	deps      Dependencies
-	adapter   Session
-	state     *tools.RunState
-	scheduler *FrameScheduler
-	policy    *policy.Engine
-	verifier  verify.Verifier
-	env       tools.ToolEnv
-	emit      func(Event)
-	journal   store.Journal
+	sessionID     string
+	deps          Dependencies
+	adapter       Session
+	state         *tools.RunState
+	scheduler     *FrameScheduler
+	policy        *policy.Engine
+	verifier      verify.Verifier
+	env           tools.ToolEnv
+	emit          func(Event)
+	journal       store.Journal
+	contextBudget *ContextBudget
 
 	approvalTimeout time.Duration
 	queue           chan queuedToolCall
@@ -285,6 +286,13 @@ func (b *ToolBridge) RecordTranscriptDelta(delta string) {
 		b.pendingUserText = b.pendingUserText[len(b.pendingUserText)-2000:]
 	}
 	b.turnMu.Unlock()
+}
+
+// SetContextBudget attaches the session's proactive context budget tracker.
+func (b *ToolBridge) SetContextBudget(budget *ContextBudget) {
+	if b != nil {
+		b.contextBudget = budget
+	}
 }
 
 // RecordUserText appends a final user transcript for clarification context.
@@ -562,13 +570,19 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 	if result.ObservationID == "" && result.Frame != nil {
 		result.ObservationID = result.Frame.ID
 	}
-	if len(result.Elements) > 0 && b.state != nil {
+	if sendsElements(result) && b.state != nil {
 		_, elements := b.state.Elements()
 		b.sentElementsMu.Lock()
 		b.sentElements = elements
 		b.sentElementsMu.Unlock()
 	}
+	if b.contextBudget != nil && b.contextBudget.Soft() && len(result.Elements) > 12 {
+		result.Elements = result.Elements[:12]
+	}
 	resultJSON := encodeToolResultJSON(result)
+	if b.contextBudget != nil {
+		b.contextBudget.AddText(resultJSON)
+	}
 	ok := result.OK
 	resultEvent := Event{
 		Type:          EventToolResult,
@@ -596,7 +610,9 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 		_ = b.journal.Append(resultEvent)
 	}
 	// Terminal tools end the live task; do not ask the provider to continue.
-	if b.adapter != nil && !result.Terminal {
+	// When the context budget is exhausted we also skip the in-session
+	// continuation and let the manager hand off to a fresh provider session.
+	if b.adapter != nil && !result.Terminal && (b.contextBudget == nil || !b.contextBudget.Hard()) {
 		if sendCtx == nil {
 			sendCtx = context.Background()
 		}
@@ -1182,23 +1198,51 @@ func expectedEffectFor(call model.ToolCall) string {
 	}
 }
 
+func compactElementsForModel(elements []tools.ElementInfo) []map[string]any {
+	out := make([]map[string]any, 0, len(elements))
+	for _, el := range elements {
+		item := map[string]any{
+			"id":      el.ID,
+			"role":    el.Role,
+			"enabled": el.Enabled,
+		}
+		if name := truncateForLog(el.Name, 40); name != "" {
+			item["name"] = name
+		} else if desc := truncateForLog(el.Description, 40); desc != "" {
+			item["description"] = desc
+		}
+		if el.X != 0 || el.Y != 0 {
+			item["x"] = el.X
+			item["y"] = el.Y
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+// sendsElements reports whether the model is given the element table of result.
+// After an action that changed nothing it keeps the ids of the table it has.
+// observe has no verdict and always gives the table: the model asked for it.
+func sendsElements(result tools.ToolResult) bool {
+	return len(result.Elements) > 0 && (result.Verdict == nil || result.Changed == nil || *result.Changed)
+}
+
 func encodeToolResultJSON(result tools.ToolResult) string {
 	payload := map[string]any{
-		"status":     result.Status,
-		"ok":         result.OK,
-		"elapsed_ms": result.ElapsedMs,
+		"status": result.Status,
+		"ok":     result.OK,
+	}
+	if result.Changed != nil {
+		payload["changed"] = *result.Changed
 	}
 	if result.Window != nil {
 		payload["window"] = map[string]any{
-			"id":          result.Window.ID,
-			"title":       result.Window.Title,
-			"processId":   result.Window.ProcessID,
-			"processName": result.Window.ProcessName,
-			"rect":        result.Window.Rect,
+			"id":    result.Window.ID,
+			"title": result.Window.Title,
 		}
 	}
-	if len(result.Elements) > 0 {
-		payload["elements"] = result.Elements
+	if sendsElements(result) {
+		payload["elements"] = compactElementsForModel(result.Elements)
 	}
 	if len(result.Windows) > 0 {
 		payload["windows"] = result.Windows
@@ -1209,14 +1253,8 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	if result.ObservationID != "" {
 		payload["observation_id"] = result.ObservationID
 	}
-	if result.ExpectedEffect != "" {
-		payload["expected_effect"] = result.ExpectedEffect
-	}
-	if result.Verdict != nil {
-		payload["verdict"] = result.Verdict
-	}
-	if result.Target != nil {
-		payload["target"] = result.Target
+	if result.Verdict != nil && result.Verdict.Kind != "" {
+		payload["verdict"] = map[string]any{"kind": string(result.Verdict.Kind)}
 	}
 	if result.Question != "" {
 		payload["question"] = result.Question
@@ -1226,10 +1264,6 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	}
 	if len(result.Data) > 0 {
 		payload["data"] = result.Data
-	}
-	if result.Changed != nil {
-		payload["changed"] = *result.Changed
-		payload["change_ratio"] = result.ChangeRatio
 	}
 	if result.Error != "" {
 		payload["error"] = result.Error

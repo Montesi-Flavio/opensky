@@ -17,7 +17,7 @@ This directory and `sidecar/cmd/dive-bench` contain the evaluation tooling for i
 | Layer | Code | Needs a real key? |
 |---|---|---|
 | 1. Protocol & harness conformance | `dive-bench conformance` | No (mock provider + mock desktop bridge) |
-| 2. Voice-first capability benchmark | `dive-bench run` + `eval/tasks-voice.json` | Yes for Qwen/Gemini/Doubao; no for mock |
+| 2. Voice-first capability benchmark | `dive-bench run` + `eval/tasks-voice.json` | Yes for Qwen/Gemini; no for mock |
 | 3. Deterministic fixture page / headless bridge | `dive-bench fixture`, `internal/eval`, `internal/desktop/fixture_bridge.go` | — |
 
 The fixture page reports DOM interactions (`click`, `input`) back to the evaluator, and the headless `--bridge fixture` renders the same fixed screens from `eval/fixtures/*.png`. Tasks are verified by real app state instead of asking another model to grade the answer.

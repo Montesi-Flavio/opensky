@@ -235,7 +235,7 @@ harness 执行策略、审批、桌面操作
 ### 7.1 按能力层级
 
 - **L1：原生实时音视频**：音频 + 画面流式输入，语音/文字输出，可打断，可工具调用  
-  例：Qwen-Omni-Realtime、Gemini Live、OpenAI Realtime、Doubao Seed Realtime
+  例：Qwen-Omni-Realtime、Gemini Live、OpenAI Realtime
 - **L2：实时音频，图片单独输入**：音频实时，图像作为独立 item/帧  
 - **L3：非实时 Omni 对话模型**：可传一段音频/图片并返回文本/音频，但不是持续流式会话  
   例：Qwen3.8-Omni-Flash、Qwen3.5-Omni 的普通 Chat Completions 形态
@@ -251,7 +251,6 @@ harness 执行策略、审批、桌面操作
 | **Qwen-Omni-Realtime**（阿里云百炼） | WebSocket，需 Workspace ID + API Key | 16 kHz PCM、图片帧、文字 | 文字、24 kHz PCM、工具调用 | 中文场景强；图像走 audio 时间线 + commit |
 | **Gemini Live**（Google） | WebSocket，API Key | 音频、图片/视频帧、文字 | 音频（`AUDIO`）、文字、工具调用 | 多模态均衡，输入输出项较直接 |
 | **OpenAI Realtime / GPT-Realtime** | WebSocket / WebRTC | 音频、图片、文字 | 音频、文字、工具调用 | 原生 speech-to-speech 代表，WebRTC 生态成熟 |
-| **Doubao Seed Realtime**（字节） | WebSocket | 16 kHz PCM、图片帧（≤2 FPS） | PCM、文字、工具调用 | 国内低延迟实时对话 |
 | **StepFun realtime** | WebSocket | 音频、文字 | 文字 + 音频 | 国内实时语音模型 |
 | **本地开源候选** | 自托管 | 音频/视频 | 文字/音频 | MiniCPM-o、Qwen3-Omni 等，需要 GPU 与自建推理 |
 

@@ -261,3 +261,43 @@ func TestActionRefreshesAccessibilityElementTable(t *testing.T) {
 		t.Fatalf("state elements were not refreshed for %s: frame=%q count=%d", result.Frame.ID, frameID, len(elements))
 	}
 }
+
+func TestActionElementResultIsCompact(t *testing.T) {
+	elements := make([]desktop.Element, 0, 120)
+	for i := 0; i < 120; i++ {
+		role := "button"
+		if i%2 == 0 {
+			role = "text"
+		}
+		elements = append(elements, desktop.Element{
+			Role:    role,
+			Name:    strings.Repeat("x", 120),
+			Rect:    desktop.Rect{X: 10 + (i%10)*20, Y: 10 + (i/10)*10, Width: 16, Height: 8},
+			Enabled: true,
+		})
+	}
+	base := desktop.NewMockBridge()
+	bridge := &staticElementBridge{MockBridge: base, elements: elements}
+	env := newTestEnv(t, bridge)
+	if res := (ObserveTool{}).Execute(context.Background(), model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}, env); !res.OK {
+		t.Fatalf("observe failed: %s", res.Error)
+	}
+	result := (ScrollTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "scroll",
+		Input: json.RawMessage(`{"target":{"point":{"x":500,"y":500}},"direction":"down","amount":1}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("scroll failed: %+v", result)
+	}
+	if len(result.Elements) == 0 || len(result.Elements) > maxActionElements {
+		t.Fatalf("post-action elements = %d, want 1..%d", len(result.Elements), maxActionElements)
+	}
+	for _, el := range result.Elements {
+		if el.Role == "text" {
+			t.Fatalf("non-actionable text element included: %+v", el)
+		}
+		if len([]rune(el.Name)) > 81 {
+			t.Fatalf("element name was not truncated: %d runes", len([]rune(el.Name)))
+		}
+	}
+}

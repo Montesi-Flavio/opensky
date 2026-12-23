@@ -29,7 +29,7 @@
   <a href="LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
   <img alt="平台：Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.9" src="https://img.shields.io/badge/version-v0.5.9-08C?style=flat">
+  <img alt="版本：v0.5.12" src="https://img.shields.io/badge/version-v0.5.12-08C?style=flat">
 </p>
 
 ## 快速开始
@@ -75,7 +75,7 @@
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 观察活动窗口，询问 realtime 视觉模型该怎么做，按你的策略检查动作，在目标上显示 AI 光标光环、点击涟漪、拖拽路径和键盘/滚动 HUD，同时滑动真实光标，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.9。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.12。** 一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面和受策略约束的工具调用。Go sidecar 仍是围绕它的 harness——桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC——Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -328,7 +328,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>目标架构：v0.5.9 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.9 sidecar 运行时结构见下方。</sub>
+  <sub>目标架构：v0.5.12 运行时加上正在开发的 Orb agent flow。当前已发布的 v0.5.12 sidecar 运行时结构见下方。</sub>
 </p>
 
 
@@ -534,31 +534,30 @@ npm run build
       <th align="left">能力维度</th>
       <th align="left">Qwen-Omni-Realtime</th>
       <th align="left">Gemini 4 Live</th>
-      <th align="left">Doubao-Seed-Realtime-1.0</th>
       <th align="left">OpenAI gpt-realtime-2.1</th>
     </tr>
   </thead>
   <tbody>
-    <tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
-    <tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td><strong>2/6（33%）</strong></td><td>待测</td></tr>
-    <tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
-    <tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td><strong>5/9（56%）</strong></td><td>待测</td></tr>
-    <tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
-    <tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
-    <tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td><strong>0/9（0%）</strong></td><td>待测</td></tr>
-    <tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td><strong>PASS 2/2</strong></td><td>待测</td></tr>
-    <tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td><strong>28/48（58%）</strong></td><td>待测</td></tr>
-    <tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td><strong>不支持</strong></td><td>待测</td></tr>
+<tr><td>视觉定位</td><td><strong>6/9（67%）</strong></td><td><strong>6/9（67%）</strong></td><td>待测</td></tr>
+<tr><td>多步任务</td><td><strong>6/6（100%）</strong></td><td><strong>5/6（83%）</strong></td><td>待测</td></tr>
+<tr><td>屏幕阅读（语音）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+<tr><td>语音定位（英文 / 噪声 / 中文）</td><td><strong>9/9（100%）</strong></td><td><strong>9/9（100%）</strong></td><td>待测</td></tr>
+<tr><td>工具调用（语音）</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+<tr><td>语音输出</td><td><strong>3/3（100%）</strong></td><td><strong>3/3（100%）</strong></td><td>待测</td></tr>
+<tr><td>歧义指令处理（语音）</td><td><strong>8/9（89%）</strong></td><td><strong>7/9（78%）</strong>*</td><td>待测</td></tr>
+<tr><td>打断 / 恢复（探测）</td><td><strong>PASS 2/2</strong></td><td><strong>PASS 3/3</strong>（VAD 语音打断）</td><td>待测</td></tr>
+<tr><td><strong>语音优先 16 任务套件</strong></td><td><strong>44/48（92%）</strong></td><td><strong>42/48（88%）</strong></td><td>待测</td></tr>
+<tr><td>文本输入（不计分）</td><td>原生文本 turn：支持</td><td>原生文本 turn：支持</td><td>待测</td></tr>
   </tbody>
 </table>
 
 <p align="center">
-  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。Doubao 未复测，保留基线成绩。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
+  <sub>Qwen 与 Gemini 两列采用 2026-12-18 的 harness 更新（澄清提示词 + 动作前 gate）；基线成绩分别为 Qwen 36/48（75%）与 Gemini 35/48（73%，其中两次语音形式 <code>4821</code> 按通过计）。*歧义任务严格关键词判分：Qwen 8/9、Gemini 7/9；语义复核另计入两次有效 Gemini 澄清问句（9/9），均无副作用。Clear 任务：两者均 0/39 误拦。Qwen 会话在配置 workspace 与 API key 后自动启用 Qwen 3.8 Omni Grounder（默认 prefer：scroll-to-Launch 2–3/3；query-only require：2/3），Gemini 仍为 1/3。<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/2026-12-18-harness-clarify-grounder.md">Harness 更新报告</a>。</sub><br/>
   <sub>入围门槛：托管实时 API，且同一会话内原生音频、屏幕画面和 Function Calling 同时可用。OpenAI gpt-realtime-2.1 是入围候选，待补 adapter 和 API key 后实测。</sub>
 </p>
 
 <p align="center">
-  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中三个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。Doubao 还因工具参数损坏拖低多步稳定性。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
+  <strong>结论：</strong>当前旗舰 Realtime 模型适合执行明确的短多步语音指令，还不能独立规划歧义或长链路任务。基线中两个入围模型的歧义指令都是 0/9；启用 harness 澄清 gate 后 Qwen 提升到 8/9、Gemini 提升到 7/9（严格关键词；语义复核 9/9），clear 任务无回归（0/39 误拦），而完整套件中的 scroll-to-Launch 仍为 0/3（Qwen 自动启用 Grounder 后 2–3/3，Gemini 1/3）。因此澄清、任务拆分和成功校验应由 harness 负责，不能交给模型。OpenAI 待测。
 </p>
 
 <p align="center">

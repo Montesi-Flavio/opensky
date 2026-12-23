@@ -169,7 +169,6 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
-	svc.RegisterLiveAdapter(liveproviders.NewDoubaoAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewClaudeAdapter())
 	srv := buildServer(stdin, stdout, svc)
 

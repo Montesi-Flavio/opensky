@@ -38,6 +38,10 @@ const (
 	qwenCommitTimeout    = 3 * time.Second
 	qwenOutputAckTimeout = 10 * time.Second
 	qwenMaxImageBase64   = 256 * 1024
+	// Qwen's default server VAD threshold treats ambient room noise as speech.
+	// Raise it when server_vad is selected; the default semantic VAD also
+	// filters backchannel speech and background noise.
+	qwenServerVADThreshold = 0.65
 )
 
 var qwenWorkspacePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
@@ -66,7 +70,8 @@ func (a *QwenAdapter) Info() live.ProviderInfo {
 			VideoMode:    live.VideoModeFrames,
 			MaxFPS:       1,
 			ToolCalling:  true,
-			VADModes:     []string{"server"},
+			VADModes:     []string{"semantic", "server"},
+			MaxContext:   196608,
 			KeepAlive:    "none",
 		},
 		DocsURL:    "https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access",
@@ -382,8 +387,13 @@ func qwenSessionUpdate(cfg live.Config) map[string]any {
 	switch strings.ToLower(strings.TrimSpace(cfg.VADMode)) {
 	case "manual", "none":
 		session["turn_detection"] = nil
+	case "server":
+		session["turn_detection"] = map[string]any{
+			"type":      "server_vad",
+			"threshold": qwenServerVADThreshold,
+		}
 	default:
-		session["turn_detection"] = map[string]any{"type": "server_vad"}
+		session["turn_detection"] = map[string]any{"type": "semantic_vad"}
 	}
 	if len(cfg.Tools) > 0 {
 		tools := make([]map[string]any, 0, len(cfg.Tools))

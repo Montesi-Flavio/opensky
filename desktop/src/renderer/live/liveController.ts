@@ -97,7 +97,6 @@ export class LiveController {
   private candidateFrames: BufferedAudioFrame[] = [];
   private bargeInQueue: BufferedAudioFrame[] = [];
   private bargeInBusy = false;
-  private openMicInterruptInFlight = false;
   private bargeInCooldownUntil = 0;
   private ambientRms = 0;
   private approvalPending = false;
@@ -396,15 +395,22 @@ export class LiveController {
       }
       return;
     }
-    const gateActive = nowMs < this.micGateUntil;
-    if (gateActive && this.approvalPending) {
+    const playbackGate = nowMs < this.micGateUntil;
+    if (playbackGate && this.approvalPending) {
       this.candidateFrames = [];
       this.bargeIn.resetCandidate();
       return;
     }
     const busyState =
       this.state === 'speaking' || this.state === 'acting' || this.state === 'thinking';
-    const monitorActive = gateActive || (busyState && !this.approvalPending);
+    // Keep the provider's server VAD from hearing ambient noise while a model
+    // response or tool continuation is running. During thinking/acting any
+    // uploaded frame can trigger a provider VAD speech_started, cancel the
+    // tool continuation, and inject a phantom user turn. Monitor locally and
+    // only flush the buffered speech after a real sustained barge-in.
+    const workingGate = busyState && !this.approvalPending;
+    const gateActive = playbackGate || workingGate;
+    const monitorActive = gateActive;
     const micRms = pcm16Rms(bytes);
     if (!monitorActive) {
       this.updateAmbientNoise(micRms);
@@ -412,18 +418,19 @@ export class LiveController {
       this.uploadFrame(sessionId, bytes, nowMs);
       return;
     }
-    const referenceRms = gateActive ? this.currentPlaybackReferenceRms() : 0;
+    const referenceRms = playbackGate ? this.currentPlaybackReferenceRms() : 0;
     const decision = this.bargeIn.process({
       nowMs,
       micRms,
       referenceRms,
       active: true,
       ambientRms: this.ambientRms,
-      openMic: !gateActive,
+      openMic: !playbackGate,
     });
     if (gateActive) {
-      // Half-duplex guard: keep TTS echo out of the provider stream, but watch
-      // the gated microphone for sustained user speech that should barge in.
+      // Half-duplex guard: keep TTS echo and ambient noise out of the provider
+      // stream, but watch the gated microphone for sustained user speech that
+      // should barge in.
       if (!decision.speech) {
         this.candidateFrames = [];
         return;
@@ -436,12 +443,6 @@ export class LiveController {
         this.triggerGateBargeIn(sessionId);
       }
       return;
-    }
-    // While the mic is open, keep streaming normally. A sustained voice
-    // interrupt cancels any in-flight response/tool work via live.interrupt.
-    this.uploadFrame(sessionId, bytes, nowMs);
-    if (decision.triggered && !this.openMicInterruptInFlight && nowMs >= this.bargeInCooldownUntil) {
-      this.triggerOpenMicInterrupt();
     }
   }
 
@@ -502,18 +503,6 @@ export class LiveController {
     }
   }
 
-  private triggerOpenMicInterrupt(): void {
-    if (this.openMicInterruptInFlight || this.disposed) {
-      return;
-    }
-    this.openMicInterruptInFlight = true;
-    this.bargeIn.resetCandidate();
-    this.bargeInCooldownUntil = Date.now() + 600;
-    void this.interrupt().finally(() => {
-      this.openMicInterruptInFlight = false;
-    });
-  }
-
   private currentPlaybackReferenceRms(): number {
     const playback = this.playback;
     if (!playback || playback.context.state === 'closed') {
@@ -541,7 +530,6 @@ export class LiveController {
     this.candidateFrames = [];
     this.bargeInQueue = [];
     this.bargeInBusy = false;
-    this.openMicInterruptInFlight = false;
     this.bargeInCooldownUntil = 0;
     this.ambientRms = 0;
     this.approvalPending = false;

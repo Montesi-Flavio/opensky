@@ -112,11 +112,22 @@ type voiceTestSession struct {
 	mu              sync.Mutex
 	approvalPending bool
 	toolResults     []ToolResult
+	texts           []string
 }
 
 func (s *voiceTestSession) SendAudio(context.Context, AudioFrame) error { return nil }
 func (s *voiceTestSession) SendFrame(context.Context, ImageFrame) error { return nil }
-func (s *voiceTestSession) SendText(context.Context, string) error      { return nil }
+func (s *voiceTestSession) SendText(_ context.Context, text string) error {
+	s.mu.Lock()
+	s.texts = append(s.texts, text)
+	s.mu.Unlock()
+	return nil
+}
+func (s *voiceTestSession) textsSnapshot() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.texts...)
+}
 func (s *voiceTestSession) SendToolResult(_ context.Context, result ToolResult) error {
 	s.mu.Lock()
 	s.toolResults = append(s.toolResults, result)

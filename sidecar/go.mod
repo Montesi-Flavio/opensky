@@ -9,7 +9,7 @@ require (
 	github.com/anthropics/anthropic-sdk-go/v2 v2.24.0
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/gorilla/websocket v1.5.3
-	golang.org/x/sys v0.49.0
+	golang.org/x/sys v0.51.0
 )
 
 require (

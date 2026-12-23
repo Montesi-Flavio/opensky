@@ -276,3 +276,50 @@ func TestFrameSchedulerDegradesOnlyAfterConsecutiveFailures(t *testing.T) {
 		t.Fatalf("expected one degrade event after three consecutive failures, got %+v", events)
 	}
 }
+
+func TestFrameSchedulerPausesAutomaticFramesButForcedCaptureStillSends(t *testing.T) {
+	state := tools.NewRunState()
+	var mu sync.Mutex
+	var sent []ImageFrame
+	scheduler := NewFrameScheduler(
+		"live_1",
+		VideoConfig{Enabled: true, FPS: 1},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 1},
+		desktop.NewMockBridge(),
+		state,
+		func(_ context.Context, frame ImageFrame) error {
+			mu.Lock()
+			sent = append(sent, frame)
+			mu.Unlock()
+			return nil
+		},
+		nil,
+	)
+	scheduler.SetPaused(true)
+	if _, err := scheduler.captureOnce(context.Background(), false, true); err != nil {
+		t.Fatalf("paused capture: %v", err)
+	}
+	mu.Lock()
+	if len(sent) != 0 {
+		t.Fatalf("paused automatic capture sent %d frames", len(sent))
+	}
+	mu.Unlock()
+	if _, err := scheduler.CaptureNow(context.Background()); err != nil {
+		t.Fatalf("forced capture: %v", err)
+	}
+	mu.Lock()
+	if len(sent) != 1 {
+		t.Fatalf("forced capture should send one frame, sent=%d", len(sent))
+	}
+	mu.Unlock()
+	scheduler.lastHash = ""
+	scheduler.SetPaused(false)
+	if _, err := scheduler.captureOnce(context.Background(), false, true); err != nil {
+		t.Fatalf("resumed capture: %v", err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 2 {
+		t.Fatalf("resumed automatic capture should send one frame, sent=%d", len(sent))
+	}
+}

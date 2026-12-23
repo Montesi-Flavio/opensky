@@ -160,8 +160,14 @@ func TestElementIDsBelongToTheTableTheModelSaw(t *testing.T) {
 	if got := call("c", "", ""); !*got.OK || got.Target == nil || !strings.Contains(got.Target.Label, "Altre azioni") {
 		t.Fatalf("clicked %+v: %s", got.Target, got.Error)
 	}
-	// The results carried the new table: from now on its ids count.
-	if got := call("c2", "click", `{"target":{"element_id":"e2"}}`); !*got.OK || !strings.Contains(got.Target.Label, "Preferito") {
+	// Nothing changed on the screen, so the results left the new table out: the
+	// ids are still those of the old one.
+	if got := call("c1", "click", `{"target":{"element_id":"e2"}}`); !*got.OK || !strings.Contains(got.Target.Label, "Altre azioni") {
+		t.Fatalf("clicked %+v: %s", got.Target, got.Error)
+	}
+	// Once the model is given the new table, its ids count.
+	call("o2", "observe", `{}`)
+	if got := call("c2", "click", `{"target":{"element_id":"e2"},"button":"right"}`); !*got.OK || !strings.Contains(got.Target.Label, "Preferito") {
 		t.Fatalf("clicked %+v: %s", got.Target, got.Error)
 	}
 }

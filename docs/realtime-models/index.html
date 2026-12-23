@@ -214,7 +214,7 @@ Client ←─SRTP audio/video tracks + DataChannel events──→ provider</cod
   </div>
   <p>It also helps to classify providers in four tiers:</p>
   <ul>
-    <li><b>L1: native realtime audio + video</b>: streaming audio and screen frames in; speech/text out; interruptible; tool calling.<br>Examples: Qwen-Omni-Realtime, Gemini Live, OpenAI Realtime, Doubao Seed Realtime.</li>
+    <li><b>L1: native realtime audio + video</b>: streaming audio and screen frames in; speech/text out; interruptible; tool calling.<br>Examples: Qwen-Omni-Realtime, Gemini Live, OpenAI Realtime.</li>
     <li><b>L2: realtime audio + separate image input</b>: realtime audio, images sent as separate items/frames.</li>
     <li><b>L3: non-realtime Omni chat</b>: accepts a whole audio clip or image and returns text/audio, but is not a continuous live session.<br>Example: Qwen3.8-Omni-Flash over regular Chat Completions.</li>
     <li><b>L4: pure ASR / TTS</b>: recognition or synthesis only.<br>Examples: Whisper and speech recognition/synthesis services.</li>
