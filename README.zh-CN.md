@@ -35,7 +35,7 @@
 ## 快速开始
 
 1. **下载并安装**：[Windows、macOS 或 Linux 最新构建](https://github.com/icodehq/icode-dive/releases/latest)。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。
-2. **连接实时模型**：首次启动的 Onboarding 会让你选择 **Qwen-Omni-Realtime**（需要 Qwen Workspace ID）或 **Gemini Live**。API key 保存在系统安全存储中，只会传给本地 sidecar。
+2. **连接实时模型**：首次启动的 Onboarding 会让你选择 **Qwen-Omni-Realtime**（需要 Qwen Workspace ID）或 **Gemini Live**。API key 保存在系统安全存储中，只会传给本地 sidecar。模型支持与限制见[模型策略](#model-policy)。
 3. **说出需求**：按 `Ctrl+Shift+Space`（macOS 为 `⌘+Shift+Space`），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看可读步骤、原始事件、JSONL 和只读回放。
 
 使用 Claude Code、Codex 或其他 agent？把 [`skills/icode-dive/SKILL.md`](skills/icode-dive/SKILL.md) 指给它获取安装说明。
@@ -53,6 +53,29 @@
   <sub>真实 Qwen-Omni-Realtime → Handoff 卡片 → Claude Code 运行，Studio 为演示项目（使用 live.text 文字输入；旁白为后期添加）。<br/>
   <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">观看 37 秒带旁白视频（MP4）</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。</sub>
 </p>
+
+<a id="model-policy"></a>
+## 模型策略：只有顶级 computer-use 模型才能作为 planner
+
+**电脑操作仍然受模型能力限制。** 今天最强的 computer-use 模型是**回合制（turn-based）模型，而不是 realtime 语音模型**，而且即使它们也需要 harness 才能可靠工作：
+
+- **OSWorld 2.1**（2026 年 12 月；回合制、partial credit、多为厂商自报）：Claude Opus 5.5 81.8%、Claude Fable 5.1 80.7%、Claude Sonnet 5.5 80.1%、MiniMax M4 80.0%、Kimi K3.1 Pro 79.6%。这些不是 realtime 成绩，也不是严格通过率。
+- **DuplexCUA-Bench**（2026 年 12 月；全双工语音 computer use）：API realtime 系统单独使用时，英文 Web 任务完成率只有 **47–52%**，macOS 只有 **11–23%**；Skydive 原生流式界面达到 **78.4%**。
+- **我们自己的 16 项任务评估**也说明同样的问题：realtime 模型是很好的眼睛、耳朵和声音，能执行明确的短指令，但不是独立的 planner。
+
+API 模型和 Skydive 原生界面之间的差距，正是 Dive 把 harness 当作产品的一部分、而不是模型外面一层包装的原因。
+
+### 当前 Dive 支持什么
+
+| 角色 | 支持 | 原因 |
+|---|---|---|
+| 语音 + 实时执行 | **Qwen3.8-Omni-Flash-Realtime**、**Gemini 4 Live** | 单会话内低延迟音频、打断、屏幕帧和工具调用 |
+| 规划 / grounding | **评估中的候选：** Claude Opus 5.5、Claude Sonnet 5.5、MiniMax M4、Kimi K3.1 Pro | 顶级回合制 computer-use 模型；需要独立 planner 路径，尚未随版本发布 |
+| Harness | Go sidecar | 活动窗口捕获、无障碍定位、验证、审批、本地 journal |
+
+**我们不宣称“任何模型都能用”。** 弱模型或小模型在真实桌面任务上会失败；只有通过我们自己任务集评估的 planner 模型才会被列为支持。模型排名有日期、依赖平台、多为厂商自报，也不是产品基准——方法和限制见[评估](https://icodehq.github.io/icode-dive/zh/evaluating-realtime-models/)。
+
+**当前版本状态：** 现版本提供 realtime 路径；回合制 planner 接入是下一步，上面的候选模型尚未发布。
 
 ## 核心特性
 
@@ -85,7 +108,7 @@
 
 **STT 是瞎的。** Claude Code `/voice` 能听见“把这个修一下”，但它看不见报错、按钮，也看不见你正指着的那个窗口。
 
-**realtime computer-use 还扛不起整件事。** Skydive 让 realtime 模型自己干活；Dive 让 realtime 模型只做眼睛和嘴。
+**realtime computer-use 还扛不起整件事。** Skydive 让 realtime 模型自己干活；Dive 让 realtime 模型做眼睛和嘴，并把规划作为独立角色，只允许顶级 computer-use 模型承担（接入中）。见[模型策略](#model-policy)。
 
 **coding agents 很强，但被困在终端里。** Dive 给它们一个干净、经过确认、并附带视觉上下文的 handoff，同时不接管它们的循环。
 
@@ -524,6 +547,12 @@ npm run build
 
 ## 评估快照
 
+### 外部基准背景（2026 年 12 月）
+
+- **OSWorld 2.1 完整集**（回合制、partial credit、多为厂商自报）：Claude Opus 5.5 81.8%、Claude Fable 5.1 80.7%、Claude Sonnet 5.5 80.1%、MiniMax M4 80.0%、Kimi K3.1 Pro 79.6%、GPT-6 Astra 75.8%。多数为厂商自测，严格通过率远低于 partial credit，且这不是 realtime 基准。
+- **DuplexCUA-Bench**（arXiv 2612.32416）：英文 Web 最高的 API 系统是 Gemini 4 Live 51.8% 和 Qwen3.8-Omni-Flash-Realtime 47.3%；macOS 最高 API 是 GPT-Live 1.1 Astra 47.8%，Qwen 23.0%，Gemini 11.3%。Skydive 原生界面在单独评估中为 **78.4%**（Web 74.1% / macOS 85.0%）。API 系统只观察无障碍树，因此这不是同条件模型对比。
+- 来源：[BenchLM OSWorld 2.1](https://benchlm.ai/benchmarks/osworld-2-1)、[DuplexCUA-Bench](https://arxiv.org/html/2612.32416v1)、[MiniMax M4 技术报告](https://arxiv.org/html/2612.11484)。
+
 <p align="center">
   <strong>为什么只靠 realtime 模型不够。</strong> 今天的 realtime 模型是优秀的眼睛、耳朵和嘴——还不是独立的长链路规划者。我们评测过，数据说的也是同一件事。
 </p>
@@ -584,7 +613,7 @@ npm run build
 | 状态 | 跨平台（Windows、Linux、macOS）；提供发行版与源码构建 | macOS 可用 | 30 分钟 macOS 专用应用；需从源码构建 | v0.6.2/v0.6.3 下载 |
 | 平台 | 跨平台：Windows、Linux、macOS 为平等目标；平台中立核心在三端 CI 测试；逐 OS 原生桌面 bridge 与打包 | 发布时为 macOS | macOS 14+；Rust Windows/Linux 客户端基础 | macOS、Windows、Linux |
 | 技术栈 | Electron UI 壳 + Go sidecar（JSON-RPC/NDJSON） | OpenAI 桌面应用 | Python 大脑 + SwiftUI 应用 | Electron + JavaScript |
-| 模型 | 实时 Qwen-Omni-Realtime 与 Gemini Live；无 whisper 或文本规划流水线 | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
+| 模型 | 语音/执行使用实时 Qwen3.8-Omni-Flash-Realtime 与 Gemini 4 Live；回合制 planner 候选评估中；不宣称“任意模型” | 仅云端 GPT-6.1 Terra | 任意模型（含本地）；通过 Codex CLI 使用 ChatGPT 套餐 | 默认 Gemini Live，支持 ChatGPT/Codex 登录、本地 Ollama |
 | 捕获 | 仅活动窗口；自身 UI 被排除 | 桌面视频 + 音频流 | 全屏；Private 模式绑定单个应用 | 屏幕捕获 |
 | 安全 | dry-run/review/auto、限制、循环保护、Confirm Pill、Esc×2、本地审计 + replay | 停止控制和 Esc×2 | 安全门、模式、不可逆操作确认、Esc×2 | 权限和输入保护 |
 | Orb for coding agents | realtime 模型看屏幕、语音确认带视觉上下文的 grounded Prompt；你的 coding agent 在结构化 headless session 里保持自己的循环。没有 Console、没有 TUI、不用选 harness | 用于屏幕的 computer-use 语音 | 为 Claude Code、Codex、Cursor 提供 MCP server；未发现集成语音循环 | 应用代码中未发现（2026-12-15） |
@@ -595,6 +624,8 @@ npm run build
 ## 常见问题
 
 **需要 API key 吗？** 实时会话需要：当前支持 **Qwen-Omni-Realtime** 或 **Gemini Live**。API key 保存在系统安全存储中，只传给本地 sidecar；没有托管账号。离线开发和测试可使用确定性的 mock provider。
+
+**为什么不支持任意模型？** 电脑操作仍然受模型能力限制。最强 planner 是回合制模型，而 realtime 语音模型更适合快速对话和执行；弱模型在真实桌面任务上会失败。Dive 用外部基准和自己的任务集来筛选 planner 模型。详见[模型策略](#model-policy)。
 
 **能离线用吗？** 实时会话需要网络访问所配置的实时模型提供方。屏幕只捕获活动窗口；运行记录（JSONL + 画面帧）保存在本地，无账号、无遥测。
 
