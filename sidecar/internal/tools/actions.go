@@ -198,6 +198,16 @@ func executeAndObserveWithDelay(
 		Window:   &outcome.Window,
 		Snapshot: &snapshot,
 	}
+	// Refresh the accessibility element table for the post-action frame. A
+	// fresh table lets the model target controls with element_id instead of
+	// guessing coordinates or falling back to a visual grounder.
+	if env.State != nil {
+		env.State.SetElements(outcome.Frame.ID, nil)
+		if elements, ok := inspectElements(ctx, env, outcome.Window); ok && len(elements) > 0 {
+			env.State.SetElements(outcome.Frame.ID, elements)
+			toolResult.Elements = elementInfoList(elements, outcome.Window)
+		}
+	}
 	if outcome.Diff != nil {
 		changed := outcome.Diff.Changed
 		toolResult.Changed = &changed
@@ -543,7 +553,7 @@ func (PressTool) Name() string {
 }
 
 func (PressTool) Description() string {
-	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. If target is provided, focus that element/point first, then press. Use [\"end\"] or [\"home\"] to jump to the bottom or top of a scrollable page. Returns a new observation frame."
+	return "Press a key or key chord in the active window, for example [\"ctrl\",\"c\"]. If target is provided, focus that element/point first, then press. Use [\"pageup\"] or [\"pagedown\"] to scroll about one page, or [\"end\"]/ [\"home\"] to jump to the bottom or top. Returns a new observation frame."
 }
 
 func (PressTool) InputSchema() map[string]any {
@@ -639,12 +649,12 @@ func (ScrollTool) Description() string {
 
 func (ScrollTool) DescriptionWithOptions(opts DefinitionOptions) string {
 	if opts.Grounding && opts.GroundingRequireQuery {
-		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. A grounding model is active and target.query is required: provide a short 2-4 word visible label (for example, \"scroll area\") and let the grounding model locate it; point/bounds are not available in this mode. amount is wheel notches (1-10; about one page is 10 notches). Repeat until the requested distance is covered, or use press [\"pageup\"]/[\"pagedown\"] for whole pages and [\"end\"]/[\"home\"] for top/bottom. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
 	if opts.Grounding {
-		return "Scroll a target in the active window. For scrolling a whole page or a main pane, ALWAYS use target.point with normalized 0-1000 coordinates near its center (for example {\"x\":500,\"y\":500}, or {\"x\":250,\"y\":500} for the left half of a split window); this is immediate and avoids a slow grounding call. A grounding model is configured: use target.query only for a specific small labeled scrollable control or pane when you are unsure where it is. Use target.bounds (desktop pixels) only when the position is already known. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+		return "Scroll a target in the active window. For scrolling a whole page or a main pane, ALWAYS use target.point with normalized 0-1000 coordinates near its center (for example {\"x\":500,\"y\":500}, or {\"x\":250,\"y\":500} for the left half of a split window); this is immediate and avoids a slow grounding call. A grounding model is configured: use target.query only for a specific small labeled scrollable control or pane when you are unsure where it is. Use target.bounds (desktop pixels) only when the position is already known. amount is wheel notches (1-10; about one page is 10 notches). Repeat until the requested distance is covered, or use press [\"pageup\"]/[\"pagedown\"] for whole pages and [\"end\"]/[\"home\"] for top/bottom. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 	}
-	return "Scroll a target in the active window. Use target.point (normalized 0-1000) or target.bounds (desktop pixels); target.query requires a configured grounding model. amount is wheel notches (1-10); repeat if more scrolling is needed, or press [\"end\"]/[\"home\"] to jump to the bottom/top of a page. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
+	return "Scroll a target in the active window. Prefer target.element_id for a listed scrollable control, otherwise use target.point (normalized 0-1000) near the page center or target.bounds (desktop pixels); target.query is a fallback and requires a configured grounding model. amount is wheel notches (1-10; about one page is 10 notches). Repeat until the requested distance is covered, or use press [\"pageup\"]/[\"pagedown\"] for whole pages and [\"end\"]/[\"home\"] for top/bottom. If scrolling is ambiguous or the target is not visible, call ask_clarification or explain without acting. Inspect the returned frame and verification verdict before scrolling again."
 }
 
 func (ScrollTool) InputSchema() map[string]any {

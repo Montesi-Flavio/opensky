@@ -77,6 +77,93 @@ var (
 	zhMoveTo        = regexp.MustCompile(`^\s*(?:请)?\s*(?:移动|搬|移|去|转到|切换到)\s*(?:到)?\s*(.+?)\s*[。.!！?？]*$`)
 )
 
+// genericToolQueries are target queries that still do not identify a control.
+// A model call carrying one of these must not bypass the ambiguity gate.
+var genericToolQueries = map[string]bool{
+	"按钮": true, "链接": true, "标签": true, "输入框": true, "选项": true,
+	"菜单": true, "子菜单": true, "元素": true, "控件": true,
+	"这个": true, "那个": true, "它": true, "这里": true, "那里": true,
+	"当前鼠标位置": true, "鼠标位置": true, "当前鼠标": true, "当前光标位置": true,
+	"button": true, "link": true, "tab": true, "field": true, "input": true,
+	"box": true, "item": true, "option": true, "element": true, "control": true,
+	"menu": true, "submenu": true, "it": true, "this": true, "that": true,
+	"here": true, "there": true, "cursor": true, "current mouse position": true,
+}
+
+func normalizeToolQuery(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	value = strings.Trim(value, "\"'`.,!?;:，。！？；：")
+	return strings.Join(strings.Fields(value), " ")
+}
+
+func isGenericToolQuery(value string) bool {
+	normalized := normalizeToolQuery(value)
+	if normalized == "" {
+		return true
+	}
+	if genericToolQueries[normalized] {
+		return true
+	}
+	compact := strings.ReplaceAll(normalized, " ", "")
+	if genericToolQueries[compact] {
+		return true
+	}
+	// A label like "赞同数按钮" or "内容管理子菜单" is specific. Only a bare
+	// control noun ("按钮", "button", "这个按钮") is too vague to bypass.
+	for _, suffix := range []string{"按钮", "链接", "标签", "输入框", "选项", "子菜单", "菜单", "元素", "控件"} {
+		if strings.HasSuffix(compact, suffix) {
+			stem := strings.TrimSuffix(compact, suffix)
+			if stem == "" || genericToolQueries[stem] || stem == "这个" || stem == "那个" || stem == "该" {
+				return true
+			}
+		}
+	}
+	for _, suffix := range []string{"button", "link", "tab", "field", "input", "box", "item", "option", "submenu", "menu", "element", "control"} {
+		words := strings.Fields(normalized)
+		if len(words) > 0 && words[len(words)-1] == suffix {
+			without := strings.Join(words[:len(words)-1], " ")
+			if without == "" || genericToolQueries[without] || without == "the" || without == "this" || without == "that" || without == "a" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasSpecificToolTarget reports whether a side-effect tool call already names
+// a concrete control (an element id from observe, or a specific visible
+// label). The deterministic ambiguity rules exist to catch guesses; a call
+// with a real target should not be rejected solely because the user's phrase
+// used a pronoun such as "点击它".
+func hasSpecificToolTarget(arguments json.RawMessage) bool {
+	if len(arguments) == 0 {
+		return false
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(arguments, &payload); err != nil {
+		return false
+	}
+	check := func(value any) bool {
+		target, ok := value.(map[string]any)
+		if !ok {
+			return false
+		}
+		if id, ok := target["element_id"].(string); ok && strings.TrimSpace(id) != "" {
+			return true
+		}
+		if query, ok := target["query"].(string); ok && strings.TrimSpace(query) != "" && !isGenericToolQuery(query) {
+			return true
+		}
+		return false
+	}
+	for _, key := range []string{"target", "from", "to"} {
+		if value, ok := payload[key]; ok && check(value) {
+			return true
+		}
+	}
+	return false
+}
+
 var digitalTargetCues = []string{
 	"http", "www.", ".com", ".org", ".net", ".io", ".cn", ".dev",
 	"app", "application", "window", "tab", "folder", "file", "page",
@@ -92,7 +179,8 @@ func (Rules) Assess(_ context.Context, in Input) (Decision, error) {
 		return Decision{}, nil
 	}
 	chinese := containsCJK(text)
-	if enGenericButton.MatchString(text) || enBareButton.MatchString(text) || zhGenericButton.MatchString(text) {
+	specificTarget := hasSpecificToolTarget(in.Arguments)
+	if !specificTarget && (enGenericButton.MatchString(text) || enBareButton.MatchString(text) || zhGenericButton.MatchString(text)) {
 		question := "Which button do you mean?"
 		if chinese {
 			question = "你指的是哪个按钮？"
@@ -104,7 +192,7 @@ func (Rules) Assess(_ context.Context, in Input) (Decision, error) {
 			Source:             "rules",
 		}, nil
 	}
-	if enPronounOnly.MatchString(text) || zhPronounOnly.MatchString(text) {
+	if !specificTarget && (enPronounOnly.MatchString(text) || zhPronounOnly.MatchString(text)) {
 		question := "Which element do you mean?"
 		if chinese {
 			question = "你指的是哪个元素？"

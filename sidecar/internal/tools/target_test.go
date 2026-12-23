@@ -59,7 +59,7 @@ func TestTargetBoundsValidationAndQueryGrounding(t *testing.T) {
 
 	noGrounder := (ClickTool{}).Execute(context.Background(), model.ToolCall{
 		Name:  "click",
-		Input: json.RawMessage(`{"target":{"query":"Save button"}}`),
+		Input: json.RawMessage(`{"target":{"query":"Launch button"}}`),
 	}, env)
 	if noGrounder.OK || !strings.Contains(noGrounder.Error, "grounding_not_configured") {
 		t.Fatalf("expected grounding error, got %+v", noGrounder)
@@ -134,6 +134,88 @@ func TestTargetBoundsValidationAndQueryGrounding(t *testing.T) {
 	}, env)
 	if lowConfidence.OK || !strings.Contains(lowConfidence.Error, "target_low_confidence") {
 		t.Fatalf("expected target_low_confidence, got %+v", lowConfidence)
+	}
+}
+
+func TestQueryTargetResolvesAgainstAccessibilityBeforeGrounder(t *testing.T) {
+	env, bridge := observedEnv(t)
+	grounder := &recordingGrounder{result: grounding.Result{
+		NormX: 999, NormY: 999, Confidence: 0.9, Label: "wrong visual guess",
+	}}
+	env.Grounder = grounder
+
+	result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"Save button"}}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("AX-first click failed: %s", result.Error)
+	}
+	if grounder.calls != 0 {
+		t.Fatalf("visual grounder was called %d times; expected AX match", grounder.calls)
+	}
+	actions := bridge.Actions()
+	if len(actions) != 1 || actions[0].NormX != 625 || actions[0].NormY != 209 {
+		t.Fatalf("expected click at Save element center (625,209), got %+v", actions)
+	}
+	if result.Target == nil || result.Target.Source != "element" || !strings.Contains(result.Target.Label, "Save") {
+		t.Fatalf("expected AX element target outcome, got %+v", result.Target)
+	}
+}
+
+func TestVagueQueryTargetsRejectedBeforeGrounder(t *testing.T) {
+	env, bridge := observedEnv(t)
+	grounder := &recordingGrounder{result: grounding.Result{NormX: 500, NormY: 500, Confidence: 0.9}}
+	env.Grounder = grounder
+	for _, query := range []string{"当前鼠标位置", "current mouse position", "button", "按钮"} {
+		result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+			Name:  "click",
+			Input: json.RawMessage(`{"target":{"query":"` + query + `"}}`),
+		}, env)
+		if result.OK || !strings.Contains(result.Error, "target_invalid") {
+			t.Fatalf("query %q: expected target_invalid, got %+v", query, result)
+		}
+	}
+	if grounder.calls != 0 {
+		t.Fatalf("vague queries invoked grounder %d times, want 0", grounder.calls)
+	}
+	if len(bridge.Actions()) != 0 {
+		t.Fatalf("vague queries executed actions: %+v", bridge.Actions())
+	}
+}
+
+type staticElementBridge struct {
+	*desktop.MockBridge
+	elements []desktop.Element
+}
+
+func (b *staticElementBridge) ListElements(_ context.Context, _ desktop.WindowInfo, _ int) ([]desktop.Element, error) {
+	return append([]desktop.Element(nil), b.elements...), nil
+}
+
+func TestQueryTargetMatchingSpecificChineseLabel(t *testing.T) {
+	base := desktop.NewMockBridge()
+	bridge := &staticElementBridge{MockBridge: base, elements: []desktop.Element{
+		{Role: "button", Name: "赞同数", Rect: desktop.Rect{X: 200, Y: 100, Width: 60, Height: 24}, Enabled: true},
+		{Role: "menuitem", Name: "内容管理", Rect: desktop.Rect{X: 12, Y: 120, Width: 140, Height: 32}, Enabled: true},
+	}}
+	env := newTestEnv(t, bridge)
+	if res := (ObserveTool{}).Execute(context.Background(), model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}, env); !res.OK {
+		t.Fatalf("observe failed: %s", res.Error)
+	}
+	result := (ClickTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "click",
+		Input: json.RawMessage(`{"target":{"query":"赞同数按钮"}}`),
+	}, env)
+	if !result.OK {
+		t.Fatalf("Chinese AX query failed: %s", result.Error)
+	}
+	actions := base.Actions()
+	if len(actions) != 1 {
+		t.Fatalf("expected one action, got %+v", actions)
+	}
+	if actions[0].NormX != 719 || actions[0].NormY != 623 {
+		t.Fatalf("expected click around the 赞同数 element, got %+v", actions[0])
 	}
 }
 

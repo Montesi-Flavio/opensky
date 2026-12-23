@@ -56,17 +56,17 @@ func targetSchema(opts DefinitionOptions) map[string]any {
 				"query": map[string]any{
 					"type":        "string",
 					"maxLength":   200,
-					"description": "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it.",
+					"description": "Exact visible control label (for example, \"Save button\" or \"内容管理\"). Only for controls not present in the accessibility element table; never use placeholder or cursor terms.",
 				},
 			},
 			"additionalProperties": false,
 		}
 	}
 	description := "Choose exactly one of element_id, point, bounds, or query. Prefer element_id when the latest observe returned an element table. point uses normalized 0-1000 coordinates from the latest frame (or from a crop when frame_id is set); bounds is a desktop-pixel rectangle; query requires a configured grounding model (unavailable in this session). ROI optionally restricts verification to a desktop-pixel region."
-	queryDescription := "Natural-language target query; requires a configured grounding model."
+	queryDescription := "Exact visible control label; only for controls not in the accessibility element table. Never use placeholder or cursor terms."
 	if opts.Grounding {
 		description = "Choose exactly one of element_id, point, bounds, or query. Prefer element_id when the latest observe returned an element table; otherwise prefer query with a short 2-4 word visible label when the target is visible but you are not certain of exact pixels. point uses normalized 0-1000 coordinates from the latest frame (or from a crop when frame_id is set); bounds is a desktop-pixel rectangle. ROI optionally restricts verification to a desktop-pixel region."
-		queryDescription = "Short 2-4 word visible control label (for example, \"Launch button\"); the grounding model locates it."
+		queryDescription = "Exact visible control label (for example, \"Launch button\"); only for controls not in the accessibility element table; never use placeholder or cursor terms."
 	}
 	return map[string]any{
 		"type":        "object",
@@ -255,6 +255,30 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		}
 		return resolved, nil
 	default:
+		query := strings.TrimSpace(target.Query)
+		if isInvalidElementQuery(query) {
+			return ResolvedTarget{}, fmt.Errorf("target_invalid: %q is not a specific visible control; use element_id or a concrete visible label", query)
+		}
+		if window != nil && env.State != nil {
+			_, elements := env.State.Elements()
+			if matched, confidence, ok := matchElementByQuery(elements, query); ok {
+				x, y := elementCenterNormalized(matched.Rect, window.Rect)
+				roi := copyRect(target.ROI)
+				if roi == nil {
+					roi = expandBounds(matched.Rect, 8, window.Rect)
+				}
+				label := strings.TrimSpace(strings.TrimSpace(matched.Role) + " " + matched.Name)
+				resolved := ResolvedTarget{
+					NormX: x, NormY: y, Bounds: copyRect(&matched.Rect), ROI: roi,
+					CheckRect: expandBounds(matched.Rect, 12, window.Rect),
+					Element:   &matched, Source: "element", Label: label, Confidence: confidence,
+				}
+				if err := validateTargetStillFresh(ctx, env, &resolved, *window); err != nil {
+					return ResolvedTarget{}, err
+				}
+				return resolved, nil
+			}
+		}
 		if env.Grounder == nil {
 			return ResolvedTarget{}, fmt.Errorf("grounding_not_configured: query target requires a grounding model; use element_id, point or bounds instead")
 		}
