@@ -14,7 +14,6 @@ Legend:
 | Layer | Vendor / model | Input | Output | Transport | Tools | Official limits / notes | Official source |
 |---|---|---|---|---|---|---|---|
 | L1 | **Alibaba Qwen-Omni-Realtime**: `qwen3.8-omni-flash-realtime`, `qwen3.5-omni-plus-realtime`, `qwen3.5-omni-flash-realtime` | audio + video (WebRTC video track), text/events | text + audio; video output unsupported | WebSocket, WebRTC, AOQ | Function Calling/MCP **not stated** on the WebRTC page — verify separately | WebRTC supports VAD mode only (`server_vad` example); camera example 640×480 @ 2 fps (max 2); video via media track, not `input_image_buffer`; workspace-specific domain required | [Realtime API overview](https://www.alibabacloud.com/help/zh/model-studio/realtime-api-overview), [Omni Realtime WebRTC](https://www.alibabacloud.com/help/zh/model-studio/omni-realtime-webrtc-access) |
-| L1 | **ByteDance Doubao-Seed-Realtime-1.0** (session `model = "1.3.0.0"`) | `pcm` or `speech_opus` **16 kHz**, PNG/JPEG frames ≤ **2 FPS** | `pcm` (32-bit), `pcm_s16le`, or `ogg_opus` **24 kHz** | WSS `wss://openspeech.bytedance.com/api/v3/realtime` | JSON-Schema `tools`; result via `conversation.item.create` with `role: "tool"` and same `call_id` | 64K tokens (instructions + history + tool results); max 20 conversation rounds; 20 ms (640 B) recommended input chunks; keepalive with `input_audio_mute.commit` / `input_audio_unmute.commit`; frames >2 FPS silently dropped; 720p recommended; ASR subtitle events (`conversation.item.input_audio_transcription.*`) do not control playback; price not on page | [Seed-Realtime docs](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh) |
 | L1 | **Google Gemini Live** `gemini-4-live` | raw 16-bit PCM **16 kHz** LE; JPEG images ≤ **1 FPS**; text | raw 16-bit PCM **24 kHz** LE; text | stateful WebSocket (WSS); ephemeral tokens recommended | Function calling + Google Search | Context-compression details not on the official Live page; 1 FPS cap and context compression were observed in third-party app code, not this page | [Gemini Live API](https://aistudio.google.com/docs/live-api) |
 | L1 (local) | **OpenBMB MiniCPM-o 4.5** (9B, Apache-2.0) | audio + video stream | text / audio | local inference; official concurrent API exists | — | Open weights; full-duplex; local GPU needed; official API details/pricing not reverified here | [Technical report](https://openbmb.cn/newsroom/minicpm-o-4-5-technical-report) |
 | L1 (local) | **Alibaba Qwen3-Omni 30B-A3B** (Apache-2.0) | audio + video + text | text / audio | self-host via vLLM-Omni / SGLang-Omni | — | Open-source model; not an official hosted realtime endpoint | [GitHub](https://github.com/QwenLM/Qwen3-Omni) |
@@ -51,7 +50,6 @@ Legend:
 - **Video**: `append_video()` Base64 JPG/JPEG, recommended 480P/720P, max 1080P; Base64 ≤256 KB per image (original ≤190 KB recommended); about 1 image/sec. Frames that exceed the 256 KB base64 limit (for example detailed maps) are re-encoded at lower quality/scale to fit instead of being dropped, so the model keeps receiving frames and the stale-observation guard can keep advancing. WebRTC uses a video media track; WebRTC supports VAD mode only (`server_vad`); camera example 640×480 @2fps (max 2).
 - **Docs**: [WebSocket access](https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access), [WebSocket Python SDK](https://help.aliyun.cn/zh/model-studio/realtime-websocket-python-sdk-qwen-omni-realtime), [WebRTC access](https://help.aliyun.com/zh/model-studio/omni-realtime-webrtc-access), [Auth overview](https://help.aliyun.cn/zh/model-studio/realtime-websocket-access)
 
-### ByteDance Doubao-Seed-Realtime-1.0 — WebSocket
 
 - **Endpoint**: `wss://openspeech.bytedance.com/api/v3/realtime`; header `X-Api-Key`.
 - **Session**: `session.create` → `session.created` (`session.id`); `session.update` → `session.updated`; `session.close` → `session.closed`. SeedRealtime page uses session `model = "1.3.0.0"`; the generic access doc mentions full-duplex `1.2.6.1` — use the model-specific page value.
@@ -61,7 +59,6 @@ Legend:
 - **Video**: `input_image_buffer.append`, PNG/JPEG, ≤2 FPS (gateway silently drops excess), 720p recommended, ≤~100 KB/frame; max 20 conversation rounds / 64K tokens.
 - **Tools**: JSON-Schema `tools` in `session.update` (full overwrite); `response.function_call_arguments.done` → execute → `conversation.item.create` with `role: "tool"`, same `call_id`; parallel calls aggregate before returning; serialize result as JSON string in `output`.
 - **Limits**: Seeduplex QPM 60/min, TPM 100K/min; SeedRealtime default concurrency 5; 10 min without interaction → code `45000003`.
-- **Docs**: [Seed-Realtime](https://docs.volcengine.com/docs/doubao-voice/seedrealtime?lang=zh), [Access must-read](https://docs.volcengine.com/docs/doubao-voice/access-must-read?lang=zh)
 
 ### Google Gemini Live — WebSocket
 
@@ -116,7 +113,6 @@ Legend:
 
 - **Qwen-Omni-Realtime Function Calling / MCP**: listed in secondary coverage, but not stated on the official WebRTC access page checked here.
 - **Qwen-Omni-Realtime pricing** and full model limits: official page points to the Model Studio console; not numeric on the page.
-- **Doubao-Seed-Realtime-1.0 pricing**: not shown on the official SeedRealtime page checked here (secondary sources mention ~¥0.196/min).
 - **Gemini Live context window/compression**: not stated on the official Live page checked here.
 - **StepFun realtime sample rate / limits**: not stated on the checked page.
 - **OpenBMB MiniCPM-o 4.5 official API URL / pricing**: official newsroom says an API is available; reconfirm endpoint and quota before listing as a selectable provider.
@@ -129,7 +125,6 @@ Legend:
 - Qwen-Omni-Realtime: microphone PCM16 16 kHz, spoken PCM16 24 kHz replies, optional active-window JPEG frames via `input_image_buffer.append` (a short silent audio frame is prepended when no recent audio was sent), function calls and tool results over WebSocket. Needs an API key and Workspace ID. Tool results are acknowledged via `conversation.item.created` before the next `response.create`; rejected tool receipts are retired and reported to the model as `[TOOL_OUTPUT_STATUS]` context rather than retrying the side effect. A `Response request cancelled by new input` error event and a `Cannot cancel response before response.created` error event are treated as normal barge-in/protocol races, not session failures.
 - Gemini Live: setup handshake with audio responses, realtime audio/video/text input, transcripts, function calls and tool responses. Needs an API key.
 - **Future adapter candidates**, in order:
-  1. **Domestic**: Doubao-Seed-Realtime-1.0 — cap screen frames at 1 FPS (hard max 2), keep sessions short (64K context).
   2. **Overseas**: GPT-Realtime-2.1 — audio realtime + image items (no native video); keep only recent images and delete old image items.
   3. **Local**: MiniCPM-o 4.5 / Qwen3-Omni via self-host.
 - Keep action execution behind iCode Dive's policy engine (`dry-run` / `review` / `auto`), Confirm Pill, action limits, journal and replay. Provider function calls map to those tools; no provider receives direct OS control.

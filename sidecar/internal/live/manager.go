@@ -2,11 +2,13 @@ package live
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -227,17 +229,24 @@ func (m *Manager) run(sess *session) {
 	defer close(sess.done)
 	defer sess.cancel()
 
-	adapterSink := SinkFunc(func(ev Event) {
-		if ev.SessionID == "" {
-			ev.SessionID = sess.id
-		}
-		select {
-		case sess.eventsCh <- ev:
-		case <-sess.ctx.Done():
-		}
-	})
+	var providerGen atomic.Uint64
+	providerGen.Store(1)
+	adapterSink := func(gen uint64) SinkFunc {
+		return SinkFunc(func(ev Event) {
+			if providerGen.Load() != gen {
+				return
+			}
+			if ev.SessionID == "" {
+				ev.SessionID = sess.id
+			}
+			select {
+			case sess.eventsCh <- ev:
+			case <-sess.ctx.Done():
+			}
+		})
+	}
 
-	providerSession, err := sess.adapter.Open(sess.ctx, sess.cfg, adapterSink)
+	initialSession, err := sess.adapter.Open(sess.ctx, sess.cfg, adapterSink(1))
 	if err != nil {
 		if sess.ctx.Err() != nil {
 			m.emitSession(sess, Event{Type: EventState, State: StateClosing})
@@ -263,7 +272,13 @@ func (m *Manager) run(sess *session) {
 		return
 	}
 
+	providerSession := newSwitchingSession(initialSession)
+	stepAdapter, supportsStepSessions := sess.adapter.(StepSessionAdapter)
+	stepSessions := supportsStepSessions && stepAdapter.SupportsStepSessions()
 	runtime := m.startRuntime(sess, providerSession)
+	if runtime != nil && runtime.toolBridge != nil && stepSessions {
+		runtime.toolBridge.SetStepSessions(true)
+	}
 	if runtime != nil && runtime.runID != "" {
 		m.mu.Lock()
 		if m.active == sess {
@@ -272,14 +287,18 @@ func (m *Manager) run(sess *session) {
 		m.mu.Unlock()
 	}
 
-	m.emitSession(sess, Event{Type: EventState, State: StateReady})
-	m.emitSession(sess, Event{Type: EventState, State: StateListening})
+	setState := func(state string) {
+		m.emitSession(sess, Event{Type: EventState, State: state})
+		if runtime != nil && runtime.scheduler != nil {
+			runtime.scheduler.SetPaused(state == StateActing || state == StateThinking || state == StateSpeaking)
+		}
+	}
+	setState(StateReady)
+	setState(StateListening)
 
 	pendingApprovalCallID := ""
 	setApprovalPending := func(pending bool) {
-		if aware, ok := providerSession.(ApprovalModeSession); ok {
-			aware.SetApprovalPending(pending)
-		}
+		providerSession.SetApprovalPending(pending)
 	}
 	clearApproval := func() {
 		if pendingApprovalCallID == "" {
@@ -319,7 +338,7 @@ func (m *Manager) run(sess *session) {
 				Retryable: false,
 			})
 		}
-		m.emitSession(sess, Event{Type: EventState, State: StateClosing})
+		setState(StateClosing)
 		sess.cancel()
 		if runtime != nil {
 			errText := ""
@@ -340,8 +359,123 @@ func (m *Manager) run(sess *session) {
 		m.clearActive(sess)
 	}
 
+	closeProvider := func(old Session) {
+		if old == nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), closeGraceTimeout)
+		_ = old.Close(ctx)
+		cancel()
+	}
+	stepSessionActive := false
+	openReplacement := func(cfg Config, gen uint64) (Session, error) {
+		return sess.adapter.Open(sess.ctx, cfg, adapterSink(gen))
+	}
+	resetToListener := func(completeTask bool) bool {
+		oldGen := providerGen.Load()
+		gen := oldGen + 1
+		providerGen.Store(gen)
+		listenerCfg := sess.cfg
+		if runtime != nil && runtime.toolBridge != nil {
+			if state := strings.TrimSpace(runtime.toolBridge.TaskStateRender()); state != "" {
+				listenerCfg.Instructions = strings.TrimSpace(listenerCfg.Instructions +
+					"\nPrior task state (historical context; always follow the user's latest request):\n" +
+					truncateText(state, 600))
+			}
+		}
+		next, err := openReplacement(listenerCfg, gen)
+		if err != nil {
+			providerGen.Store(oldGen)
+			m.emitSession(sess, Event{
+				Type:      EventError,
+				Code:      ErrorConnect,
+				Message:   "reset task session: " + err.Error(),
+				Retryable: true,
+			})
+			return false
+		}
+		old := providerSession.Swap(next)
+		closeProvider(old)
+		stepSessionActive = false
+		if completeTask && runtime != nil && runtime.toolBridge != nil {
+			runtime.toolBridge.MarkTaskComplete()
+		}
+		return true
+	}
+	continueInStepSession := func(ev Event) {
+		if runtime == nil || runtime.toolBridge == nil {
+			return
+		}
+		oldGen := providerGen.Load()
+		gen := oldGen + 1
+		stepCfg := sess.cfg
+		stepCfg.VADMode = "manual"
+		providerGen.Store(gen)
+		next, err := openReplacement(stepCfg, gen)
+		if err != nil {
+			providerGen.Store(oldGen)
+			m.emitSession(sess, Event{
+				Type:      EventError,
+				Code:      ErrorConnect,
+				Message:   "open step session: " + err.Error(),
+				Retryable: true,
+			})
+			fallback := toolResultFromEvent(ev)
+			if err := providerSession.SendToolResult(sess.ctx, fallback); err != nil {
+				m.emitSession(sess, Event{Type: EventError, Code: ErrorTool, Message: "send fallback tool result: " + err.Error(), Retryable: true})
+			}
+			return
+		}
+		fail := func(stage string, err error) {
+			closeProvider(next)
+			providerGen.Store(oldGen)
+			m.emitSession(sess, Event{Type: EventError, Code: ErrorProtocol, Message: stage + ": " + err.Error(), Retryable: true})
+			fallback := toolResultFromEvent(ev)
+			if fallbackErr := providerSession.SendToolResult(sess.ctx, fallback); fallbackErr != nil {
+				m.emitSession(sess, Event{Type: EventError, Code: ErrorTool, Message: "send fallback tool result: " + fallbackErr.Error(), Retryable: true})
+			}
+		}
+		var frame *ImageFrame
+		if runtime.scheduler != nil && runtime.scheduler.Enabled() {
+			if captured, frameErr := runtime.scheduler.SnapshotNow(sess.ctx); frameErr == nil {
+				frame = &captured
+			}
+		}
+		var b strings.Builder
+		b.WriteString("Continue the desktop task. The attached screenshot is the latest screen after the previous action. Do not repeat completed actions. Call the next tool, or finish with a short summary.")
+		if latest := strings.TrimSpace(runtime.toolBridge.LastUserText()); latest != "" {
+			b.WriteString("\nLatest user request: ")
+			b.WriteString(truncateText(latest, 240))
+		}
+		if state := runtime.toolBridge.TaskStateRender(); state != "" {
+			b.WriteString("\n")
+			b.WriteString(state)
+		}
+		if stepContext, ok := next.(StepContextSession); ok {
+			if err := stepContext.SendStepContext(sess.ctx, b.String(), frame); err != nil {
+				fail("start step continuation", err)
+				return
+			}
+		} else {
+			if frame != nil {
+				if sendErr := next.SendFrame(sess.ctx, *frame); sendErr != nil {
+					fail("send step frame", sendErr)
+					return
+				}
+			}
+			if err := next.SendText(sess.ctx, b.String()); err != nil {
+				fail("start step continuation", err)
+				return
+			}
+		}
+		old := providerSession.Swap(next)
+		closeProvider(old)
+		stepSessionActive = true
+	}
+
 	pendingCalls := make(map[string]bool)
 	batches := make(map[string][]Event)
+	toolFlowActive := false
 	for {
 		select {
 		case <-sess.ctx.Done():
@@ -382,6 +516,10 @@ func (m *Manager) run(sess *session) {
 			}
 			pendingCalls = make(map[string]bool)
 			batches = make(map[string][]Event)
+			toolFlowActive = false
+			if stepSessions && stepSessionActive {
+				resetToListener(false)
+			}
 			if err := providerSession.Interrupt(sess.ctx); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -394,7 +532,7 @@ func (m *Manager) run(sess *session) {
 				}
 				continue
 			}
-			m.emitSession(sess, Event{Type: EventState, State: StateListening})
+			setState(StateListening)
 			if ack != nil {
 				ack <- nil
 			}
@@ -447,11 +585,13 @@ func (m *Manager) run(sess *session) {
 					for _, call := range batch {
 						pendingCalls[call.CallID] = true
 					}
-					m.emitSession(sess, Event{Type: EventState, State: StateActing})
+					toolFlowActive = true
+					setState(StateActing)
 					continue
 				}
 				pendingCalls[ev.CallID] = true
-				m.emitSession(sess, Event{Type: EventState, State: StateActing})
+				toolFlowActive = true
+				setState(StateActing)
 				if runtime == nil || runtime.toolBridge == nil {
 					m.emitSession(sess, Event{
 						Type:      EventError,
@@ -476,7 +616,8 @@ func (m *Manager) run(sess *session) {
 					runtime.toolBridge.CancelCalls("provider cancelled", ev.CallIDs)
 				}
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+					toolFlowActive = false
+					setState(StateListening)
 				}
 			case EventApprovalRequest:
 				pendingApprovalCallID = ev.CallID
@@ -488,10 +629,11 @@ func (m *Manager) run(sess *session) {
 				if _, ok := pendingCalls[ev.CallID]; ok {
 					delete(pendingCalls, ev.CallID)
 					if len(pendingCalls) == 0 {
-						m.emitSession(sess, Event{Type: EventState, State: StateThinking})
+						setState(StateThinking)
 					}
 				}
 				if ev.Terminal {
+					toolFlowActive = false
 					reason := "completed"
 					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
 						reason = "failed"
@@ -510,6 +652,10 @@ func (m *Manager) run(sess *session) {
 					closeSession(reason, false, "", nil)
 					return
 				}
+				if stepSessions && toolFlowActive && len(pendingCalls) == 0 {
+					toolFlowActive = false
+					continueInStepSession(ev)
+				}
 			case EventOutputText, EventOutputAudio:
 				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
 					text := strings.TrimSpace(ev.Text)
@@ -521,11 +667,15 @@ func (m *Manager) run(sess *session) {
 					}
 				}
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateSpeaking})
+					setState(StateSpeaking)
 				}
 			case EventTurnEnd:
 				if len(pendingCalls) == 0 {
-					m.emitSession(sess, Event{Type: EventState, State: StateListening})
+					toolFlowActive = false
+					if stepSessions && stepSessionActive {
+						resetToListener(true)
+					}
+					setState(StateListening)
 				}
 			case EventError:
 				if !ev.Retryable && fatalErrorCode(ev.Code) {
@@ -534,6 +684,42 @@ func (m *Manager) run(sess *session) {
 				}
 			}
 		}
+	}
+}
+
+func toolResultFromEvent(ev Event) ToolResult {
+	ok := ev.OK != nil && *ev.OK
+	payload := map[string]any{
+		"status": ev.Status,
+		"ok":     ok,
+	}
+	if ev.Changed != nil {
+		payload["changed"] = *ev.Changed
+	}
+	if ev.Verdict != nil && ev.Verdict.Kind != "" {
+		payload["verdict"] = map[string]any{"kind": string(ev.Verdict.Kind)}
+	}
+	if ev.Error != "" {
+		payload["error"] = ev.Error
+	}
+	if ev.Output != "" {
+		payload["message"] = ev.Output
+	}
+	data, err := json.Marshal(payload)
+	if err != nil {
+		data = []byte(`{}`)
+	}
+	return ToolResult{
+		CallID:        ev.CallID,
+		Name:          ev.Name,
+		OK:            ok,
+		Output:        ev.Output,
+		ResultJSON:    string(data),
+		Error:         ev.Error,
+		Status:        ev.Status,
+		ObservationID: ev.ObservationID,
+		Verdict:       ev.Verdict,
+		Changed:       ev.Changed,
 	}
 }
 

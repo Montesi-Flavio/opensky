@@ -205,7 +205,7 @@ func executeAndObserveWithDelay(
 		env.State.SetElements(outcome.Frame.ID, nil)
 		if elements, ok := inspectElements(ctx, env, outcome.Window); ok && len(elements) > 0 {
 			env.State.SetElements(outcome.Frame.ID, elements)
-			toolResult.Elements = elementInfoList(elements, outcome.Window)
+			toolResult.Elements = actionElementInfoList(elements, outcome.Window)
 		}
 	}
 	if outcome.Diff != nil {

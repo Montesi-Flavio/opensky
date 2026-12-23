@@ -256,11 +256,11 @@
   <h2 id="icode">8. iCode Dive 如何使用这套框架</h2>
   <p>iCode Dive 的架构让这类评估变得自然：Electron UI 只是壳，Go sidecar 拥有实时会话、工具、策略、审批、帧调度器和运行 journal。这意味着我们可以通过 JSON-RPC 从测试 runner 驱动整个产品，并检查每一个事件。</p>
   <pre><code>Layer 1  offline protocol suite + mock/fake providers  → CI gate
-Layer 2  voice-first fixture suite on Qwen / Doubao / Gemini / OpenAI → model scorecard
+Layer 2  voice-first fixture suite on Qwen / Gemini / OpenAI → model scorecard
 Layer 3  fixture app tasks through the real Dive Bar / sidecar → product benchmark
 Layer 4  hard gates + weighted scorecard + regression tracking → release decisions</code></pre>
-  <p>核心评测必须贴合 iCode Dive 的主场景：<b>语音优先</b>。16 题套件中每个任务都使用 16 kHz 音频 prompt（说一句话）、屏幕画面、工具循环校验和语音回复。纯文本输入不计入核心分数，而是作为输入模态兼容性单独报告（原生文本 turn / TTS 桥接 / 不支持）。这一点很重要，因为豆包 Doubao-Seed-Realtime-1.0 这类音频原生模型根本不支持文本 Realtime turn。</p>
-  <p>语音优先套件已发布入围模型 Qwen-Omni-Realtime、Doubao-Seed-Realtime-1.0 与 Gemini 4 Live 各 3 次重复运行结果，以及三者的语音打断/恢复探测；OpenAI gpt-realtime-2.1 待测：<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告索引</a>。输出是原始指标和清晰的失败分类，而不是营销排行榜。</p>
+  <p>核心评测必须贴合 iCode Dive 的主场景：<b>语音优先</b>。16 题套件中每个任务都使用 16 kHz 音频 prompt（说一句话）、屏幕画面、工具循环校验和语音回复。纯文本输入不计入核心分数，而是作为输入模态兼容性单独报告（原生文本 turn / TTS 桥接 / 不支持）。</p>
+  <p>语音优先套件已发布入围模型 Qwen-Omni-Realtime 与 Gemini 4 Live 各 3 次重复运行结果，以及两者的语音打断/恢复探测；OpenAI gpt-realtime-2.1 待测：<a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">评估报告索引</a>。输出是原始指标和清晰的失败分类，而不是营销排行榜。</p>
   <p>延伸阅读：<a href="../realtime-models/">什么是 Realtime 模型？一篇科普</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 概念参考</a> · <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> · <a href="../architecture/">架构</a>。</p>
 
   <h2 id="faq">常见问题</h2>

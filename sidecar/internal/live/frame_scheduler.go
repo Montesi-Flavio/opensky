@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	frameHeartbeat   = 5 * time.Second
+	frameHeartbeat   = 15 * time.Second
 	frameMaxFailures = 3
 )
 
@@ -37,6 +37,7 @@ type FrameScheduler struct {
 	degraded atomic.Bool
 
 	sending atomic.Bool
+	paused  atomic.Bool
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -146,6 +147,28 @@ func (s *FrameScheduler) CaptureNow(ctx context.Context) (ImageFrame, error) {
 	return s.captureOnce(ctx, true, s.enabled())
 }
 
+// SnapshotNow captures the latest frame and updates observation state without
+// sending it to the provider. Step-session handoffs send it directly to the
+// fresh provider connection under their own synchronization.
+func (s *FrameScheduler) SnapshotNow(ctx context.Context) (ImageFrame, error) {
+	if s == nil || s.bridge == nil || s.state == nil {
+		return ImageFrame{}, errors.New("live: screen capture unavailable")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return s.captureOnce(ctx, true, false)
+}
+
+// SetPaused suspends automatic periodic frame uploads while the model is
+// thinking, acting or speaking. Forced captures (CaptureNow, used after a
+// tool action and before a typed turn) still send one fresh frame.
+func (s *FrameScheduler) SetPaused(paused bool) {
+	if s != nil {
+		s.paused.Store(paused)
+	}
+}
+
 func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (ImageFrame, error) {
 	capture, err := s.bridge.Capture(ctx, desktop.CaptureRequest{})
 	if err != nil {
@@ -187,6 +210,9 @@ func (s *FrameScheduler) captureOnce(ctx context.Context, force, send bool) (Ima
 		sceneSnapshot = s.state.Snapshot()
 	}
 	if !send || !s.enabled() {
+		return frame, nil
+	}
+	if !force && s.paused.Load() {
 		return frame, nil
 	}
 	if !force && s.lastHash == frame.Hash && time.Since(s.lastSent) < frameHeartbeat {

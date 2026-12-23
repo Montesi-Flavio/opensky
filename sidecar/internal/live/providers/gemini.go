@@ -37,6 +37,11 @@ type GeminiAdapter struct{}
 
 func NewGeminiAdapter() *GeminiAdapter { return &GeminiAdapter{} }
 
+// SupportsStepSessions enables per-step manual context handoffs for Gemini:
+// each tool result starts a fresh connection with only the compact task state
+// and latest screen.
+func (a *GeminiAdapter) SupportsStepSessions() bool { return true }
+
 func (a *GeminiAdapter) Info() live.ProviderInfo {
 	return live.ProviderInfo{
 		ID:     "gemini",
@@ -507,6 +512,36 @@ func (s *geminiSession) SendText(_ context.Context, text string) error {
 	}
 	return s.sendJSON(map[string]any{
 		"realtimeInput": map[string]any{"text": text},
+	})
+}
+
+// SendStepContext delivers the latest screenshot and compact handoff text as a
+// single complete user turn. Gemini's realtimeInput streams are transient and
+// expect activity detection; clientContent with turnComplete is the reliable
+// way to start a turn in a headless step session.
+func (s *geminiSession) SendStepContext(_ context.Context, text string, frame *live.ImageFrame) error {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return fmt.Errorf("%w: text is required", live.ErrInvalid)
+	}
+	parts := make([]map[string]any, 0, 2)
+	if frame != nil && len(frame.JPEG) > 0 {
+		parts = append(parts, map[string]any{
+			"inlineData": map[string]any{
+				"mimeType": "image/jpeg",
+				"data":     base64.StdEncoding.EncodeToString(frame.JPEG),
+			},
+		})
+	}
+	parts = append(parts, map[string]any{"text": text})
+	return s.sendJSON(map[string]any{
+		"clientContent": map[string]any{
+			"turns": []map[string]any{{
+				"role":  "user",
+				"parts": parts,
+			}},
+			"turnComplete": true,
+		},
 	})
 }
 

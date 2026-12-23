@@ -42,3 +42,18 @@ type Session interface {
 type ApprovalModeSession interface {
 	SetApprovalPending(pending bool)
 }
+
+// StepContextSession is an optional interface for adapters that can deliver a
+// screenshot and text handoff as one user turn (for example Gemini
+// clientContent). When implemented, step sessions use it instead of separate
+// SendFrame + SendText calls.
+type StepContextSession interface {
+	SendStepContext(ctx context.Context, text string, frame *ImageFrame) error
+}
+
+// StepSessionAdapter is implemented by adapters that support opening a fresh
+// manual-mode session per Computer Use step so context never grows across
+// action turns.
+type StepSessionAdapter interface {
+	SupportsStepSessions() bool
+}

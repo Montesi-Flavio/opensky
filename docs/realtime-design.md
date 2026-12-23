@@ -51,7 +51,6 @@ sidecar/internal/live/
     mock.go         in-memory fake for tests and UI development
     qwen.go         Qwen-Omni-Realtime WebSocket (first real adapter)
     gemini.go       Gemini Live WebSocket
-    seed.go         Doubao-Seed-Realtime-1.0 (later)
     openai.go       GPT-Realtime-2.1 + GPT-Live (later)
     stepfun.go      StepFun realtime (later)
 sidecar/internal/service/live.go   service facade (like voice.go)
@@ -256,7 +255,7 @@ renderer --live.start--> sidecar service.liveManager
 
 New settings fields (main process, OS-encrypted key):
 
-- `liveProvider` (`qwen`, `gemini`, `seed`, `openai`, `stepfun`, `local`, `mock`)
+- `liveProvider` (`qwen`, `gemini`, `openai`, `stepfun`, `local`, `mock`)
 - `liveModel`, `liveRegion`, optional `liveWorkspaceId`
 - `liveVideoEnabled`, `liveFps` (clamped by profile), `liveOutputAudio`
 - secret storage: `liveApiKey` (single active provider key; never in `settings.json` or logs)
@@ -281,7 +280,6 @@ UI:
 |---|---|---|---|---|---|---|
 | `qwen` | `qwen3.8-omni-flash-realtime`, `qwen3.5-omni-plus-realtime`, `qwen3.5-omni-flash-realtime` | WS (WebRTC later) | frames | 1 | function_call (+MCP) | workspace domain; wait `session.updated` |
 | `gemini` | `gemini-4-live` | WS | frames | 1 | function_call | setup/setupComplete; 120 s inactivity timeout |
-| `seed` | `Doubao-Seed-Realtime-1.0` (`1.3.0.0`) | WS | frames | 2 | function_call (`role=tool`) | 64K ctx, 20 rounds, mute commits |
 | `openai` | `gpt-realtime-2.1`, `gpt-realtime-2.1-mini` | WS | image_items | 0.5 | function_call | no native video; delete old image items |
 | `stepfun` | StepAudio realtime models | WS | none | 0 | function/retrieval | tool output flow needs verification |
 | `mock` | `mock-live` | in-process | frames | 1 | yes | deterministic tests/UI dev |

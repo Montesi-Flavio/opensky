@@ -327,6 +327,53 @@ func matchElementByQuery(elements []desktop.Element, query string) (desktop.Elem
 	return best.el, math.Min(best.score, 1.0), true
 }
 
+const maxActionElements = 24
+
+var actionableElementRoles = map[string]bool{
+	"button": true, "splitbutton": true, "link": true, "tab": true, "tabitem": true,
+	"menuitem": true, "menu": true, "checkbox": true, "radiobutton": true, "combobox": true,
+	"textfield": true, "edit": true, "searchfield": true, "textarea": true,
+	"listitem": true, "treeitem": true, "slider": true, "spinner": true, "option": true,
+	"switch": true, "toggle": true, "image": true, "custom": true,
+}
+
+func truncateElementText(value string, limit int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) <= limit {
+		return string(runes)
+	}
+	return string(runes[:limit]) + "…"
+}
+
+// actionElementInfoList returns a compact, actionable subset of the fresh
+// accessibility table for post-action tool results. Sending all 150 elements
+// after every action bloats the realtime conversation context; the model only
+// needs the controls it can target. Full tables remain available via observe.
+func actionElementInfoList(elements []desktop.Element, window desktop.WindowInfo) []ElementInfo {
+	filtered := make([]desktop.Element, 0, maxActionElements)
+	for _, el := range elements {
+		role := strings.ToLower(strings.TrimSpace(el.Role))
+		if !actionableElementRoles[role] {
+			continue
+		}
+		copied := el
+		copied.Name = truncateElementText(copied.Name, 40)
+		copied.Description = ""
+		copied.Value = ""
+		copied.Layer = ""
+		copied.Focused = false
+		copied.Sensitive = false
+		filtered = append(filtered, copied)
+		if len(filtered) >= maxActionElements {
+			break
+		}
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	return elementInfoList(filtered, window)
+}
+
 // findElementMatch re-finds an element after a fresh accessibility scan. IDs
 // are presentation-local, so matching uses stable identity first and then
 // role/name/layer with a bounded center tolerance.

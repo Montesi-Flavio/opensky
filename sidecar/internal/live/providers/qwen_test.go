@@ -68,6 +68,40 @@ func TestQwenEndpoint(t *testing.T) {
 	}
 }
 
+func TestQwenSessionUpdateVADModes(t *testing.T) {
+	cases := []struct {
+		mode      string
+		wantType  string
+		wantNil   bool
+		threshold any
+	}{
+		{mode: "", wantType: "semantic_vad"},
+		{mode: "semantic", wantType: "semantic_vad"},
+		{mode: "server", wantType: "server_vad", threshold: qwenServerVADThreshold},
+		{mode: "manual", wantNil: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.mode, func(t *testing.T) {
+			update := qwenSessionUpdate(live.Config{VADMode: tc.mode})
+			session, _ := update["session"].(map[string]any)
+			turn, hasTurn := session["turn_detection"]
+			if tc.wantNil {
+				if hasTurn && turn != nil {
+					t.Fatalf("turn_detection = %#v, want nil", turn)
+				}
+				return
+			}
+			cfg, _ := turn.(map[string]any)
+			if cfg["type"] != tc.wantType {
+				t.Fatalf("turn_detection = %#v, want type %q", turn, tc.wantType)
+			}
+			if tc.threshold != nil && cfg["threshold"] != tc.threshold {
+				t.Fatalf("turn_detection threshold = %#v, want %v", cfg["threshold"], tc.threshold)
+			}
+		})
+	}
+}
+
 func TestQwenHandshakeAudioFlow(t *testing.T) {
 	clientMsgs := make(chan map[string]any, 32)
 	serverReady := make(chan struct{})
@@ -185,11 +219,15 @@ func TestQwenHandshakeAudioFlow(t *testing.T) {
 		t.Fatalf("unexpected modalities: %#v", sessionCfg["modalities"])
 	}
 	turn, _ := sessionCfg["turn_detection"].(map[string]any)
-	if turn["type"] != "server_vad" {
+	if turn["type"] != "semantic_vad" {
 		t.Fatalf("unexpected turn_detection: %#v", sessionCfg["turn_detection"])
 	}
 	if sessionCfg["instructions"] != "Be concise." {
 		t.Fatalf("unexpected instructions: %#v", sessionCfg["instructions"])
+	}
+	transcription, _ := sessionCfg["input_audio_transcription"].(map[string]any)
+	if transcription["model"] != qwenInputTranscriptionModel {
+		t.Fatalf("unexpected input_audio_transcription: %#v", sessionCfg["input_audio_transcription"])
 	}
 	tools, _ := sessionCfg["tools"].([]any)
 	if len(tools) != 1 {

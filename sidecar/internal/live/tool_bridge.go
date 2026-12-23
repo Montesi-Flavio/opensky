@@ -53,16 +53,18 @@ type queuedToolCall struct {
 // ToolBridge executes provider-neutral tool calls with the same policy,
 // approval, observation, verification and audit model as the agent loop.
 type ToolBridge struct {
-	sessionID string
-	deps      Dependencies
-	adapter   Session
-	state     *tools.RunState
-	scheduler *FrameScheduler
-	policy    *policy.Engine
-	verifier  verify.Verifier
-	env       tools.ToolEnv
-	emit      func(Event)
-	journal   store.Journal
+	sessionID    string
+	deps         Dependencies
+	adapter      Session
+	state        *tools.RunState
+	scheduler    *FrameScheduler
+	policy       *policy.Engine
+	verifier     verify.Verifier
+	env          tools.ToolEnv
+	emit         func(Event)
+	journal      store.Journal
+	taskState    *TaskState
+	stepSessions bool
 
 	approvalTimeout time.Duration
 	queue           chan queuedToolCall
@@ -126,6 +128,7 @@ func NewToolBridge(
 		env:             env,
 		emit:            emit,
 		journal:         journal,
+		taskState:       NewTaskState(),
 		approvalTimeout: defaultLiveApprovalTimeout,
 		queue:           make(chan queuedToolCall, toolQueueSize),
 		callIDs:         make(map[string]bool),
@@ -276,10 +279,38 @@ func (b *ToolBridge) RecordUserText(text string) {
 	if strings.TrimSpace(text) != "" {
 		b.userTurns.Add(1)
 	}
+	if b.taskState != nil {
+		b.taskState.RecordUserText(text)
+	}
 	b.recordTurn("user", text, true)
 }
 
 // RecordAssistantText appends a final assistant reply for clarification context.
+// SetStepSessions enables stateless step continuations: the harness resets
+// the provider connection after each tool result instead of sending a
+// function_call_output into the old conversation.
+func (b *ToolBridge) SetStepSessions(enabled bool) {
+	if b != nil {
+		b.stepSessions = enabled
+	}
+}
+
+// MarkTaskComplete marks the current harness task state as finished so the
+// next user utterance starts a fresh compact task.
+func (b *ToolBridge) MarkTaskComplete() {
+	if b != nil && b.taskState != nil {
+		b.taskState.MarkComplete()
+	}
+}
+
+// TaskStateRender returns the compact harness-owned task state.
+func (b *ToolBridge) TaskStateRender() string {
+	if b == nil || b.taskState == nil {
+		return ""
+	}
+	return b.taskState.Render()
+}
+
 func (b *ToolBridge) RecordAssistantText(text string) {
 	b.recordTurn("assistant", text, false)
 }
@@ -498,6 +529,9 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 		}
 	}
 	result.ElapsedMs = time.Since(started).Milliseconds()
+	if b.taskState != nil {
+		b.taskState.RecordToolResult(call.Name, result)
+	}
 	b.publishToolResult(ctxWithResult(ctx, callCtx), call, result)
 }
 
@@ -526,7 +560,11 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 	if result.ObservationID == "" && result.Frame != nil {
 		result.ObservationID = result.Frame.ID
 	}
-	resultJSON := encodeToolResultJSON(result)
+	progress := ""
+	if b.taskState != nil {
+		progress = b.taskState.Render()
+	}
+	resultJSON := encodeToolResultJSON(result, progress)
 	ok := result.OK
 	resultEvent := Event{
 		Type:          EventToolResult,
@@ -554,7 +592,9 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 		_ = b.journal.Append(resultEvent)
 	}
 	// Terminal tools end the live task; do not ask the provider to continue.
-	if b.adapter != nil && !result.Terminal {
+	// In step-session mode the manager opens a fresh provider connection with
+	// the compact task state instead of continuing the old conversation.
+	if b.adapter != nil && !result.Terminal && !b.stepSessions {
 		if sendCtx == nil {
 			sendCtx = context.Background()
 		}
@@ -982,23 +1022,47 @@ func expectedEffectFor(call model.ToolCall) string {
 	}
 }
 
-func encodeToolResultJSON(result tools.ToolResult) string {
+func compactElementsForModel(elements []tools.ElementInfo) []map[string]any {
+	out := make([]map[string]any, 0, len(elements))
+	for _, el := range elements {
+		item := map[string]any{
+			"id":      el.ID,
+			"role":    el.Role,
+			"enabled": el.Enabled,
+		}
+		if name := truncateText(el.Name, 40); name != "" {
+			item["name"] = name
+		} else if desc := truncateText(el.Description, 40); desc != "" {
+			item["description"] = desc
+		}
+		if el.X != 0 || el.Y != 0 {
+			item["x"] = el.X
+			item["y"] = el.Y
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func encodeToolResultJSON(result tools.ToolResult, progress string) string {
 	payload := map[string]any{
-		"status":     result.Status,
-		"ok":         result.OK,
-		"elapsed_ms": result.ElapsedMs,
+		"status": result.Status,
+		"ok":     result.OK,
+	}
+	if result.Changed != nil {
+		payload["changed"] = *result.Changed
 	}
 	if result.Window != nil {
 		payload["window"] = map[string]any{
-			"id":          result.Window.ID,
-			"title":       result.Window.Title,
-			"processId":   result.Window.ProcessID,
-			"processName": result.Window.ProcessName,
-			"rect":        result.Window.Rect,
+			"id":    result.Window.ID,
+			"title": result.Window.Title,
 		}
 	}
-	if len(result.Elements) > 0 {
-		payload["elements"] = result.Elements
+	// A no-change result carries no fresh controls: repeating the element table
+	// would only bloat the conversation while the model is expected to observe
+	// or change approach.
+	if len(result.Elements) > 0 && (result.Changed == nil || *result.Changed) {
+		payload["elements"] = compactElementsForModel(result.Elements)
 	}
 	if len(result.Windows) > 0 {
 		payload["windows"] = result.Windows
@@ -1009,14 +1073,8 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	if result.ObservationID != "" {
 		payload["observation_id"] = result.ObservationID
 	}
-	if result.ExpectedEffect != "" {
-		payload["expected_effect"] = result.ExpectedEffect
-	}
-	if result.Verdict != nil {
-		payload["verdict"] = result.Verdict
-	}
-	if result.Target != nil {
-		payload["target"] = result.Target
+	if result.Verdict != nil && result.Verdict.Kind != "" {
+		payload["verdict"] = map[string]any{"kind": string(result.Verdict.Kind)}
 	}
 	if result.Question != "" {
 		payload["question"] = result.Question
@@ -1027,15 +1085,14 @@ func encodeToolResultJSON(result tools.ToolResult) string {
 	if len(result.Data) > 0 {
 		payload["data"] = result.Data
 	}
-	if result.Changed != nil {
-		payload["changed"] = *result.Changed
-		payload["change_ratio"] = result.ChangeRatio
-	}
 	if result.Error != "" {
 		payload["error"] = result.Error
 	}
 	if result.Text != "" {
 		payload["message"] = result.Text
+	}
+	if strings.TrimSpace(progress) != "" {
+		payload["progress"] = progress
 	}
 	data, err := json.Marshal(payload)
 	if err != nil {
@@ -1110,6 +1167,12 @@ func (b *ToolBridge) syncLoopGuardTurn() {
 func (b *ToolBridge) loopGuardReason(call model.ToolCall) string {
 	if !policy.IsSideEffect(call.Name) {
 		return ""
+	}
+	if b.taskState != nil && b.taskState.StepLimitReached() {
+		return fmt.Sprintf(
+			"step limit reached (%d actions for this task); stop acting and summarize what was completed and what remains, or ask the user whether to continue",
+			taskStateDefaultSteps,
+		)
 	}
 	count := b.noChangeBySig[actionSignature(call)]
 	if count < loopGuardNoChangeLimit {

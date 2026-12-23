@@ -10,14 +10,13 @@ Qualification gate: a model enters the main table only if its hosted realtime AP
 |---|---|---|
 | Qwen-Omni-Realtime | **12/16 (75%) per run — 36/48** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; native text input supported |
 | Gemini 4 Live | **35/48 (73%) — runs 12/16, 12/16, 11/16** | 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; strong screen reading / voice grounding / tool calling; spoken barge-in/recovery 3/3; typed text supported; free tier sufficient; spoken-number transcript corrected from raw 33/48 |
-| Doubao-Seed-Realtime-1.0 | **28/48 (58%) — runs 9/16, 11/16, 8/16** | tool-argument corruption; 0/3 scroll-to-Launch; 0/9 ambiguous voice tasks; text input unsupported |
 | OpenAI gpt-realtime-2.1 | **pending** | Qualified candidate; adapter + API key not yet available |
 
 **Harness update (18 Dec 2026):** with the clarification prompt, pre-action clarification gate and structured `ask_clarification` tool enabled by default, the same suite improved without changing adapters: Qwen **36/48 → 44/48 (92%)**, Gemini **35/48 → 42/48 (88%)**; ambiguous-instruction tasks went **0/9 → 8/9 (Qwen)** and **0/9 → 7/9 (Gemini, 9/9 by semantic review)**; clear tasks did not regress and had **0/39 false blocks** for both models. Qwen sessions auto-enable the Qwen 3.8 Omni grounder from workspace + API key; it lifted Qwen scroll-to-Launch from 0/3 to 2–3/3 in prefer mode (2/3 in query-only require mode) but added ~4–6 s p95 tool latency and remains unreliable on Gemini (1/3). The numbers in the table above are the original baseline runs; see [Harness update](./evaluation/results/2026-12-18-harness-clarify-grounder.md).
 
-**Verdict:** today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. All three qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch; Doubao also lost multi-step reliability to malformed tool arguments. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
+**Verdict:** today's flagship Realtime models are reliable executors for explicit, short multi-step voice commands — not independent planners for ambiguous or long-horizon work. Both qualified models scored 0/9 on ambiguous instructions and 0/3 on scroll-to-Launch. Clarification, task decomposition and success verification belong to the harness, not the model. OpenAI is pending.
 
-Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Doubao-Seed-Realtime-1.0](./evaluation/results/2026-12-17-doubao-seedrealtime.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
+Reports: [Qwen-Omni-Realtime](./evaluation/results/2026-12-17-qwen.md) · [Gemini 4 Live](./evaluation/results/2026-12-18-gemini-live.md) · [Reports index](./evaluation/results/README.md). Evaluation framework: [How do you evaluate a Realtime model?](https://icodehq.github.io/icode-dive/evaluating-realtime-models/).
 
 Reproduce locally with `sidecar/cmd/dive-bench`, `sidecar/internal/eval`, `eval/tasks-voice.json` and the fixture assets under `eval/fixtures/`; see [`eval/README.md`](../eval/README.md). Credentials are read from environment variables only and are never passed as flags or written to reports.
 
@@ -92,7 +91,7 @@ can be inspected and replayed alongside desktop actions.
 - Evaluation harness: `sidecar/internal/eval` and `sidecar/cmd/dive-eval` are in the
   repository with the 10 fixed task definitions above and a Win32 fixture app.
 - Desktop shell: typecheck, build and packaged smoke run in CI.
-- Real-model Realtime benchmark runs: qualified results published for Qwen-Omni-Realtime, Doubao-Seed-Realtime-1.0 and Gemini 4 Live on the voice-first 16-task suite (see reports above). OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key. `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
+- Real-model Realtime benchmark runs: qualified results published for Qwen-Omni-Realtime and Gemini 4 Live on the voice-first 16-task suite (see reports above). OpenAI gpt-realtime-2.1 is a qualified candidate pending adapter and API key. `gemini-live-1` and `gemini-live-duplex-1` use the separate Live Interactions API and have not been benchmarked.
 
 ## Reproducing locally
 
