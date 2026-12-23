@@ -147,19 +147,6 @@ func (s *FrameScheduler) CaptureNow(ctx context.Context) (ImageFrame, error) {
 	return s.captureOnce(ctx, true, s.enabled())
 }
 
-// SnapshotNow captures the latest frame and updates observation state without
-// sending it to the provider. Step-session handoffs send it directly to the
-// fresh provider connection under their own synchronization.
-func (s *FrameScheduler) SnapshotNow(ctx context.Context) (ImageFrame, error) {
-	if s == nil || s.bridge == nil || s.state == nil {
-		return ImageFrame{}, errors.New("live: screen capture unavailable")
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	return s.captureOnce(ctx, true, false)
-}
-
 // SetPaused suspends automatic periodic frame uploads while the model is
 // thinking, acting or speaking. Forced captures (CaptureNow, used after a
 // tool action and before a typed turn) still send one fresh frame.

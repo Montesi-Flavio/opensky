@@ -5,10 +5,10 @@ import (
 	"sync"
 )
 
-// switchingSession is the provider-neutral Session handed to the runtime.
-// It forwards every call to the current underlying provider connection so the
-// manager can replace the connection (stateless step sessions, listener reset)
-// without rewiring ToolBridge, FrameScheduler or the audio pump.
+// switchingSession forwards the runtime's Session calls to the current
+// provider connection. It lets the manager proactively replace the connection
+// when the estimated context budget is exhausted, without rewiring the tool
+// bridge, frame scheduler or audio pump.
 type switchingSession struct {
 	mu              sync.RWMutex
 	current         Session
@@ -34,15 +34,6 @@ func (s *switchingSession) Swap(next Session) Session {
 		}
 	}
 	return old
-}
-
-func (s *switchingSession) Current() Session {
-	if s == nil {
-		return nil
-	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.current
 }
 
 func (s *switchingSession) with(fn func(Session) error) error {

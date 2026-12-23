@@ -1,6 +1,7 @@
 package live
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -13,9 +14,10 @@ import (
 )
 
 type sessionRuntime struct {
-	scheduler  *FrameScheduler
-	toolBridge *ToolBridge
-	journal    store.Journal
+	scheduler     *FrameScheduler
+	toolBridge    *ToolBridge
+	journal       store.Journal
+	contextBudget *ContextBudget
 
 	runID           string
 	runDir          string
@@ -93,6 +95,14 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 		m.enqueueEvent(sess, ev)
 	}
 	caps := sess.adapter.Info().Capabilities
+	runtime.contextBudget = NewContextBudget(caps.MaxContext)
+	runtime.contextBudget.Reset(sess.cfg.Instructions)
+	sendFrame := func(ctx context.Context, frame ImageFrame) error {
+		if runtime.contextBudget != nil {
+			runtime.contextBudget.AddImage(frame.Width, frame.Height)
+		}
+		return providerSession.SendFrame(ctx, frame)
+	}
 	if deps.Bridge != nil {
 		runtime.scheduler = NewFrameScheduler(
 			sess.id,
@@ -100,7 +110,7 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 			caps,
 			deps.Bridge,
 			state,
-			providerSession.SendFrame,
+			sendFrame,
 			emit,
 		)
 	}
@@ -116,6 +126,7 @@ func (m *Manager) startRuntime(sess *session, providerSession Session) *sessionR
 			emit,
 			nil,
 		)
+		runtime.toolBridge.SetContextBudget(runtime.contextBudget)
 	}
 	if runtime.scheduler != nil {
 		runtime.scheduler.Start(sess.ctx)

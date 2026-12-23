@@ -26,22 +26,21 @@ import (
 )
 
 const (
-	qwenDefaultModel            = "qwen3.8-omni-flash-realtime"
-	qwenBeijingHost             = "cn-beijing.maas.aliyuncs.com"
-	qwenSingaporeHost           = "ap-southeast-1.maas.aliyuncs.com"
-	qwenHandshakeTimeout        = 15 * time.Second
-	qwenWriteTimeout            = 5 * time.Second
-	qwenMaxMessageBytes         = 2 << 20
-	qwenOutputAudioRate         = 24000
-	qwenInputAudioRate          = 16000
-	qwenSilenceFrameSize        = 640 // 20 ms of 16 kHz mono PCM16
-	qwenCommitTimeout           = 3 * time.Second
-	qwenOutputAckTimeout        = 10 * time.Second
-	qwenMaxImageBase64          = 256 * 1024
-	qwenInputTranscriptionModel = "qwen3-asr-flash-realtime"
-	// Qwen's default VAD threshold (0.5) treats ambient room noise as speech.
-	// Raise it when server_vad is explicitly selected; the default semantic
-	// VAD additionally filters backchannel speech and background noise.
+	qwenDefaultModel     = "qwen3.8-omni-flash-realtime"
+	qwenBeijingHost      = "cn-beijing.maas.aliyuncs.com"
+	qwenSingaporeHost    = "ap-southeast-1.maas.aliyuncs.com"
+	qwenHandshakeTimeout = 15 * time.Second
+	qwenWriteTimeout     = 5 * time.Second
+	qwenMaxMessageBytes  = 2 << 20
+	qwenOutputAudioRate  = 24000
+	qwenInputAudioRate   = 16000
+	qwenSilenceFrameSize = 640 // 20 ms of 16 kHz mono PCM16
+	qwenCommitTimeout    = 3 * time.Second
+	qwenOutputAckTimeout = 10 * time.Second
+	qwenMaxImageBase64   = 256 * 1024
+	// Qwen's default server VAD threshold treats ambient room noise as speech.
+	// Raise it when server_vad is selected; the default semantic VAD also
+	// filters backchannel speech and background noise.
 	qwenServerVADThreshold = 0.65
 )
 
@@ -53,11 +52,6 @@ var qwenModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 type QwenAdapter struct{}
 
 func NewQwenAdapter() *QwenAdapter { return &QwenAdapter{} }
-
-// SupportsStepSessions enables manual-mode per-step sessions: the harness
-// closes the old conversation and hands the compact task state plus latest
-// frame to a fresh connection after each tool result.
-func (a *QwenAdapter) SupportsStepSessions() bool { return true }
 
 func (a *QwenAdapter) Info() live.ProviderInfo {
 	return live.ProviderInfo{
@@ -76,7 +70,8 @@ func (a *QwenAdapter) Info() live.ProviderInfo {
 			VideoMode:    live.VideoModeFrames,
 			MaxFPS:       1,
 			ToolCalling:  true,
-			VADModes:     []string{"semantic", "server", "manual"},
+			VADModes:     []string{"semantic", "server"},
+			MaxContext:   196608,
 			KeepAlive:    "none",
 		},
 		DocsURL:    "https://help.aliyun.com/zh/model-studio/omni-realtime-websocket-access",
@@ -386,9 +381,6 @@ func qwenSessionUpdate(cfg live.Config) map[string]any {
 		session["output_audio_config"] = map[string]any{"type": "pcm", "sample_rate": qwenOutputAudioRate}
 	}
 	session["modalities"] = modalities
-	// Input transcription feeds the harness-owned compact TaskState and voice
-	// approval parsing; without it a fresh step session would lose the goal.
-	session["input_audio_transcription"] = map[string]any{"model": qwenInputTranscriptionModel}
 	if strings.TrimSpace(cfg.Instructions) != "" {
 		session["instructions"] = cfg.Instructions
 	}
@@ -401,9 +393,6 @@ func qwenSessionUpdate(cfg live.Config) map[string]any {
 			"threshold": qwenServerVADThreshold,
 		}
 	default:
-		// semantic_vad is recommended for Qwen3.5/3.8 Omni-Realtime: it
-		// ignores background noise and backchannels that otherwise create
-		// phantom user turns (and cancelled tool continuations).
 		session["turn_detection"] = map[string]any{"type": "semantic_vad"}
 	}
 	if len(cfg.Tools) > 0 {

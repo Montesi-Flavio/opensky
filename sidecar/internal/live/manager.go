@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"sort"
 	"strings"
 	"sync"
@@ -273,12 +274,7 @@ func (m *Manager) run(sess *session) {
 	}
 
 	providerSession := newSwitchingSession(initialSession)
-	stepAdapter, supportsStepSessions := sess.adapter.(StepSessionAdapter)
-	stepSessions := supportsStepSessions && stepAdapter.SupportsStepSessions()
 	runtime := m.startRuntime(sess, providerSession)
-	if runtime != nil && runtime.toolBridge != nil && stepSessions {
-		runtime.toolBridge.SetStepSessions(true)
-	}
 	if runtime != nil && runtime.runID != "" {
 		m.mu.Lock()
 		if m.active == sess {
@@ -317,6 +313,9 @@ func (m *Manager) run(sess *session) {
 			case frame, ok := <-sess.audioCh:
 				if !ok {
 					return
+				}
+				if runtime != nil && runtime.contextBudget != nil {
+					runtime.contextBudget.AddAudioIn(len(frame.PCM))
 				}
 				if err := providerSession.SendAudio(sess.ctx, frame); err != nil {
 					select {
@@ -367,115 +366,62 @@ func (m *Manager) run(sess *session) {
 		_ = old.Close(ctx)
 		cancel()
 	}
-	stepSessionActive := false
-	openReplacement := func(cfg Config, gen uint64) (Session, error) {
-		return sess.adapter.Open(sess.ctx, cfg, adapterSink(gen))
-	}
-	resetToListener := func(completeTask bool) bool {
-		oldGen := providerGen.Load()
-		gen := oldGen + 1
-		providerGen.Store(gen)
-		listenerCfg := sess.cfg
-		if runtime != nil && runtime.toolBridge != nil {
-			if state := strings.TrimSpace(runtime.toolBridge.TaskStateRender()); state != "" {
-				listenerCfg.Instructions = strings.TrimSpace(listenerCfg.Instructions +
-					"\nPrior task state (historical context; always follow the user's latest request):\n" +
-					truncateText(state, 600))
-			}
+	summaryLines := make([]string, 0, 8)
+	addSummary := func(line string) {
+		line = truncateText(strings.TrimSpace(line), 140)
+		if line == "" {
+			return
 		}
-		next, err := openReplacement(listenerCfg, gen)
-		if err != nil {
-			providerGen.Store(oldGen)
-			m.emitSession(sess, Event{
-				Type:      EventError,
-				Code:      ErrorConnect,
-				Message:   "reset task session: " + err.Error(),
-				Retryable: true,
-			})
+		summaryLines = append(summaryLines, line)
+		if len(summaryLines) > 8 {
+			summaryLines = append([]string(nil), summaryLines[len(summaryLines)-8:]...)
+		}
+	}
+	summaryText := func() string {
+		return strings.Join(summaryLines, " | ")
+	}
+	contextResetAttempts := 0
+	resetContextSession := func(continueTask bool) bool {
+		if runtime == nil || runtime.contextBudget == nil {
 			return false
 		}
-		old := providerSession.Swap(next)
-		closeProvider(old)
-		stepSessionActive = false
-		if completeTask && runtime != nil && runtime.toolBridge != nil {
-			runtime.toolBridge.MarkTaskComplete()
-		}
-		return true
-	}
-	continueInStepSession := func(ev Event) {
-		if runtime == nil || runtime.toolBridge == nil {
-			return
-		}
 		oldGen := providerGen.Load()
 		gen := oldGen + 1
-		stepCfg := sess.cfg
-		stepCfg.VADMode = "manual"
+		cfg := sess.cfg
+		if summary := summaryText(); summary != "" {
+			cfg.Instructions = strings.TrimSpace(cfg.Instructions +
+				"\nCompacted conversation context (earlier history was cleared to stay within the model context limit; follow the latest user request):\n" +
+				truncateText(summary, 800))
+		}
 		providerGen.Store(gen)
-		next, err := openReplacement(stepCfg, gen)
+		next, err := sess.adapter.Open(sess.ctx, cfg, adapterSink(gen))
 		if err != nil {
 			providerGen.Store(oldGen)
-			m.emitSession(sess, Event{
-				Type:      EventError,
-				Code:      ErrorConnect,
-				Message:   "open step session: " + err.Error(),
-				Retryable: true,
-			})
-			fallback := toolResultFromEvent(ev)
-			if err := providerSession.SendToolResult(sess.ctx, fallback); err != nil {
-				m.emitSession(sess, Event{Type: EventError, Code: ErrorTool, Message: "send fallback tool result: " + err.Error(), Retryable: true})
-			}
-			return
+			m.emitSession(sess, Event{Type: EventError, Code: ErrorConnect, Message: "reset context session: " + err.Error(), Retryable: true})
+			return false
 		}
-		fail := func(stage string, err error) {
-			closeProvider(next)
-			providerGen.Store(oldGen)
-			m.emitSession(sess, Event{Type: EventError, Code: ErrorProtocol, Message: stage + ": " + err.Error(), Retryable: true})
-			fallback := toolResultFromEvent(ev)
-			if fallbackErr := providerSession.SendToolResult(sess.ctx, fallback); fallbackErr != nil {
-				m.emitSession(sess, Event{Type: EventError, Code: ErrorTool, Message: "send fallback tool result: " + fallbackErr.Error(), Retryable: true})
+		if continueTask {
+			handoff := "Continue the desktop task from the compacted context. Call the next tool, or finish with a short summary."
+			if err := next.SendText(sess.ctx, handoff); err != nil {
+				closeProvider(next)
+				providerGen.Store(oldGen)
+				m.emitSession(sess, Event{Type: EventError, Code: ErrorProtocol, Message: "context handoff: " + err.Error(), Retryable: true})
+				return false
 			}
 		}
-		var frame *ImageFrame
-		if runtime.scheduler != nil && runtime.scheduler.Enabled() {
-			if captured, frameErr := runtime.scheduler.SnapshotNow(sess.ctx); frameErr == nil {
-				frame = &captured
-			}
-		}
-		var b strings.Builder
-		b.WriteString("Continue the desktop task. The attached screenshot is the latest screen after the previous action. Do not repeat completed actions. Call the next tool, or finish with a short summary.")
-		if latest := strings.TrimSpace(runtime.toolBridge.LastUserText()); latest != "" {
-			b.WriteString("\nLatest user request: ")
-			b.WriteString(truncateText(latest, 240))
-		}
-		if state := runtime.toolBridge.TaskStateRender(); state != "" {
-			b.WriteString("\n")
-			b.WriteString(state)
-		}
-		if stepContext, ok := next.(StepContextSession); ok {
-			if err := stepContext.SendStepContext(sess.ctx, b.String(), frame); err != nil {
-				fail("start step continuation", err)
-				return
-			}
-		} else {
-			if frame != nil {
-				if sendErr := next.SendFrame(sess.ctx, *frame); sendErr != nil {
-					fail("send step frame", sendErr)
-					return
-				}
-			}
-			if err := next.SendText(sess.ctx, b.String()); err != nil {
-				fail("start step continuation", err)
-				return
-			}
-		}
+		usedBefore := runtime.contextBudget.Used()
 		old := providerSession.Swap(next)
 		closeProvider(old)
-		stepSessionActive = true
+		runtime.contextBudget.Reset(cfg.Instructions)
+		log.Printf("context budget reset: used_before=%d max=%d continue=%v", usedBefore, runtime.contextBudget.Max(), continueTask)
+		return true
+	}
+	contextHard := func() bool {
+		return runtime != nil && runtime.contextBudget != nil && runtime.contextBudget.Hard()
 	}
 
 	pendingCalls := make(map[string]bool)
 	batches := make(map[string][]Event)
-	toolFlowActive := false
 	for {
 		select {
 		case <-sess.ctx.Done():
@@ -489,8 +435,15 @@ func (m *Manager) run(sess *session) {
 			}
 			return
 		case text := <-sess.textCh:
+			addSummary("user: " + text)
+			if contextHard() {
+				resetContextSession(false)
+			}
 			if runtime != nil {
 				runtime.noteUserText(text)
+				if runtime.contextBudget != nil {
+					runtime.contextBudget.AddText(text)
+				}
 				if runtime.toolBridge != nil {
 					runtime.toolBridge.RecordUserText(text)
 				}
@@ -516,10 +469,6 @@ func (m *Manager) run(sess *session) {
 			}
 			pendingCalls = make(map[string]bool)
 			batches = make(map[string][]Event)
-			toolFlowActive = false
-			if stepSessions && stepSessionActive {
-				resetToListener(false)
-			}
 			if err := providerSession.Interrupt(sess.ctx); err != nil {
 				m.emitSession(sess, Event{
 					Type:      EventError,
@@ -546,6 +495,20 @@ func (m *Manager) run(sess *session) {
 			m.emit(ev)
 			switch ev.Type {
 			case EventInputTranscript:
+				if runtime != nil {
+					if runtime.contextBudget != nil {
+						if ev.Final && strings.TrimSpace(ev.Text) != "" {
+							runtime.contextBudget.AddText(ev.Text)
+						} else if ev.Delta != "" {
+							runtime.contextBudget.AddText(ev.Delta)
+						}
+					}
+					if ev.Final {
+						if text := strings.TrimSpace(ev.Text); text != "" {
+							addSummary("user: " + text)
+						}
+					}
+				}
 				if runtime != nil && runtime.toolBridge != nil {
 					if ev.Final {
 						if text := strings.TrimSpace(ev.Text); text != "" {
@@ -585,12 +548,10 @@ func (m *Manager) run(sess *session) {
 					for _, call := range batch {
 						pendingCalls[call.CallID] = true
 					}
-					toolFlowActive = true
 					setState(StateActing)
 					continue
 				}
 				pendingCalls[ev.CallID] = true
-				toolFlowActive = true
 				setState(StateActing)
 				if runtime == nil || runtime.toolBridge == nil {
 					m.emitSession(sess, Event{
@@ -616,7 +577,6 @@ func (m *Manager) run(sess *session) {
 					runtime.toolBridge.CancelCalls("provider cancelled", ev.CallIDs)
 				}
 				if len(pendingCalls) == 0 {
-					toolFlowActive = false
 					setState(StateListening)
 				}
 			case EventApprovalRequest:
@@ -633,7 +593,6 @@ func (m *Manager) run(sess *session) {
 					}
 				}
 				if ev.Terminal {
-					toolFlowActive = false
 					reason := "completed"
 					if strings.EqualFold(strings.TrimSpace(ev.FinishReason), "failed") || ev.Name == "fail" {
 						reason = "failed"
@@ -652,11 +611,22 @@ func (m *Manager) run(sess *session) {
 					closeSession(reason, false, "", nil)
 					return
 				}
-				if stepSessions && toolFlowActive && len(pendingCalls) == 0 {
-					toolFlowActive = false
-					continueInStepSession(ev)
+				addSummary("tool " + ev.Name + ": " + eventResultStatus(ev))
+				if contextHard() && len(pendingCalls) == 0 {
+					if !resetContextSession(true) {
+						_ = providerSession.SendToolResult(sess.ctx, toolResultFromEvent(ev))
+					}
 				}
 			case EventOutputText, EventOutputAudio:
+				if runtime != nil && runtime.contextBudget != nil {
+					if ev.Type == EventOutputAudio {
+						runtime.contextBudget.AddAudioOut(len(ev.PCM))
+					} else if ev.Delta != "" {
+						runtime.contextBudget.AddText(ev.Delta)
+					} else if ev.Final && ev.Text != "" {
+						runtime.contextBudget.AddText(ev.Text)
+					}
+				}
 				if ev.Type == EventOutputText && ev.Final && runtime != nil && runtime.toolBridge != nil {
 					text := strings.TrimSpace(ev.Text)
 					if text == "" {
@@ -664,6 +634,7 @@ func (m *Manager) run(sess *session) {
 					}
 					if text != "" {
 						runtime.toolBridge.RecordAssistantText(text)
+						addSummary("assistant: " + text)
 					}
 				}
 				if len(pendingCalls) == 0 {
@@ -671,20 +642,49 @@ func (m *Manager) run(sess *session) {
 				}
 			case EventTurnEnd:
 				if len(pendingCalls) == 0 {
-					toolFlowActive = false
-					if stepSessions && stepSessionActive {
-						resetToListener(true)
+					if contextHard() {
+						resetContextSession(false)
 					}
 					setState(StateListening)
 				}
 			case EventError:
 				if !ev.Retryable && fatalErrorCode(ev.Code) {
+					if isContextLimitError(ev.Message) && contextResetAttempts < 2 {
+						contextResetAttempts++
+						if resetContextSession(false) {
+							setState(StateListening)
+							break
+						}
+					}
 					closeSession("provider_error", false, "", nil)
 					return
 				}
 			}
 		}
 	}
+}
+
+func eventResultStatus(ev Event) string {
+	if ev.Error != "" {
+		return "failed: " + truncateText(ev.Error, 100)
+	}
+	if ev.Status != "" {
+		return ev.Status
+	}
+	if ev.OK != nil && *ev.OK {
+		return "ok"
+	}
+	return "failed"
+}
+
+func isContextLimitError(message string) bool {
+	lower := strings.ToLower(message)
+	for _, needle := range []string{"model input format", "context length", "context window", "maximum context", "token limit", "too long", "exceeds"} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 func toolResultFromEvent(ev Event) ToolResult {
