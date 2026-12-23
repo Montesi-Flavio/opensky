@@ -183,6 +183,10 @@ is JSON-RPC 2.0 over NDJSON stdio.
   "button" or "pulsante", but the query must be the text shown on screen,
   not a translation. Local grounding alone never enables the query-only
   schema (`--grounding-mode=require`), since it cannot find unlabeled icons.
+  Before any grounder, a query that is exactly the label of one control in the
+  latest element table, with or without a role word, resolves to that control;
+  anything weaker, ambiguous or outside the ROI goes to the grounder. Queries
+  that name no control ("button", "cursor") fail as `target_invalid`.
 - `sidecar/internal/clarification` — deterministic and optional model-assisted
   ambiguity detection for the pre-action clarification gate.
 - `sidecar/internal/verify` — post-action verdicts (`confirmed` /
@@ -276,8 +280,10 @@ the global pointer and falls back to static target visuals without takeover.
 
 ## Tool execution reliability and accessibility boundary
 
-- **Element tables are active-window scoped.** `observe` may return numbered
-  elements (`e1`, `e2`, ...) read from the active window's accessibility tree.
+- **Element tables are active-window scoped.** `observe` and, after acting, the
+  action tools may return numbered elements (`e1`, `e2`, ...) read from the
+  active window's accessibility tree. Actions return none while screen sharing
+  is off.
   Inputs are capped at 150 elements, sorted with dialog/menu/popover/sheet
   layers first; elements whose center is outside the active window are dropped.
   Password/secure fields are marked `sensitive` and their value is never sent

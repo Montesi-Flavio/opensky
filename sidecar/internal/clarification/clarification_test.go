@@ -234,3 +234,51 @@ func TestOpenAIAnalyzerRejectsBadThreshold(t *testing.T) {
 		}
 	}
 }
+
+func TestRulesRespectSpecificToolTargets(t *testing.T) {
+	ctx := context.Background()
+	specific := []struct {
+		text string
+		args string
+	}{
+		{"点击它", `{"target":{"query":"赞同数按钮"}}`},
+		{"点击这个", `{"target":{"query":"内容管理子菜单"}}`},
+		{"点击它", `{"target":{"element_id":"e99"}}`},
+		{"click it", `{"target":{"query":"Issues button"}}`},
+	}
+	for _, tc := range specific {
+		decision, err := (Rules{}).Assess(ctx, Input{
+			UserText:  tc.text,
+			ToolName:  "click",
+			Arguments: json.RawMessage(tc.args),
+		})
+		if err != nil {
+			t.Fatalf("%q: %v", tc.text, err)
+		}
+		if decision.NeedsClarification {
+			t.Fatalf("%q with %s should allow a specific target, got %+v", tc.text, tc.args, decision)
+		}
+	}
+	vague := []struct {
+		text string
+		args string
+	}{
+		{"点击它", `{"target":{"query":"按钮"}}`},
+		{"点击这个", `{"target":{"query":"当前鼠标位置"}}`},
+		{"点击它", `{"target":{"point":{"x":500,"y":500}}}`},
+		{"click it", `{"target":{"query":"button"}}`},
+	}
+	for _, tc := range vague {
+		decision, err := (Rules{}).Assess(ctx, Input{
+			UserText:  tc.text,
+			ToolName:  "click",
+			Arguments: json.RawMessage(tc.args),
+		})
+		if err != nil {
+			t.Fatalf("%q: %v", tc.text, err)
+		}
+		if !decision.NeedsClarification {
+			t.Fatalf("%q with %s should still require clarification, got %+v", tc.text, tc.args, decision)
+		}
+	}
+}

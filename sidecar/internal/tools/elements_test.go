@@ -214,3 +214,21 @@ func TestTypePressFocusElementTarget(t *testing.T) {
 		t.Fatalf("missing target outcome: %+v", res.Target)
 	}
 }
+
+func TestActionRefreshesAccessibilityElementTable(t *testing.T) {
+	env, _ := observedEnv(t)
+	result := (ScrollTool{}).Execute(context.Background(), model.ToolCall{
+		Name:  "scroll",
+		Input: json.RawMessage(`{"target":{"point":{"x":500,"y":500}},"direction":"down","amount":1}`),
+	}, env)
+	if !result.OK || result.Frame == nil {
+		t.Fatalf("scroll failed: %+v", result)
+	}
+	if len(result.Elements) == 0 {
+		t.Fatal("post-action tool result should include refreshed accessibility elements")
+	}
+	frameID, elements := env.State.Elements()
+	if frameID != result.Frame.ID || len(elements) == 0 {
+		t.Fatalf("state elements were not refreshed for %s: frame=%q count=%d", result.Frame.ID, frameID, len(elements))
+	}
+}

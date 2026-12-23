@@ -5,6 +5,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 )
@@ -166,6 +167,176 @@ func elementInfoList(elements []desktop.Element, window desktop.WindowInfo) []El
 			X:           x,
 			Y:           y,
 		})
+	}
+	return out
+}
+
+var nonElementQueries = map[string]bool{
+	"当前鼠标位置": true, "鼠标位置": true, "当前鼠标": true, "鼠标": true,
+	"当前光标位置": true, "光标位置": true,
+	"cursor": true, "current mouse position": true, "mouse position": true,
+	"current cursor position": true, "here": true, "there": true,
+	"这里": true, "那里": true, "这个位置": true, "那个位置": true,
+}
+
+var genericElementQueries = map[string]bool{
+	"按钮": true, "链接": true, "标签": true, "输入框": true, "选项": true,
+	"菜单": true, "子菜单": true, "元素": true, "控件": true, "这个": true, "那个": true, "它": true,
+	"button": true, "link": true, "tab": true, "field": true, "input": true,
+	"box": true, "item": true, "option": true, "element": true, "control": true,
+	"menu": true, "submenu": true, "it": true, "this": true, "that": true,
+}
+
+func normalizeQueryText(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var b strings.Builder
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else if unicode.IsSpace(r) {
+			b.WriteByte(' ')
+		}
+	}
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+func compactQueryText(value string) string {
+	return strings.ReplaceAll(normalizeQueryText(value), " ", "")
+}
+
+func isInvalidElementQuery(query string) bool {
+	normalized := normalizeQueryText(query)
+	if normalized == "" {
+		return true
+	}
+	compact := compactQueryText(query)
+	if nonElementQueries[normalized] || nonElementQueries[compact] {
+		return true
+	}
+	if genericElementQueries[normalized] || genericElementQueries[compact] {
+		return true
+	}
+	for _, prefix := range []string{"这个", "那个", "该", "the ", "this ", "that ", "a ", "an "} {
+		rest := strings.TrimSpace(strings.TrimPrefix(normalized, prefix))
+		if rest == normalized {
+			continue
+		}
+		if genericElementQueries[rest] || genericElementQueries[compactQueryText(rest)] {
+			return true
+		}
+	}
+	return false
+}
+
+// labelRoleWords are words a model adds to a label that its control does not
+// show, besides genericElementQueries.
+var labelRoleWords = map[string]bool{
+	"icon": true, "checkbox": true, "图标": true,
+	"pulsante": true, "bottone": true, "tasto": true, "icona": true, "collegamento": true,
+	"scheda": true, "campo": true, "voce": true, "casella": true,
+}
+
+// scoreElementField compares a target query with one accessibility field: the
+// same text, or the same text plus a role word ("Save button", "赞同数按钮").
+// Containment is not a match: "Pausa" must not press "Riprendi · In pausa",
+// nor "Salva con nome" press "Salva". Those are left to the grounder, which
+// weighs them against the text on screen.
+func scoreElementField(query, field string) float64 {
+	q := compactQueryText(query)
+	f := compactQueryText(field)
+	if q == "" || f == "" {
+		return 0
+	}
+	if q == f {
+		return 1.0
+	}
+	for _, rest := range []string{strings.TrimPrefix(q, f), strings.TrimSuffix(q, f)} {
+		if rest != q && (genericElementQueries[rest] || labelRoleWords[rest]) {
+			return 0.82
+		}
+	}
+	return 0
+}
+
+// matchElementByQuery resolves a model/user target query against the current
+// accessibility element table before paying for a visual grounding call. It is
+// intentionally conservative: a match must be unique and reasonably strong.
+// Two controls with the same label are not unique, unless one is drawn on the
+// other, as a button and its text are.
+func matchElementByQuery(elements []desktop.Element, query string) (desktop.Element, float64, bool) {
+	if len(elements) == 0 || isInvalidElementQuery(query) {
+		return desktop.Element{}, 0, false
+	}
+	type candidate struct {
+		el        desktop.Element
+		score     float64
+		matchLen  int
+		layerRank int
+	}
+	var candidates []candidate
+	for _, el := range elements {
+		if el.Rect.Width <= 0 || el.Rect.Height <= 0 {
+			continue
+		}
+		score := 0.0
+		matchLen := 0
+		fields := []string{el.Name, el.Description, el.Identifier, el.Value}
+		for _, field := range fields {
+			if s := scoreElementField(query, field); s > score {
+				score = s
+				matchLen = len([]rune(compactQueryText(field)))
+			}
+		}
+		if score < 0.7 {
+			continue
+		}
+		candidates = append(candidates, candidate{
+			el: el, score: score, matchLen: matchLen, layerRank: elementLayerRank(el.Layer),
+		})
+	}
+	if len(candidates) == 0 {
+		return desktop.Element{}, 0, false
+	}
+	sort.SliceStable(candidates, func(i, j int) bool {
+		if math.Abs(candidates[i].score-candidates[j].score) > 0.001 {
+			return candidates[i].score > candidates[j].score
+		}
+		if candidates[i].matchLen != candidates[j].matchLen {
+			return candidates[i].matchLen > candidates[j].matchLen
+		}
+		return candidates[i].layerRank > candidates[j].layerRank
+	})
+	best := candidates[0]
+	if len(candidates) > 1 {
+		second := candidates[1]
+		if best.score-second.score < 0.08 && best.matchLen == second.matchLen && best.layerRank == second.layerRank &&
+			!sameSpot(best.el.Rect, second.el.Rect) {
+			return desktop.Element{}, 0, false
+		}
+	}
+	return best.el, math.Min(best.score, 1.0), true
+}
+
+// sameSpot reports whether the center of one rectangle is inside the other.
+func sameSpot(a, b desktop.Rect) bool {
+	return rectHasCenter(a, b) || rectHasCenter(b, a)
+}
+
+func rectHasCenter(outer, inner desktop.Rect) bool {
+	cx, cy := inner.X+inner.Width/2, inner.Y+inner.Height/2
+	return cx >= outer.X && cx < outer.X+outer.Width && cy >= outer.Y && cy < outer.Y+outer.Height
+}
+
+// elementsInROI returns the elements centered in roi, all of them without one.
+func elementsInROI(elements []desktop.Element, roi *desktop.Rect) []desktop.Element {
+	if roi == nil {
+		return elements
+	}
+	var out []desktop.Element
+	for _, el := range elements {
+		if rectHasCenter(*roi, el.Rect) {
+			out = append(out, el)
+		}
 	}
 	return out
 }
