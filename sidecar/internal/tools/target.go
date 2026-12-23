@@ -224,7 +224,7 @@ func resolveToolTarget(ctx context.Context, target *Target, legacyX, legacyY *fl
 		if window == nil || env.State == nil {
 			return ResolvedTarget{}, fmt.Errorf("no current observation; call observe first")
 		}
-		_, elements := env.State.Elements()
+		elements := env.seenElements()
 		if len(elements) == 0 {
 			return ResolvedTarget{}, fmt.Errorf("stale_element: no accessibility element table; call observe again")
 		}
@@ -440,6 +440,9 @@ func validateTargetStillFresh(ctx context.Context, env ToolEnv, resolved *Resolv
 		check = targetPointPatch(resolved.NormX, resolved.NormY, window.Rect)
 	}
 	if check == nil {
+		return nil
+	}
+	if env.anyContent {
 		return nil
 	}
 	diff := desktop.CompareImageRegions(baseline, capture.Image, window, capture.Window, check, desktop.RegionDiffOptions{

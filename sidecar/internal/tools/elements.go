@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"sort"
 	"strings"
@@ -381,6 +382,41 @@ func findElementMatch(fresh []desktop.Element, want desktop.Element) (desktop.El
 		return desktop.Element{}, false
 	}
 	return fresh[bestIdx], true
+}
+
+func (e ToolEnv) seenElements() []desktop.Element {
+	if len(e.SeenElements) > 0 {
+		return e.SeenElements
+	}
+	_, elements := e.State.Elements()
+	return elements
+}
+
+func isCollectionRole(role string) bool {
+	switch role {
+	case "list", "tree", "table", "datagrid":
+		return true
+	}
+	return false
+}
+
+// checkNotWholeList refuses a click on a list as a whole: it would land on
+// whichever item happens to be in the middle.
+func checkNotWholeList(env ToolEnv, target ResolvedTarget) error {
+	if target.Element == nil || env.State == nil || !isCollectionRole(target.Element.Role) {
+		return nil
+	}
+	list := target.Element.Rect
+	x, y := rectCenter(list)
+	for _, el := range env.seenElements() {
+		r := el.Rect
+		if isCollectionRole(el.Role) || r.Width*r.Height*2 > list.Width*list.Height || !rectHasCenter(list, r) ||
+			!rectHasCenter(r, desktop.Rect{X: x, Y: y}) {
+			continue
+		}
+		return fmt.Errorf("target_invalid: %s is the whole %s, not one item: the click would land on whatever is in its middle. Click the item you want by its own element_id or visible label", target.Element.ID, target.Element.Role)
+	}
+	return nil
 }
 
 func rectCenter(r desktop.Rect) (int, int) {

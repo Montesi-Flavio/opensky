@@ -252,7 +252,7 @@ func destructiveReason(toolName string, input json.RawMessage) string {
 	collectStringFields(value, fields)
 	switch toolName {
 	case "type":
-		if text := fields["text"]; containsDestructiveToken(text, shellDestructiveWords) {
+		if text := fields["text"]; containsDestructiveToken(text, shellDestructiveWords) || containsDelCommand(text) {
 			return "destructive action: shell command in typed text requires confirmation"
 		}
 		return ""
@@ -288,7 +288,7 @@ var destructiveWords = []string{
 }
 
 var shellDestructiveWords = []string{
-	"rm", "rmdir", "del", "erase", "shred", "unlink", "mkfs", "dd", "wipefs",
+	"rm", "rmdir", "erase", "shred", "unlink", "mkfs", "dd", "wipefs",
 	"truncate", "chmod", "chown", "chgrp", "setfacl", "remove-item", "diskpart",
 	"icacls",
 }
@@ -305,6 +305,39 @@ func containsDestructiveToken(text string, words []string) bool {
 		for _, word := range words {
 			if token == word {
 				return true
+			}
+		}
+	}
+	return false
+}
+
+// containsDelCommand looks for the shell command del. It is also one of the most
+// common words of Italian and Spanish ("il riassunto del 2027"), so it counts
+// only where a command can stand or before something like a path or an option.
+func containsDelCommand(text string) bool {
+	for _, line := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+		return strings.ContainsRune("\n\r;&|(){}`", r)
+	}) {
+		words := strings.Fields(line)
+		for i, word := range words {
+			name := strings.Trim(word, "@\"'")
+			if name != "del" {
+				continue
+			}
+			if i == 0 || !strings.HasPrefix(word, name) { // first, or opens a quoted command
+				return true
+			}
+			// "cmd /c del x", "powershell -command del x", "C:\> del x"
+			if before := words[i-1]; strings.HasPrefix(before, "/") || strings.HasPrefix(before, "-") && len(before) > 1 ||
+				strings.HasSuffix(before, ">") || strings.HasSuffix(before, "$") ||
+				before == "do" || before == "call" || before == "start" || before == "else" {
+				return true
+			}
+			if i+1 < len(words) {
+				after := strings.Trim(words[i+1], ".,:!?\"'")
+				if strings.ContainsAny(after, `\*%$~`) || strings.HasPrefix(after, "/") || strings.HasPrefix(after, "-") {
+					return true
+				}
 			}
 		}
 	}

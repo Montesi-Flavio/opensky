@@ -52,6 +52,7 @@ var windowlessTools = map[string]bool{"open_app": true, "open_url": true, "focus
 type queuedToolCall struct {
 	event      Event
 	scene      *desktop.ObservationSnapshot
+	elements   []desktop.Element // the table the model had: ids change with each one
 	generation uint64
 	queuedAt   time.Time
 }
@@ -102,6 +103,13 @@ type ToolBridge struct {
 	noChangeOrder  []string
 	malformedCalls int
 	userTurns      atomic.Uint64
+
+	sentElementsMu sync.Mutex
+	sentElements   []desktop.Element // the last table given to the model
+
+	// For the call that is running; only the tool worker uses them.
+	seenElements  []desktop.Element // the table its element ids refer to
+	sceneElements []desktop.Element // the table of the screen it must still find
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -177,6 +185,7 @@ func (b *ToolBridge) Enqueue(ev Event) error {
 	item := queuedToolCall{
 		event:      ev,
 		scene:      b.sceneSnapshot(),
+		elements:   b.lastSentElements(),
 		generation: b.generation.Load(),
 		queuedAt:   time.Now(),
 	}
@@ -227,12 +236,12 @@ func (b *ToolBridge) EnqueueBatch(events []Event) error {
 		b.callIDs[id] = true
 	}
 	b.callIDsMu.Unlock()
-	scene := b.sceneSnapshot()
+	scene, elements := b.sceneSnapshot(), b.lastSentElements()
 	generation := b.generation.Load()
 	queuedAt := time.Now()
 	queued := 0
 	for _, ev := range events {
-		item := queuedToolCall{event: ev, scene: scene, generation: generation, queuedAt: queuedAt}
+		item := queuedToolCall{event: ev, scene: scene, elements: elements, generation: generation, queuedAt: queuedAt}
 		select {
 		case <-b.ctx.Done():
 			for _, e := range events[queued:] {
@@ -256,6 +265,12 @@ func (b *ToolBridge) sceneSnapshot() *desktop.ObservationSnapshot {
 		return nil
 	}
 	return b.state.LastSent()
+}
+
+func (b *ToolBridge) lastSentElements() []desktop.Element {
+	b.sentElementsMu.Lock()
+	defer b.sentElementsMu.Unlock()
+	return b.sentElements
 }
 
 // RecordTranscriptDelta accumulates partial user transcript text so a tool
@@ -486,7 +501,12 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 		result = rejectedResult(reason)
 	} else {
 		b.malformedCalls = 0
-		result = b.runCall(callCtx, call, b.lastAction.sceneFor(call.Name, item), item.generation)
+		scene := b.lastAction.sceneFor(call.Name, item)
+		b.seenElements, b.sceneElements = item.elements, item.elements
+		if scene != item.scene {
+			b.sceneElements = b.lastAction.elements
+		}
+		result = b.runCall(callCtx, call, scene, item.generation)
 		if (!b.disableFencing && item.generation != b.generation.Load()) || callCtx.Err() != nil {
 			result = cancelledResult("interrupted")
 		} else {
@@ -541,6 +561,12 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 	}
 	if result.ObservationID == "" && result.Frame != nil {
 		result.ObservationID = result.Frame.ID
+	}
+	if len(result.Elements) > 0 && b.state != nil {
+		_, elements := b.state.Elements()
+		b.sentElementsMu.Lock()
+		b.sentElements = elements
+		b.sentElementsMu.Unlock()
 	}
 	resultJSON := encodeToolResultJSON(result)
 	ok := result.OK
@@ -608,6 +634,7 @@ type lastAction struct {
 	tool, reason string
 	ok, stroke   bool
 	after        *desktop.ObservationSnapshot
+	elements     []desktop.Element
 	finishedAt   time.Time
 }
 
@@ -621,6 +648,7 @@ func (l *lastAction) record(call model.ToolCall, result tools.ToolResult, state 
 		if l.after = result.Snapshot; l.after == nil {
 			l.after = state.Snapshot()
 		}
+		_, l.elements = state.Elements()
 	}
 }
 
@@ -792,13 +820,13 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		if err != nil && !noWindow {
 			return failedResult("observe active window: " + err.Error())
 		}
-		if !noWindow && !b.disableStale && scene != nil && !sceneFresh(*scene, fresh) {
+		if !noWindow && !b.disableStale && scene != nil && !b.sceneHolds(ctx, call, *scene, fresh) {
 			b.refreshModelFrame(ctx)
 			if scene.Window.ID != fresh.Window.ID {
 				// Typically calls sent together with the one that switched.
 				return rejectedResult(fmt.Sprintf("stale observation: the window in front is now %q and you have not seen its content; nothing was done. Call observe, look at what it holds, then act", fresh.Window.Title))
 			}
-			return rejectedResult("stale observation: the screen changed since you last observed it; call observe again before acting")
+			return rejectedResult("stale observation: the screen changed since you last observed it; call observe again before acting. If the page keeps changing, use element_id targets")
 		}
 		if !noWindow {
 			preflight = &fresh
@@ -833,7 +861,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 			if err != nil && !noWindow {
 				return failedResult("re-observe after approval: " + err.Error())
 			}
-			if !b.disableStale && preflight != nil && !sceneFresh(*preflight, fresh) {
+			if !b.disableStale && preflight != nil && !b.sceneHolds(ctx, call, *preflight, fresh) {
 				b.refreshModelFrame(ctx)
 				return rejectedResult("screen changed while waiting for approval; action cancelled; call observe again")
 			}
@@ -857,6 +885,7 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	env := b.env
 	env.UserTurns = b.userTurns.Load()
 	env.UserText = b.LastUserText()
+	env.SeenElements = b.seenElements
 	if isStroke(call.Name, call.Input) {
 		env.Scene = scene
 	}
@@ -1093,9 +1122,7 @@ func (b *ToolBridge) refreshModelFrame(ctx context.Context) {
 // given. Window geometry changes are always stale; screen edits use a small
 // thumbnail threshold to ignore capture noise.
 func sceneFresh(before, current desktop.ObservationSnapshot) bool {
-	if before.Window.ID != current.Window.ID ||
-		before.Window.Rect != current.Window.Rect ||
-		before.Window.DPIScale != current.Window.DPIScale {
+	if !sameWindow(before, current) {
 		return false
 	}
 	// Observe/frame-scheduler snapshots store the downscaled frame dimensions,

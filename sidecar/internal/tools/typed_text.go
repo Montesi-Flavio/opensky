@@ -40,6 +40,8 @@ const (
 	// typedTextSimilar: there, apart from formatting or small corrections.
 	typedTextSimilar
 	typedTextDiffers
+	// typedTextUnseen: the field reads as it did before.
+	typedTextUnseen
 )
 
 type typedTextCheck struct {
@@ -82,6 +84,20 @@ func startTypedTextCheck(ctx context.Context, env ToolEnv, text string) *typedTe
 	return r
 }
 
+// focusedElsewhere reports whether the keys would go to a control that takes no
+// text although target is a text field: a popup took the focus, or covers it.
+func (r *typedTextReader) focusedElsewhere(target *ResolvedTarget) bool {
+	if r == nil || target == nil || target.Element == nil || !isTextRole(target.Element.Role) {
+		return false
+	}
+	switch r.before.Role {
+	case "button", "splitbutton", "checkbox", "radiobutton", "link", "list", "listitem", "tree", "treeitem",
+		"menu", "menuitem", "tab", "tabitem", "slider", "image":
+		return true
+	}
+	return false
+}
+
 func (r *typedTextReader) read(ctx context.Context) (desktop.FocusedText, error) {
 	ctx, cancel := context.WithTimeout(ctx, readBackTimeout)
 	defer cancel()
@@ -118,6 +134,10 @@ func (r *typedTextReader) check(ctx context.Context) typedTextCheck {
 func compareTypedText(before, after desktop.FocusedText, typed string) typedTextCheck {
 	want := foldTypedText(typed)
 	got := foldTypedText(after.Text)
+	if want != "" && !after.Sensitive && before.Text == after.Text && isTextRole(after.Role) &&
+		!strings.Contains(got, want) && !strings.ContainsAny(typed, "\t\r\n") {
+		return typedTextCheck{outcome: typedTextUnseen}
+	}
 	if want == "" || got == "" || after.Sensitive || before.Text == after.Text {
 		return typedTextCheck{}
 	}
@@ -168,6 +188,14 @@ func (c typedTextCheck) apply(result *ToolResult) {
 		}
 	case typedTextSimilar:
 		result.Text += fmt.Sprintf(" The field shows the text with small differences; it now ends with %q.", c.found)
+	case typedTextUnseen:
+		result.Text += " The field reads the same as before, so the text may not have arrived: look for it in the frame before saying that it is written."
+		result.Verdict = &verify.Verdict{
+			Kind:       verify.VerdictUncertain,
+			Source:     "readback",
+			Reason:     "The field was read back and did not change.",
+			Confidence: 0.5,
+		}
 	case typedTextDiffers:
 		result.OK = false
 		result.Status = StatusFailed

@@ -156,16 +156,20 @@ type Action struct {
 	// Path holds a drag's waypoints between (NormX, NormY) and (ToNormX,
 	// ToNormY), in the same normalized window coordinates. With waypoints the
 	// drag follows the polyline at constant speed (strokes in drawing apps).
-	Path       []NormPoint `json:"path,omitempty"`
-	Button     string      `json:"button,omitempty"`
-	Count      int         `json:"count,omitempty"`
-	Text       string      `json:"text,omitempty"`
-	Keys       []string    `json:"keys,omitempty"`
-	Direction  string      `json:"direction,omitempty"`
-	Amount     int         `json:"amount,omitempty"`
-	DurationMs int         `json:"durationMs,omitempty"`
-	GlideMs    int         `json:"glideMs,omitempty"`
-	Args       []string    `json:"args,omitempty"`
+	Path []NormPoint `json:"path,omitempty"`
+	// Pixels, when set, is the whole route of a drag in native screen points. It
+	// is followed instead of the normalized points above, whose steps are more
+	// than a pixel apart in a large window.
+	Pixels     []ScreenPoint `json:"-"`
+	Button     string        `json:"button,omitempty"`
+	Count      int           `json:"count,omitempty"`
+	Text       string        `json:"text,omitempty"`
+	Keys       []string      `json:"keys,omitempty"`
+	Direction  string        `json:"direction,omitempty"`
+	Amount     int           `json:"amount,omitempty"`
+	DurationMs int           `json:"durationMs,omitempty"`
+	GlideMs    int           `json:"glideMs,omitempty"`
+	Args       []string      `json:"args,omitempty"`
 	// NameLookup distinguishes open_app by display/app name from an executable path.
 	NameLookup bool `json:"nameLookup,omitempty"`
 }
@@ -177,8 +181,11 @@ type NormPoint struct {
 }
 
 // DragScreenPath maps a drag action's start, waypoints and end to native
-// screen points with toScreen.
+// screen points with toScreen, unless the action has them already.
 func DragScreenPath(action Action, toScreen func(normX, normY int) (int, int)) []ScreenPoint {
+	if len(action.Pixels) > 0 {
+		return action.Pixels
+	}
 	points := make([]ScreenPoint, 0, len(action.Path)+2)
 	add := func(normX, normY int) {
 		x, y := toScreen(normX, normY)

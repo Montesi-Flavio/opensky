@@ -36,7 +36,7 @@ func TestCompareTypedText(t *testing.T) {
 		{"garbled lines", field(""), field("Uno " + strings.Repeat(".", 30)), "Uno due tre\nquattro cinque", typedTextDiffers},
 		{"masked number", field(""), field("(051) 123-4567"), "0511234567", typedTextSimilar},
 		{"auto-corrected word", field(""), field("Perché il messaggio di prova è arrivato"), "Perche il messaggio di prova e arrivato", typedTextSimilar},
-		{"not updated", field("The editor is not accessible"), field("The editor is not accessible"), "abc", typedTextUnknown},
+		{"not updated", field("The editor is not accessible"), field("The editor is not accessible"), "abc", typedTextUnseen},
 		{"submitted", field(""), field(""), "ciao\n", typedTextUnknown},
 		{"earlier lines submitted", field(""), field("due"), "uno\ndue!", typedTextUnknown},
 		{"moved to the next box", field(""), other, "123456", typedTextUnknown},
@@ -91,6 +91,47 @@ func TestTypeToolWaitsForTheFieldToShowTheText(t *testing.T) {
 	if bridge.reads != 4 {
 		t.Fatalf("reads = %d, want 4", bridge.reads)
 	}
+}
+
+// A "what's new" popup took the focus from the document the model chose: the
+// text must not go into it, nor count as written.
+func TestTypeToolNoticesThatTheTextDidNotArrive(t *testing.T) {
+	document := desktop.Element{Role: "document", Name: "Editor", Rect: desktop.Rect{X: 20, Y: 60, Width: 280, Height: 100}, Enabled: true, Focused: true}
+	run := func(fields ...desktop.FocusedText) (ToolResult, *desktop.MockBridge) {
+		mock := desktop.NewMockBridge()
+		env := newTestEnv(t, &popupBridge{
+			MockBridge: mock,
+			elements:   &staticElementBridge{elements: []desktop.Element{document}},
+			text:       &typedTextBridge{fields: fields},
+		})
+		if seen := (ObserveTool{}).Execute(context.Background(), model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}, env); !seen.OK {
+			t.Fatal(seen.Error)
+		}
+		return TypeTool{}.Execute(context.Background(), model.ToolCall{Name: "type", Input: json.RawMessage(`{"text":"ciao","target":{"element_id":"e1"}}`)}, env), mock
+	}
+	if result, mock := run(desktop.FocusedText{Role: "listitem"}); result.OK || !strings.Contains(result.Error, "popup") || len(mock.Actions()) != 0 {
+		t.Errorf("popup: %+v after %+v", result, mock.Actions())
+	}
+	if result, _ := run(field("")); !result.OK || result.Verdict == nil || result.Verdict.Kind != verify.VerdictUncertain || !strings.Contains(result.Text, "may not have arrived") {
+		t.Errorf("unchanged: %+v", result)
+	}
+	if result, _ := run(field(""), field("ciao")); !result.OK || result.Verdict == nil || result.Verdict.Kind != verify.VerdictConfirmed {
+		t.Errorf("written: %+v", result)
+	}
+}
+
+type popupBridge struct {
+	*desktop.MockBridge
+	elements *staticElementBridge
+	text     *typedTextBridge
+}
+
+func (b *popupBridge) ListElements(ctx context.Context, w desktop.WindowInfo, limit int) ([]desktop.Element, error) {
+	return b.elements.ListElements(ctx, w, limit)
+}
+
+func (b *popupBridge) ReadFocusedText(ctx context.Context, w desktop.WindowInfo, limit int) (desktop.FocusedText, error) {
+	return b.text.ReadFocusedText(ctx, w, limit)
 }
 
 func TestTypeToolFailsOnGarbledText(t *testing.T) {

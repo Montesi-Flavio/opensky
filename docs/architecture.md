@@ -292,12 +292,21 @@ the global pointer and falls back to static target visuals without takeover.
 - **Element ids are presentation references, not handles.** Before dispatch the
   sidecar re-reads the live element list and matches role/name/layer/rect; a
   changed or missing control returns `stale_target` and requires a fresh
-  `observe`. No accessibility pointer crosses the JSON-RPC boundary.
+  `observe`. An id is looked up in the table the model had when it sent the
+  call, also when an earlier call has refreshed the table since. No accessibility pointer crosses the JSON-RPC boundary.
 - **Spatial targets are checked against the frame the model saw.** Point,
   bounds, grounding-query and element targets compare the target patch (actual
   pixels, not the 64×36 thumbnail) before dispatch. Approval waits re-capture
   and reject if the target area changed. A stale target refreshes the model
   frame and returns a recoverable error.
+- **A moving page does not block every action.** When the window as a whole
+  differs from what the model saw, but it is the same window at the same place, a
+  call still runs if it does not depend on the change: `open_url`, `open_app`
+  and `focus_window`; a `scroll` at a point; `type` into a text field that looks
+  the same; keys without a target while the same control has the focus.
+  Otherwise the window is captured twice more, 120 ms apart, and compared
+  leaving out the areas that move (a video), up to 60% of it. Any other change is
+  refused as stale. The check after an approval works the same way.
 - **Strokes of one drawing may touch.** A drag with a `path` sent together with
   the stroke before it, or following a step of the same `act`, is checked
   against the screen that action left, not the older frame the model saw. It is
@@ -325,7 +334,9 @@ the global pointer and falls back to static target visuals without takeover.
   success or type over it. Only the foreground window's focused control is read,
   at most the length of the typed text plus 64 characters; password fields are
   never read, and a field that cannot tell (not readable, emptied by a submit,
-  another field) leaves the visual verdict in place. The excerpt goes to the
+  another field) leaves the visual verdict in place. A field that reads the same
+  as before gives an `uncertain` verdict. When the target is a text field but a
+  button, list item or the like has the focus, nothing is typed. The excerpt goes to the
   model and the local run journal. The check is off when the verifier is.
 - **Bare desktop (Windows).** With the desktop or the taskbar in front there is no
   window to observe. `open_app`, `open_url` and `focus_window` still run, with

@@ -197,6 +197,35 @@ func TestFocusedElementIsNotClicked(t *testing.T) {
 	}
 }
 
+// "Focus the message list" opened the mail in the middle of it.
+func TestClickOnAWholeListIsRefused(t *testing.T) {
+	list := desktop.Element{Role: "tree", Name: "Messages", Rect: desktop.Rect{X: 100, Y: 20, Width: 100, Height: 150}}
+	inner := desktop.Element{Role: "table", Name: "Messages", Rect: desktop.Rect{X: 100, Y: 22, Width: 100, Height: 146}}
+	row := func(y int) desktop.Element {
+		return desktop.Element{Role: "treeitem", Name: "Mail", Rect: desktop.Rect{X: 100, Y: y, Width: 100, Height: 30}}
+	}
+	for name, tc := range map[string]struct {
+		elements []desktop.Element
+		id       string
+		ok       bool
+	}{
+		"list":                  {[]desktop.Element{list, inner, row(50), row(80)}, "e1", false},
+		"list inside a list":    {[]desktop.Element{list, inner, row(50), row(80)}, "e2", false},
+		"item":                  {[]desktop.Element{list, inner, row(50), row(80)}, "e4", true},
+		"nothing in the middle": {[]desktop.Element{list, row(30)}, "e1", true},
+	} {
+		bridge := &staticElementBridge{MockBridge: desktop.NewMockBridge(), elements: tc.elements}
+		env := newTestEnv(t, bridge)
+		if seen := (ObserveTool{}).Execute(context.Background(), model.ToolCall{Name: "observe", Input: json.RawMessage(`{}`)}, env); !seen.OK {
+			t.Fatal(seen.Error)
+		}
+		result := (ClickTool{}).Execute(context.Background(), model.ToolCall{Name: "click", Input: json.RawMessage(`{"target":{"element_id":"` + tc.id + `"}}`)}, env)
+		if result.OK != tc.ok || (len(bridge.Actions()) == 1) != tc.ok || (!tc.ok && !strings.Contains(result.Error, "is the whole")) {
+			t.Errorf("%s: %+v", name, result)
+		}
+	}
+}
+
 func TestTypePressFocusElementTarget(t *testing.T) {
 	env, bridge := observedEnv(t)
 	res := (TypeTool{}).Execute(context.Background(), model.ToolCall{

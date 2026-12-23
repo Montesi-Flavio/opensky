@@ -150,8 +150,14 @@ The `draw` tool draws a whole figure on the sheet of Paint (Windows). Its
 coordinates of the model's own: the sidecar finds the sheet through
 accessibility, then scales the figure to `size` percent of it (default 70) and
 places it at `position` (default `center`), keeping its proportions. `add` draws
-in the coordinates of the last figure. If another tool is selected the sidecar
-first clicks the brush button. The call is one action for policy, approval and
+in the coordinates of the last figure. `beside` (`left` or `right`) puts a new
+subject, in coordinates of its own, next to the last figure and what was added to it:
+on the same ground, `size` percent as tall (default 50), and on the other side
+when the one asked for has less than half the room. `depth` draws the figure as a solid: the
+sidecar projects its closed shapes to the upper right and leaves out the hidden
+edges. If another tool is selected the sidecar first clicks the brush button.
+The mouse follows exact screen pixels; the `action` events carry the same route
+rounded to 0-1000. The call is one action for policy, approval and
 limits; each click and stroke still emits its own `action` event, named `click`
 or `drag`, with the call's `callId`.
 
@@ -202,7 +208,8 @@ ordinary review approvals for the same tool in the same application are
 answered by the grant without asking (an `approval_resolved` with `grantId`
 and no `approval_request`). Only the plain review approval is grantable:
 sensitive (Win key, Alt+F4, Ctrl+Shift+Esc) and destructive approvals (delete,
-send, pay, shell commands, ...) and `open_app`/`open_url` always ask, and an
+send, pay, shell commands, ...; `del` in typed text only where it can be a
+command, since it is a common Italian and Spanish word) and `open_app`/`open_url` always ask, and an
 action without a known target process cannot be granted. A grant covers the
 whole application, so for a browser it covers every site. Grants are revoked
 with `approvals.grants.revoke`; a revocation applies from the next action. In `dry-run` mode side-effect tools are
@@ -236,7 +243,10 @@ fallback.
   `ElementInspector` in the sidecar, not through client payloads. After `type`,
   the focused field (never a password field) is read back on Windows; when it
   does not hold the typed text the `tool_result` fails and its `error` quotes
-  the end of the field.
+  the end of the field. When `target` is a text field but the focus is on another
+  kind of control (a popup opened), nothing is typed and the call is rejected. A
+  `click` on a whole list, tree or table is rejected too when another item lies
+  in its middle.
 
 ## Related
 

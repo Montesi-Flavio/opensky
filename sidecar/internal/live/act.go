@@ -94,6 +94,7 @@ func (b *ToolBridge) runAct(ctx context.Context, call model.ToolCall, scene *des
 		stepScene := scene
 		if i > 0 && b.state != nil {
 			stepScene = b.state.Snapshot()
+			_, b.sceneElements = b.state.Elements()
 		}
 		if stepScene == nil {
 			stepScene = b.sceneSnapshot()

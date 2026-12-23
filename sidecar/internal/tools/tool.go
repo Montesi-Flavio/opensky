@@ -29,6 +29,11 @@ type ToolEnv struct {
 	// Scene is the screen a target must still match, when that is not the last
 	// one sent to the model: a stroke may start on the one drawn just before.
 	Scene *desktop.ObservationSnapshot
+	// SeenElements is the element table the model had when it made the call. Its
+	// ids say something else in a newer table. Empty means the last one.
+	SeenElements []desktop.Element
+	// anyContent: the target need not look as it did, for a scroll over a video.
+	anyContent bool
 	// ScreenHidden: the user does not share the screen, so results must not
 	// quote what it shows.
 	ScreenHidden bool

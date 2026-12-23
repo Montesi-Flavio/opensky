@@ -134,6 +134,31 @@ func TestWaitForSlot(t *testing.T) {
 	}
 }
 
+func TestDelIsAWordAndACommand(t *testing.T) {
+	for text, want := range map[string]RiskClass{
+		"Le richieste per i mesi del 2027 non si aprono.":   RiskSideEffect,
+		"Riassunto del thread: il capo del reparto (Rossi)": RiskSideEffect,
+		"La riunione del 12/01 e il file del cliente.":      RiskSideEffect,
+		"El resumen del correo":                             RiskSideEffect,
+		"del foo.txt":                                       RiskDestructive,
+		"DEL /q *.tmp":                                      RiskDestructive,
+		"cd temp && del foo":                                RiskDestructive,
+		"cd temp\ndel foo":                                  RiskDestructive,
+		"cmd /c del foo":                                    RiskDestructive,
+		`cmd /c "del foo"`:                                  RiskDestructive,
+		"powershell -Command del foo":                       RiskDestructive,
+		"for %f in (*) do del %f":                           RiskDestructive,
+		`dir x del "C:\\my temp\\a.txt"`:                    RiskDestructive,
+		`La nota del "Grande Hotel"`:                        RiskSideEffect,
+		`start del C:\\temp\\a.txt`:                         RiskDestructive,
+	} {
+		input, _ := json.Marshal(map[string]string{"text": text})
+		if got, reason := ClassifyRisk("type", input); got != want {
+			t.Errorf("%q: %v (%s), want %v", text, got, reason, want)
+		}
+	}
+}
+
 func TestDestructiveRiskRequiresApprovalInAutoMode(t *testing.T) {
 	engine := New(Config{Mode: ModeAuto})
 	cases := []struct {

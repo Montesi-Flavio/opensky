@@ -457,6 +457,9 @@ func (ClickTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) 
 	if err != nil {
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
+	if err := checkNotWholeList(env, resolved); err != nil {
+		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
+	}
 	normX, normY := resolved.NormX, resolved.NormY
 
 	verb := "Clicked"
@@ -552,6 +555,10 @@ func (TypeTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	description := fmt.Sprintf("Typed %d characters.", utf8.RuneCountInString(text))
 	var check typedTextCheck
 	readBack := startTypedTextCheck(ctx, env, text)
+	if readBack.focusedElsewhere(resolved) {
+		return ToolResult{OK: false, Status: StatusRejected, Error: fmt.Sprintf(
+			"nothing was typed: the focus is on a %s, not on the text field, probably because a popup opened. Call observe, close the popup, then type again", readBack.before.Role)}
+	}
 	shown := startShownTextCheck(ctx, env, readBack)
 	if readBack != nil {
 		// Before the capture, so that the frame shows the finished text.
@@ -746,6 +753,7 @@ func (ScrollTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv)
 	if amount < 1 || amount > 10 {
 		return ToolResult{OK: false, Error: "amount must be between 1 and 10"}
 	}
+	env.anyContent = true
 	resolved, err := resolveToolTarget(ctx, in.Target, in.X, in.Y, env)
 	if err != nil {
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}

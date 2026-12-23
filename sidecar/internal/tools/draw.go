@@ -15,6 +15,7 @@ const (
 	maxDrawPoints      = 100
 	maxDrawCoordinate  = 10000
 	defaultDrawSize    = 70
+	defaultBesideSize  = 50
 	minDrawSize        = 5
 	maxDrawSize        = 100
 	drawEllipsePoints  = 40
@@ -47,6 +48,8 @@ type drawInput struct {
 	Position string       `json:"position"`
 	Size     *float64     `json:"size"`
 	Add      bool         `json:"add"`
+	Beside   string       `json:"beside"`
+	Depth    float64      `json:"depth"`
 }
 
 // drawFrame maps the coordinates of a figure to screen pixels.
@@ -55,12 +58,30 @@ type drawFrame struct {
 	sheet          desktop.Rect
 	scale, dx, dy  float64
 	windowPosition desktop.Rect
+	drawn          desktop.Rect // the box around all that is drawn there
+}
+
+func (f drawFrame) pixel(p drawPoint) (int, int) {
+	return int(math.Round(p.X*f.scale + f.dx)), int(math.Round(p.Y*f.scale + f.dy))
+}
+
+// holds reports whether all the lines are on the sheet.
+func (f drawFrame) holds(lines [][]drawPoint) bool {
+	for _, line := range lines {
+		for _, p := range line {
+			x, y := f.pixel(p)
+			if !rectHasCenter(f.sheet, desktop.Rect{X: x, Y: y}) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func (DrawTool) Name() string { return "draw" }
 
 func (DrawTool) Description() string {
-	return "Draw a figure freehand on the sheet of the paint app in front (Paint on Windows), with the brush and the current color. Always use this, not drag or the app's shape tools, when the user asks you to draw something. Give all the strokes of the figure in one call, in coordinates of your own (x to the right, y down, the same unit on both axes): only shape and proportions matter, because the figure is scaled and placed on the sheet for you, in the center unless position says otherwise. Example, a house: rectangle (0,40)-(100,120), line (0,40) (50,0) (100,40), rectangle (40,80)-(60,120). To add details to the figure you drew last, set add and keep using the same coordinates. The brush is picked for you; click a color before drawing if the user wants one."
+	return "Draw a figure freehand on the sheet of the paint app in front (Paint on Windows), with the brush and the current color. Always use this, not drag or the app's shape tools, when the user asks you to draw something. Give all the strokes of the figure in one call, in coordinates of your own (x to the right, y down, the same unit on both axes): only shape and proportions matter, because the figure is scaled and placed on the sheet for you, in the center unless position says otherwise. Example, a house: rectangle (0,40)-(100,120), line (0,40) (50,0) (100,40), rectangle (40,80)-(60,120). For a 3D figure draw only its front, seen straight on, and set depth (in the same unit, for example 60 for that house): the sides are worked out for you, never draw them yourself. To add details to the figure you drew last, set add and keep using the same coordinates; to turn it into 3D, repeat all its strokes with add and depth. To draw another subject next to it (a cat beside the house), do not use add: set beside and give the new subject in fresh coordinates; it is sized and put on free ground next to the drawing. Make every subject recognizable, with its typical parts closed, in proportion and touching each other: a sitting cat has a round head, two triangular ears, eyes, nose, whiskers, an oval body, paws and a curved tail, 12 strokes or more; a few loose lines are not a cat. Use depth for buildings and objects, not for animals or people. The brush is picked for you; click a color before drawing if the user wants one."
 }
 
 func (DrawTool) InputSchema() map[string]any {
@@ -101,7 +122,9 @@ func (DrawTool) InputSchema() map[string]any {
 			},
 			"position": map[string]any{"type": "string", "enum": positions, "description": "Where on the sheet; default center."},
 			"size":     map[string]any{"type": "integer", "minimum": minDrawSize, "maximum": maxDrawSize, "description": "Percent of the sheet the figure may fill; default 70."},
+			"depth":    map[string]any{"type": "number", "minimum": 0, "maximum": maxDrawCoordinate, "description": "Draw the figure as a solid this deep, seen from the upper right; default 0, flat."},
 			"add":      map[string]any{"type": "boolean", "description": "Add to the figure drawn last, in its coordinates. position and size are ignored."},
+			"beside":   map[string]any{"type": "string", "enum": []string{"left", "right"}, "description": "Draw a new subject on this side of what is drawn already, standing on the same ground. size is then the percent of the height of that drawing; default 50."},
 		},
 		"required":             []string{"strokes"},
 		"additionalProperties": false,
@@ -132,35 +155,76 @@ func (DrawTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	}
 
 	var frame drawFrame
+	last := env.State.drawing()
+	if last != nil && (last.windowID != window.ID || last.windowPosition != window.Rect || last.sheet != sheet.Rect) {
+		last = nil
+	}
+	if in.Beside != "" {
+		in.Add = false
+		if in.Beside != "left" && in.Beside != "right" {
+			return ToolResult{OK: false, Status: StatusRejected, Error: fmt.Sprintf("unknown side %q", in.Beside)}
+		}
+		if last == nil {
+			return ToolResult{OK: false, Status: StatusRejected, Error: "you have not drawn anything on this sheet to stay beside; without beside, choose position and size so that the figure falls on a blank part of the sheet"}
+		}
+	}
 	if in.Add {
-		last := env.State.drawing()
-		if last == nil || last.windowID != window.ID || last.windowPosition != window.Rect || last.sheet != sheet.Rect {
+		if last == nil {
 			return ToolResult{OK: false, Status: StatusRejected, Error: "there is no earlier figure on this sheet to add to; draw the whole figure without add"}
 		}
 		frame = *last
-	} else if frame, err = placeFigure(figure, in, sheet.Rect); err != nil {
+	}
+	if in.Depth > 0 {
+		edges := solidEdges(figure, in.Depth)
+		if in.Add {
+			// The front is where it is: the depth takes the room there is.
+			for i := 0; i < 12 && !frame.holds(edges); i++ {
+				in.Depth /= 2
+				edges = solidEdges(figure, in.Depth)
+			}
+		}
+		if len(edges) == 0 {
+			return ToolResult{OK: false, Status: StatusRejected, Error: "nothing was drawn: depth needs at least one stroke that encloses a shape"}
+		}
+		figure = append(figure, edges...)
+	}
+	if in.Beside != "" {
+		frame, in.Beside, err = placeBeside(figure, in, *last)
+	} else if !in.Add {
+		frame, err = placeFigure(figure, in, sheet.Rect)
+	}
+	if err != nil {
 		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
 	frame.windowID, frame.windowPosition = window.ID, window.Rect
 
-	paths := make([][]desktop.NormPoint, len(figure))
+	for i, line := range figure {
+		if len(line) > desktop.MaxDragPathPoints {
+			figure[i] = thinned(line)
+		}
+	}
+	paths := make([][]desktop.ScreenPoint, len(figure))
 	bounds := desktop.Rect{}
 	for i, stroke := range figure {
 		for _, point := range stroke {
-			x, y := int(math.Round(point.X*frame.scale+frame.dx)), int(math.Round(point.Y*frame.scale+frame.dy))
-			if !rectHasCenter(sheet.Rect, desktop.Rect{X: x, Y: y}) {
+			x, y := frame.pixel(point)
+			if !frame.holds([][]drawPoint{{point}}) {
 				return ToolResult{OK: false, Status: StatusRejected, Error: fmt.Sprintf("nothing was drawn: stroke %d would leave the sheet. Use the coordinates of the figure you drew last, or draw everything again without add", i+1)}
 			}
 			bounds = *unionROI(rectOrNil(bounds), &desktop.Rect{X: x, Y: y, Width: 1, Height: 1})
-			nx, ny := boundsCenterNormalized(desktop.Rect{X: x, Y: y, Width: 1, Height: 1}, window.Rect)
-			norm := desktop.NormPoint{X: nx, Y: ny}
-			if n := len(paths[i]); n == 0 || paths[i][n-1] != norm {
-				paths[i] = append(paths[i], norm)
+			pixel := desktop.ScreenPoint{X: x, Y: y}
+			if n := len(paths[i]); n == 0 || paths[i][n-1] != pixel {
+				paths[i] = append(paths[i], pixel)
 			}
 		}
 		if len(paths[i]) == 1 { // too small to see: a dot
 			paths[i] = append(paths[i], paths[i][0])
 		}
+	}
+
+	frame.drawn = bounds
+	if in.Add || in.Beside != "" {
+		frame.drawn = *unionROI(&last.drawn, &bounds)
 	}
 
 	// Only the last stroke needs a settled frame and the element table.
@@ -187,7 +251,7 @@ func (DrawTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		if i == len(paths)-1 {
 			stroke = env
 		}
-		result = drawPath(ctx, stroke, path)
+		result = drawPath(ctx, stroke, path, window.Rect)
 		if !result.OK {
 			result.Error = fmt.Sprintf("only %d of %d strokes were drawn: %s", i, len(paths), result.Error)
 			return result
@@ -197,10 +261,13 @@ func (DrawTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	switch {
 	case in.Add:
 		where = "on the figure drawn before"
+	case in.Beside != "":
+		where = "to the " + in.Beside + " of what was there"
 	case in.Position != "" && in.Position != "center":
 		where = "at the " + in.Position + " of the sheet"
 	}
-	result.Text = fmt.Sprintf("Drew %d strokes %s.", len(paths), where)
+	x0, y0, x1, y1 := figureBox(figure)
+	result.Text = fmt.Sprintf("Drew %d strokes %s. In your coordinates they span x %.0f to %.0f and y %.0f to %.0f.", len(paths), where, x0, x1, y0, y1)
 	if result.Frame != nil {
 		result.Text += fmt.Sprintf(" Observed frame %s.", result.Frame.ID)
 	}
@@ -208,7 +275,13 @@ func (DrawTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 	return result
 }
 
-func drawPath(ctx context.Context, env ToolEnv, path []desktop.NormPoint) ToolResult {
+// drawPath draws one stroke. The mouse follows the pixels; the normalized
+// points are for what reports and checks the action.
+func drawPath(ctx context.Context, env ToolEnv, pixels []desktop.ScreenPoint, window desktop.Rect) ToolResult {
+	path := make([]desktop.NormPoint, len(pixels))
+	for i, p := range pixels {
+		path[i].X, path[i].Y = boundsCenterNormalized(desktop.Rect{X: p.X, Y: p.Y, Width: 1, Height: 1}, window)
+	}
 	from, to := path[0], path[len(path)-1]
 	between := path[1 : len(path)-1]
 	reported := make([]ActionPoint, len(between))
@@ -217,7 +290,7 @@ func drawPath(ctx context.Context, env ToolEnv, path []desktop.NormPoint) ToolRe
 	}
 	duration := min(max(defaultDragDurationMs, dragPathMsPerPoint*len(path)/2), maxDragDurationMs)
 	return executeAndObserveReported(ctx, env, desktop.Action{
-		Type: "drag", NormX: from.X, NormY: from.Y, ToNormX: to.X, ToNormY: to.Y, Path: between,
+		Type: "drag", NormX: from.X, NormY: from.Y, ToNormX: to.X, ToNormY: to.Y, Path: between, Pixels: pixels,
 		Button: "left", DurationMs: duration, GlideMs: PointerGlideDurationMs,
 	}, "Drew a stroke.", ActionReport{
 		Name: "drag", Target: &ActionPoint{X: from.X, Y: from.Y}, To: &ActionPoint{X: to.X, Y: to.Y}, Path: reported,
@@ -318,15 +391,18 @@ func smoothCurve(points []drawPoint) []drawPoint {
 	return out
 }
 
+// thinned drops points of a line too long for one drag, keeping its ends.
+func thinned(line []drawPoint) []drawPoint {
+	out := make([]drawPoint, desktop.MaxDragPathPoints)
+	for i := range out {
+		out[i] = line[i*(len(line)-1)/(len(out)-1)]
+	}
+	return out
+}
+
 // placeFigure scales the figure to the sheet, keeping its proportions.
 func placeFigure(figure [][]drawPoint, in drawInput, sheet desktop.Rect) (drawFrame, error) {
-	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
-	for _, stroke := range figure {
-		for _, p := range stroke {
-			x0, x1 = math.Min(x0, p.X), math.Max(x1, p.X)
-			y0, y1 = math.Min(y0, p.Y), math.Max(y1, p.Y)
-		}
-	}
+	x0, y0, x1, y1 := figureBox(figure)
 	width, height := x1-x0, y1-y0
 	if width <= 0 && height <= 0 {
 		return drawFrame{}, errors.New("the figure is a single point")
@@ -358,6 +434,62 @@ func placeFigure(figure [][]drawPoint, in drawInput, sheet desktop.Rect) (drawFr
 		dx:    float64(sheet.X) + marginX + (roomX-width*scale)*at[0] - x0*scale,
 		dy:    float64(sheet.Y) + marginY + (roomY-height*scale)*at[1] - y0*scale,
 	}, nil
+}
+
+// placeBeside puts the figure next to what is drawn already, on the same
+// ground. It takes the other side when the one asked for has much less room,
+// and returns the side it took.
+func placeBeside(figure [][]drawPoint, in drawInput, last drawFrame) (drawFrame, string, error) {
+	x0, y0, x1, y1 := figureBox(figure)
+	width, height := x1-x0, y1-y0
+	if width <= 0 && height <= 0 {
+		return drawFrame{}, "", errors.New("the figure is a single point")
+	}
+	size := float64(defaultBesideSize)
+	if in.Size != nil {
+		size = math.Min(math.Max(*in.Size, minDrawSize), maxDrawSize)
+	}
+	sheet, drawn := last.sheet, last.drawn
+	marginX, marginY := float64(sheet.Width)*drawMarginFraction, float64(sheet.Height)*drawMarginFraction
+	gap := marginX / 2
+	left, right := float64(drawn.X)-gap, float64(drawn.X+drawn.Width-1)+gap
+	ground := float64(drawn.Y + drawn.Height - 1)
+	tall := math.Min(math.Max(float64(drawn.Height)*size/100, marginY), ground-float64(sheet.Y))
+	fit := func(room float64) float64 {
+		scale := math.Max(room, 0) / math.Max(width, 1e-9)
+		if height > 0 {
+			scale = math.Min(scale, tall/height)
+		}
+		return scale
+	}
+	leftScale, rightScale := fit(left-float64(sheet.X)-marginX), fit(float64(sheet.X+sheet.Width)-marginX-right)
+	side, scale, other := "right", rightScale, leftScale
+	if in.Beside == "left" {
+		side, scale, other = "left", leftScale, rightScale
+	}
+	if scale < other/2 {
+		scale = other
+		side = map[string]string{"left": "right", "right": "left"}[side]
+	}
+	if math.Max(width, height)*scale < marginY {
+		return drawFrame{}, "", errors.New("nothing was drawn: there is no room beside the drawing. Tell the user, or draw everything again smaller on a new sheet")
+	}
+	dx := right - x0*scale
+	if side == "left" {
+		dx = left - x1*scale
+	}
+	return drawFrame{sheet: sheet, scale: scale, dx: dx, dy: ground - y1*scale}, side, nil
+}
+
+func figureBox(figure [][]drawPoint) (x0, y0, x1, y1 float64) {
+	x0, y0, x1, y1 = math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, stroke := range figure {
+		for _, p := range stroke {
+			x0, x1 = math.Min(x0, p.X), math.Max(x1, p.X)
+			y0, y1 = math.Min(y0, p.Y), math.Max(y1, p.Y)
+		}
+	}
+	return
 }
 
 func rectOrNil(r desktop.Rect) *desktop.Rect {

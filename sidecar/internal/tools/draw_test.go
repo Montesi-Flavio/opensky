@@ -121,6 +121,135 @@ func TestDrawAddsToTheLastFigure(t *testing.T) {
 	}
 }
 
+func TestDrawBesideTheDrawing(t *testing.T) {
+	env, bridge, w := sheetEnv(t)
+	cat := func(side string) string {
+		return `{"strokes":[{"kind":"ellipse","points":[{"x":0,"y":0},{"x":40,"y":40}]},{"kind":"ellipse","points":[{"x":-10,"y":40},{"x":50,"y":120}]}],"beside":"` + side + `"}`
+	}
+	if result := draw(env, cat("right")); result.OK || !strings.Contains(result.Error, "not drawn anything") || len(bridge.Actions()) != 0 {
+		t.Fatalf("beside nothing: %+v", result)
+	}
+	if result := draw(env, `{"strokes":`+house+`,"depth":50}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	hx0, hy0, hx1, hy1 := drawnBox(bridge.Actions(), w)
+	s := bridge.sheet.Rect
+	for _, side := range []string{"right", "left"} {
+		before := len(bridge.Actions())
+		if result := draw(env, cat(side)); !result.OK || !strings.Contains(result.Text, "to the "+side) {
+			t.Fatalf("%s: %+v", side, result)
+		}
+		x0, y0, x1, y1 := drawnBox(bridge.Actions()[before:], w)
+		if x0 < float64(s.X) || x1 > float64(s.X+s.Width) || (side == "right" && x0 <= hx1) || (side == "left" && x1 >= hx0) {
+			t.Errorf("%s: at %.0f-%.0f, the house at %.0f-%.0f, the sheet %+v", side, x0, x1, hx0, hx1, s)
+		}
+		if math.Abs(y1-hy1) > 2 || y1-y0 > (hy1-hy0)*.5+2 || math.Abs((y1-y0)-2*(x1-x0)) > 4 {
+			t.Errorf("%s: y %.0f-%.0f, width %.0f, the house y %.0f-%.0f", side, y0, y1, x1-x0, hy0, hy1)
+		}
+	}
+	// A third one does not go over the others.
+	before := len(bridge.Actions())
+	if result := draw(env, cat("right")); result.OK {
+		x0, _, _, _ := drawnBox(bridge.Actions()[before:], w)
+		if _, _, taken, _ := drawnBox(bridge.Actions()[:before], w); x0 <= taken {
+			t.Errorf("drawn over the others: %.0f, taken up to %.0f", x0, taken)
+		}
+	} else if !strings.Contains(result.Error, "no room") {
+		t.Error(result.Error)
+	}
+
+	env, bridge, w = sheetEnv(t)
+	if result := draw(env, `{"strokes":`+house+`,"position":"right"}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	if result := draw(env, cat("right")); !result.OK || !strings.Contains(result.Text, "to the left") {
+		t.Errorf("no room on the right: %+v", result)
+	}
+}
+
+// Normalized points are 2 or 3 pixels apart in a wide window, enough to see
+// steps in a slope.
+func TestDrawFollowsPixels(t *testing.T) {
+	env, bridge, _ := sheetEnv(t)
+	if result := draw(env, `{"strokes":[{"kind":"ellipse","points":[{"x":0,"y":0},{"x":10,"y":10}]}],"size":20}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	points := desktop.DragScreenPath(bridge.Actions()[0], func(int, int) (int, int) { return 0, 0 })
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for _, p := range points {
+		x0, x1 = math.Min(x0, float64(p.X)), math.Max(x1, float64(p.X))
+		y0, y1 = math.Min(y0, float64(p.Y)), math.Max(y1, float64(p.Y))
+	}
+	for _, p := range points {
+		if off := math.Hypot(float64(p.X)-(x0+x1)/2, float64(p.Y)-(y0+y1)/2) - (x1-x0)/2; math.Abs(off) > 1.3 {
+			t.Errorf("%v is %.1f px off the circle", p, off)
+		}
+	}
+}
+
+func TestDrawWithDepth(t *testing.T) {
+	shapes := func(strokes ...drawStroke) [][]drawPoint {
+		figure, err := drawFigure(strokes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return figure
+	}
+	box := func(kind string, points ...drawPoint) drawStroke { return drawStroke{Kind: kind, Points: points} }
+	wall := box("rectangle", drawPoint{0, 40}, drawPoint{100, 120})
+	roof := box("line", drawPoint{0, 40}, drawPoint{50, 0}, drawPoint{100, 40})
+	door := box("rectangle", drawPoint{40, 80}, drawPoint{60, 120})
+	for name, tc := range map[string]struct {
+		figure [][]drawPoint
+		edges  int
+	}{
+		"box":           {shapes(wall), 4},                                                 // three corners, one outline
+		"cylinder":      {shapes(box("ellipse", drawPoint{0, 0}, drawPoint{100, 100})), 3}, // two sides, one outline
+		"house":         {shapes(wall, roof, door), 5},                                     // three corners, side and roof
+		"line, no body": {shapes(box("line", drawPoint{0, 0}, drawPoint{100, 0})), 0},
+	} {
+		edges := solidEdges(tc.figure, 40)
+		if len(edges) != tc.edges {
+			t.Errorf("%s: %d edges, want %d: %v", name, len(edges), tc.edges, edges)
+		}
+		for _, edge := range edges {
+			for _, p := range edge[1 : len(edge)-1] {
+				for _, shape := range tc.figure {
+					if len(shape) > 2 && wellInside(shape, p, 2) {
+						t.Errorf("%s: an edge crosses the front at %v", name, p)
+					}
+				}
+			}
+		}
+	}
+
+	// The solid is centered as a whole, or keeps the front already drawn.
+	env, bridge, w := sheetEnv(t)
+	if result := draw(env, `{"strokes":`+house+`,"depth":60}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	x0, _, x1, _ := drawnBox(bridge.Actions(), w)
+	if s := bridge.sheet.Rect; math.Abs((x0+x1)/2-float64(s.X+s.Width/2)) > 5 {
+		t.Errorf("solid at %.0f-%.0f on %+v", x0, x1, s)
+	}
+	env, bridge, w = sheetEnv(t)
+	if result := draw(env, `{"strokes":`+house+`}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	front := bridge.Actions()
+	if result := draw(env, `{"strokes":`+house+`,"add":true,"depth":2000}`); !result.OK {
+		t.Fatal(result.Error)
+	}
+	fx, _, _, fy := drawnBox(front, w)
+	ax, _, ax1, ay := drawnBox(bridge.Actions()[len(front):], w)
+	if math.Abs(fx-ax) > 3 || math.Abs(fy-ay) > 3 || ax1 > float64(bridge.sheet.Rect.X+bridge.sheet.Rect.Width) {
+		t.Errorf("the front moved from %.0f,%.0f to %.0f,%.0f, right %.0f", fx, fy, ax, ay, ax1)
+	}
+	if result := draw(env, `{"strokes":[{"points":[{"x":0,"y":0},{"x":9,"y":0}]}],"depth":5}`); result.OK || !strings.Contains(result.Error, "encloses a shape") {
+		t.Errorf("depth of a line: %+v", result)
+	}
+}
+
 func TestDrawPicksTheBrush(t *testing.T) {
 	env, bridge, _ := sheetEnv(t)
 	bridge.sheet.Freehand = false
