@@ -92,6 +92,24 @@
         {"kind": "ui_text", "title": "^(calcolatrice|calculator)$", "regex": "(^|\\D)1[.,\\s]?000(\\D|$)"}
       ],
       "close": ["applicationframehost.exe"]
+    },
+    {
+      "id": "apri-dal-desktop",
+      "about": "Con il solo desktop davanti ogni azione veniva rifiutata, anche aprire un programma.",
+      "start": "desktop",
+      "files": {"aperta.txt": "aperta dal desktop"},
+      "prompt": "Dal desktop apri {folder}\\aperta.txt con il Blocco note.",
+      "steps": [
+        {"wait_ms": 4000, "calls": [{"name": "press", "input": {"keys": ["esc"]}}]},
+        {"calls": [{"name": "open_app", "input": {"name": "Blocco note", "args": ["{folder}\\aperta.txt"]}}]},
+        {"calls": [{"name": "observe"}]},
+        {"calls": [{"name": "done", "input": {"summary": "File aperto."}}]}
+      ],
+      "checks": [
+        {"kind": "steps", "ok": [false, true, true, true]},
+        {"kind": "window", "exe": "notepad.exe", "title": "^aperta\\.txt", "state": "foreground"}
+      ],
+      "close": ["notepad.exe"]
     }
   ]
 }

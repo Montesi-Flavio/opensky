@@ -124,6 +124,10 @@ func (s *FrameScheduler) loop(ctx context.Context) {
 					s.degrade(err)
 					return
 				}
+				if errors.Is(err, desktop.ErrNoAppWindow) {
+					// The user is on the desktop: nothing is wrong with capturing.
+					continue
+				}
 				s.failures++
 				if s.failures >= frameMaxFailures {
 					s.degrade(err)

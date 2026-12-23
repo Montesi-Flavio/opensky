@@ -101,6 +101,19 @@ func executeAndObserveReported(
 	return executeAndObserveWithDelay(ctx, env, action, actionDescription, env.SettleDelay, &report)
 }
 
+// opensWindow reports whether action needs no window to act in.
+func opensWindow(action desktop.Action) bool {
+	return action.Type == "open_app" || action.Type == "open_url"
+}
+
+func onBareDesktop(ctx context.Context, env ToolEnv) bool {
+	if env.Desktop == nil {
+		return false
+	}
+	_, err := env.Desktop.ActiveWindow(ctx)
+	return errors.Is(err, desktop.ErrNoAppWindow)
+}
+
 func executeAndObserveWithDelay(
 	ctx context.Context,
 	env ToolEnv,
@@ -113,7 +126,7 @@ func executeAndObserveWithDelay(
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 	window, err := validateActiveObservation(ctx, env)
-	if err != nil {
+	if err != nil && !(opensWindow(action) && onBareDesktop(ctx, env)) {
 		return ToolResult{OK: false, Error: err.Error()}
 	}
 

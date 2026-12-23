@@ -44,6 +44,10 @@ var screenDependentTools = map[string]bool{
 	"act":             true,
 }
 
+// windowlessTools bring a window to the front, so they do not need one there
+// already: the user may ask for an app from the bare desktop.
+var windowlessTools = map[string]bool{"open_app": true, "open_url": true, "focus_window": true}
+
 type queuedToolCall struct {
 	event      Event
 	scene      *desktop.ObservationSnapshot
@@ -770,10 +774,11 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	var preflight *desktop.ObservationSnapshot
 	if sideEffect {
 		fresh, err := b.captureFresh(ctx)
-		if err != nil {
+		noWindow := errors.Is(err, desktop.ErrNoAppWindow) && windowlessTools[call.Name]
+		if err != nil && !noWindow {
 			return failedResult("observe active window: " + err.Error())
 		}
-		if !b.disableStale && scene != nil && !sceneFresh(*scene, fresh) {
+		if !noWindow && !b.disableStale && scene != nil && !sceneFresh(*scene, fresh) {
 			b.refreshModelFrame(ctx)
 			if scene.Window.ID != fresh.Window.ID {
 				// Typically calls sent together with the one that switched.
@@ -781,7 +786,9 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 			}
 			return rejectedResult("stale observation: the screen changed since you last observed it; call observe again before acting")
 		}
-		preflight = &fresh
+		if !noWindow {
+			preflight = &fresh
+		}
 	}
 
 	target := approvalTarget{grantable: decision.Grantable}
@@ -807,14 +814,18 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 		}
 		if sideEffect {
 			fresh, err := b.captureFresh(ctx)
-			if err != nil {
+			// Still on the desktop, as when the approval was asked for.
+			noWindow := preflight == nil && errors.Is(err, desktop.ErrNoAppWindow)
+			if err != nil && !noWindow {
 				return failedResult("re-observe after approval: " + err.Error())
 			}
 			if !b.disableStale && preflight != nil && !sceneFresh(*preflight, fresh) {
 				b.refreshModelFrame(ctx)
 				return rejectedResult("screen changed while waiting for approval; action cancelled; call observe again")
 			}
-			preflight = &fresh
+			if !noWindow {
+				preflight = &fresh
+			}
 		}
 	}
 

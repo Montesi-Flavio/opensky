@@ -308,6 +308,12 @@ the global pointer and falls back to static target visuals without takeover.
   never read, and a field that cannot tell (not readable, emptied by a submit,
   another field) leaves the visual verdict in place. The excerpt goes to the
   model and the local run journal. The check is off when the verifier is.
+- **Bare desktop (Windows).** With the desktop or the taskbar in front there is no
+  window to observe. `open_app`, `open_url` and `focus_window` still run, with
+  the usual policy and approval; any other action is refused and the error says
+  to open or focus a window first. Screen sharing waits for a window instead of
+  switching off. With no foreground window at all (locked screen) everything is
+  refused, as before.
 - **Keys without a text field report the text they produced.** When the focus is
   not in a text field (a calculator), `type` and Enter compare the window's
   accessibility labels before and after, and the result quotes up to four new

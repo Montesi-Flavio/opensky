@@ -26,7 +26,7 @@ risultato senza fidarsi del modello:
   result             regex in quello che l'app ha risposto a un'azione ("tool")
 "approve" (regex sul motivo) accetta le sole conferme che la prova richiede, "files"
 crea i file di partenza, "needs" elenca le prove da cui dipende, "start":
-"keep" lascia davanti la finestra della prova prima. {folder} è la cartella dei
+"keep" lascia davanti la finestra della prova prima, "desktop" parte dal desktop. {folder} è la cartella dei
 file di prova, {ram_gb} la memoria installata.
 
 Le repliche (repliche.json) rifanno sul desktop vero le azioni scritte in
@@ -692,6 +692,17 @@ def neutral_window(folder):
         time.sleep(0.8)
 
 
+def show_desktop():
+    """Mette davanti il desktop, senza nessuna finestra."""
+    user32.FindWindowW.restype = ctypes.c_void_p
+    for w in windows():
+        if not w.minimized:
+            user32.ShowWindowAsync(ctypes.c_void_p(w.hwnd), 6)
+    time.sleep(0.8)
+    focus(user32.FindWindowW("Progman", None))
+    time.sleep(0.5)
+
+
 def close_new_windows(exes, before):
     """Chiude le finestre di questi programmi che prima non c'erano."""
     known = {w.hwnd for w in before}
@@ -833,7 +844,9 @@ def main():
                     target.mkdir(parents=True, exist_ok=True)
                 else:
                     target.write_bytes(content.encode("utf-8"))
-            if not args.mock and task.get("start") != "keep":
+            if not args.mock and task.get("start") == "desktop":
+                show_desktop()
+            elif not args.mock and task.get("start") != "keep":
                 neutral_window(folder)
             result = {"id": task["id"], "prompt": task["prompt"], "folder": f"{i:02}-{task['id']}", "end": "", "error": "",
                       "said": [], "checks": [], "screenshot": "", "seconds": 0.0,

@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -672,5 +673,69 @@ func TestToolBridgeRunsKeyboardInputSentTogether(t *testing.T) {
 				t.Fatalf("ran %d times: %+v", next.calls, got)
 			}
 		})
+	}
+}
+
+// bareDesktopBridge has no window in front until something is opened.
+type bareDesktopBridge struct {
+	*desktop.MockBridge
+	opened atomic.Bool
+}
+
+func (b *bareDesktopBridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
+	if !b.opened.Load() {
+		return desktop.WindowInfo{}, desktop.ErrNoAppWindow
+	}
+	return b.MockBridge.ActiveWindow(ctx)
+}
+
+func (b *bareDesktopBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	if !b.opened.Load() {
+		return desktop.CaptureResult{}, desktop.ErrNoAppWindow
+	}
+	return b.MockBridge.Capture(ctx, req)
+}
+
+func (b *bareDesktopBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
+	b.opened.Store(true)
+	return b.MockBridge.Execute(ctx, action)
+}
+
+func TestToolBridgeOpensFromTheBareDesktop(t *testing.T) {
+	for _, mode := range []policy.Mode{policy.ModeAuto, policy.ModeReview} { // without and with approval
+		screen := &bareDesktopBridge{MockBridge: desktop.NewMockBridge()}
+		bridge, events, _ := newBridgeTestWithBridge(t, mode, &fakeApprover{allow: true}, tools.OpenURLTool{}, &fakeLiveSession{}, screen)
+		bridge.deps.Tools = tools.NewRegistry(tools.OpenURLTool{}, tools.PressTool{})
+		call := func(id, name, input string) Event {
+			t.Helper()
+			if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: id, Name: name, Arguments: json.RawMessage(input)}); err != nil {
+				t.Fatal(err)
+			}
+			return waitBridgeEvent(t, events, func(ev Event) bool { return ev.Type == EventToolResult && ev.CallID == id })
+		}
+		if got := call("c1", "press", `{"keys":["enter"]}`); *got.OK || !strings.Contains(got.Error, "open the application with open_app") {
+			t.Fatalf("%s: press on the desktop: %+v", mode, got)
+		}
+		if got := call("c2", "open_url", `{"url":"https://example.com"}`); !*got.OK || len(screen.Actions()) != 1 {
+			t.Fatalf("%s: open_url from the desktop: %+v", mode, got)
+		}
+	}
+}
+
+func TestFrameSchedulerWaitsOutTheBareDesktop(t *testing.T) {
+	screen := &bareDesktopBridge{MockBridge: desktop.NewMockBridge()}
+	sent := make(chan struct{}, 8)
+	scheduler := NewFrameScheduler("live_1", VideoConfig{Enabled: true, FPS: 10},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 10}, screen, tools.NewRunState(),
+		func(context.Context, ImageFrame) error { sent <- struct{}{}; return nil }, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx)
+	time.Sleep(600 * time.Millisecond) // more captures than the failure limit
+	screen.opened.Store(true)
+	select {
+	case <-sent:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no frame once a window was open")
 	}
 }

@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// ErrNoAppWindow: the desktop, the taskbar or another shell surface is in front,
+// so there is no window to look at or act in. The text is what the model reads.
+var ErrNoAppWindow = errors.New("no application window is in front, only the desktop or the taskbar; open the application with open_app, or bring a window to the front with focus_window")
+
 var ErrUnsupportedPlatform = errors.New("desktop bridge is not supported on this platform")
 
 type Rect struct {

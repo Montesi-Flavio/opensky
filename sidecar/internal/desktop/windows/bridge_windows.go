@@ -170,7 +170,7 @@ func (b *Bridge) activeWindow(ctx context.Context) (uintptr, desktop.WindowInfo,
 		return 0, desktop.WindowInfo{}, errors.New("desktop: no active window")
 	}
 	if isShellWindowClass(windowClassName(foreground)) {
-		return 0, desktop.WindowInfo{}, errors.New("desktop: foreground window is a shell window")
+		return 0, desktop.WindowInfo{}, desktop.ErrNoAppWindow
 	}
 	info, err := windowInfoFromHandle(foreground)
 	if err == nil && !isWindowCloaked(foreground) && !appProcesses.contains(info.ProcessID) {
