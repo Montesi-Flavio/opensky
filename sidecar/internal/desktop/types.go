@@ -106,6 +106,24 @@ type FocusedTextReader interface {
 	ReadFocusedText(ctx context.Context, window WindowInfo, maxChars int) (FocusedText, error)
 }
 
+// ErrNoDrawingSheet: the window has no drawing sheet that can be found.
+var ErrNoDrawingSheet = errors.New("no drawing sheet in this window")
+
+// DrawingSheet is the visible part of the sheet of a paint app, in screen pixels.
+type DrawingSheet struct {
+	Rect Rect
+	// Freehand: the brush or the pencil is the current tool.
+	Freehand bool
+	// Brush is the button that picks the brush, empty when it is not shown.
+	Brush Rect
+}
+
+// SheetLocator is optionally implemented by platform bridges that can tell
+// where the drawing sheet of a paint app is.
+type SheetLocator interface {
+	FindDrawingSheet(ctx context.Context, window WindowInfo) (DrawingSheet, error)
+}
+
 // WindowLister is optionally implemented by platform bridges that can enumerate
 // top-level application windows.
 type WindowLister interface {

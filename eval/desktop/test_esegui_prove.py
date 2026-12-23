@@ -11,6 +11,11 @@ from unittest import mock
 
 import esegui_prove as p
 
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
 
 class FakeSidecar:
     def __init__(self, events):
@@ -121,6 +126,58 @@ class Checks(unittest.TestCase):
             calls = [c["name"] for s in t["steps"] for c in s["calls"]]
             self.assertEqual(calls[-1], "done", t["id"])
             self.assertTrue(all(len(c["ok"]) == len(calls) for c in t["checks"] if c["kind"] == "steps"), t["id"])
+
+    def test_the_drawings_are_valid(self):
+        for t in p.load_tasks(p.HERE / "disegno.json", ""):
+            calls = [c["name"] for s in t["steps"] for c in s["calls"]]
+            scripted, free = p.checks_for(t, True), p.checks_for(t, False)
+            self.assertEqual([c["kind"] for c in scripted], ["steps", "drawing"], t["id"])
+            self.assertEqual(len(scripted[0]["ok"]), len(calls), t["id"])
+            self.assertEqual([c["kind"] for c in free], ["drawing"], t["id"])
+            self.assertTrue(free[0]["strokes"] and free[0]["ratio"] and free[0]["center"], t["id"])
+            self.assertEqual("center" in scripted[1], "draw" in calls, t["id"])
+
+    def test_compares_a_drawing_with_the_one_wanted(self):
+        def sheet(path, lines, width=600, height=400):
+            rows = [bytearray(b"\0" + b"\xff" * (width * 3)) for _ in range(height)]
+            for line in lines:
+                for (x0, y0), (x1, y1) in zip(line, line[1:]):
+                    for i in range(601):
+                        x, y = round(x0 + (x1 - x0) * i / 600), round(y0 + (y1 - y0) * i / 600)
+                        for d in range(3):
+                            rows[y + d][1 + x * 3:10 + x * 3] = bytes(9)
+            path.write_bytes(p.png(width, height, b"".join(rows)))
+
+        def scaled(lines, sx, sy):
+            return [[(x * sx, y * sy) for x, y in line] for line in lines]
+
+        tasks = {t["id"]: t for t in p.load_tasks(p.HERE / "disegno.json", "")}
+        house, star = (p.strokes(tasks[i]["steps"]) for i in ("casa", "stella"))
+        self.assertEqual(len(house), 3)
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d, "a.png")
+            for name, lines, ratio, want in (("same", scaled(house, .6, .5), (0, 9), True), ("other place and size", scaled(house, .3, .2), (0, 9), True),
+                                             ("too wide", scaled(house, .9, .2), (0.4, 1.3), False), ("no roof", scaled(house[:1] + house[2:], .6, .5), (0, 9), False),
+                                             ("another figure", scaled(star, .6, .5), (0, 9), False), ("blank", [], (0, 9), False)):
+                sheet(f, lines)
+                spec = {"kind": "drawing", "path": str(f), "strokes": house, "tolerance": 0.04, "ratio": ratio}
+                self.assertEqual(p.check(spec, [], [], [])[0], want, name)
+            for shift, want in ((0, True), (120, False)):
+                sheet(f, [[(x * .6 + shift, y * .5 - 85) for x, y in line] for line in house])
+                self.assertEqual(p.check({**spec, "ratio": (0, 9), "center": 0.05}, [], [], [])[0], want, shift)
+            f.write_bytes(f.read_bytes()[:60])
+            self.assertRaises(OSError, p.ink, f)
+
+    @unittest.skipUnless(Image, "Pillow")
+    def test_reads_every_kind_of_png(self):
+        picture = Image.new("RGB", (40, 30), "white")
+        for i in range(25):
+            picture.putpixel((i, i), (i * 5, 0, 90))
+        with tempfile.TemporaryDirectory() as d:
+            for mode in ("RGB", "RGBA", "L", "P"):
+                f = pathlib.Path(d, mode + ".png")
+                picture.convert(mode).save(f)
+                self.assertEqual(p.ink(f), ([(i, i) for i in range(25)], (40, 30)), mode)
 
     def test_the_suite_is_valid(self):
         import re

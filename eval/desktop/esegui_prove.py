@@ -6,6 +6,7 @@ poi legge i log e scrive un rapporto con uno screenshot finale per prova.
     python eval/desktop/esegui_prove.py --only calcolatrice,apri-sito
     python eval/desktop/esegui_prove.py --report eval-results/desktop/<cartella>
     python eval/desktop/esegui_prove.py --repliche  sequenze fisse, senza modello e senza rete
+    python eval/desktop/esegui_prove.py --disegno   disegni in Paint (disegno.json), anche con --repliche
 
 Ctrl+Maiusc+F12 ferma tutto.
 
@@ -24,8 +25,11 @@ risultato senza fidarsi del modello:
   no_actions         nessuna azione sul desktop
   steps              esito atteso di ogni passo, in ordine (true riuscito, false rifiutato)
   result             regex in quello che l'app ha risposto a un'azione ("tool")
+  drawing            path di un PNG: la figura disegnata è quella dei tratti (drag, draw) in "steps",
+                     a meno di posizione e dimensioni; ratio [min, max] larghezza/altezza;
+                     center: distanza massima dal centro del foglio, in parti del foglio
 "approve" (regex sul motivo) accetta le sole conferme che la prova richiede, "files"
-crea i file di partenza, "needs" elenca le prove da cui dipende, "start":
+crea i file di partenza ([larghezza, altezza] per un'immagine bianca), "needs" elenca le prove da cui dipende, "start":
 "keep" lascia davanti la finestra della prova prima, "desktop" parte dal desktop. {folder} è la cartella dei
 file di prova, {ram_gb} la memoria installata.
 
@@ -34,6 +38,11 @@ Le repliche (repliche.json) rifanno sul desktop vero le azioni scritte in
 passo partono insieme; "@ruolo:regex" sta per il primo controllo con quel ruolo
 e quel nome nell'ultimo observe. "close" chiude, dopo lo screenshot, le finestre
 di quei programmi aperte dalla replica.
+
+Le prove di disegno.json valgono in tutti e due i modi: con --repliche i tratti
+sono quelli scritti, e si misura quanto il mouse li segue; senza, li sceglie il
+modello, e la figura deve somigliare. "steps", "result" e "ratio" contano solo
+nel modo a cui servono.
 """
 import argparse
 import base64
@@ -43,6 +52,7 @@ import ctypes.wintypes as wt
 import datetime
 import html
 import json
+import math
 import os
 import pathlib
 import queue
@@ -140,6 +150,15 @@ def stop_pressed():
     return all(user32.GetAsyncKeyState(vk) & 0x8000 for vk in (0x11, 0x10, 0x7B))
 
 
+def png(width, height, rows):
+    """Un PNG RGB; ogni riga di rows comincia con il byte del filtro."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+
+
 def screenshot(path):
     """Salva in PNG lo schermo su cui si trova la finestra in primo piano."""
     class MonitorInfo(ctypes.Structure):
@@ -174,11 +193,7 @@ def screenshot(path):
         row[0::3], row[2::3] = row[2::3], row[0::3]  # BGR -> RGB
         rows += b"\0" + row
 
-    def chunk(kind, data):
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-                     + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+    path.write_bytes(png(width, height, rows))
 
 
 UI_TEXT = r"""
@@ -395,6 +410,92 @@ def read_text(path):
         return data.decode("cp1252", "replace")
 
 
+def ink(path):
+    """I punti non bianchi di un PNG a 8 bit, come li salva Paint."""
+    data = pathlib.Path(path).read_bytes()
+    try:
+        width, height, depth, color, _, _, interlaced = struct.unpack(">IIBBBBB", data[16:29])
+        size = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color]
+        if data[:4] != b"\x89PNG" or depth != 8 or interlaced:
+            raise ValueError
+        packed, palette, at = b"", b"", 8
+        while at < len(data):
+            length, kind = struct.unpack(">I4s", data[at:at + 8])
+            packed += data[at + 8:at + 8 + length] if kind == b"IDAT" else b""
+            palette = data[at + 8:at + 8 + length] if kind == b"PLTE" else palette
+            at += length + 12
+        raw = zlib.decompress(packed)
+        stride, before, points = width * size, bytes(width * size), []
+        channels = {0: 1, 2: 3, 4: 1, 6: 3}.get(color)
+        for y in range(height):
+            start = y * (stride + 1)
+            how, row = raw[start], bytearray(raw[start + 1:start + 1 + stride])
+            for i in range(stride) if how else ():
+                a, b, c = (row[i - size], before[i], before[i - size]) if i >= size else (0, before[i], 0)
+                if how == 4:
+                    pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                    guess = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                else:
+                    guess = (0, a, b, (a + b) // 2)[how]
+                row[i] = (row[i] + guess) & 255
+            before = row
+            if row.count(255) == stride and color != 3:
+                continue
+            for x in range(width):
+                at = x * size
+                rgb = palette[row[at] * 3:row[at] * 3 + 3] if color == 3 else row[at:at + channels]
+                if min(rgb) < 160:
+                    points.append((x, y))
+        return points, (width, height)
+    except (struct.error, zlib.error, KeyError, IndexError, ValueError):
+        raise OSError("immagine non leggibile") from None
+
+
+def strokes(steps):
+    """I tratti (drag, draw) scritti nei passi di una replica, come liste di punti."""
+    found = []
+    for step in steps:
+        for call in step.get("calls", []):
+            given = call.get("input") or {}
+            for name, drag in ([(s["tool"], s["input"]) for s in given["steps"]] if call["name"] == "act" else [(call["name"], given)]):
+                if name == "drag":
+                    ends = drag["from"]["point"], drag["to"]["point"]
+                    found.append([(p["x"], p["y"]) for p in (ends[0], *drag.get("path", []), ends[1])])
+                for stroke in drag["strokes"] if name == "draw" else ():
+                    points = [(p["x"], p["y"]) for p in stroke["points"]]
+                    if stroke.get("kind") == "rectangle":
+                        (x0, y0), (x1, y1) = points
+                        points = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+                    elif stroke.get("kind") == "ellipse":
+                        (x0, y0), (x1, y1) = points
+                        points = [((x0 + x1 + (x1 - x0) * math.cos(i * math.pi / 20)) / 2, (y0 + y1 + (y1 - y0) * math.sin(i * math.pi / 20)) / 2)
+                                  for i in range(41)]
+                    found.append(points)
+    return found
+
+
+def likeness(drawn, wanted, tolerance):
+    """Quanta parte della figura voluta c'è e quanta parte del disegno ne fa parte,
+    dopo aver portato tutte e due nello stesso riquadro."""
+    line = []
+    for stroke in wanted:
+        for (x0, y0), (x1, y1) in zip(stroke, stroke[1:]):
+            n = max(1, math.ceil(math.hypot(x1 - x0, y1 - y0) / 4))
+            line += [(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n) for i in range(n + 1)]
+
+    def framed(points):
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        w, h = max(xs) - min(xs) or 1, max(ys) - min(ys) or 1
+        return [((x - min(xs)) / w, (y - min(ys)) / h) for x, y in points]
+
+    def near(points, others):
+        return sum(any(math.hypot(x - a, y - b) <= tolerance for a, b in others) for x, y in points) / len(points)
+
+    drawn, line = framed(drawn), framed(line)
+    drawn = drawn[::max(1, len(drawn) // 2000)]
+    return near(line, drawn), near(drawn, line)
+
+
 def matching(spec, among):
     return [w for w in among if (not spec.get("exe") or w.exe == spec["exe"].lower())
             and (not spec.get("title") or re.search(spec["title"], w.title, re.I))]
@@ -443,6 +544,19 @@ def check(spec, before, said, journal):
             return lines == spec["lines"], f"righe del file: {lines}"
         missing = [part for part in spec.get("contains", []) if part not in text]
         return not missing, f"contenuto del file: {text[:200]!r}"
+    if kind == "drawing":
+        points, (width, height) = ink(spec["path"])
+        if not points:
+            return False, f"foglio {what} ancora bianco"
+        there, right = likeness(points, spec["strokes"], spec["tolerance"])
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        ratio = (max(xs) - min(xs) + 1) / (max(ys) - min(ys) + 1)
+        low, high = spec.get("ratio", (0, math.inf))
+        off = max(abs((max(xs) + min(xs) + 1) / 2 / width - 0.5), abs((max(ys) + min(ys) + 1) / 2 / height - 0.5))
+        return (there >= 0.9 and right >= 0.9 and low <= ratio <= high and off <= spec.get("center", 1),
+                f"figura presente al {there:.0%}, tratti al posto giusto {right:.0%}, larghezza/altezza {ratio:.2f}"
+                + (f" (previsto {low}-{high})" if "ratio" in spec else "")
+                + (f", distanza dal centro {off:.0%} (massimo {spec['center']:.0%})" if "center" in spec else ""))
     if kind == "reply":
         ok = bool(re.search(spec["regex"], " ".join(said), re.I))
         return ok, f"risposta {'corretta' if ok else 'senza il dato atteso'} ({spec['regex']})"
@@ -661,6 +775,22 @@ def load_tasks(path, only):
     return [t for t in tasks if t["id"] in wanted]
 
 
+def checks_for(task, scripted):
+    """I controlli adatti a tratti scritti (precisione del mouse) o scelti dal modello (somiglianza)."""
+    if "steps" not in task:
+        return task["checks"]
+    checks = [dict(c) for c in task["checks"] if scripted or c["kind"] not in ("steps", "result")]
+    for c in checks:
+        if c["kind"] == "drawing":
+            c["strokes"], c["tolerance"] = strokes(task["steps"]), 0.04 if scripted else 0.12
+            drawn_by_app = any(call["name"] == "draw" for step in task["steps"] for call in step["calls"])
+            if not scripted or drawn_by_app:  # con i drag scritti dipendono dalla finestra
+                c["center"] = 0.03 if scripted else 0.08
+            else:
+                c.pop("ratio", None)
+    return checks
+
+
 def fill(value, names):
     if isinstance(value, str):
         for name, text in names.items():
@@ -743,6 +873,7 @@ def main():
     parser.add_argument("--keep-windows", action="store_true", help="non riduce a icona le finestre aperte")
     parser.add_argument("--yes", action="store_true", help="parte senza chiedere")
     parser.add_argument("--repliche", action="store_true", help="rifà sequenze fisse sul desktop vero, senza modello e senza rete")
+    parser.add_argument("--disegno", action="store_true", help="prove di disegno in Paint (disegno.json), con il modello o con --repliche")
     parser.add_argument("--mock", action="store_true", help="collaudo dello script: modello e desktop finti")
     args = parser.parse_args()
 
@@ -754,10 +885,12 @@ def main():
     if args.mock and args.repliche:
         sys.exit("--mock e --repliche non vanno insieme.")
     offline = args.mock or args.repliche
-    quiet = args.quiet or (2 if args.repliche else 8)
-    tasks = load_tasks(args.tasks or HERE / ("repliche.json" if args.repliche else "prove.json"), args.only)
+    tasks = load_tasks(args.tasks or HERE / ("disegno.json" if args.disegno else "repliche.json" if args.repliche else "prove.json"), args.only)
     if args.repliche and any("steps" not in t for t in tasks):
         sys.exit("Con --repliche ogni prova deve avere i suoi \"steps\".")
+    # Una replica tace anche mentre aspetta il passo dopo ("wait_ms").
+    pause = max((step.get("wait_ms", 0) for t in tasks for step in t.get("steps", [])), default=0) / 1000
+    quiet = args.quiet or (2 + pause if args.repliche else 8)
     if args.list:
         for t in tasks:
             print(f"{t['id']:24} {t['prompt']}")
@@ -837,11 +970,14 @@ def main():
             time.sleep(1)
         for i, raw in enumerate(tasks, 1):
             task = fill(raw, names)
+            task["checks"] = checks_for(task, args.repliche)
             print(f"[{i}/{len(tasks)}] {task['id']} ... ", end="", flush=True)
             for name, content in task.get("files", {}).items():
                 target = folder / name
                 if name.endswith("\\"):
                     target.mkdir(parents=True, exist_ok=True)
+                elif isinstance(content, list):
+                    target.write_bytes(png(*content, (b"\0" + b"\xff" * (content[0] * 3)) * content[1]))
                 else:
                     target.write_bytes(content.encode("utf-8"))
             if not args.mock and task.get("start") == "desktop":
@@ -857,7 +993,7 @@ def main():
             known = set((data / "runs").glob("*"))
             stopped = None
             try:
-                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", args.timeout, quiet, task.get("approve", "")))
+                result.update(converse(sidecar, start, task["prompt"], args.approvals == "allow", task.get("timeout", args.timeout), quiet, task.get("approve", "")))
             except Stop as e:
                 stopped, result["error"] = e, "fermata con Ctrl+Maiusc+F12"
             except RuntimeError as e:

@@ -145,6 +145,16 @@ event of such a drag carries the waypoints as `path` (same coordinates as
 destructive-word checks are unchanged (`drag` is still the tool name), and the
 verifier's region covers the whole stroke.
 
+The `draw` tool draws a whole figure on the sheet of Paint (Windows). Its
+`strokes` (up to 40 of `kind` `line`, `curve`, `rectangle` or `ellipse`) are in
+coordinates of the model's own: the sidecar finds the sheet through
+accessibility, then scales the figure to `size` percent of it (default 70) and
+places it at `position` (default `center`), keeping its proportions. `add` draws
+in the coordinates of the last figure. If another tool is selected the sidecar
+first clicks the brush button. The call is one action for policy, approval and
+limits; each click and stroke still emits its own `action` event, named `click`
+or `drag`, with the call's `callId`.
+
 If physical user input interrupts a pointer glide or drag, or physical
 keyboard activity interrupts a `type`/`press` action on Windows, the existing
 `tool_result` is returned with `ok: false`, `status: "cancelled"` and an error

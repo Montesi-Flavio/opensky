@@ -249,10 +249,13 @@ python eval/desktop/esegui_prove.py                    # all tasks
 python eval/desktop/esegui_prove.py --only salva-file  # some, with the tasks they depend on
 python eval/desktop/esegui_prove.py --list
 python eval/desktop/esegui_prove.py --repliche         # fixed sequences, no model, no network
+python eval/desktop/esegui_prove.py --disegno --repliche  # drawings in Paint with fixed strokes
+python eval/desktop/esegui_prove.py --disegno          # the same drawings, strokes chosen by the model
 python -m unittest discover eval/desktop               # offline tests of the script
 ```
 
 - Results are checked on windows, files and control text, not on what the model says. `rapporto.html` lists for each task the outcome, the checks, every step from the journal and a final screenshot.
 - `--repliche` replays the actions written in [`eval/desktop/repliche.json`](../eval/desktop/repliche.json) on the real desktop, through the same sidecar, policy and checks, with the same report. The sidecar's mock provider follows them (`--mock-script`) in place of a model. Use it after changing the tool bridge.
+- `--disegno` draws eight figures in Paint ([`eval/desktop/disegno.json`](../eval/desktop/disegno.json)) and compares the saved PNG with the strokes asked for, whatever their position and size. With `--repliche` it measures how closely the mouse follows them (4% tolerance); without, whether the model's drawing resembles the figure (12%) and is centered on the sheet.
 - It drives the real mouse and keyboard; Ctrl+Shift+F12 stops it. Confirmation requests are denied unless `--approvals allow` is given.
 - **Trust boundary:** frames of the windows in use go to the configured provider, as in a normal session; with `--repliche` nothing leaves the PC and no key is read. The script reads the key from `ICODE_DIVE_LIVE_API_KEY` or, if unset, decrypts the one the app stored for this Windows user (DPAPI), and passes it only in the sidecar's environment. Journals and screenshots stay in `eval-results/desktop/`.

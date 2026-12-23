@@ -29,6 +29,7 @@ is JSON-RPC 2.0 over NDJSON stdio.
 │                     wait_for_change, plan,   │
 │                     mark, act, click, type,  │
 │                     press, scroll, drag,     │
+│                     draw,                    │
 │                     open_url, open_app,      │
 │                     focus_window,            │
 │                     list_windows, find_files │
@@ -297,6 +298,18 @@ the global pointer and falls back to static target visuals without takeover.
   pixels, not the 64×36 thumbnail) before dispatch. Approval waits re-capture
   and reject if the target area changed. A stale target refreshes the model
   frame and returns a recoverable error.
+- **Strokes of one drawing may touch.** A drag with a `path` sent together with
+  the stroke before it, or following a step of the same `act`, is checked
+  against the screen that action left, not the older frame the model saw. It is
+  refused if that stroke failed, if anything else changed, or if another window
+  is in front. A drag without a `path` keeps the stricter check.
+- **The drawing sheet is found, not guessed (Windows, Paint only).** The bridge
+  reads the rectangle of Paint's sheet and the selected tool from its
+  accessibility tree (`SheetLocator`), which nothing else in the capture scope
+  changes. `draw` places figures on it, off the edge by 5%, and refuses strokes
+  that would leave it. A `drag` that starts on the sheet and ends outside is
+  refused too, with the sheet's position. Other apps have no sheet: `draw` is
+  refused there and `drag` is unchanged.
 - **Post-action observation is adaptive.** Action tools wait at least the
   configured settle delay, then poll (bounded by `SettleMax`, production default
   `1200 ms`) for a visible change and a short stabilization interval instead of

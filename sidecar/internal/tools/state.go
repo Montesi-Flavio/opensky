@@ -25,6 +25,7 @@ type RunState struct {
 	revision       uint64
 	capturedAt     time.Time
 	lastSent       *desktop.ObservationSnapshot
+	lastDrawing    *drawFrame
 }
 
 func NewRunState() *RunState {
@@ -205,6 +206,25 @@ func cloneThumbnail(thumb *desktop.Thumbnail) desktop.Thumbnail {
 	copied := *thumb
 	copied.Gray = append([]byte(nil), thumb.Gray...)
 	return copied
+}
+
+// setDrawing remembers where the last figure was drawn, to add to it.
+func (s *RunState) setDrawing(frame *drawFrame) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lastDrawing = frame
+}
+
+func (s *RunState) drawing() *drawFrame {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastDrawing
 }
 
 func (s *RunState) SetPlan(items []string) {

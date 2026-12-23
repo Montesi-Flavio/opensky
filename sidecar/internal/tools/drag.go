@@ -51,7 +51,7 @@ func (DragTool) DescriptionWithOptions(opts DefinitionOptions) string {
 	if opts.Grounding && opts.GroundingRequireQuery {
 		return "Drag with a mouse button between two targets. A grounding model is active and target.query is required: provide short 2-4 word visible labels for from/to; point/bounds are not available in this mode. Inspect the returned frame and verification verdict before repeating."
 	}
-	const drawing = " To draw freehand (lines, curves, shapes or handwriting in a paint or whiteboard app, after picking its brush or pencil), set from.point and to.point to the stroke's ends and path to the points in between, in order, in the same normalized 0-1000 frame coordinates: the button stays pressed along the whole path. Close a shape by ending where it started; use one drag per stroke (act can run up to 8 strokes) and about 8-40 points per stroke. To write typed text in a drawing app, pick its text tool, click the canvas and use type."
+	const drawing = " To draw a figure in Paint use draw, which finds the sheet and centers the figure. To draw freehand in another app (lines, curves, shapes or handwriting in a paint or whiteboard app, after picking its brush or pencil), set from.point and to.point to the stroke's ends and path to the points in between, in order, in the same normalized 0-1000 frame coordinates: the button stays pressed along the whole path. Close a shape by ending where it started; use one drag per stroke (act can run up to 8 strokes) and about 8-40 points per stroke. To write typed text in a drawing app, pick its text tool, click the canvas and use type."
 	if opts.Grounding {
 		return "Drag with a mouse button between two targets. Prefer from/to targets with query and a short 2-4 word visible label so the grounding model locates them; use point (normalized 0-1000) or bounds (desktop pixels) for known coordinates." + drawing + " Inspect the returned frame and verification verdict before repeating."
 	}
@@ -178,6 +178,10 @@ func (DragTool) Execute(ctx context.Context, call model.ToolCall, env ToolEnv) T
 		if toY, err = normalizedCoordinate(*in.ToY, "to_y"); err != nil {
 			return ToolResult{OK: false, Error: err.Error()}
 		}
+	}
+	points := append(append([]desktop.NormPoint{{X: fromX, Y: fromY}}, path...), desktop.NormPoint{X: toX, Y: toY})
+	if err := checkStaysOnSheet(ctx, env, points); err != nil {
+		return ToolResult{OK: false, Status: StatusRejected, Error: err.Error()}
 	}
 	description := fmt.Sprintf("Dragged %s from (%d, %d) to (%d, %d) over %dms.", button, fromX, fromY, toX, toY, duration)
 	var reportPath []ActionPoint

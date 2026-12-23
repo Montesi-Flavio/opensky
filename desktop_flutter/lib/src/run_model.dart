@@ -271,6 +271,8 @@ String describeToolCall(String name, Object? input, {required bool active, DiveL
       return pick('scrollWithDirection', {'direction': direction});
     case 'drag':
       return _isStroke(record) ? pick('draw') : pick('drag');
+    case 'draw':
+      return pick('figure');
     case 'open_url':
       return pick('openUrl', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':
@@ -353,6 +355,8 @@ String describeApprovalAction(String name, Object? input, [DiveLocale locale = D
       return direction.isEmpty ? t('scroll') : t('scrollWithDirection', {'direction': direction});
     case 'drag':
       return _isStroke(record) ? t('draw') : t('drag');
+    case 'draw':
+      return t('figure');
     case 'open_url':
       return t('open', {'target': _displayUrl(_str(record?['url']), locale)});
     case 'open_app':

@@ -411,7 +411,9 @@ func validateTargetStillFresh(ctx context.Context, env ToolEnv, resolved *Resolv
 	// Prefer the exact frame the model saw. If the renderer is not running
 	// (direct tool tests) fall back to the latest recorded observation image.
 	var baseline image.Image
-	if sent := env.State.LastSent(); sent != nil {
+	if env.Scene != nil {
+		baseline = env.Scene.Image
+	} else if sent := env.State.LastSent(); sent != nil {
 		baseline = sent.Image
 	}
 	if baseline == nil {

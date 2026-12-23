@@ -26,6 +26,9 @@ type ToolEnv struct {
 	UserTurns uint64
 	// SkipReadBack turns off reading typed text back from the focused field.
 	SkipReadBack bool
+	// Scene is the screen a target must still match, when that is not the last
+	// one sent to the model: a stroke may start on the one drawn just before.
+	Scene *desktop.ObservationSnapshot
 	// ScreenHidden: the user does not share the screen, so results must not
 	// quote what it shows.
 	ScreenHidden bool

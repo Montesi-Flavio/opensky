@@ -138,7 +138,7 @@ func createUIAAutomation() unsafe.Pointer {
 	return automation
 }
 
-func createUIACache(automation, condition unsafe.Pointer) unsafe.Pointer {
+func createUIACache(automation, condition unsafe.Pointer, extra []uintptr) unsafe.Pointer {
 	var cache unsafe.Pointer
 	if comFailed(comCall(automation, vtCreateCacheRequest, uintptr(unsafe.Pointer(&cache)))) || cache == nil {
 		return nil
@@ -148,7 +148,7 @@ func createUIACache(automation, condition unsafe.Pointer) unsafe.Pointer {
 		uiaPropIsEnabled, uiaPropAutomationID, uiaPropHelpText, uiaPropIsPassword,
 		uiaPropIsOffscreen, uiaPropValueValue,
 	}
-	for _, prop := range props {
+	for _, prop := range append(props, extra...) {
 		if comFailed(comCall(cache, vtCacheAddProperty, prop)) {
 			comCall(cache, vtRelease)
 			return nil
@@ -167,12 +167,45 @@ func (b *Bridge) ListElements(ctx context.Context, window desktop.WindowInfo, li
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	hwnd, err := parseWindowID(window.ID)
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 || limit > 150 {
 		limit = 150
+	}
+	var out []desktop.Element
+	err := withUIATree(ctx, window, nil, func(array unsafe.Pointer, length int) error {
+		page := findZoomedPage(array, length)
+		out = make([]desktop.Element, 0, minUIALen(length, limit))
+		seen := make(map[desktop.Element]bool, limit)
+		for i := 0; i < length && len(out) < limit; i++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			var elem unsafe.Pointer
+			if comFailed(comCall(array, vtArrayGetElement, uintptr(i), uintptr(unsafe.Pointer(&elem)))) || elem == nil {
+				continue
+			}
+			place := func(role string, rect desktop.Rect) desktop.Rect { return page.place(i, role, rect) }
+			// Some WebView2 hosts list the page's tree over and over.
+			if el, ok := extractUIAElement(elem, window, place); ok && !seen[el] {
+				seen[el] = true
+				out = append(out, el)
+			}
+			comCall(elem, vtRelease)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// withUIATree calls visit with the control-view descendants of window, with the
+// usual properties and the extra ones cached. visit is not called for a window
+// without any.
+func withUIATree(ctx context.Context, window desktop.WindowInfo, extra []uintptr, visit func(array unsafe.Pointer, length int) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	hwnd, err := parseWindowID(window.ID)
+	if err != nil {
+		return err
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -182,58 +215,39 @@ func (b *Bridge) ListElements(ctx context.Context, window desktop.WindowInfo, li
 	}
 	automation := createUIAAutomation()
 	if automation == nil {
-		return nil, errors.New("desktop: UI Automation is unavailable")
+		return errors.New("desktop: UI Automation is unavailable")
 	}
 	defer comCall(automation, vtRelease)
 
 	var root unsafe.Pointer
 	if comFailed(comCall(automation, vtElementFromHandle, hwnd, uintptr(unsafe.Pointer(&root)))) || root == nil {
-		return nil, errors.New("desktop: UI Automation ElementFromHandle failed")
+		return errors.New("desktop: UI Automation ElementFromHandle failed")
 	}
 	defer comCall(root, vtRelease)
 
 	var condition unsafe.Pointer
 	if comFailed(comCall(automation, vtGetControlViewCondition, uintptr(unsafe.Pointer(&condition)))) || condition == nil {
-		return nil, errors.New("desktop: UI Automation condition unavailable")
+		return errors.New("desktop: UI Automation condition unavailable")
 	}
 	defer comCall(condition, vtRelease)
 
-	cache := createUIACache(automation, condition)
+	cache := createUIACache(automation, condition, extra)
 	if cache == nil {
-		return nil, errors.New("desktop: UI Automation cache request failed")
+		return errors.New("desktop: UI Automation cache request failed")
 	}
 	defer comCall(cache, vtRelease)
 
 	var array unsafe.Pointer
 	if comFailed(comCall(root, vtFindAllBuildCache, treeScopeDescendants, uintptr(condition), uintptr(cache), uintptr(unsafe.Pointer(&array)))) || array == nil {
-		return nil, errors.New("desktop: UI Automation FindAll failed")
+		return errors.New("desktop: UI Automation FindAll failed")
 	}
 	defer comCall(array, vtRelease)
 
 	var length int32
 	if comFailed(comCall(array, vtArrayGetLength, uintptr(unsafe.Pointer(&length)))) || length <= 0 {
-		return nil, nil
+		return nil
 	}
-	page := findZoomedPage(array, int(length))
-	out := make([]desktop.Element, 0, minUIALen(int(length), limit))
-	seen := make(map[desktop.Element]bool, limit)
-	for i := 0; i < int(length) && len(out) < limit; i++ {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		var elem unsafe.Pointer
-		if comFailed(comCall(array, vtArrayGetElement, uintptr(i), uintptr(unsafe.Pointer(&elem)))) || elem == nil {
-			continue
-		}
-		place := func(role string, rect desktop.Rect) desktop.Rect { return page.place(i, role, rect) }
-		// Some WebView2 hosts list the page's tree over and over.
-		if el, ok := extractUIAElement(elem, window, place); ok && !seen[el] {
-			seen[el] = true
-			out = append(out, el)
-		}
-		comCall(elem, vtRelease)
-	}
-	return out, nil
+	return visit(array, int(length))
 }
 
 func minUIALen(a, b int) int {

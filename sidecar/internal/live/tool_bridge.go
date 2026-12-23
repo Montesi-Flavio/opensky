@@ -40,6 +40,7 @@ var screenDependentTools = map[string]bool{
 	"click":           true,
 	"scroll":          true,
 	"drag":            true,
+	"draw":            true,
 	"focus_window":    true,
 	"act":             true,
 }
@@ -493,7 +494,7 @@ func (b *ToolBridge) handle(ctx context.Context, item queuedToolCall) {
 			b.failedActions.record(call, result, b.userTurns.Load())
 		}
 	}
-	b.lastAction.record(call.Name, result, b.state)
+	b.lastAction.record(call, result, b.state)
 
 	if result.OK && call.Name == "ask_clarification" && result.Question != "" {
 		b.markClarificationPrompted()
@@ -605,16 +606,17 @@ func (b *ToolBridge) publishToolResult(sendCtx context.Context, call model.ToolC
 // first one did. Only the tool worker uses it.
 type lastAction struct {
 	tool, reason string
-	ok           bool
+	ok, stroke   bool
 	after        *desktop.ObservationSnapshot
 	finishedAt   time.Time
 }
 
-func (l *lastAction) record(tool string, result tools.ToolResult, state *tools.RunState) {
+func (l *lastAction) record(call model.ToolCall, result tools.ToolResult, state *tools.RunState) {
+	tool := call.Name
 	if tool != "act" && !policy.IsSideEffect(tool) {
 		return
 	}
-	*l = lastAction{tool: tool, reason: result.Error, ok: result.OK, finishedAt: time.Now()}
+	*l = lastAction{tool: tool, reason: result.Error, ok: result.OK, stroke: isStroke(tool, call.Input), finishedAt: time.Now()}
 	if result.OK {
 		if l.after = result.Snapshot; l.after == nil {
 			l.after = state.Snapshot()
@@ -623,12 +625,24 @@ func (l *lastAction) record(tool string, result tools.ToolResult, state *tools.R
 }
 
 // followedBy reports whether item is keyboard input sent before the last action
-// had finished. Pointer actions aim at what the model saw, so they never count.
+// had finished, or a stroke sent with the stroke before it. Other pointer
+// actions aim at what the model saw, so they never count.
 func (l *lastAction) followedBy(tool string, item queuedToolCall) bool {
-	return (tool == "type" || tool == "press") && l.tool != "" && item.queuedAt.Before(l.finishedAt)
+	keys := tool == "type" || tool == "press"
+	strokes := l.stroke && isStroke(tool, item.event.Arguments)
+	return (keys || strokes) && l.tool != "" && item.queuedAt.Before(l.finishedAt)
 }
 
-// blockFollowUp refuses keyboard input that counted on an action that failed.
+// isStroke reports whether a call draws freehand: draw, or a drag along a path. Strokes
+// of one drawing touch, so each may start on what another has just drawn.
+func isStroke(tool string, input json.RawMessage) bool {
+	var in struct {
+		Path []json.RawMessage `json:"path"`
+	}
+	return tool == "draw" || tool == "drag" && json.Unmarshal(input, &in) == nil && len(in.Path) > 0
+}
+
+// blockFollowUp refuses input that counted on an action that failed.
 func (l *lastAction) blockFollowUp(tool string, item queuedToolCall) string {
 	if l.ok || !l.followedBy(tool, item) {
 		return ""
@@ -636,7 +650,7 @@ func (l *lastAction) blockFollowUp(tool string, item queuedToolCall) string {
 	return fmt.Sprintf("nothing was done: the %s you sent just before did not succeed (%s). Call observe, then act on what you see", l.tool, l.reason)
 }
 
-// sceneFor is the screen a call must still find. Keyboard input that follows an
+// sceneFor is the screen a call must still find. Input that follows an
 // action in the same window finds the screen as that action left it, like the
 // steps of act: the change is the action's own. Any other change, or another
 // window in front, still makes the call stale.
@@ -843,15 +857,24 @@ func (b *ToolBridge) runCall(ctx context.Context, call model.ToolCall, scene *de
 	env := b.env
 	env.UserTurns = b.userTurns.Load()
 	env.UserText = b.LastUserText()
+	if isStroke(call.Name, call.Input) {
+		env.Scene = scene
+	}
 	env.ScreenHidden = b.scheduler != nil && !b.scheduler.ScreenSharingEnabled()
 	env.ReportAction = func(report tools.ActionReport) {
-		report.Name = call.Name
+		input := append(json.RawMessage(nil), call.Input...)
+		if report.Name == "" {
+			report.Name = call.Name
+		} else {
+			// A part of the call, such as a stroke of draw, shown as that action.
+			input, _ = json.Marshal(map[string]any{"path": report.Path})
+		}
 		actionReport := report
 		b.emitEvent(Event{
 			Type:   EventAction,
 			CallID: call.ID,
-			Name:   call.Name,
-			Input:  append(json.RawMessage(nil), call.Input...),
+			Name:   report.Name,
+			Input:  input,
 			Action: &actionReport,
 		})
 	}
@@ -1117,6 +1140,8 @@ func expectedEffectFor(call model.ToolCall) string {
 			return "A stroke was drawn along the dragged path."
 		}
 		return "The dragged item moved to its destination."
+	case "draw":
+		return "The figure appeared on the drawing sheet."
 	case "type":
 		return "The typed text appeared in the focused field."
 	case "press":

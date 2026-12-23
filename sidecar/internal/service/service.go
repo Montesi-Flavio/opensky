@@ -70,6 +70,7 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 		tools.PressTool{},
 		tools.ScrollTool{},
 		tools.DragTool{},
+		tools.DrawTool{},
 		tools.ObserveRegionTool{},
 		tools.OpenURLTool{},
 		tools.OpenAppTool{},
