@@ -101,30 +101,20 @@ func isGenericToolQuery(value string) bool {
 	if normalized == "" {
 		return true
 	}
-	if genericToolQueries[normalized] {
-		return true
-	}
 	compact := strings.ReplaceAll(normalized, " ", "")
-	if genericToolQueries[compact] {
+	if genericToolQueries[normalized] || genericToolQueries[compact] {
 		return true
 	}
-	// A label like "赞同数按钮" or "内容管理子菜单" is specific. Only a bare
-	// control noun ("按钮", "button", "这个按钮") is too vague to bypass.
-	for _, suffix := range []string{"按钮", "链接", "标签", "输入框", "选项", "子菜单", "菜单", "元素", "控件"} {
-		if strings.HasSuffix(compact, suffix) {
-			stem := strings.TrimSuffix(compact, suffix)
-			if stem == "" || genericToolQueries[stem] || stem == "这个" || stem == "那个" || stem == "该" {
-				return true
-			}
+	// Bare references with a determiner or an action verb are still generic.
+	// A label with a real name ("赞同数按钮", "内容管理子菜单", "Issues button")
+	// is not in the map and stays specific.
+	for _, prefix := range []string{"这个", "那个", "该", "请点击", "点击", "请点", "点", "the ", "this ", "that ", "click ", "press "} {
+		rest := strings.TrimSpace(strings.TrimPrefix(normalized, prefix))
+		if rest == normalized || rest == "" {
+			continue
 		}
-	}
-	for _, suffix := range []string{"button", "link", "tab", "field", "input", "box", "item", "option", "submenu", "menu", "element", "control"} {
-		words := strings.Fields(normalized)
-		if len(words) > 0 && words[len(words)-1] == suffix {
-			without := strings.Join(words[:len(words)-1], " ")
-			if without == "" || genericToolQueries[without] || without == "the" || without == "this" || without == "that" || without == "a" {
-				return true
-			}
+		if genericToolQueries[rest] || genericToolQueries[strings.ReplaceAll(rest, " ", "")] {
+			return true
 		}
 	}
 	return false
