@@ -35,7 +35,7 @@
 ## Quick start
 
 1. **Download and install** the latest build for [Windows, macOS or Linux](https://github.com/icodehq/icode-dive/releases/latest). Unsigned builds show a first-launch warning; allow Screen Recording and Accessibility permissions when asked.
-2. **Connect a realtime model.** On first launch, Onboarding asks for a provider: **Qwen-Omni-Realtime** (with a Qwen Workspace ID) or **Gemini Live**. Keys are stored in OS secure storage and passed only to the local sidecar.
+2. **Connect a realtime model.** On first launch, Onboarding asks for a provider: **Qwen-Omni-Realtime** (with a Qwen Workspace ID) or **Gemini Live**. Keys are stored in OS secure storage and passed only to the local sidecar. See [Model policy](#model-policy) for what we support and why.
 3. **Say what you want.** Press `Ctrl+Shift+Space` (`⌘+Shift+Space` on macOS), speak, and approve or deny the target-anchored Confirm Pill. Open the Console to inspect readable steps, raw events, JSONL and renderer-only replay.
 
 Using Claude Code, Codex or another agent? Point it at [`skills/icode-dive/SKILL.md`](skills/icode-dive/SKILL.md) for setup instructions.
@@ -53,6 +53,29 @@ Then try the Orb for coding agents: keep the error window active, say “fix thi
   <sub>Real Qwen-Omni-Realtime → Handoff Card → Claude Code run on an illustrative Studio project (live text input; narration added in post).<br/>
   <a href="docs/assets/demo/icode-dive-orb-real-demo.mp4">Watch the 37-second narrated video (MP4)</a> &nbsp;·&nbsp; <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the browser preview</a>.</sub>
 </p>
+
+<a id="model-policy"></a>
+## Model policy: only top-tier computer-use models are viable planners
+
+**Computer use is still model-limited.** The strongest computer-use models today are **turn-based, not realtime voice models** — and even they need a harness to be reliable:
+
+- **OSWorld 2.1** (Dec 2026; turn-based, partial credit, mostly vendor-reported): Claude Opus 5.5 81.8%, Claude Fable 5.1 80.7%, Claude Sonnet 5.5 80.1%, MiniMax M4 80.0%, Kimi K3.1 Pro 79.6%. These are not realtime scores and not strict pass rates.
+- **DuplexCUA-Bench** (Dec 2026; full-duplex voice computer use): API realtime systems complete only **47–52% of English Web tasks** and **11–23% of macOS tasks** on their own; Skydive's native streaming interface reaches **78.4%**.
+- **Our own 16-task evaluation** shows the same pattern: realtime models are strong eyes, ears and voices for explicit short commands, but they are not independent planners.
+
+That gap between API models and Skydive's native interface is why Dive treats the harness as part of the product, not a wrapper around a model.
+
+### What Dive supports today
+
+| Role | Support | Why |
+|---|---|---|
+| Voice + live execution | **Qwen3.8-Omni-Flash-Realtime**, **Gemini 4 Live** | Low-latency audio, interruption, screen frames and tool calls in one realtime session |
+| Planning / grounding | **Candidates under evaluation:** Claude Opus 5.5, Claude Sonnet 5.5, MiniMax M4, Kimi K3.1 Pro | Top turn-based computer-use models; they need a separate planner path and are not shipped yet |
+| Harness | Go sidecar | Active-window capture, accessibility targeting, verification, approvals, local journal |
+
+**We do not claim "any model works."** Weak or small models fail on real desktop tasks. We will list a planner model as supported only after it passes our own task suite. Rankings are dated, platform-dependent, mostly vendor-reported and not product benchmarks — see [Evaluation](https://icodehq.github.io/icode-dive/evaluating-realtime-models/) for methodology and caveats.
+
+**Current release status:** the realtime path is available now; turn-based planner integration is the next step, and the candidate models above are not shipped yet.
 
 ## Highlights
 
@@ -85,7 +108,7 @@ Then try the Orb for coding agents: keep the error window active, say “fix thi
 
 **STT is blind.** Claude Code `/voice` can hear "fix this." It cannot see the error, the button, or the window you are pointing at.
 
-**Realtime computer-use is not ready to run the whole job.** Skydive makes the realtime model do the work. Dive makes the realtime model the eyes and voice.
+**Realtime computer-use is not ready to run the whole job.** Skydive makes the realtime model do the work. Dive makes the realtime model the eyes and voice, with planning kept as a separate role gated to top-tier computer-use models (integration in progress). See [Model policy](#model-policy).
 
 **Coding agents are strong — and stuck in a terminal.** Dive gives them a clean, confirmed handoff — with the captured visuals — without taking over their loop.
 
@@ -523,6 +546,12 @@ Internal test and packaging switches (not user configuration; model protocol, en
 
 ## Evaluation snapshot
 
+### External benchmark context (Dec 2026)
+
+- **OSWorld 2.1 full set** (turn-based, partial credit, mostly lab-reported): Claude Opus 5.5 81.8%, Claude Fable 5.1 80.7%, Claude Sonnet 5.5 80.1%, MiniMax M4 80.0%, Kimi K3.1 Pro 79.6%, GPT-6 Astra 75.8%. Most scores are vendor-run; strict pass rates are much lower, and this is not a realtime benchmark.
+- **DuplexCUA-Bench** (arXiv 2612.32416): English Web top API systems Gemini 4 Live 51.8% and Qwen3.8-Omni-Flash-Realtime 47.3%; macOS top API GPT-Live 1.1 Astra 47.8%, Qwen 23.0%, Gemini 11.3%. Skydive's native interface scored **78.4%** overall (74.1% Web / 85.0% macOS) in a separate evaluation. API systems observed accessibility trees only, so this is not a like-for-like model comparison.
+- Sources: [BenchLM OSWorld 2.1](https://benchlm.ai/benchmarks/osworld-2-1), [DuplexCUA-Bench](https://arxiv.org/html/2612.32416v1), [MiniMax M4 technical report](https://arxiv.org/html/2612.11484).
+
 <p align="center">
   <strong>Why the realtime model alone is not enough.</strong> Today's realtime models are excellent eyes, ears and voices — not independent long-horizon planners. We benchmarked them. The data says the same thing.
 </p>
@@ -583,7 +612,7 @@ A harness, not an assistant. An open-source alternative to OpenAI Skydive.
 | Status | Cross-platform (Windows, Linux, macOS); releases and source builds | Available on macOS | 30-minute macOS-only app; build from source | v0.6.2/v0.6.3 downloads |
 | Platforms | Cross-platform: Windows, Linux and macOS as equal targets; platform-neutral core CI-tested on all three; native desktop bridges and packaging per OS | macOS at launch | macOS 14+; Rust Win/Linux clients foundation | macOS, Windows, Linux |
 | Stack | Electron UI shell + Go sidecar (JSON-RPC/NDJSON) | OpenAI desktop app | Python brain + SwiftUI app | Electron + JavaScript |
-| Models | Realtime Qwen-Omni-Realtime and Gemini Live; no whisper or text-planning pipeline | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
+| Models | Realtime Qwen3.8-Omni-Flash-Realtime and Gemini 4 Live for voice/execution; turn-based planner candidates under evaluation; no “any model” claim | GPT-6.1 Terra cloud only | Any model incl. local; ChatGPT plan via Codex CLI | Gemini Live default, ChatGPT/Codex sign-in, local Ollama |
 | Capture | Active window only; own UI excluded | Desktop video + audio stream | Full screen; Private mode binds one app | Screen capture |
 | Safety | dry-run/review/auto, limits, loop guards, Confirm Pill, Esc×2, local audit + replay | Stop control and Esc×2 | Safety gate, modes, confirm irreversible, Esc×2 | Permissions and input guards |
 | Orb for coding agents | Realtime model sees the screen and voice-confirms a grounded prompt with captured visuals; your coding agent keeps its own loop in a structured headless session. No Console, no TUI, no harness picker | Computer-use voice for the screen | MCP server for Claude Code, Codex, Cursor; no integrated voice loop found | Not found in app code (15 Dec 2026) |
@@ -594,6 +623,8 @@ Guides and dated comparisons: [Why iCode Dive is a harness](https://icodehq.gith
 ## FAQ
 
 **Do I need an API key?** Yes for live sessions: iCode Dive currently connects to **Qwen-Omni-Realtime** or **Gemini Live**. Keys are stored in OS secure storage and passed only to the local sidecar; there is no hosted account. A deterministic mock provider is available for offline development and tests.
+
+**Why don't you support any model?** Computer use is still model-limited. The strongest planners are turn-based, while realtime voice models are better for fast conversation and execution; weak models fail on real desktop tasks. Dive gates planner models by benchmark results and our own task suite. See [Model policy](#model-policy).
 
 **Does it work offline?** Live sessions need network access to the configured realtime provider. Screen capture is active-window only; runs are stored locally as JSONL and frames, with no account and no telemetry.
 
