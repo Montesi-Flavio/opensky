@@ -29,7 +29,7 @@
   <a href="LICENSE"><img alt="许可证：Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
   <img alt="平台：Windows、macOS、Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="遥测：无" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="版本：v0.5.12" src="https://img.shields.io/badge/version-v0.5.12-08C?style=flat">
+  <img alt="版本：v0.5.13" src="https://img.shields.io/badge/version-v0.5.13-08C?style=flat">
 </p>
 
 ## 快速开始
@@ -99,7 +99,7 @@ API 模型和 Skydive 原生界面之间的差距，正是 Dive 把 harness 当�
 
 **一句话，Dive 搞定。** iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console 工作区、透明目标 Overlay、锚定目标的 Confirm Pill，以及单个 Go sidecar。说一个目标：Dive 转写你的语音，运行回合制 Agent 循环观察活动窗口、调用工具、按策略检查动作、通过 TTS 语音回复，并记录每一步。副作用动作可以要求显式审批、自动执行，或停在 dry-run 计划。你的交互界面默认不会进入模型截图。
 
-**状态：v0.5.12。** 在 设置 → 模型 → 语音模式 中可选择默认的 **Agent** 路径——按键说话 STT（MiniMax `asr-1.0`）→ 回合制 planner（`MiniMax-M4`）与共享工具/策略/审批/验证执行核心 → TTS 播放——或可选的 **Realtime** 路径（Qwen-Omni-Realtime 或 Gemini Live），后者作为独立会话循环保留。Go sidecar 负责桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC；Electron 只是薄壳。下载 release 或从源码构建。
+**状态：v0.5.13。** 在 设置 → 模型 → 语音模式 中可选择默认的 **Agent** 路径——按键说话 STT（MiniMax `asr-1.0`）→ 回合制 planner（`MiniMax-M4`）与共享工具/策略/审批/验证执行核心 → TTS 播放——或可选的 **Realtime** 路径（Qwen-Omni-Realtime 或 Gemini Live），后者作为独立会话循环保留。Go sidecar 负责桌面 bridge、策略、审批、Confirm Pill、Overlay、本地 journal/历史、coding-agent 编排与 JSON-RPC；Electron 只是薄壳。下载 release 或从源码构建。
 
 **不止是 Skydive 替代品：给 coding agents 用的 Orb。** Dive 看你的屏幕、听你说话，并把“这个”和“那个”对应到 UI。任务落在代码里时，它把模糊口语变成 grounded Prompt，捕获相关视觉上下文——活动窗口、引用的 UI 元素、报错或屏幕状态——把两者摊开给你看，等你语音确认，再把 Prompt 和视觉上下文交给你的 coding agent——Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi——在一个结构化 headless session 里执行。一个 Orb。一个 active session。一份本地 journal。<a href="https://icodehq.github.io/icode-dive/zh/preview/dive-orb.html">体验 Orb 原型</a>。
 
@@ -355,7 +355,7 @@ Electron 是纯 UI 壳。所有运行时逻辑都在一个 Go sidecar 进程中�
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="100%" />
 </p>
 <p align="center">
-  <sub>v0.5.12 运行时：默认语音 Agent 路径，加上可选的实时会话路径。下方为 sidecar 组件结构。</sub>
+  <sub>v0.5.13 运行时：默认语音 Agent 路径，加上可选的实时会话路径。下方为 sidecar 组件结构。</sub>
 </p>
 
 

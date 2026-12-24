@@ -29,7 +29,7 @@
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-08C?style=flat"></a>
   <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-08C?style=flat">
   <img alt="Telemetry: none" src="https://img.shields.io/badge/telemetry-none-08C?style=flat">
-  <img alt="Version: v0.5.12" src="https://img.shields.io/badge/version-v0.5.12-08C?style=flat">
+  <img alt="Version: v0.5.13" src="https://img.shields.io/badge/version-v0.5.13-08C?style=flat">
 </p>
 
 ## Quick start
@@ -99,7 +99,7 @@ That gap between API models and Skydive's native interface is why Dive treats th
 
 **Say it. Dive does it.** iCode Dive is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console workspace, a transparent target Overlay, a target-anchored Confirm Pill, and a single Go sidecar. Say a goal: Dive transcribes your voice, runs a turn-based agent loop that observes the active window, calls tools, checks every action against your policy, speaks the result through TTS, and records every step. Side-effect actions can require explicit approval, run automatically, or stop at a dry-run plan. Your interaction surfaces are excluded from model screenshots by default.
 
-**Status: v0.5.12.** Settings → Model → Voice mode selects between the default **Agent** path — push-to-talk STT (MiniMax `asr-1.0`) → turn-based planner (`MiniMax-M4`) with the shared tool/policy/approval/verification execution core → TTS playback — and the optional **Realtime** path (Qwen-Omni-Realtime or Gemini Live), which remains a separate session loop. The Go sidecar owns desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC; Electron is a thin shell. Download a release or build from source.
+**Status: v0.5.13.** Settings → Model → Voice mode selects between the default **Agent** path — push-to-talk STT (MiniMax `asr-1.0`) → turn-based planner (`MiniMax-M4`) with the shared tool/policy/approval/verification execution core → TTS playback — and the optional **Realtime** path (Qwen-Omni-Realtime or Gemini Live), which remains a separate session loop. The Go sidecar owns desktop bridges, policy, approvals, Confirm Pill, Overlay, local journal/history, coding-agent orchestration and JSON-RPC; Electron is a thin shell. Download a release or build from source.
 
 **More than a Skydive alternative: the Orb for coding agents.** Dive sees your screen, hears you, and resolves “this” and “that” against the UI. When the work belongs in code, it turns rough speech into a grounded prompt, captures the relevant visuals — the active window, referenced UI elements, the error or screen state — shows you both, waits for your voice confirmation, and hands the prompt plus visuals to your coding agent — Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi — in a structured headless session. One Orb. One active session. One local journal. <a href="https://icodehq.github.io/icode-dive/preview/dive-orb.html">Try the Orb preview</a>.
 
@@ -355,7 +355,7 @@ Electron is a pure UI shell. All runtime logic lives in one Go sidecar process.
   <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="100%" />
 </p>
 <p align="center">
-  <sub>Architecture: the v0.5.12 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
+  <sub>Architecture: the v0.5.13 runtime with the Orb for coding agents. See the runtime map below for the sidecar components.</sub>
 </p>
 
 ```text
