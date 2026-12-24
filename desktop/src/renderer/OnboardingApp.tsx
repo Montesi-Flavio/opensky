@@ -127,6 +127,8 @@ export default function OnboardingApp() {
   });
   const [liveKeyInput, setLiveKeyInput] = useState('');
   const [showLiveKey, setShowLiveKey] = useState(false);
+  const [plannerKeyInput, setPlannerKeyInput] = useState('');
+  const [showPlannerKey, setShowPlannerKey] = useState(false);
 
   const savingRef = useRef(false);
   const envCheckBusyRef = useRef(false);
@@ -225,12 +227,15 @@ export default function OnboardingApp() {
     if (!form || providers.length === 0 || form.liveProvider) {
       return;
     }
+    if (form.voiceMode !== 'realtime' && !snapshot?.liveApiKeyConfigured) {
+      return;
+    }
     const first = providers.find((provider) => provider.id !== 'mock') ?? providers[0];
     const model = first.models.find((item) => item.default)?.id ?? first.models[0]?.id ?? '';
     setForm((previous) =>
       previous ? { ...previous, liveProvider: first.id, liveModel: model } : previous,
     );
-  }, [providers, form]);
+  }, [providers, form, snapshot?.liveApiKeyConfigured]);
 
   useEffect(() => {
     if (step === 1) {
@@ -251,7 +256,6 @@ export default function OnboardingApp() {
     );
   }
 
-  const mockProvider = providers.find((provider) => provider.id === 'mock');
   const orderedProviders = providers.filter((provider) => provider.id !== 'mock');
   const selectedProvider = providers.find((provider) => provider.id === form.liveProvider);
   const isQwen = form.liveProvider === 'qwen';
@@ -280,7 +284,7 @@ export default function OnboardingApp() {
 
   async function applySettings(
     nextForm: AppSettings,
-    secret?: { liveApiKey: string },
+    secret?: { liveApiKey?: string; plannerApiKey?: string },
   ): Promise<SettingsSnapshot> {
     savingRef.current = true;
     setSaving(true);
@@ -293,6 +297,10 @@ export default function OnboardingApp() {
       if (secret?.liveApiKey) {
         setLiveKeyInput('');
         setShowLiveKey(false);
+      }
+      if (secret?.plannerApiKey) {
+        setPlannerKeyInput('');
+        setShowPlannerKey(false);
       }
       setSaveStage('ready');
       return next;
@@ -326,14 +334,26 @@ export default function OnboardingApp() {
     if (!form || !snapshot) {
       return t('onboarding.error.stillLoading');
     }
-    if (!form.liveProvider) {
-      return t('onboarding.error.chooseProvider');
+    if (form.voiceMode === 'realtime') {
+      if (!form.liveProvider.trim()) {
+        return t('onboarding.error.chooseProvider');
+      }
+      if (form.liveProvider !== 'mock') {
+        const hasLiveKey =
+          snapshot.liveApiKeyConfigured || Boolean(liveKeyInput.trim());
+        if (!hasLiveKey) {
+          return t('onboarding.error.pasteApiKey');
+        }
+      }
+      if (form.liveProvider === 'qwen' && !form.liveWorkspaceId.trim()) {
+        return t('onboarding.error.workspaceId');
+      }
+      return null;
     }
-    if (!isMock && !snapshot.liveApiKeyConfigured && !liveKeyInput.trim()) {
+    const hasPlannerKey =
+      snapshot.plannerApiKeyConfigured || Boolean(plannerKeyInput.trim());
+    if (!hasPlannerKey) {
       return t('onboarding.error.pasteApiKey');
-    }
-    if (form.liveProvider === 'qwen' && !form.liveWorkspaceId.trim()) {
-      return t('onboarding.error.workspaceId');
     }
     return null;
   }
@@ -347,24 +367,11 @@ export default function OnboardingApp() {
     }
     try {
       const key = liveKeyInput.trim();
-      await applySettings(form, key ? { liveApiKey: key } : undefined);
-      await waitForRuntime();
-      setStep(1);
-    } catch {
-      // Error banner is set by applySettings.
-    }
-  }
-
-  async function handleDemoContinue(): Promise<void> {
-    if (saving || !form || !mockProvider) return;
-    const model =
-      mockProvider.models.find((item) => item.default)?.id ??
-      mockProvider.models[0]?.id ??
-      'mock-live';
-    const demoForm: AppSettings = { ...form, liveProvider: 'mock', liveModel: model };
-    try {
-      const next = await applySettings(demoForm);
-      setForm({ ...next.settings });
+      const plannerKey = plannerKeyInput.trim();
+      const secret: { liveApiKey?: string; plannerApiKey?: string } = {};
+      if (key) secret.liveApiKey = key;
+      if (plannerKey) secret.plannerApiKey = plannerKey;
+      await applySettings(form, Object.keys(secret).length > 0 ? secret : undefined);
       await waitForRuntime();
       setStep(1);
     } catch {
@@ -533,27 +540,89 @@ export default function OnboardingApp() {
         {step === 0 && (
           <>
             <p className="onboarding-lead">{t('onboarding.model.lead')}</p>
-            {mockProvider && (
-              <section className="onboarding-card onboarding-demo-card">
-                <div className="onboarding-demo-copy">
-                  <div className="onboarding-policy-title">{t('onboarding.demo.title')}</div>
-                  <div className="onboarding-policy-description">
-                    {t('onboarding.demo.description')}
-                  </div>
+            <section className="onboarding-card">
+              <div className="onboarding-card-title">{t('settings.mode.cardTitle')}</div>
+              <div className="onboarding-policy-list" role="radiogroup" aria-label={t('settings.mode.aria')}>
+                {(['agent', 'realtime'] as const).map((mode) => {
+                  const active = form.voiceMode === mode;
+                  return (
+                    <button
+                      type="button"
+                      key={mode}
+                      className={`onboarding-policy ${active ? 'active' : ''}`}
+                      data-mode={mode}
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => update('voiceMode', mode)}
+                    >
+                      <span className="onboarding-policy-radio" aria-hidden="true" />
+                      <span className="onboarding-policy-copy">
+                        <span className="onboarding-policy-title">
+                          {mode === 'agent'
+                            ? t('settings.mode.agentTitle')
+                            : t('settings.mode.realtimeTitle')}
+                        </span>
+                        <span className="onboarding-policy-description">
+                          {mode === 'agent'
+                            ? t('settings.mode.agentHint')
+                            : t('settings.mode.realtimeHint')}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+            {form.voiceMode === 'agent' && (
+            <section className="onboarding-card">
+              <div className="onboarding-card-title">{t('settings.planner.cardTitle')}</div>
+              <div className="onboarding-hint">{t('settings.planner.cardHint')}</div>
+              <Field
+                label={t('settings.field.plannerApiKey')}
+                hint={t('settings.field.plannerApiKeyHint')}
+              >
+                <div className="onboarding-secret-row">
+                  <input
+                    type={showPlannerKey ? 'text' : 'password'}
+                    data-setting="plannerApiKey"
+                    value={plannerKeyInput}
+                    autoComplete="off"
+                    placeholder={
+                      snapshot.plannerApiKeyConfigured
+                        ? t('onboarding.field.apiKeyPlaceholderSaved')
+                        : t('onboarding.field.apiKeyPlaceholder')
+                    }
+                    onChange={(event) => setPlannerKeyInput(event.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="onboarding-button secondary"
+                    data-action="toggle-planner-api-key"
+                    onClick={() => setShowPlannerKey((value) => !value)}
+                  >
+                    {showPlannerKey ? t('common.hide') : t('common.show')}
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  className="onboarding-button secondary"
-                  data-action="demo-continue"
-                  onClick={() => void handleDemoContinue()}
-                  disabled={saving}
-                >
-                  {t('onboarding.demo.cta')}
-                </button>
-              </section>
+              </Field>
+              <Field
+                label={t('settings.field.plannerBaseUrl')}
+                hint={t('settings.field.plannerBaseUrlHint')}
+              >
+                <input
+                  type="text"
+                  data-setting="plannerBaseUrl"
+                  value={form.plannerBaseUrl}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                />
+              </Field>
+            </section>
             )}
+            {form.voiceMode === 'realtime' && (
             <section className="onboarding-card">
               <div className="onboarding-card-title">{t('onboarding.model.cardTitle')}</div>
+              <div className="onboarding-hint">{t('settings.mode.realtimeHint')}</div>
               {localizedProvidersError && (
                 <div className="onboarding-error">{localizedProvidersError}</div>
               )}
@@ -703,6 +772,7 @@ export default function OnboardingApp() {
                 </label>
               )}
             </section>
+            )}
           </>
         )}
 
@@ -795,10 +865,21 @@ export default function OnboardingApp() {
             <div className="onboarding-done-subtitle">{t('onboarding.done.subtitle')}</div>
             <div className="onboarding-summary">
               <div className="onboarding-summary-row">
+                <span className="onboarding-summary-label">{t('onboarding.summary.mode')}</span>
+                <span className="onboarding-summary-value">
+                  {form.voiceMode === 'agent'
+                    ? t('onboarding.summary.modeAgent')
+                    : t('onboarding.summary.modeRealtime')}
+                </span>
+              </div>
+              <div className="onboarding-summary-row">
                 <span className="onboarding-summary-label">{t('onboarding.summary.model')}</span>
                 <span className="onboarding-summary-value ev-mono">
-                  {selectedProvider?.name ?? form.liveProvider} ·{' '}
-                  {form.liveModel || t('onboarding.summary.defaultModel')}
+                  {form.voiceMode === 'agent'
+                    ? `${form.plannerModel || t('onboarding.summary.defaultModel')} · MiniMax STT/TTS`
+                    : `${selectedProvider?.name ?? form.liveProvider} · ${
+                        form.liveModel || t('onboarding.summary.defaultModel')
+                      }`}
                 </span>
               </div>
               <div className="onboarding-summary-row">
@@ -827,7 +908,6 @@ export default function OnboardingApp() {
               </div>
             </div>
             <div className="onboarding-hint">{t('onboarding.done.hint')}</div>
-            {isMock && <div className="onboarding-hint">{t('onboarding.done.demoHint')}</div>}
           </section>
         )}
       </main>
@@ -859,7 +939,7 @@ export default function OnboardingApp() {
               className="onboarding-button primary"
               data-action="model-continue"
               onClick={() => void handleModelContinue()}
-              disabled={saving || !form.liveProvider}
+              disabled={saving || (form.voiceMode === 'realtime' && !form.liveProvider)}
             >
               {saving ? saveStageLabel() : t('common.continue')}
             </button>

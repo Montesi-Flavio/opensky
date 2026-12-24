@@ -11,8 +11,11 @@ export type PolicyMode = 'dry-run' | 'review' | 'auto';
 
 export type ActionFeedbackMode = 'auto' | 'full' | 'subtle' | 'off';
 
+export type VoiceMode = 'agent' | 'realtime';
+
 export interface AppSettings {
   version: 1;
+  voiceMode: VoiceMode;
   liveProvider: string;
   liveModel: string;
   liveRegion: string;
@@ -21,6 +24,9 @@ export interface AppSettings {
   liveVideoEnabled: boolean;
   liveSpeakReplies: boolean;
   liveFps: number;
+  plannerBaseUrl: string;
+  plannerModel: string;
+  ttsVoice: string;
   policy: PolicyMode;
   contentProtection: boolean;
   actionFeedback: ActionFeedbackMode;
@@ -38,16 +44,19 @@ export interface SettingsSaveProgress {
 export interface SettingsSnapshot {
   settings: AppSettings;
   liveApiKeyConfigured: boolean;
+  plannerApiKeyConfigured: boolean;
   dataDir?: string;
 }
 
 export interface SaveSecretUpdate {
   /** A non-empty string replaces the stored key; null removes it. */
   liveApiKey?: string | null;
+  plannerApiKey?: string | null;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   version: 1,
+  voiceMode: 'agent',
   liveProvider: '',
   liveModel: '',
   liveRegion: 'cn-beijing',
@@ -56,6 +65,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveVideoEnabled: true,
   liveSpeakReplies: true,
   liveFps: 1,
+  plannerBaseUrl: 'https://api.minimaxi.com/v1',
+  plannerModel: 'MiniMax-M4',
+  ttsVoice: 'English_Graceful_Lady',
   policy: 'review',
   contentProtection: true,
   actionFeedback: 'auto',
@@ -65,6 +77,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 
 const POLICY_MODES = new Set<PolicyMode>(['dry-run', 'review', 'auto']);
 const ACTION_FEEDBACK_MODES = new Set<ActionFeedbackMode>(['auto', 'full', 'subtle', 'off']);
+const VOICE_MODES = new Set<VoiceMode>(['agent', 'realtime']);
 
 export const ACTION_FEEDBACK_ARG_PREFIX = '--icode-dive-action-feedback=';
 
@@ -119,12 +132,16 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const policy = POLICY_MODES.has(input.policy as PolicyMode)
     ? (input.policy as PolicyMode)
     : DEFAULT_SETTINGS.policy;
+  const voiceMode = VOICE_MODES.has(input.voiceMode as VoiceMode)
+    ? (input.voiceMode as VoiceMode)
+    : DEFAULT_SETTINGS.voiceMode;
   const language = isLanguageSetting(input.language)
     ? input.language
     : DEFAULT_SETTINGS.language;
 
   return {
     version: 1,
+    voiceMode,
     liveProvider: asString(input.liveProvider, DEFAULT_SETTINGS.liveProvider).trim().toLowerCase(),
     liveModel: asString(input.liveModel, DEFAULT_SETTINGS.liveModel).trim(),
     liveRegion:
@@ -134,6 +151,11 @@ export function normalizeSettings(raw: unknown): AppSettings {
     liveVideoEnabled: asBoolean(input.liveVideoEnabled, DEFAULT_SETTINGS.liveVideoEnabled),
     liveSpeakReplies: asBoolean(input.liveSpeakReplies, DEFAULT_SETTINGS.liveSpeakReplies),
     liveFps: asPositiveInt(input.liveFps, DEFAULT_SETTINGS.liveFps),
+    plannerBaseUrl:
+      asString(input.plannerBaseUrl, DEFAULT_SETTINGS.plannerBaseUrl).trim() ||
+      DEFAULT_SETTINGS.plannerBaseUrl,
+    plannerModel: asString(input.plannerModel, DEFAULT_SETTINGS.plannerModel).trim(),
+    ttsVoice: asString(input.ttsVoice, DEFAULT_SETTINGS.ttsVoice).trim(),
     policy,
     contentProtection: asBoolean(input.contentProtection, DEFAULT_SETTINGS.contentProtection),
     actionFeedback: normalizeActionFeedback(input.actionFeedback, DEFAULT_SETTINGS.actionFeedback),
@@ -152,11 +174,19 @@ export function validateSettings(settings: AppSettings, locale: Locale = 'en'): 
   if (settings.liveInputDeviceId.length > 256) {
     return translate(locale, 'settings.error.inputDeviceIdTooLong');
   }
+  if (settings.plannerBaseUrl.length > 512 || settings.plannerModel.length > 128 || settings.ttsVoice.length > 128) {
+    return translate(locale, 'settings.error.providerSettingsTooLong');
+  }
   if (!Number.isFinite(settings.liveFps) || settings.liveFps <= 0 || settings.liveFps > 60) {
     return translate(locale, 'settings.error.liveFpsRange');
   }
-  if (settings.liveProvider === 'qwen' && !settings.liveWorkspaceId.trim()) {
-    return translate(locale, 'settings.error.qwenWorkspaceRequired');
+  if (settings.voiceMode === 'realtime') {
+    if (!settings.liveProvider.trim()) {
+      return translate(locale, 'settings.error.realtimeProviderRequired');
+    }
+    if (settings.liveProvider === 'qwen' && !settings.liveWorkspaceId.trim()) {
+      return translate(locale, 'settings.error.qwenWorkspaceRequired');
+    }
   }
   return null;
 }

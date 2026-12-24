@@ -36,8 +36,9 @@ export function saveSettingsFile(filePath: string, settings: AppSettings): void 
 export function buildSettingsSnapshot(
   settings: AppSettings,
   liveApiKeyConfigured = false,
+  plannerApiKeyConfigured = false,
 ): SettingsSnapshot {
-  return { settings, liveApiKeyConfigured };
+  return { settings, liveApiKeyConfigured, plannerApiKeyConfigured };
 }
 
 export function validateRawSettings(raw: unknown, locale: Locale = 'en'): AppSettings {
@@ -54,7 +55,7 @@ export function buildSidecarArgs(options: {
   env: NodeJS.ProcessEnv;
   dataDir: string;
 }): string[] {
-  return [
+  const args = [
     '--policy',
     options.settings.policy,
     '--data-dir',
@@ -63,4 +64,24 @@ export function buildSidecarArgs(options: {
     options.env.ICODE_DIVE_BRIDGE || 'auto',
     '--enable-mock-provider',
   ];
+  const plannerBaseUrl = options.settings.plannerBaseUrl.trim();
+  if (plannerBaseUrl) {
+    args.push(
+      '--planner-base-url',
+      plannerBaseUrl,
+      '--stt-base-url',
+      plannerBaseUrl,
+      '--tts-base-url',
+      plannerBaseUrl,
+    );
+  }
+  const plannerModel = options.settings.plannerModel.trim();
+  if (plannerModel) {
+    args.push('--planner-model', plannerModel);
+  }
+  const ttsVoice = options.settings.ttsVoice.trim();
+  if (ttsVoice) {
+    args.push('--tts-voice', ttsVoice);
+  }
+  return args;
 }

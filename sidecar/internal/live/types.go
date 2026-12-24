@@ -1,134 +1,73 @@
 package live
 
 import (
-	"encoding/json"
 	"errors"
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/grounding"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
+	sessiontypes "github.com/icodehq/icode-dive/sidecar/internal/session"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
-// States reported by the live controller.
+// Shared session event/state/error contract. Kept aliased here so existing
+// realtime adapters and callers continue to use live.Event without depending on
+// the concrete session implementation.
+type Usage = sessiontypes.Usage
+type HarnessWorkspaceOption = sessiontypes.HarnessWorkspaceOption
+type HarnessOption = sessiontypes.HarnessOption
+type HarnessContextElement = sessiontypes.HarnessContextElement
+type HarnessVisualContext = sessiontypes.HarnessVisualContext
+type HarnessChoice = sessiontypes.HarnessChoice
+type HarnessStatus = sessiontypes.HarnessStatus
+type Event = sessiontypes.Event
+
 const (
-	StateConnecting = "connecting"
-	StateReady      = "ready"
-	StateListening  = "listening"
-	StateSpeaking   = "speaking"
-	StateThinking   = "thinking"
-	StateActing     = "acting"
-	StateIdle       = "idle"
-	StateClosing    = "closing"
-	StateClosed     = "closed"
+	StateConnecting   = sessiontypes.StateConnecting
+	StateReady        = sessiontypes.StateReady
+	StateListening    = sessiontypes.StateListening
+	StateTranscribing = sessiontypes.StateTranscribing
+	StateSpeaking     = sessiontypes.StateSpeaking
+	StateThinking     = sessiontypes.StateThinking
+	StateActing       = sessiontypes.StateActing
+	StateIdle         = sessiontypes.StateIdle
+	StateClosing      = sessiontypes.StateClosing
+	StateClosed       = sessiontypes.StateClosed
 )
 
-// Normalized event types emitted on the live.event notification.
 const (
-	EventState           = "state"
-	EventInputTranscript = "input_transcript"
-	EventOutputText      = "output_text"
-	EventOutputAudio     = "output_audio"
-	EventToolCall        = "tool_call"
-	EventAction          = "action"
-	EventToolResult      = "tool_result"
-	EventToolCancelled   = "tool_cancelled"
-	EventClarification   = "clarification"
-	EventApprovalRequest = "approval_request"
-	EventHarnessChoice   = "harness_choice"
-	EventHarnessStatus   = "harness_status"
-	EventTurnEnd         = "turn_end"
-	EventUsage           = "usage"
-	EventError           = "error"
-	EventClosed          = "closed"
+	EventState           = sessiontypes.EventState
+	EventInputTranscript = sessiontypes.EventInputTranscript
+	EventOutputText      = sessiontypes.EventOutputText
+	EventOutputAudio     = sessiontypes.EventOutputAudio
+	EventToolCall        = sessiontypes.EventToolCall
+	EventAction          = sessiontypes.EventAction
+	EventToolResult      = sessiontypes.EventToolResult
+	EventToolCancelled   = sessiontypes.EventToolCancelled
+	EventClarification   = sessiontypes.EventClarification
+	EventApprovalRequest = sessiontypes.EventApprovalRequest
+	EventHarnessChoice   = sessiontypes.EventHarnessChoice
+	EventHarnessStatus   = sessiontypes.EventHarnessStatus
+	EventTurnEnd         = sessiontypes.EventTurnEnd
+	EventUsage           = sessiontypes.EventUsage
+	EventError           = sessiontypes.EventError
+	EventClosed          = sessiontypes.EventClosed
 )
 
-// HarnessWorkspaceOption is a short display name the user can speak to
-// confirm a coding workspace. Absolute paths never cross this boundary.
-type HarnessWorkspaceOption struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-}
-
-// HarnessOption describes one available or unavailable coding harness.
-type HarnessOption struct {
-	ID        string `json:"id"`
-	Label     string `json:"label"`
-	Available bool   `json:"available"`
-	Reason    string `json:"reason,omitempty"`
-	Detail    string `json:"detail,omitempty"`
-}
-
-// HarnessContextElement is one non-sensitive UI element shown on the handoff
-// card as visual context.
-type HarnessContextElement struct {
-	ID   string `json:"id,omitempty"`
-	Role string `json:"role,omitempty"`
-	Name string `json:"name,omitempty"`
-}
-
-// HarnessVisualContext is the captured active-window evidence attached to a
-// pending coding handoff. FramePath is local to the desktop UI and is never
-// forwarded to the realtime model.
-type HarnessVisualContext struct {
-	WindowID    string                  `json:"windowId,omitempty"`
-	WindowTitle string                  `json:"windowTitle,omitempty"`
-	ProcessName string                  `json:"processName,omitempty"`
-	FrameID     string                  `json:"frameId,omitempty"`
-	FramePath   string                  `json:"framePath,omitempty"`
-	Elements    []HarnessContextElement `json:"elements,omitempty"`
-	CapturedAt  string                  `json:"capturedAt,omitempty"`
-	Source      string                  `json:"source,omitempty"`
-}
-
-// HarnessChoice is the voice/visual confirmation state for a pending coding
-// task. Voice and desktop clicks resolve the same pendingId.
-type HarnessChoice struct {
-	Status             string                   `json:"status"`
-	PendingID          string                   `json:"pendingId,omitempty"`
-	Question           string                   `json:"question,omitempty"`
-	OriginalText       string                   `json:"originalText,omitempty"`
-	FinalPrompt        string                   `json:"finalPrompt,omitempty"`
-	VisualContext      *HarnessVisualContext    `json:"visualContext,omitempty"`
-	DefaultWorkspaceID string                   `json:"defaultWorkspaceId,omitempty"`
-	DefaultHarness     string                   `json:"defaultHarness,omitempty"`
-	Workspaces         []HarnessWorkspaceOption `json:"workspaces,omitempty"`
-	Harnesses          []HarnessOption          `json:"harnesses,omitempty"`
-	WorkspaceID        string                   `json:"workspaceId,omitempty"`
-	WorkspaceName      string                   `json:"workspaceName,omitempty"`
-	Harness            string                   `json:"harness,omitempty"`
-	HarnessLabel       string                   `json:"harnessLabel,omitempty"`
-	SessionID          string                   `json:"sessionId,omitempty"`
-	Message            string                   `json:"message,omitempty"`
-}
-
-// HarnessStatus reports the active coding task state and binding.
-type HarnessStatus struct {
-	State         string `json:"state"`
-	WorkspaceID   string `json:"workspaceId,omitempty"`
-	WorkspaceName string `json:"workspaceName,omitempty"`
-	Harness       string `json:"harness,omitempty"`
-	HarnessLabel  string `json:"harnessLabel,omitempty"`
-	SessionID     string `json:"sessionId,omitempty"`
-	ExitCode      *int   `json:"exitCode,omitempty"`
-	Error         string `json:"error,omitempty"`
-}
-
-// Normalized error categories.
 const (
-	ErrorAuth       = "auth"
-	ErrorQuota      = "quota"
-	ErrorNetwork    = "network"
-	ErrorProtocol   = "protocol"
-	ErrorTimeout    = "timeout"
-	ErrorMedia      = "media"
-	ErrorTool       = "tool"
-	ErrorConnect    = "connect"
-	ErrorInternal   = "internal"
-	VideoModeFrames = "frames"
-	VideoModeItems  = "image_items"
-	VideoModeNone   = "none"
+	ErrorAuth       = sessiontypes.ErrorAuth
+	ErrorQuota      = sessiontypes.ErrorQuota
+	ErrorNetwork    = sessiontypes.ErrorNetwork
+	ErrorProtocol   = sessiontypes.ErrorProtocol
+	ErrorTimeout    = sessiontypes.ErrorTimeout
+	ErrorMedia      = sessiontypes.ErrorMedia
+	ErrorTool       = sessiontypes.ErrorTool
+	ErrorConnect    = sessiontypes.ErrorConnect
+	ErrorInternal   = sessiontypes.ErrorInternal
+	VideoModeFrames = sessiontypes.VideoModeFrames
+	VideoModeItems  = sessiontypes.VideoModeItems
+	VideoModeNone   = sessiontypes.VideoModeNone
 )
 
 var (
@@ -137,65 +76,6 @@ var (
 	ErrInvalid     = errors.New("live: invalid configuration")
 	ErrUnsupported = errors.New("live: unsupported capability")
 )
-
-// Usage is the normalized per-turn/session usage report for UI and budgets.
-type Usage struct {
-	InputTokens      int     `json:"inputTokens,omitempty"`
-	OutputTokens     int     `json:"outputTokens,omitempty"`
-	AudioMs          int     `json:"audioMs,omitempty"`
-	Images           int     `json:"images,omitempty"`
-	EstimatedCostCny float64 `json:"estimatedCostCny,omitempty"`
-}
-
-// Event is the provider-neutral event delivered to clients as live.event.
-type Event struct {
-	Type          string               `json:"type"`
-	SessionID     string               `json:"sessionId,omitempty"`
-	Timestamp     string               `json:"timestamp,omitempty"`
-	State         string               `json:"state,omitempty"`
-	ItemID        string               `json:"itemId,omitempty"`
-	Role          string               `json:"role,omitempty"`
-	Text          string               `json:"text,omitempty"`
-	Delta         string               `json:"delta,omitempty"`
-	Final         bool                 `json:"final,omitempty"`
-	CallID        string               `json:"callId,omitempty"`
-	CallIDs       []string             `json:"callIds,omitempty"`
-	Name          string               `json:"name,omitempty"`
-	Arguments     json.RawMessage      `json:"arguments,omitempty"`
-	BatchID       string               `json:"batchId,omitempty"`
-	BatchIndex    int                  `json:"batchIndex,omitempty"`
-	BatchSize     int                  `json:"batchSize,omitempty"`
-	OK            *bool                `json:"ok,omitempty"`
-	Output        string               `json:"output,omitempty"`
-	Error         string               `json:"error,omitempty"`
-	Status        string               `json:"status,omitempty"`
-	ObservationID string               `json:"observationId,omitempty"`
-	Verdict       *verify.Verdict      `json:"verdict,omitempty"`
-	Target        *tools.TargetOutcome `json:"target,omitempty"`
-	Action        *tools.ActionReport  `json:"action,omitempty"`
-	Question      string               `json:"question,omitempty"`
-	Options       []string             `json:"options,omitempty"`
-	HarnessChoice *HarnessChoice       `json:"harnessChoice,omitempty"`
-	HarnessStatus *HarnessStatus       `json:"harnessStatus,omitempty"`
-	Data          map[string]any       `json:"data,omitempty"`
-	Changed       *bool                `json:"changed,omitempty"`
-	ChangeRatio   float64              `json:"changeRatio,omitempty"`
-	ElapsedMs     int64                `json:"elapsedMs,omitempty"`
-	PCM           []byte               `json:"pcm,omitempty"`
-	SampleRate    int                  `json:"sampleRate,omitempty"`
-	Usage         *Usage               `json:"usage,omitempty"`
-	Code          string               `json:"code,omitempty"`
-	Message       string               `json:"message,omitempty"`
-	Retryable     bool                 `json:"retryable,omitempty"`
-	Reason        string               `json:"reason,omitempty"`
-	RequestID     string               `json:"requestId,omitempty"`
-	Input         json.RawMessage      `json:"input,omitempty"`
-
-	// Terminal metadata is internal to the sidecar (never sent on the wire).
-	Terminal     bool   `json:"-"`
-	FinishReason string `json:"-"`
-	Summary      string `json:"-"`
-}
 
 // AudioFrame is canonical microphone audio: PCM16 mono 16 kHz, usually 20 ms.
 type AudioFrame struct {
@@ -235,7 +115,7 @@ type ToolResult struct {
 	ElapsedMs     int64                `json:"elapsedMs,omitempty"`
 }
 
-// VideoConfig controls screen frame scheduling for a live session.
+// VideoConfig controls screen frame scheduling for a live sessiontypes.
 type VideoConfig struct {
 	Enabled  bool    `json:"enabled"`
 	FPS      float64 `json:"fps,omitempty"`

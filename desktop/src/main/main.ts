@@ -127,6 +127,7 @@ function createServices(): AppServices {
     locale: () => settings.locale(),
     getSettings: () => settings.current(),
     getLiveApiKey: () => settings.liveApiKey(),
+    getPlannerApiKey: () => settings.plannerApiKey(),
     onStatus: (status: SidecarStatus) => {
       if (!status.alive) {
         live.handleRuntimeOffline();

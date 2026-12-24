@@ -1,10 +1,23 @@
 # iCode Dive architecture
 
-iCode Dive is a realtime-only computer-use harness. One realtime model
-(Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies,
-optional active-window frames and tool calls in a single session. Electron is
-only a UI shell; the runtime lives in one Go sidecar. The boundary between them
-is JSON-RPC 2.0 over NDJSON stdio.
+> **Agent harness (2026-12-24):** the product voice path is now the turn-based
+> agent harness over the shared execution core
+> (`internal/agent` + `internal/planner` + `internal/speech` +
+> `internal/execution`). The realtime voice path remains available as an
+> optional separate session loop using the same execution core. See
+> [`docs/adr/0001-turn-based-agent-harness.md`](adr/0001-turn-based-agent-harness.md).
+> The realtime sections below document the optional realtime path and the
+> shared components. The desktop picks one mode per session in Settings → Model
+> (`voiceMode: "agent" | "realtime"`); modes are never mixed inside one session.
+
+iCode Dive is a voice-first computer-use harness. The default Dive Bar path is
+push-to-talk: microphone audio -> MiniMax transcription -> turn-based planner
+(MiniMax M4) with policy-gated tools -> MiniMax TTS playback. The earlier
+realtime path (Qwen-Omni-Realtime or Gemini Live) remains available as an
+optional session loop that handles microphone audio, spoken replies, optional
+active-window frames and tool calls in a single session. Electron is only a UI
+shell; the runtime lives in one Go sidecar. The boundary between them is
+JSON-RPC 2.0 over NDJSON stdio.
 
 ```text
        Dive Bar: 16 kHz microphone audio
@@ -19,12 +32,15 @@ is JSON-RPC 2.0 over NDJSON stdio.
                    ▼
 ┌──────────────────────────────────────────────┐
 │ Go sidecar                                   │
-│  live manager       session, audio, frames,  │
-│                     events, runtime recorder │
-│  model adapters     Qwen-Omni-Realtime,      │
+│  voice agent        push-to-talk audio → STT │
+│                     → agent planner loop →   │
+│                     TTS → WebAudio           │
+│  planner / speech   MiniMax-M4, asr-1.0, TTS │
+│  execution core     tool call → policy →     │
+│                     approve → execute →      │
+│                     observe → verify         │
+│  optional realtime  Qwen-Omni-Realtime,      │
 │                     Gemini Live, mock        │
-│  tool bridge        tool call → policy →     │
-│                     execute → tool result    │
 │  tools              observe, observe_region, │
 │                     wait_for_change, plan,   │
 │                     mark, act, click, type,  │
@@ -55,8 +71,12 @@ is JSON-RPC 2.0 over NDJSON stdio.
   `desktop/src/main/rpcBridge.ts` exposes the sidecar RPC surface to renderer
   windows through one `dive:rpc` channel with a per-window allowlist.
 - The Dive Bar is a single compact floating orb (68 px) with no text input or
-  persistent panel. It starts and stops voice sessions (AudioWorklet capture of
-  16 kHz PCM16 via `live.audio`) and plays model audio with WebAudio. A transient
+  persistent panel. Settings → Model → Voice mode selects one session mode:
+  **Agent** (default) records push-to-talk audio (`agent.audio` →
+  `agent.audio.commit`), transcribes it, runs the planner/tool loop and plays
+  MiniMax TTS audio; **Realtime** streams 16 kHz PCM16 continuously through
+  `live.audio` and plays provider audio. Both use AudioWorklet capture and
+  WebAudio playback. A transient
   single caption bubble shows listening/thinking/acting/speaking state, a
   transcript, tool status, approval prompt, error or offline hint; there is no
   idle caption. Hovering shows a short hint in a separate click-through,
@@ -76,11 +96,12 @@ is JSON-RPC 2.0 over NDJSON stdio.
   excluded from the Alt+Tab switcher.
 - Focus is handed back to the target window before an approval resumes.
 - Keyboard listening toggle: `CommandOrControl+Shift+Space` is a global shortcut
-  that sends `dive:bar-toggle-listening` to the Dive Bar renderer, starting a
-  live session when idle and stopping it when active without stealing focus
-  from the target window (`Ctrl+Alt+Space` still reveals/focuses the Bar). The
-  renderer also handles the same chord locally if global registration fails.
-- Voice barge-in: while assistant TTS audio is playing, the renderer keeps the
+  that sends `dive:bar-toggle-listening` to the Dive Bar renderer without
+  stealing focus from the target window (`Ctrl+Alt+Space` still reveals/focuses
+  the Bar). In Agent mode it starts or commits push-to-talk recording (and
+  interrupts active work); in Realtime mode it starts or stops the live session.
+  The renderer also handles the same chord locally if global registration fails.
+- Realtime mode voice barge-in: while assistant TTS audio is playing, the renderer keeps the
   microphone upload gated for echo protection but watches the gated signal with
   an echo-aware detector (`desktop/src/renderer/live/bargeIn.ts`) against the
   playback envelope. Sustained speech above the estimated self-echo stops local
@@ -90,7 +111,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
   floor (measured while frames stream normally) and a longer sustain window so
   background noise and TTS tails do not interrupt tool work. Barge-in is
   disabled while an approval is pending so spoken approvals still reach the
-  approval parser.
+  approval parser. Agent mode uses push-to-talk; starting a recording or
+  clicking the orb stops local playback, and `agent.interrupt` cancels the
+  current planner/tool turn.
 - Dive Overlay draws an AI action layer from `live.event` `action` reports: a
   cursor halo with fading trail, click/double/right ripples, drag path, scroll
   widget, keyboard keycaps and typing stream HUD, amber approval box, subtle
@@ -131,8 +154,19 @@ is JSON-RPC 2.0 over NDJSON stdio.
 
 ### Go sidecar (`sidecar/`)
 
-- `sidecar/internal/live` — realtime session manager, provider-neutral events,
-  frame scheduler, tool bridge, runtime recorder and offline mock provider.
+- `sidecar/internal/agent` — turn-based agent session: planner calls, tool-call
+  loop, terminal outcome and normalized events.
+- `sidecar/internal/planner` — planner contract and MiniMax M4 OpenAI-compatible
+  client (tool calls, images, reasoning history).
+- `sidecar/internal/speech` — STT/TTS contracts and MiniMax `asr-1.0` / T2A
+  clients (PCM16 WAV wrapping, 24 kHz PCM output).
+- `sidecar/internal/execution` — shared tool executor: validation, policy,
+  approvals, target freshness, execution, verification and loop guards.
+- `sidecar/internal/session` — shared event, state, usage and error contract
+  aliased by the realtime path as `live.Event`.
+- `sidecar/internal/live` — optional realtime session manager, provider-neutral
+  events, frame scheduler, tool bridge adapter over `internal/execution`,
+  runtime recorder and offline mock provider.
 - `sidecar/internal/live/providers` — native WebSocket adapters for
   Qwen-Omni-Realtime and Gemini Live,
   including audio, image frames, transcripts, tool calls and error mapping. The
@@ -174,8 +208,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
   accessibility element inspection (`ElementInspector` where the platform
   exposes a tree), window enumeration (`WindowLister`), geometry and
   native/mock/fixture implementations (Windows/Linux X11/XWayland/macOS).
-- `sidecar/internal/service` — `live.start` facade, shared harness instructions
-  and tool schemas, approvals, run history, window queries and shutdown.
+- `sidecar/internal/service` — agent and realtime session lifecycle
+  (`agent.start`/`live.start`), shared harness instructions and tool schemas,
+  approvals, run history, window queries and shutdown.
 - `sidecar/internal/store` — run metadata, JSONL journal and frame storage.
 - `sidecar/internal/model` — tool-call and tool-definition wire types.
 - `sidecar/internal/protocol` — single source of truth for RPC method names,
@@ -209,7 +244,8 @@ is JSON-RPC 2.0 over NDJSON stdio.
   `get_harness_task_status` / `stop_harness_task`; every model dispatch produces
   a confirmation card with the original words, an editable final prompt, and
   captured active-window context, confirmed by voice or button and emitted as
-  `live.event` `harness_choice` / `harness_status`. Workspace paths stay in the
+  `live.event` `harness_choice` / `harness_status`. The agent planner and the
+  optional realtime model share the same dispatch tools. Workspace paths stay in the
   sidecar, the frame path stays local to the desktop UI, and the model only sees
   opaque IDs and short names. There is no task queue or
   worktree layer, and headless per-action approvals remain harness-owned. The
@@ -217,8 +253,9 @@ is JSON-RPC 2.0 over NDJSON stdio.
 
 ### Platform layers
 
-The Go harness, tools, policy, realtime adapters, storage and RPC layer are
-platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges sit
+The Go harness, agent loop, planner/speech clients, shared execution core,
+tools, policy, realtime adapters, storage and RPC layer are platform-neutral
+and CI-tested on Windows, Linux and macOS. Desktop bridges sit
 behind `sidecar/internal/desktop` interfaces; Windows, Linux and macOS are equal
 targets. Native bridges live in `internal/desktop/windows` (Win32),
 `internal/desktop/linux` (X11/XWayland via XTEST) and `internal/desktop/macos`
@@ -288,37 +325,47 @@ artifacts in CI.
 
 ## How a session runs
 
-1. **Start** — click the Dive Bar orb (or press `Ctrl`/`Cmd`+`Shift`+`Space`)
-   to start a voice session. Electron calls `live.start`; the sidecar opens the
-   provider WebSocket with the shared harness instructions, tool schemas and the
-   active policy mode.
-2. **Stream** — voice sessions send 16 kHz mono PCM16 frames through `live.audio`;
-   the `live.text` RPC remains available for programmatic text-only turns. When
-   enabled, the frame scheduler captures active-window JPEG frames (with its own
-   FPS and size limits).
-3. **Respond** — the realtime model returns live input transcripts, text deltas,
-   PCM16 24 kHz spoken audio and/or tool calls over the same session. Interrupt
-   cancels playback/response; Stop or Esc closes the session.
-4. **Gate** — every tool call goes through the policy engine. Review approvals
-   are delivered as `approval_request` events; the UI raises a Confirm Pill
-   (target-anchored when coordinates are available, otherwise near the active
-   window center) and the orb shows an amber pending badge. The user can answer
-   by voice (`approve`/`deny`, `批准`/`拒绝` — matched deterministically in
-   Electron main from a final live input transcript while the provider suppresses
-   model responses) or with the Allow/Deny controls; either path returns a
-   single-use `confirm.response`.
-5. **Act** — once validation, stale checks, approval and target grounding have
-   passed, the tool reports an `action` live event (normalized target/from/to,
-   cursor start, button/count/direction/keys/text) immediately before the
-   desktop bridge executes it, then returns a `tool_result` that updates the
-   overlay result mark with the execution status and verification verdict.
-   If physical user input interrupts a pointer action, the result is
-   `status: cancelled` with a “user took over input” error and the model is
-   instructed to stop and wait for the user instead of retrying. The model
-   continues the same turn. Terminal `done` / `fail` tools end the live
-   session instead of continuing: the run is finalized with
-   `finishReason: done` / `failed` and the tool's summary or failure reason.
-6. **Record** — the runtime writes run metadata, transcripts, tool events,
+The desktop selects one mode per session in Settings → Model (`voiceMode`). Both
+modes share the same execution core, approval flow, journal and replay.
+
+1. **Start** — click the Dive Bar orb (or press `Ctrl`/`Cmd`+`Shift`+`Space`).
+   In **Agent** mode (default) Electron calls `agent.start`; the sidecar creates
+   an agent session with the shared harness instructions, tool schemas and the
+   active policy mode. In **Realtime** mode Electron calls `live.start` instead
+   and opens the configured provider WebSocket. One active session is allowed
+   across both modes (`agent_busy` / `live_busy`).
+2. **Speak** — Agent mode records push-to-talk 16 kHz mono PCM16 through
+   `agent.audio`, then `agent.audio.commit` wraps it in WAV and sends it to the
+   configured STT provider. The transcript becomes the next user turn. Realtime
+   mode streams 16 kHz mono PCM16 continuously through `live.audio`; the provider
+   emits live input transcripts, text deltas, PCM16 24 kHz spoken audio and/or
+   tool calls. `live.text` remains available for programmatic text-only turns.
+3. **Plan and gate** — in Agent mode the planner (`MiniMax-M4` by default) runs
+   the tool-call loop; final assistant text is synthesized to TTS. In Realtime
+   mode the provider decides the next step directly. In both modes every tool
+   call passes through the policy engine. Review approvals are delivered as
+   `approval_request` events; the UI raises a Confirm Pill (target-anchored when
+   coordinates are available, otherwise near the active window center) and the
+   orb shows an amber pending badge. The user can answer by voice (`approve` /
+   `deny`, `批准` / `拒绝`) or with the Allow/Deny controls; either path returns a
+   single-use `confirm.response`. In Agent mode the orb records an approval
+   utterance; the sidecar routes it as `input_transcript` instead of a new
+   planner turn. In Realtime mode the provider response for the approval
+   utterance is suppressed.
+4. **Act** — the shared executor validates the call, checks stale targets,
+   runs approvals and target grounding, emits an `action` live event
+   (normalized target/from/to, cursor start, button/count/direction/keys/text)
+   immediately before the desktop bridge executes it, then returns a
+   `tool_result` that updates the overlay result mark with the execution status
+   and verification verdict. If physical user input interrupts a pointer
+   action, the result is `status: cancelled` with a “user took over input”
+   error and the model is instructed to stop and wait for the user instead of
+   retrying. In Agent mode the tool result is appended to the planner
+   conversation and the loop continues until final text, a terminal tool or an
+   error; terminal `done` / `fail` tools end the turn while keeping the session
+   ready for the next utterance. In Realtime mode terminal tools end the live
+   session and finalize the run.
+5. **Record** — the runtime writes run metadata, transcripts, tool events,
    approval events and errors to `runs/<id>/run.json` and `journal.jsonl`; Console
    history and renderer-only replay read from local data. Raw audio is not saved
    by default.
@@ -327,8 +374,8 @@ artifacts in CI.
 
 - The renderer runs with `contextIsolation: true` and `nodeIntegration: false`;
   preload exposes named operations only.
-- The sidecar owns tools, policy, provider sessions, storage and approvals; the
-  renderer cannot execute tools directly.
+- The sidecar owns tools, policy, agent/provider sessions, storage and
+  approvals; the renderer cannot execute tools directly.
 - Approval request IDs are single-use and time-bounded; loop guards stop repeated
   no-change or repeated-click patterns. No-change counts are tracked per action
   signature across intervening observations in a bounded recent history, and reset
@@ -342,11 +389,14 @@ artifacts in CI.
   and relies on HTTPS metadata with SHA-512 verification from electron-updater.
   Release metadata is assembled and verified by desktop/scripts/merge-update-metadata.cjs
   before upload; no new network listener is opened.
-- Voice approval does not let the model approve itself: the provider response
-  for the approval utterance is suppressed/cancelled, only short unambiguous
-  transcript phrases bound to the pending request ID match, and confirmation
-  still goes through the trusted UI `confirm.response` path (including focus
-  restore and pill cleanup). UI controls remain available as fallback.
+- Voice approval does not let the model approve itself: in Agent mode the
+  sidecar routes the approval utterance to `input_transcript` without adding it
+  to the planner conversation; in Realtime mode the provider response for that
+  utterance is suppressed/cancelled. The Electron main process matches only
+  short unambiguous transcript phrases bound to the pending request ID, and
+  confirmation still goes through the trusted UI `confirm.response` path
+  (including focus restore and pill cleanup). UI controls remain available as
+  fallback.
 - Run folders and frame reads stay inside the local data directory; frame paths
   are validated before reading or revealing.
 - Content protection excludes app windows from model screenshots and screen
@@ -371,8 +421,14 @@ artifacts in CI.
 - The sidecar is a local child process speaking NDJSON over stdio, not a network
   service.
 - API keys are stored with OS secure storage and never written to settings, RPC
-  or logs; the main process passes the decrypted live key to the sidecar child
-  only through its environment at launch.
+  or logs; the main process passes the decrypted planner (and optional
+  live/STT/TTS) keys to the sidecar child only through its environment at
+  launch. In Agent mode, push-to-talk audio goes to the STT provider, the
+  transcript plus active-window screenshots/accessibility data goes to the
+  planner provider, and final assistant text goes to the TTS provider. In
+  Realtime mode, microphone audio and optional active-window frames go to the
+  configured realtime provider. The selected `voiceMode` is UI/desktop state and
+  never lets the renderer choose arbitrary endpoints or execute tools.
 
 See [SECURITY.md](../SECURITY.md) and
 [What leaves your computer](https://icodehq.github.io/icode-dive/what-leaves-your-computer/).
@@ -380,6 +436,7 @@ See [SECURITY.md](../SECURITY.md) and
 ## More
 
 - [Protocol reference](protocol.md)
+- [ADR 0001: Turn-based agent harness](adr/0001-turn-based-agent-harness.md)
 - [Realtime design](realtime-design.md)
 - [Realtime models](realtime-models.md)
 - [README](../README.md)

@@ -1,13 +1,13 @@
 # iCode Dive (`icodehq/icode-dive`) - Agent & Contributor Guide
 
-iCode Dive is an open-source (Apache-2.0), voice-first, realtime computer-use harness built on a Go 1.26+ sidecar and a thin Node.js 24+ Electron shell.
+iCode Dive is an open-source (Apache-2.0), voice-first computer-use harness built on a Go 1.26+ sidecar and a thin Node.js 24+ Electron shell. The product voice path is a turn-based agent harness (push-to-talk STT -> planner/tool loop -> TTS) built on a shared execution core; the realtime voice path remains an optional separate session loop sharing that core (see [`docs/adr/0001-turn-based-agent-harness.md`](docs/adr/0001-turn-based-agent-harness.md)).
 
 ## Architecture Boundaries
 
-- **`sidecar/` (Go 1.26+)**: Owns the harness runtime, native desktop bridges, policy checks, approvals, Confirm Pill, Overlay, local task journal/history, realtime model clients, and JSON-RPC surface. Read [`docs/architecture.md`](docs/architecture.md) and [`docs/protocol.md`](docs/protocol.md) before changing the sidecar/RPC boundary.
+- **`sidecar/` (Go 1.26+)**: Owns the harness runtime, native desktop bridges, policy checks, approvals, Confirm Pill, Overlay, local task journal/history, model clients, and JSON-RPC surface. Read [`docs/architecture.md`](docs/architecture.md) and [`docs/protocol.md`](docs/protocol.md) before changing the sidecar/RPC boundary.
 - **`desktop/` (Node.js 24+, Electron)**: Thin UI shell for the floating Dive Bar, Console workspace, Overlay, and Confirm Pill. Interaction surfaces are excluded from model screenshots by default.
 - **`agent-host/` (Node.js 24+, TypeScript)**: Independent local Agent Host service for coding-agent CLI detection, headless session/incarnation lifecycle, structured output parsing, and the profile-scoped authenticated socket protocol. It imports neither Electron nor the Go sidecar; see `docs/agent-host.md`.
-- **Realtime-only loop**: Microphone audio, spoken replies, optional active-window frames, and policy-gated tool calls run through a single realtime model (Qwen-Omni-Realtime or Gemini Live). Legacy `whisper.cpp` and text-planning model paths have been removed; do not reintroduce them into runtime code.
+- **Session architecture**: Do not add new realtime-only coupling. Tool execution, observation, policy, approvals, verification, journal and capture must stay independent of any model or session loop. The core is a turn-based agent harness (push-to-talk STT -> agent loop -> planner with tool calls -> TTS) over a shared execution core; realtime is an optional separate session path using the same core. New voice/planner work belongs in `internal/agent`, `internal/planner`, `internal/speech` and `internal/execution`, not in the legacy realtime loop. Do not reintroduce standalone legacy `whisper.cpp`/text-planning pipelines outside that architecture.
 
 ## Trust Boundary & Security Rules
 

@@ -17,6 +17,7 @@ func Register(srv *rpc.Server, svc *service.Service) {
 	registerWindow(srv, svc)
 	registerRuns(srv, svc)
 	registerLive(srv, svc)
+	registerAgent(srv, svc)
 	registerHarness(srv, svc)
 }
 
@@ -28,6 +29,23 @@ func handle[P any, R any](
 	fn func(context.Context, P) (R, *rpc.Error),
 ) {
 	srv.Handle(string(name), func(ctx context.Context, raw json.RawMessage) (any, *rpc.Error) {
+		var params P
+		if rpcErr := rpc.DecodeParams(raw, &params); rpcErr != nil {
+			return nil, rpcErr
+		}
+		return fn(ctx, params)
+	})
+}
+
+// handleAsync is like handle but runs the handler on its own goroutine, so a
+// planner/STT call that waits on the network does not block stop, interrupt or
+// approval responses behind it.
+func handleAsync[P any, R any](
+	srv *rpc.Server,
+	name protocol.MethodName,
+	fn func(context.Context, P) (R, *rpc.Error),
+) {
+	srv.HandleAsync(string(name), func(ctx context.Context, raw json.RawMessage) (any, *rpc.Error) {
 		var params P
 		if rpcErr := rpc.DecodeParams(raw, &params); rpcErr != nil {
 			return nil, rpcErr

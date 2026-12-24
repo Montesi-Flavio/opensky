@@ -59,7 +59,7 @@
 <main>
 <article class="wrap">
   <h1>Architecture</h1>
-  <p class="dateline">Updated 16 Dec 2026. This is the computer-use harness: a disposable Electron shell in front of a Go sidecar runtime. <a href="../zh/architecture/" lang="zh-CN">中文版</a></p>
+  <p class="dateline">Updated 24 Dec 2026. This is the computer-use harness: a disposable Electron shell in front of a Go sidecar runtime. <a href="../zh/architecture/" lang="zh-CN">中文版</a></p>
 
   <div class="verdict">
     <strong>Electron is a shell. The Go sidecar is the harness.</strong>
@@ -74,7 +74,7 @@
   <p class="muted small">Architecture: the v0.5.12 runtime with the Orb for coding agents. The runtime map below describes the sidecar components.</p>
 
   <h2>Runtime map</h2>
-<pre><code>Text or push-to-talk voice
+<pre><code>Push-to-talk or continuous voice
         │
         ▼
 ┌──────────────────────────────────────────────┐
@@ -86,56 +86,59 @@
                    ▼
 ┌──────────────────────────────────────────────┐
 │ Go sidecar                                   │
-│  harness loop     plan → tool call → policy  │
-│                   → execute → observe        │
-│  context budget   thumbnails, latest frame,  │
-│                   compaction summaries        │
-│  model clients    OpenAI-compatible,         │
-│                   Anthropic-compatible, mock │
-│  tools            observe, observe_region,   │
-│                   wait_for_change, plan,     │
-│                   mark, click, type, press,  │
-│                   scroll, drag, open_url,    │
-│                   open_app, done, fail       │
-│  policy           dry-run / review / auto,   │
-│                   limits, guards, approvals  │
-│  desktop bridge   native capture and input   │
-│                   or mock                    │
-│  storage          run.json, journal.jsonl,   │
-│                   JPEG frames; preview temp  │
-│  voice            AudioWorklet, realtime PCM │
-│                   Qwen / Gemini / mock        │
-│  Orb for coding agents: captured visuals,     │
-│                   grounded prompt, voice      │
-│                   confirmation, structured    │
-│                   headless session            │
+│  voice agent       push-to-talk audio → STT  │
+│                    → agent planner loop →    │
+│                    TTS → WebAudio            │
+│  planner / speech  MiniMax-M4, asr-1.0, TTS  │
+│  execution core    tool call → policy →      │
+│                    approve → execute →       │
+│                    observe → verify          │
+│  optional realtime Qwen-Omni-Realtime,       │
+│                    Gemini Live, mock         │
+│  tools             observe, observe_region,  │
+│                    wait_for_change, plan,    │
+│                    mark, act, click, type,   │
+│                    press, scroll, drag,      │
+│                    open_url, open_app,       │
+│                    focus_window, list_windows,│
+│                    done, fail                │
+│  policy            dry-run / review / auto,  │
+│                    limits, guards, approvals │
+│  desktop bridge    native capture and input  │
+│                    or mock                   │
+│  storage           run.json, journal.jsonl,  │
+│                    JPEG frames               │
+│  Orb for coding agents: captured visuals,    │
+│                    grounded prompt, voice    │
+│                    confirmation, structured  │
+│                    headless session          │
 └──────────────────────────────────────────────┘</code></pre>
 
   <h2>How a task runs</h2>
   <ol class="steps">
-    <li><b>Start</b> from the Dive Bar orb or the global listening shortcut; Electron hands focus back to the target window before the session begins.</li>
-    <li><b>Plan</b> — the model receives the task, recent history and the latest active-window frame, and returns text or tool calls through the configured streaming protocol.</li>
-    <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
-    <li><b>Act</b> — the sidecar verifies the active window still matches the observation and stale snapshot, runs pre-action waits and approvals, grounds the target, emits an <code>action</code> event for the Overlay AI cursor/keyboard layer, executes the tool through the desktop bridge (native bridges on Windows, macOS and Linux X11/XWayland glide the real OS cursor with eased moves) or calls the selected coding agent, and emits structured events including the final <code>tool_result</code> verdict.</li>
-    <li><b>Remember</b> — only thumbnails and the latest frame stay in model context; older rounds compact into summaries that carry failure evidence forward.</li>
-    <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
+    <li><b>Start</b> — choose Agent or Realtime in Settings → Model → Voice mode, then click the Dive Bar orb or press the global listening shortcut. Agent mode calls <code>agent.start</code> and records push-to-talk audio; Realtime mode calls <code>live.start</code> and streams continuous audio with optional active-window frames.</li>
+    <li><b>Plan and respond</b> — Agent mode transcribes the utterance (<code>agent.audio.commit</code>), runs the <code>MiniMax-M4</code> planner/tool loop and synthesizes final text through MiniMax TTS. Realtime mode receives audio, frames and tool definitions in one WebSocket session and returns live transcripts, spoken/text output and tool calls.</li>
+    <li><b>Gate</b> — the shared policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events and can be answered by voice or the Confirm Pill; approval utterances never become a planner turn or model-approved action.</li>
+    <li><b>Act</b> — the shared execution core verifies the active window still matches the observation and stale snapshot, runs pre-action waits and approvals, grounds the target, emits an <code>action</code> event for the Overlay AI cursor/keyboard layer, executes the tool through the desktop bridge (native bridges on Windows, macOS and Linux X11/XWayland glide the real OS cursor with eased moves) or calls the selected coding agent, and emits structured events including the final <code>tool_result</code> verdict.</li>
+    <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data. Raw audio is not saved by default.</li>
   </ol>
 
   <h2>Components</h2>
   <ul>
-    <li><b>Electron UI shell</b> — React + TypeScript renderer, main process and named preload bridges. <code>contextIsolation: true</code>, <code>nodeIntegration: false</code>; no direct tool execution.</li>
-    <li><b>Harness loop</b> (<code>sidecar/internal/agent</code>) — loop, structured events, context budget, compaction and loop guards.</li>
+    <li><b>Electron UI shell</b> — React + TypeScript renderer, main process and named preload bridges. <code>contextIsolation: true</code>, <code>nodeIntegration: false</code>; no direct tool execution. The Dive Bar and Settings switch between Agent and Realtime voice modes.</li>
+    <li><b>Agent harness</b> (<code>sidecar/internal/agent</code>) — turn-based loop, conversation messages, planner calls, tool-call loop, normalized events and terminal outcomes.</li>
+    <li><b>Planner and speech</b> (<code>sidecar/internal/planner</code>, <code>internal/speech</code>) — MiniMax <code>MiniMax-M4</code> OpenAI-compatible planner, MiniMax <code>asr-1.0</code> STT (PCM16 WAV wrapping) and MiniMax TTS (24 kHz PCM).</li>
+    <li><b>Shared execution core</b> (<code>sidecar/internal/execution</code>) — validation, policy, approvals, target freshness, execution, verification, loop guards and structured tool results shared by Agent and Realtime loops.</li>
     <li><b>Tools and policy</b> (<code>sidecar/internal/tools</code>, <code>policy</code>) — observation, coordinate actions, URL/app launch, mode evaluation, limits and approvals.</li>
-    <li><b>The Orb for coding agents</b> — realtime eyes and voice, captured visuals, a visible grounded prompt, voice confirmation, then Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.</li>
-    <li><b>Model clients</b> (<code>sidecar/internal/model</code>) — streaming OpenAI-compatible Chat Completions, Anthropic-compatible Messages, mock model and connectivity checks.</li>
-    <li><b>Desktop bridge</b> (<code>sidecar/internal/desktop</code>) — bridge interfaces, thumbnail diffing, geometry, Per-Monitor DPI mapping and native/mock implementations.</li>
-    <li><b>Service and storage</b> (<code>internal/service</code>, <code>internal/store</code>) — task lifecycle, preview sessions, approvals, run history, JSONL journal and frames.</li>
-    <li><b>Voice</b> (<code>internal/voice</code>) — AudioWorklet helpers, VAD/WAV encoding, managed local whisper.cpp and OpenAI-compatible STT.</li>
-    <li><b>Evaluation</b> (<code>internal/eval</code>, <code>cmd/dive-eval</code>) — fixed tasks against the Win32 fixture app with raw artifacts.</li>
+    <li><b>Optional realtime loop</b> (<code>sidecar/internal/live</code>) — session manager, Qwen-Omni-Realtime / Gemini Live / mock adapters, frame scheduler, context budget and runtime recorder.</li>
+    <li><b>The Orb for coding agents</b> — the active agent planner or realtime model captures visuals, produces a visible grounded prompt, requires voice confirmation, then hands Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi a structured headless session.</li>
+    <li><b>Desktop bridge</b> (<code>sidecar/internal/desktop</code>) — bridge interfaces, thumbnail/ROI diffing, geometry, Per-Monitor DPI mapping and native/mock implementations.</li>
+    <li><b>Service and storage</b> (<code>internal/service</code>, <code>internal/store</code>) — agent/realtime session lifecycle, approvals, run history, JSONL journal and frames.</li>
+    <li><b>Evaluation</b> (<code>internal/eval</code>, <code>cmd/dive-bench</code>) — fixed tasks against the Win32 fixture app with raw artifacts.</li>
   </ul>
 
   <h2>Platform layers</h2>
-  <p>The Go harness, tools, policy, model clients, voice session, storage and RPC layer are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are per OS behind the bridge interfaces; Windows, Linux and macOS are equal targets. Native bridges exist for Windows (Win32), Linux (X11/XWayland via XTEST) and macOS (CoreGraphics/ApplicationServices). On Windows the Dive Bar is a tool window excluded from Alt+Tab, active-window observation stays read-only on shell surfaces such as the Alt+Tab/Task View switcher, Start and the taskbar, window frames use PrintWindow so own UI and overlapping windows never leak into captures, the shared pointer motion core eases the real pointer to click/scroll/drag targets (including a pre-drag glide) on Windows (GetCursorPos + SendInput), macOS (CGEventGetLocation + CoreGraphics) and Linux X11/XWayland (QueryPointer + XTEST) and cancels safely when the user moves the pointer or types on Windows; native Wayland falls back to a static halo. The Overlay draws click ripples, drag paths, scroll/widget and keyboard HUDs, target outlines, approval boxes and result marks (or an amber “You took over” pause mark) in click-through content-protected windows; Settings → Desktop &amp; Bridge chooses Follow system / Full / Subtle / Off AI action feedback. Packaging builds Windows NSIS, Linux AppImage and macOS DMG artifacts in CI; native Wayland capture and input are the remaining Linux bridge work.</p>
+  <p>The Go harness, agent loop, planner/speech clients, shared execution core, tools, policy, optional realtime session, storage and RPC layer are platform-neutral and CI-tested on Windows, Linux and macOS. Desktop bridges are per OS behind the bridge interfaces; Windows, Linux and macOS are equal targets. Native bridges exist for Windows (Win32), Linux (X11/XWayland via XTEST) and macOS (CoreGraphics/ApplicationServices). On Windows the Dive Bar is a tool window excluded from Alt+Tab, active-window observation stays read-only on shell surfaces such as the Alt+Tab/Task View switcher, Start and the taskbar, window frames use PrintWindow so own UI and overlapping windows never leak into captures, the shared pointer motion core eases the real pointer to click/scroll/drag targets (including a pre-drag glide) on Windows (GetCursorPos + SendInput), macOS (CGEventGetLocation + CoreGraphics) and Linux X11/XWayland (QueryPointer + XTEST) and cancels safely when the user moves the pointer or types on Windows; native Wayland falls back to a static halo. The Overlay draws click ripples, drag paths, scroll/widget and keyboard HUDs, target outlines, approval boxes and result marks (or an amber “You took over” pause mark) in click-through content-protected windows; Settings → Desktop &amp; Bridge chooses Follow system / Full / Subtle / Off AI action feedback. Packaging builds Windows NSIS, Linux AppImage and macOS DMG artifacts in CI; native Wayland capture and input are the remaining Linux bridge work.</p>
 
   <h2>Trust boundaries</h2>
   <ul>
@@ -143,7 +146,8 @@
     <li>Run folders and frame reads stay inside the local data directory; frame paths are validated before reading or revealing.</li>
     <li>Content protection excludes app windows from model screenshots and screen capture.</li>
     <li>The sidecar is a child process speaking NDJSON over stdio — not a network service.</li>
-    <li>API keys use OS secure storage; they are never written to <code>settings.json</code>, RPC or logs.</li>
+    <li>API keys (planner/STT/TTS and optional realtime) use OS secure storage; they are never written to <code>settings.json</code>, RPC or logs, and reach the sidecar only through its child environment.</li>
+    <li>Agent mode sends push-to-talk audio to STT, the transcript plus active-window context to the planner and final assistant text to TTS; Realtime mode sends microphone audio and optional active-window frames to the configured Qwen/Gemini provider. Both share policy, approvals, verification and journal.</li>
   </ul>
 
   <h2>Read more</h2>

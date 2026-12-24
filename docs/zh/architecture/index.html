@@ -60,7 +60,7 @@
 <main>
 <article class="wrap">
   <h1>架构</h1>
-  <p class="dateline">更新于 2026-12-16 · <a href="../../architecture/" lang="en">English version</a>。这就是 computer-use harness：一个可丢弃的 Electron 壳，前面是 Go sidecar 运行时。</p>
+  <p class="dateline">更新于 2026-12-24 · <a href="../../architecture/" lang="en">English version</a>。这就是 computer-use harness：一个可丢弃的 Electron 壳，前面是 Go sidecar 运行时。</p>
 
   <div class="verdict">
     <strong>Electron 是壳，Go sidecar 才是 harness。</strong>
@@ -75,7 +75,7 @@
   <p class="muted small">架构：v0.5.12 运行时加上给 coding agents 用的 Orb。下方运行时结构图描述 sidecar 组件。</p>
 
   <h2>运行时结构图</h2>
-<pre><code>Text or push-to-talk voice
+<pre><code>按键说话或持续语音
         │
         ▼
 ┌──────────────────────────────────────────────┐
@@ -87,56 +87,59 @@
                    ▼
 ┌──────────────────────────────────────────────┐
 │ Go sidecar                                   │
-│  harness loop     plan → tool call → policy  │
-│                   → execute → observe        │
-│  context budget   thumbnails, latest frame,  │
-│                   compaction summaries        │
-│  model clients    OpenAI-compatible,         │
-│                   Anthropic-compatible, mock │
-│  tools            observe, observe_region,   │
-│                   wait_for_change, plan,     │
-│                   mark, click, type, press,  │
-│                   scroll, drag, open_url,    │
-│                   open_app, done, fail       │
-│  policy           dry-run / review / auto,   │
-│                   limits, guards, approvals  │
-│  desktop bridge   native capture and input   │
-│                   or mock                    │
-│  storage          run.json, journal.jsonl,   │
-│                   JPEG frames; preview temp  │
-│  voice            AudioWorklet, realtime PCM │
-│                   Qwen / Gemini / mock        │
-│  Orb for coding agents: captured visuals,     │
-│                   grounded prompt, voice      │
-│                   confirmation, structured    │
-│                   headless session            │
+│  voice agent       按键说话音频 → STT        │
+│                    → Agent planner 循环 →    │
+│                    TTS → WebAudio            │
+│  planner / speech  MiniMax-M4, asr-1.0, TTS  │
+│  execution core    工具调用 → 策略 →         │
+│                    审批 → 执行 →             │
+│                    观察 → 验证               │
+│  optional realtime Qwen-Omni-Realtime,       │
+│                    Gemini Live, mock         │
+│  tools             observe, observe_region,  │
+│                    wait_for_change, plan,    │
+│                    mark, act, click, type,   │
+│                    press, scroll, drag,      │
+│                    open_url, open_app,       │
+│                    focus_window, list_windows,│
+│                    done, fail                │
+│  policy            dry-run / review / auto,  │
+│                    limits, guards, approvals │
+│  desktop bridge    native capture and input  │
+│                    or mock                   │
+│  storage           run.json, journal.jsonl,  │
+│                    JPEG frames               │
+│  Orb for coding agents: captured visuals,    │
+│                    grounded prompt, voice    │
+│                    confirmation, structured  │
+│                    headless session          │
 └──────────────────────────────────────────────┘</code></pre>
 
   <h2>一个任务如何运行</h2>
   <ol class="steps">
-    <li><b>提交</b> — 在 Dive Bar 中输入或松开 push-to-talk；Electron 在 <code>task.submit</code> 之前把焦点还给目标窗口。</li>
-    <li><b>规划</b> — 模型收到任务、最近历史和最新的活动窗口画面，通过配置的流式协议返回文字或工具调用。</li>
-    <li><b>过闸</b> — 策略引擎放行只读工具、对副作用要求审批，或拒绝/限制操作。审批以一次性 <code>confirm.response</code> 事件下发。</li>
-    <li><b>执行</b> — sidecar 校验活动窗口是否仍与观察一致，执行操作前等待，通过桌面 bridge 运行工具或调用所选 coding agent，并发出结构化事件。</li>
-    <li><b>记忆</b> — 模型上下文里只保留缩略图和最新画面帧；更早的轮次压缩成摘要，保留失败证据供后续使用。</li>
-    <li><b>记录</b> — 每个事件写入本地运行 journal；历史、回放、Copy log 和 JSONL 导出都读取本地数据。</li>
+    <li><b>启动</b> — 在 设置 → 模型 → 语音模式 中选择 Agent 或 Realtime，然后点击 Dive Bar 悬浮球或按全局快捷键。Agent 模式调用 <code>agent.start</code> 并录制按键说话音频；Realtime 模式调用 <code>live.start</code> 并持续发送音频和可选活动窗口画面。</li>
+    <li><b>规划与回复</b> — Agent 模式转写语音（<code>agent.audio.commit</code>），运行 <code>MiniMax-M4</code> planner/工具循环，并用 MiniMax TTS 合成最终回复。Realtime 模式在一个 WebSocket 会话中接收音频、画面和工具定义，返回实时转写、文字/语音回复与工具调用。</li>
+    <li><b>过闸</b> — 共享策略引擎放行只读工具、对副作用要求审批，或拒绝/限制操作。审批以一次性 <code>confirm.response</code> 事件下发，可用语音或 Confirm Pill 回答；审批语音不会成为新的 planner 回合，也不允许模型自己批准动作。</li>
+    <li><b>执行</b> — 共享执行核心校验活动窗口是否仍与观察一致、执行操作前等待与审批、完成目标定位，发出 <code>action</code> 事件驱动 Overlay，通过桌面 bridge 运行工具或调用所选 coding agent，并发出包括最终 <code>tool_result</code> 判定在内的结构化事件。</li>
+    <li><b>记录</b> — 每个事件写入本地运行 journal；历史、回放、Copy log 和 JSONL 导出都读取本地数据。原始音频默认不保存。</li>
   </ol>
 
   <h2>组件</h2>
   <ul>
-    <li><b>Electron UI 壳</b> — React + TypeScript 渲染进程、主进程和命名 preload bridge。<code>contextIsolation: true</code>、<code>nodeIntegration: false</code>；不能直接执行工具。</li>
-    <li><b>Harness 循环</b>（<code>sidecar/internal/agent</code>）— 循环、结构化事件、上下文预算、压缩和循环保护。</li>
+    <li><b>Electron UI 壳</b> — React + TypeScript 渲染进程、主进程和命名 preload bridge。<code>contextIsolation: true</code>、<code>nodeIntegration: false</code>；不能直接执行工具。Dive Bar 与 Settings 可在 Agent 和 Realtime 语音模式间切换。</li>
+    <li><b>Agent harness</b>（<code>sidecar/internal/agent</code>）— 回合制循环、对话消息、planner 调用、工具调用循环、标准化事件和终止结果。</li>
+    <li><b>Planner 与语音</b>（<code>sidecar/internal/planner</code>、<code>internal/speech</code>）— MiniMax <code>MiniMax-M4</code> OpenAI 兼容 planner、MiniMax <code>asr-1.0</code> STT（PCM16 WAV 封装）和 MiniMax TTS（24 kHz PCM）。</li>
+    <li><b>共享执行核心</b>（<code>sidecar/internal/execution</code>）— Agent 与 Realtime 循环共用的校验、策略、审批、目标新鲜度、执行、验证、循环保护和结构化工具结果。</li>
     <li><b>工具与策略</b>（<code>sidecar/internal/tools</code>、<code>policy</code>）— 观察、坐标操作、URL/应用启动、模式评估、限制和审批。</li>
-    <li><b>The Orb for coding agents</b> — realtime 眼睛和嘴、捕获视觉上下文、可见的最终 Prompt、语音确认，然后由 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 里执行。</li>
-    <li><b>模型客户端</b>（<code>sidecar/internal/model</code>）— 流式 OpenAI 兼容 Chat Completions、Anthropic 兼容 Messages、mock 模型和连通性检查。</li>
-    <li><b>桌面 bridge</b>（<code>sidecar/internal/desktop</code>）— bridge 接口、缩略图 diff、几何、Per-Monitor DPI 映射以及原生/mock 实现。</li>
-    <li><b>服务与存储</b>（<code>internal/service</code>、<code>internal/store</code>）— 任务生命周期、预览会话、审批、运行历史、JSONL journal 和画面帧。</li>
-    <li><b>语音</b>（<code>internal/voice</code>）— AudioWorklet 辅助、VAD/WAV 编码、受管理的本地 whisper.cpp 和 OpenAI 兼容 STT。</li>
-    <li><b>评估</b>（<code>internal/eval</code>、<code>cmd/dive-eval</code>）— 针对 Win32 fixture 应用的固定任务与原始产物。</li>
+    <li><b>可选实时循环</b>（<code>sidecar/internal/live</code>）— 会话管理器、Qwen-Omni-Realtime / Gemini Live / mock 适配器、帧调度器、上下文预算和运行记录器。</li>
+    <li><b>The Orb for coding agents</b> — 当前 Agent planner 或 realtime 模型捕获视觉上下文、生成可见的 grounded Prompt、要求语音确认，然后把结构化 headless session 交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。</li>
+    <li><b>桌面 bridge</b>（<code>sidecar/internal/desktop</code>）— bridge 接口、缩略图/ROI diff、几何、Per-Monitor DPI 映射以及原生/mock 实现。</li>
+    <li><b>服务与存储</b>（<code>internal/service</code>、<code>internal/store</code>）— Agent/实时会话生命周期、审批、运行历史、JSONL journal 和画面帧。</li>
+    <li><b>评估</b>（<code>internal/eval</code>、<code>cmd/dive-bench</code>）— 针对 Win32 fixture 应用的固定任务与原始产物。</li>
   </ul>
 
   <h2>平台层</h2>
-  <p>Go harness、工具、策略、模型客户端、语音会话、存储和 RPC 层与平台无关，并在 Windows、Linux 和 macOS 上进行 CI 测试。桌面 bridge 按操作系统实现于 bridge 接口之后；Windows、Linux 和 macOS 是平等目标。原生 bridge 已覆盖 Windows（Win32）、Linux（通过 XTEST 的 X11/XWayland）和 macOS（CoreGraphics/ApplicationServices）。打包在 CI 中构建 Windows NSIS、Linux AppImage 和 macOS DMG 产物；Linux bridge 剩余的工作是原生 Wayland 捕获和输入。</p>
+  <p>Go harness、Agent 循环、planner/语音客户端、共享执行核心、工具、策略、可选实时会话、存储和 RPC 层与平台无关，并在 Windows、Linux 和 macOS 上进行 CI 测试。桌面 bridge 按操作系统实现于 bridge 接口之后；Windows、Linux 和 macOS 是平等目标。原生 bridge 已覆盖 Windows（Win32）、Linux（通过 XTEST 的 X11/XWayland）和 macOS（CoreGraphics/ApplicationServices）。打包在 CI 中构建 Windows NSIS、Linux AppImage 和 macOS DMG 产物；Linux bridge 剩余的工作是原生 Wayland 捕获和输入。</p>
 
   <h2>信任边界</h2>
   <ul>
@@ -144,7 +147,8 @@
     <li>运行文件夹和画面帧读取限制在本地数据目录内；读取或显示前会校验帧路径。</li>
     <li>内容保护会把应用窗口排除在模型截图和屏幕捕获之外。</li>
     <li>sidecar 是通过 stdio 说 NDJSON 的子进程——不是网络服务。</li>
-    <li>API key 使用操作系统安全存储；永远不会写入 <code>settings.json</code>、RPC 或日志。</li>
+    <li>API key（planner/STT/TTS 和可选实时模型）使用操作系统安全存储；永远不会写入 <code>settings.json</code>、RPC 或日志，只通过子进程环境传给 sidecar。</li>
+    <li>Agent 模式把按键说话音频发给 STT、转写文本与活动窗口上下文发给 planner、最终回复文本发给 TTS；Realtime 模式把麦克风音频和可选活动窗口画面发给配置的 Qwen/Gemini 提供商。两种模式共享策略、审批、验证和 journal。</li>
   </ul>
 
   <h2>继续阅读</h2>

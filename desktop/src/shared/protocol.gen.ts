@@ -18,6 +18,12 @@ export const RpcMethods = {
   liveText: "live.text",
   liveInterrupt: "live.interrupt",
   liveStop: "live.stop",
+  agentStart: "agent.start",
+  agentText: "agent.text",
+  agentAudio: "agent.audio",
+  agentAudioCommit: "agent.audio.commit",
+  agentInterrupt: "agent.interrupt",
+  agentStop: "agent.stop",
   confirmResponse: "confirm.response",
   harnessChoiceResolve: "harness.choice.resolve",
 } as const;
@@ -38,6 +44,12 @@ export const RpcMethodKinds: Record<RpcMethodName, 'request' | 'notification'> =
   "live.text": "request",
   "live.interrupt": "request",
   "live.stop": "request",
+  "agent.start": "request",
+  "agent.text": "request",
+  "agent.audio": "notification",
+  "agent.audio.commit": "request",
+  "agent.interrupt": "request",
+  "agent.stop": "request",
   "confirm.response": "request",
   "harness.choice.resolve": "request",
 };
@@ -56,6 +68,12 @@ export interface RpcParamsByMethod {
   "live.text": LiveTextParams;
   "live.interrupt": LiveInterruptParams;
   "live.stop": LiveStopParams;
+  "agent.start": AgentStartParams;
+  "agent.text": AgentTextParams;
+  "agent.audio": AgentAudioParams;
+  "agent.audio.commit": AgentAudioCommitParams;
+  "agent.interrupt": AgentInterruptParams;
+  "agent.stop": AgentStopParams;
   "confirm.response": ConfirmParams;
   "harness.choice.resolve": HarnessChoiceResolveParams;
 }
@@ -74,6 +92,12 @@ export interface RpcResultByMethod {
   "live.text": OkResult;
   "live.interrupt": OkResult;
   "live.stop": LiveStopResult;
+  "agent.start": AgentStartResult;
+  "agent.text": OkResult;
+  "agent.audio": OkResult;
+  "agent.audio.commit": AgentAudioCommitResult;
+  "agent.interrupt": OkResult;
+  "agent.stop": AgentStopResult;
   "confirm.response": ConfirmResult;
   "harness.choice.resolve": HarnessChoiceResolveResult;
 }
@@ -99,6 +123,56 @@ export interface ActionReport {
   text?: string;
   durationMs?: number;
   glideMs?: number;
+}
+
+export interface AgentAudioCommitParams {
+  sessionId: string;
+}
+
+export interface AgentAudioCommitResult {
+  ok: boolean;
+  sessionId?: string;
+  transcript?: string;
+}
+
+export interface AgentAudioParams {
+  sessionId: string;
+  seq: number;
+  pcm: string;
+  sampleRate: number;
+  timestampMs: number;
+}
+
+export interface AgentInterruptParams {
+  sessionId: string;
+}
+
+export interface AgentStartParams {
+  planner: string;
+  model?: string;
+  instructions?: string;
+}
+
+export interface AgentStartResult {
+  sessionId: string;
+  mode: string;
+  planner: string;
+  model?: string;
+  state: string;
+}
+
+export interface AgentStopParams {
+  sessionId: string;
+}
+
+export interface AgentStopResult {
+  ok: boolean;
+  sessionId?: string;
+}
+
+export interface AgentTextParams {
+  sessionId: string;
+  text: string;
 }
 
 export interface Capabilities {

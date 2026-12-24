@@ -45,8 +45,11 @@ plus application errors:
 |---:|---|---|
 | `-32003` | `approval_not_found` | approval request not found or already resolved |
 | `-32006` | `run_not_found` | saved run not found |
-| `-32008` | `live_busy` | a realtime session is already active |
+| `-32008` | `live_busy` | a realtime session is already active, or an agent session blocks starting realtime |
 | `-32009` | `live_not_found` | realtime session not found or provider unavailable |
+| `-32010` | `agent_busy` | an agent session is already active, or a realtime session blocks starting an agent |
+| `-32011` | `agent_not_found` | agent session not found |
+| `-32012` | `speech_unavailable` | speech transcription is not configured |
 
 ## Methods
 
@@ -62,26 +65,39 @@ plus application errors:
 | `live.text` | Send typed user text to the active session: `sessionId`, `text`. Starts a model response in text-only sessions. |
 | `live.interrupt` | Interrupt the current model response/playback: `sessionId`. |
 | `live.stop` | End the active session and finalize the recorded run: `sessionId`. |
+| `agent.start` | Start one turn-based agent session: `planner` (registered planner id; `minimax` is registered at sidecar startup using `ICODE_DIVE_PLANNER_API_KEY`; China platform keys also need `ICODE_DIVE_PLANNER_BASE_URL=https://api.minimaxi.com/v1`; test harnesses may register `mock`), optional `model`, optional `instructions`. One active session across realtime and agent modes. Returns `sessionId`, `mode: "agent"`, `planner`, `model`, `state`. **Trust boundary:** planner requests send the transcript and active-window screenshots/accessibility data to the planner provider. |
+| `agent.text` | Send typed user text to the active agent session: `sessionId`, `text`. Runs the planner/tool loop until final text, a terminal tool, or an error. (Internal/evaluation helper; the product voice path uses `agent.audio` + `agent.audio.commit`.) |
+| `agent.audio` | Append one push-to-talk microphone chunk to the active agent session: `sessionId`, `seq`, base64 16 kHz mono PCM16 `pcm`, `sampleRate`, `timestampMs`. Audio is buffered until commit; max 500 s / 50 MB. |
+| `agent.audio.commit` | End the current utterance: the sidecar converts buffered PCM to WAV, calls the configured MiniMax `asr-1.0` transcription endpoint, emits `state: "transcribing"` and submits the transcript to the agent planner loop. Returns `ok`, `sessionId`, `transcript`. Requires `ICODE_DIVE_STT_API_KEY` (falls back to `ICODE_DIVE_PLANNER_API_KEY`) and `ICODE_DIVE_STT_BASE_URL` for the chosen region (China: `https://api.minimaxi.com/v1`). **Trust boundary:** microphone audio is sent to the speech-to-text provider. |
+| `agent.interrupt` | Cancel the current agent planner/tool turn: `sessionId`. |
+| `agent.stop` | End the active agent session and finalize the recorded run: `sessionId`. |
 | `confirm.response` | Answer an approval request by single-use request ID (`requestId`, `allow`). |
 | `harness.choice.resolve` | Resolve a pending coding-Harness target choice: `pendingId`, `action` (`confirm`, `select`, `cancel`, `choose_folder`, `select_folder`), optional candidate `workspaceId`/`harness`, optional `prompt` to replace the pending final prompt from the trusted desktop handoff card, and `path` only for the trusted desktop folder picker. Returns the resulting binding and started state. |
-| `runs.list` | List saved realtime runs from the local data directory. |
+| `runs.list` | List saved sessions/runs (realtime and agent) from the local data directory. |
 | `runs.get` | Read one run's metadata, steps, journal and frame references. |
-| `runs.clear` | Clear saved run history (the active run is preserved). |
+| `runs.clear` | Clear saved run history (the active realtime or agent run is preserved). |
+
+The desktop selects one session mode in Settings (`voiceMode: "agent" | "realtime"`)
+and calls only the corresponding RPC family for a session. The sidecar still
+accepts both families and enforces mutual exclusion: an active agent session
+blocks `live.start` (`live_busy`), and an active realtime session blocks
+`agent.start` (`agent_busy`). Both modes execute tools through the same shared
+execution core and approval flow.
 
 ## Server notifications
 
 | Notification | Purpose |
 |---|---|
-| `live.event` | Provider-neutral session events (see below). |
+| `live.event` | Provider-neutral session events for both realtime and agent sessions (see below). |
 
 ### `live.event` types
 
 | Type | Payload highlights |
 |---|---|
-| `state` | `sessionId`, `state`: `connecting`, `ready`, `listening`, `speaking`, `thinking`, `acting`, `idle`, `closing`, `closed` |
+| `state` | `sessionId`, `state`: `connecting`, `ready`, `listening`, `transcribing`, `speaking`, `thinking`, `acting`, `idle`, `closing`, `closed` |
 | `input_transcript` | `role`, `text`/`delta`, `final` |
 | `output_text` | `text`/`delta`, `final` |
-| `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate` |
+| `output_audio` | base64 `pcm` (PCM16 24 kHz), `sampleRate`. For agent sessions the sidecar synthesizes final assistant text through MiniMax T2A (`ICODE_DIVE_TTS_API_KEY` falls back to `ICODE_DIVE_PLANNER_API_KEY`; `ICODE_DIVE_TTS_BASE_URL` for region) and emits this event before the turn ends. **Trust boundary:** assistant text is sent to the TTS provider. |
 | `tool_call` | `callId`, `name`, `arguments` |
 | `action` | `callId`, `name`, `input`, `action`: `windowId`, `windowRect`, normalized `target`/`to`/`cursorStart` (0–1000), optional desktop-pixel `bounds`, `button`, `count`, `direction`, `amount`, `keys`, `text`, `durationMs`, optional `glideMs` |
 | `tool_result` | `callId`, `name`, `ok`, `status`, `output`/`error`, `observationId`, `verdict`, `target`, `question`, `options`, `data`, `changed` (the provider receives the structured result JSON, including optional `elements`/`windows`/`steps`/`data`; the UI event keeps the compact fields) |
@@ -95,10 +111,13 @@ plus application errors:
 | `error` | `code` (`auth`, `quota`, `network`, `protocol`, `timeout`, `media`, `tool`, `connect`, `internal`), `message`, `retryable` |
 | `closed` | session closed; includes `reason` (for example `completed`, `failed`, `stopped`, `provider_error`, `closed`) |
 
-For a `tool_result`, the sidecar returns the execution result to the provider
-itself and the model continues the turn; clients receive the event for UI and
-journal purposes. The `confirm.response` RPC resolves an `approval_request` from
-the UI before the tool bridge runs the action.
+For a realtime session, a `tool_result` is returned to the provider and the
+model continues the turn. For an agent session, the tool result is appended to
+the planner conversation and the agent loop calls the planner again (unless the
+tool is terminal or the loop stops). In both cases clients receive the event
+for UI and journal purposes, and the shared execution core enforces policy,
+approvals, stale-target checks and verification. The `confirm.response` RPC
+resolves an `approval_request` from the UI before the tool executes.
 
 Coding-Harness dispatch uses the same event channel for its handoff
 confirmation state. The model tool `dispatch_harness_task` never starts a

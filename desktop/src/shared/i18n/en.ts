@@ -46,6 +46,10 @@ export const en = {
   'main.error.liveAudioTooLarge': 'live audio frame is too large',
   'main.error.liveTextRequired': 'live.text requires sessionId and text',
   'main.error.liveSessionIdRequired': 'live.interrupt requires sessionId',
+  'main.error.agentPlannerRequired': 'agent.start requires a planner',
+  'main.error.invalidAgentAudio': 'invalid agent.audio parameters',
+  'main.error.agentAudioTooLarge': 'agent audio frame is too large',
+  'main.error.agentSessionIdRequired': 'agent voice request requires sessionId',
 
   // Sidecar / runtime status
   'status.connected': 'connected',
@@ -79,8 +83,9 @@ export const en = {
 
   // Live states + Live controller errors
   'live.state.connecting': 'Connecting…',
-  'live.state.ready': 'Realtime ready',
+  'live.state.ready': 'Ready',
   'live.state.listening': 'Listening…',
+  'live.state.transcribing': 'Transcribing…',
   'live.state.thinking': 'Thinking…',
   'live.state.acting': 'Using tools…',
   'live.state.speaking': 'Speaking…',
@@ -106,6 +111,7 @@ export const en = {
   'bar.link.interrupt': 'Interrupt',
   'bar.link.interruptHint': 'Interrupt the assistant (you can also just start speaking)',
   'bar.caption.listening': 'Listening',
+  'bar.caption.ready': 'Ready',
   'bar.caption.thinking': 'Reading screen',
   'bar.caption.acting': 'Acting',
   'bar.orb.offlineHint': 'Right-click → Open Console for details',
@@ -118,6 +124,8 @@ export const en = {
   'bar.orb.state.error': 'Error',
   'bar.orb.state.offline': 'Runtime offline',
   'bar.orb.hint.listening': 'Say something…',
+  'bar.orb.hint.ready': 'Tap to talk',
+  'bar.orb.hint.realtimeReady': 'Listening — speak anytime',
   'bar.orb.hint.thinking': 'Reading the screen and planning',
   'bar.orb.hint.acting': 'Working on it',
   'bar.orb.hint.speaking': 'Replying…',
@@ -136,6 +144,7 @@ export const en = {
   'bar.approval.allow': 'Allow',
   'bar.approval.confirming': 'Confirming…',
   'bar.approval.voiceHint': 'Say “approve” or “deny”',
+  'bar.approval.voiceHintPress': 'Tap the orb, then say “approve” or “deny”',
   'bar.harness.choiceAria': 'Confirm coding handoff',
   'bar.harness.chooseFolder': 'Choose project folder',
   'bar.harness.chooseTarget': 'Choose coding target',
@@ -169,7 +178,7 @@ export const en = {
   'bar.tool.fallback': 'tool',
   'bar.tool.fallbackTitle': 'Tool',
   'bar.error.runtimeOffline': 'Runtime is offline',
-  'bar.error.noProvider': 'Open Settings → Model to connect a realtime provider first',
+  'bar.error.noProvider': 'Open Settings → Model and configure a realtime provider for Realtime mode',
   'bar.error.sessionFailed': 'Realtime session failed',
 
   // Localized error handling
@@ -244,6 +253,7 @@ export const en = {
 
   // Settings validation (shared/settings.ts)
   'settings.error.unsupportedPolicy': 'unsupported policy: {policy}',
+  'settings.error.realtimeProviderRequired': 'Choose a realtime provider for Realtime mode.',
   'settings.error.providerSettingsTooLong': 'realtime provider settings are too long',
   'settings.error.liveFpsRange': 'liveFps must be between 0 and 60',
   'settings.error.qwenWorkspaceRequired': 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).',
@@ -294,13 +304,14 @@ export const en = {
   'onboarding.env.micNoApi': 'No microphone API',
   'onboarding.env.micAvailable': 'Microphone is available',
   'onboarding.env.micUnavailableDetail':
-    'Microphone unavailable — text input still works ({detail})',
+    'Microphone unavailable — voice sessions cannot start ({detail})',
   'onboarding.env.checking': 'Checking…',
   'onboarding.env.checkAll': 'Check all',
   'onboarding.env.platformBridge': 'Platform: {platform} · bridge: {bridge}',
   'onboarding.model.lead':
-    'Connect one realtime model. It listens to your voice, sees shared screen frames and calls harness tools.',
-  'onboarding.model.cardTitle': 'Realtime model',
+    'Choose a voice mode and connect the matching model. Agent mode uses MiniMax; Realtime mode uses Qwen or Gemini.',
+  'onboarding.model.cardTitle': 'Realtime model (Qwen / Gemini)',
+  'onboarding.model.optionalHint': 'Used when voice mode is Realtime.',
   'onboarding.model.mockHint':
     'Mock Live is built in for offline testing — no credentials or network needed.',
   'onboarding.demo.title': 'Try the demo without an API key',
@@ -333,9 +344,12 @@ export const en = {
   'onboarding.done.subtitle':
     'Setup is complete. iCode Dive starts as the floating Dive Bar with a tray icon.',
   'onboarding.done.hint':
-    'Press the mic in the Dive Bar to start a realtime session, or type in the bar.',
+    'Click the Dive Bar orb or press the shortcut to talk. Click again to send the utterance.',
   'onboarding.done.demoHint':
     'Demo mode is on (Mock Live). You can switch to Qwen-Omni-Realtime or Gemini Live later in Settings → Model.',
+  'onboarding.summary.mode': 'Mode',
+  'onboarding.summary.modeAgent': 'Agent (MiniMax)',
+  'onboarding.summary.modeRealtime': 'Realtime (Qwen / Gemini)',
   'onboarding.summary.model': 'Model',
   'onboarding.summary.voice': 'Voice',
   'onboarding.summary.screen': 'Screen',
@@ -362,7 +376,7 @@ export const en = {
 
   // Settings
   'settings.group.model.label': 'Model',
-  'settings.group.model.description': 'Connect the realtime model that drives iCode Dive.',
+  'settings.group.model.description': 'Choose the voice mode and connect its model.',
   'settings.group.approval.label': 'Approval & Safety',
   'settings.group.approval.description': 'Decide when side-effect actions need confirmation.',
   'settings.group.desktop.label': 'Desktop & Bridge',
@@ -375,7 +389,7 @@ export const en = {
   'settings.save.failed': 'Failed to save settings',
   'settings.save.statusDefault': 'Changes are saved. Saving restarts the sidecar.',
   'settings.save.statusRunning':
-    'Wait for the active realtime session to finish before saving.',
+    'Wait for the active session to finish before saving.',
   'settings.save.restarting': 'Restarting runtime…',
   'settings.save.saving': 'Saving…',
   'settings.save.savingChanges': 'Saving changes…',
@@ -387,14 +401,32 @@ export const en = {
   'settings.provider.groupAria': 'Realtime provider',
   'settings.unknownProvider': 'Saved provider (unavailable)',
   'settings.providersLoading': 'Loading providers…',
+  'settings.mode.cardTitle': 'Voice mode',
+  'settings.mode.cardHint':
+    'Choose how the Dive Bar talks and plans. Stop the active session before switching modes.',
+  'settings.mode.aria': 'Voice mode',
+  'settings.mode.agentTitle': 'Agent (MiniMax)',
+  'settings.mode.agentHint':
+    'Push-to-talk: speech → MiniMax M4 planner with tools → spoken reply. Best for multi-step desktop tasks.',
+  'settings.mode.realtimeTitle': 'Realtime (Qwen / Gemini)',
+  'settings.mode.realtimeHint':
+    'Continuous live voice session with a realtime model. Lower latency, suited to short commands.',
   'settings.model.cardTitle': 'Realtime model',
+  'settings.planner.cardTitle': 'Voice planner (MiniMax)',
+  'settings.planner.cardHint': 'Turn-based planner, speech-to-text and text-to-speech use MiniMax. The planner key is stored in OS secure storage and also covers STT/TTS.',
+  'settings.field.plannerBaseUrl': 'MiniMax base URL',
+  'settings.field.plannerBaseUrlHint': 'China platform: https://api.minimaxi.com/v1 · Global: https://api.minimax.io/v1',
+  'settings.field.plannerModel': 'Planner model',
+  'settings.field.ttsVoice': 'TTS voice',
+  'settings.field.plannerApiKey': 'MiniMax API key',
+  'settings.field.plannerApiKeyHint': 'Used for planner, speech-to-text and text-to-speech.',
   'settings.model.cardHint':
-    'One realtime model drives everything: audio, optional active-window frames and policy-gated tool calls. There is no separate whisper or text-planning model.',
+    'Optional realtime path: one realtime model drives audio, optional active-window frames and policy-gated tool calls. Used when Voice mode is Realtime.',
   'settings.model.stepChooseProvider': '1. Choose a provider',
   'settings.model.howToConnect': 'How to connect {name}',
   'settings.model.stepMock1': 'Built-in offline provider for development and smoke tests.',
   'settings.model.stepMock2':
-    'No API key, workspace or network needed — just press the mic or type in the Dive Bar.',
+    'No API key, workspace or network needed — press the orb to start a realtime mock session.',
   'settings.model.qwenStep1Prefix': 'Open the Bailian console, go to ',
   'settings.model.qwenStep1Strong': 'API Key',
   'settings.model.qwenStep1Suffix': ', and copy a key.',

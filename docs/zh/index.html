@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive：OpenAI Skydive 的开源替代 — 语音优先的 computer-use harness</title>
-<meta name="description" content="一句话，Dive 搞定。iCode Dive 是 OpenAI Skydive 的开源替代——语音优先的 computer-use harness。Go sidecar 运行时，realtime Qwen-Omni-Realtime 与 Gemini Live 语音和视觉、活动窗口捕获、dry-run/review/auto 策略与循环保护、锚定目标的 Confirm Pill、可审计回放、跨平台打包（Windows、Linux、macOS），以及给 coding agents 用的 Orb：捕获视觉上下文、grounded Prompt、语音确认，并交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 中执行。">
+<meta name="description" content="一句话，Dive 搞定。iCode Dive 是 OpenAI Skydive 的开源替代——语音优先的 computer-use harness。Go sidecar 运行时，回合制 MiniMax Agent 语音路径（STT → planner → TTS）、可选 realtime Qwen-Omni-Realtime 与 Gemini Live 语音和视觉、活动窗口捕获、dry-run/review/auto 策略与循环保护、锚定目标的 Confirm Pill、可审计回放、跨平台打包（Windows、Linux、macOS），以及给 coding agents 用的 Orb：捕获视觉上下文、grounded Prompt、语音确认，并交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 在结构化 headless session 中执行。">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/zh/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
@@ -33,7 +33,7 @@
       "name": "iCode Dive",
       "alternateName": "iCode Dive — The Orb for coding agents",
       "inLanguage": "zh-CN",
-      "description": "一句话，Dive 搞定。OpenAI Skydive 的开源替代：语音优先的 computer-use harness，包含 Go sidecar、realtime Qwen-Omni-Realtime 与 Gemini Live 语音和视觉、活动窗口捕获、dry-run/review/auto 策略、锚定目标的审批、可审计历史、JSON-RPC 2.0 / NDJSON stdio。给 coding agents 用的 Orb 增加捕获视觉上下文、grounded Prompt、语音确认，以及 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 的结构化 headless session。",
+      "description": "一句话，Dive 搞定。OpenAI Skydive 的开源替代：语音优先的 computer-use harness，包含 Go sidecar、默认回合制 MiniMax Agent 语音路径（STT → planner → TTS）与可选 realtime Qwen-Omni-Realtime / Gemini Live 语音和视觉、活动窗口捕获、dry-run/review/auto 策略、锚定目标的审批、可审计历史、JSON-RPC 2.0 / NDJSON stdio。给 coding agents 用的 Orb 增加捕获视觉上下文、grounded Prompt、语音确认，以及 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi 的结构化 headless session。",
       "url": "https://icodehq.github.io/icode-dive/zh/",
       "sameAs": ["https://github.com/icodehq/icode-dive"],
       "downloadUrl": "https://github.com/icodehq/icode-dive/releases",
@@ -95,7 +95,7 @@
     <h2>下载与快速开始</h2>
     <ol class="steps">
       <li><b>下载并安装。</b>获取最新 <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows、macOS 或 Linux 构建</a>（或直接点上方按钮）。默认未签名，首次启动会提示；按需允许屏幕录制和无障碍权限。</li>
-      <li><b>连接实时模型。</b>首次启动选择 <b>Qwen-Omni-Realtime</b>（需要 Qwen Workspace ID）或 <b>Gemini Live</b>。API key 保存在系统安全存储中，只传给本地 sidecar。</li>
+      <li><b>选择语音模式并连接模型。</b>首次启动，<b>Agent 模式</b>（默认）使用 MiniMax API key 和 Base URL 驱动 STT、planner 和 TTS；<b>Realtime 模式</b>（可选）使用 <b>Qwen-Omni-Realtime</b>（需要 Workspace ID）或 <b>Gemini Live</b>。API key 保存在系统安全存储中，只传给本地 sidecar。</li>
       <li><b>说出需求。</b>按 <code>Ctrl+Shift+Space</code>（macOS 为 <code>⌘+Shift+Space</code>），说话，并在目标旁的 Confirm Pill 上批准或拒绝。打开 Console 查看步骤、JSONL 和只读回放。</li>
     </ol>
     <p>然后试试给 coding agents 的 Orb：保持报错窗口在最前，说“把这个报错修一下”，确认它整理的 Prompt 和捕获的视觉上下文，再语音确认交给你的 coding agent。<a href="agent-voice/">Orb 怎么工作 →</a> &nbsp;·&nbsp; <a href="https://github.com/icodehq/icode-dive/blob/master/README.zh-CN.md#常见问题">常见问题 →</a></p>
@@ -103,12 +103,12 @@
 
     <h2 id="why">为什么是 Dive</h2>
     <ul>
-      <li><b>完整的语音优先 computer-use harness。</b> 一个 realtime 模型看活动窗口、听你说话、语音回复，并按你的策略操作桌面——只捕获活动窗口，带 Confirm Pill、Overlay、本地 journal 和回放，Windows、Linux、macOS 跨平台。</li>
+      <li><b>完整的语音优先 computer-use harness。</b> 回合制 Agent planner（默认 MiniMax）看活动窗口，通过 STT 听你说话，驱动受策略约束的工具，并通过 TTS 语音回复；也可以选择可选的 realtime 模式。只捕获活动窗口，带 Confirm Pill、Overlay、本地 journal 和回放，Windows、Linux、macOS 跨平台。</li>
       <li><b>STT 是瞎的。</b>Claude Code <code>/voice</code> 能听见“把这个修一下”，但它看不见报错、按钮，也看不见你正指着的那个窗口。</li>
-      <li><b>realtime computer-use 还扛不起整件事。</b>Skydive 让 realtime 模型自己干活；Dive 让 realtime 模型只做眼睛和嘴。</li>
+      <li><b>realtime computer-use 还扛不起整件事。</b>Skydive 让 realtime 模型自己干活；Dive 把语音前端（STT/TTS）和回合制 planner 分开，运行在共享执行核心之上，realtime 作为可选模式保留。</li>
       <li><b>coding agents 很强，但被困在终端里。</b>Dive 给它们一个干净、经过确认、带捕获视觉上下文的 handoff，同时不接管它们的循环。</li>
     </ul>
-    <p><b>Realtime 模型 = 眼睛、耳朵、嘴。Dive computer-use = 屏幕操作。你的 coding agent = 规划、工具和代码。你 = 批准。</b></p>
+    <p><b>语音前端 = STT + TTS。Agent planner = 回合制规划与工具。Dive computer-use = 策略与审批下的屏幕操作。你的 coding agent = 代码。你 = 批准。</b></p>
 
   <div class="hero-media" style="max-width:100%">
     <img src="../assets/screenshots/orb-agent-relationship.png" alt="The Orb is the interface. The agent does the work. 你对 Orb 说话；Orb 捕获屏幕上下文、生成 grounded Prompt、等待语音确认，再把 Prompt 和视觉上下文交给你的 coding agent；你的 coding agent 保持自己的结构化循环。" width="1600" height="900" loading="lazy">
@@ -118,7 +118,7 @@
     <h2 id="how-orb">Orb 怎么工作</h2>
     <ol class="steps">
       <li><b>对着 Orb 说，顺便指。</b>按一下 Orb：“把这个报错修一下，顺便把那个按钮移到右边。”</li>
-      <li><b>Dive 看。</b>realtime 模型读取当前窗口，理解“这个”和“那个”，生成精确 Prompt。</li>
+      <li><b>Dive 看。</b>Agent planner 读取当前窗口，理解“这个”和“那个”，生成精确 Prompt。</li>
       <li><b>你看到 handoff。</b>原话、最终 Prompt、引用的 UI 元素和捕获的视觉上下文全部摊开。</li>
       <li><b>语音确认。</b>说“确认发送”。发送前可以改，也可以取消。</li>
       <li><b>你的 coding agent 干活。</b>它在自己的 headless session 里运行，保持自己的 loop。</li>
@@ -250,19 +250,19 @@
 
     <h2 id="today">当前可用：语音优先的 computer-use harness</h2>
     <div class="note"><b>状态：</b>v0.5.12 发货语音优先的 computer-use harness 和给 coding agents 用的 Orb——<a href="preview/dive-orb.html">体验 Orb 原型</a>。</div>
-    <p>今天的 iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console、透明目标 Overlay、锚定目标的 Confirm Pill，以及 Go sidecar 运行时。一个 realtime 模型（Qwen-Omni-Realtime 或 Gemini Live）处理麦克风音频、语音回复、可选的活动窗口画面以及受策略约束的工具调用。Go sidecar 承载外围 harness——桌面 bridge、策略、审批、本地 journal/历史与 JSON-RPC——Electron 只是薄壳。</p>
+    <p>今天的 iCode Dive 是一个开源、语音优先的 computer-use harness：悬浮 Orb、临时状态 caption、按需 Console、透明目标 Overlay、锚定目标的 Confirm Pill，以及 Go sidecar 运行时。在 设置 → 模型 → 语音模式 中可选择默认的 <b>Agent</b> 路径（按键说话 MiniMax STT → MiniMax M4 planner + 受策略约束的工具 → MiniMax TTS）或可选的 <b>Realtime</b> 路径（Qwen-Omni-Realtime 或 Gemini Live 单会话实时对话）。Go sidecar 承载共享执行核心、策略、审批、本地 journal/历史与 JSON-RPC——Electron 只是薄壳。</p>
 
     <h2>为什么是 iCode Dive</h2>
     <ul>
-      <li><b>是 harness，不是助手。</b>Go sidecar 承载实时会话循环、tools、策略引擎、审批、本地 run journal 和模型适配层，全部通过 JSON-RPC 2.0 / NDJSON stdio 暴露；任何 CLI、测试或客户端都能绕过 Electron 直接驱动。</li>
-      <li><b>一个实时模型贯穿始终。</b>Qwen-Omni-Realtime 与 Gemini Live 适配器在同一个会话里流式处理麦克风音频、可选的活动窗口画面和工具定义——不再需要 whisper 管线和独立文本规划端点。内置确定性 mock provider 让开发、测试与打包 smoke 完全离线。</li>
+      <li><b>是 harness，不是助手。</b>Go sidecar 承载回合制 Agent 循环、可选 realtime 会话循环、共享执行核心、tools、策略引擎、审批、本地 run journal 和模型适配层，全部通过 JSON-RPC 2.0 / NDJSON stdio 暴露；任何 CLI、测试或客户端都能绕过 Electron 直接驱动。</li>
+      <li><b>两种语音模式，一个执行核心。</b>Agent 模式（默认）运行按键说话 MiniMax STT → MiniMax M4 planner/工具循环 → MiniMax TTS；Realtime 模式在单个会话里把麦克风音频、可选活动窗口画面和工具定义交给 Qwen-Omni-Realtime 或 Gemini Live。内置确定性 mock provider 让实时路径的开发、测试与打包 smoke 可以离线运行。</li>
       <li><b>默认安全。</b>只捕获活动窗口；副作用工具经过 dry-run / review / auto 策略、动作次数与频率限制、no-change / repeat-call / repeat-click 循环保护。</li>
       <li><b>审批贴着眼睛。</b>Confirm Pill 出现在目标旁边，带倒计时环、悬停暂停、Return / Esc 快捷键；独立 Overlay 画出目标圈、拖拽路径、滚动/键盘 HUD 和审批/结果标记。</li>
       <li><b>可读、可审计。</b>结构化事件聚合成人类可读步骤及耗时、输入/结果、原始事件、帧条；本地 JSONL journal + frames，纯渲染层 replay 永不执行动作。</li>
       <li><b>策略与回放。</b>需要审批时选 <code>review</code>，无人值守选 <code>auto</code>，只看不动选 <code>dry-run</code>；回放已保存的会话并高亮帧上目标。</li>
-      <li><b>实时语音 + 视觉。</b>点击 Orb 或按 <code>Ctrl/Cmd+Shift+Space</code> 启动聆听。模型接收原始 16 kHz PCM 音频（及可选活动窗口画面），返回实时转写、文字与语音回复，并可调用 harness 工具。Dive 工作时点击 Orb 打断，Esc 结束会话。</li>
-      <li><b>跨平台三端平等。</b>Windows、Linux、macOS 是同一个 Go harness 的平等目标，三端 CI 测试；桌面 bridge 与安装包按 OS 分别处理。</li>
-      <li><b>已被测试。</b>sidecar 测试（含 race detector）、实时适配器测试、桌面 typecheck/build 与打包 smoke 均在 CI 中运行。</li>
+      <li><b>语音优先的 Agent 循环和可选实时模式。</b>点击 Orb 或按 <code>Ctrl/Cmd+Shift+Space</code>。Agent 模式下它录制按键说话音频、转写并运行 planner/工具回合、再语音回复；Realtime 模式下启动持续会话，发送原始 16 kHz PCM 音频和可选活动窗口画面。Dive 工作时点击 Orb 打断，Esc 停止会话。</li>
+      <li><b>跨平台三端平等。</b>Windows、Linux、macOS 是同一个 Go harness 的平等目标，Agent 循环、planner/语音客户端、执行核心、tools、策略、可选实时会话和 RPC 层三端 CI 测试；桌面 bridge 与安装包按 OS 分别处理。</li>
+      <li><b>已被测试。</b>sidecar 测试（含 race detector）、实时适配器测试、桌面 typecheck/build 与打包 smoke 均在 CI 中运行；MiniMax Agent 语音链路和 Qwen-Omni-Realtime 会话也已用真实 API 联调验证。</li>
     </ul>
 
     <h2 id="build">如何从源码运行</h2>
@@ -280,15 +280,15 @@ npm start</code></pre>
 
     <h2>computer-use harness 如何运行</h2>
     <ol class="steps">
-      <li><b>启动</b> — 点击 Orb 或按 <code>Ctrl/Cmd+Shift+Space</code> 开始聆听。语音会话持续发送 16 kHz PCM 音频，并可附带活动窗口画面。</li>
-      <li><b>响应</b> — 实时模型在一个 WebSocket 会话中接收音频、画面和工具定义，返回实时转写、文字/语音回复与工具调用。</li>
-      <li><b>过闸</b> — 策略引擎放行只读工具、对副作用动作要求审批或拒绝/限制；审批以一次性 <code>confirm.response</code> 返回。</li>
-      <li><b>执行</b> — sidecar 通过桌面 bridge 执行已批准的工具并发出结构化事件。</li>
+      <li><b>启动</b> — 点击 Orb 或按 <code>Ctrl/Cmd+Shift+Space</code>。Agent 模式调用 <code>agent.start</code> 并录制按键说话音频；Realtime 模式调用 <code>live.start</code> 并持续发送 16 kHz PCM 音频和可选活动窗口画面。</li>
+      <li><b>响应</b> — Agent 模式转写语音、运行 planner/工具循环并把最终回复交给 TTS；Realtime 模式在一个 WebSocket 会话中接收音频、画面和工具定义，返回实时转写、文字/语音回复与工具调用。</li>
+      <li><b>过闸</b> — 共享策略引擎放行只读工具、对副作用动作要求审批或拒绝/限制；审批以一次性 <code>confirm.response</code> 返回，可用语音或 Confirm Pill 回答。</li>
+      <li><b>执行</b> — 共享执行核心校验过期目标、完成审批和目标定位，通过桌面 bridge 执行工具并发出结构化事件。</li>
       <li><b>记录</b> — 每个事件写入本地 run journal；历史、回放、Copy log 和 JSONL 导出都读本地数据。</li>
     </ol>
 
     <h2>运行时</h2>
-    <p class="muted small">Electron 是可丢弃的 UI 壳，Go sidecar 是 harness——实时会话循环、策略决策、审批、run journal、回放与桌面 bridge 都在一个平台中立的 Go 运行时里。</p>
+    <p class="muted small">Electron 是可丢弃的 UI 壳，Go sidecar 是 harness——Agent 与可选实时会话循环、共享执行核心、策略决策、审批、run journal、回放与桌面 bridge 都在一个平台中立的 Go 运行时里。</p>
     <div class="hero-media" style="max-width:100%">
       <img src="../assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环。" width="1600" height="900" loading="lazy">
     </div>

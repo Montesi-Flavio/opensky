@@ -45,6 +45,7 @@ export const SETTINGS_GROUPS: SettingsGroupDef[] = [
 
 export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
   model: [
+    'voiceMode',
     'liveProvider',
     'liveModel',
     'liveRegion',
@@ -53,6 +54,9 @@ export const GROUP_FIELDS: Record<SettingsGroupId, (keyof AppSettings)[]> = {
     'liveVideoEnabled',
     'liveSpeakReplies',
     'liveFps',
+    'plannerBaseUrl',
+    'plannerModel',
+    'ttsVoice',
   ],
   approval: ['policy'],
   desktop: ['actionFeedback'],

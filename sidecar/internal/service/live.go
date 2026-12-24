@@ -17,8 +17,20 @@ func (s *Service) RegisterLiveAdapter(adapter live.Adapter) {
 }
 
 func (s *Service) SetLiveSink(sink func(live.Event) error) {
+	s.sinkMu.Lock()
+	s.sink = sink
+	s.sinkMu.Unlock()
 	if s.live != nil {
 		s.live.SetSink(sink)
+	}
+}
+
+func (s *Service) emitSessionEvent(ev live.Event) {
+	s.sinkMu.RLock()
+	sink := s.sink
+	s.sinkMu.RUnlock()
+	if sink != nil {
+		_ = sink(ev)
 	}
 }
 
@@ -49,6 +61,12 @@ Keep spoken replies short, natural and focused on the task. Use the user's langu
 func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if s.live == nil {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
+	}
+	s.sessionMu.Lock()
+	agentActive := s.activeAgent != nil
+	s.sessionMu.Unlock()
+	if agentActive {
+		return live.StartResult{}, &Error{Code: CodeLiveBusy, Message: "an agent session is already active"}
 	}
 	grounder, definitionOptions := s.groundingForSession(cfg)
 	cfg.Grounder = grounder

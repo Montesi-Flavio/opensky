@@ -62,6 +62,10 @@ export class SettingsService {
     return this.secretStore.getLiveApiKey();
   }
 
+  plannerApiKey(): string | null {
+    return this.secretStore.getPlannerApiKey();
+  }
+
   contentProtectionEnabled(): boolean {
     if (process.env.ICODE_DIVE_DISABLE_CONTENT_PROTECTION === '1') {
       return false;
@@ -71,7 +75,11 @@ export class SettingsService {
 
   snapshot(): SettingsSnapshot {
     return {
-      ...buildSettingsSnapshot(this.settings, this.secretStore.hasLiveApiKey()),
+      ...buildSettingsSnapshot(
+        this.settings,
+        this.secretStore.hasLiveApiKey(),
+        this.secretStore.hasPlannerApiKey(),
+      ),
       dataDir: this.options.dataDir,
     };
   }
@@ -97,12 +105,24 @@ export class SettingsService {
       throw this.options.error('main.error.settingsWhileLive');
     }
     let liveKeyUpdate: string | null | undefined;
-    if (rawSecret && typeof rawSecret === 'object' && 'liveApiKey' in rawSecret) {
-      const value = (rawSecret as Record<string, unknown>).liveApiKey;
-      if (value === null) {
-        liveKeyUpdate = null;
-      } else if (typeof value === 'string' && value.trim()) {
-        liveKeyUpdate = value.trim();
+    let plannerKeyUpdate: string | null | undefined;
+    if (rawSecret && typeof rawSecret === 'object') {
+      const record = rawSecret as Record<string, unknown>;
+      if ('liveApiKey' in record) {
+        const value = record.liveApiKey;
+        if (value === null) {
+          liveKeyUpdate = null;
+        } else if (typeof value === 'string' && value.trim()) {
+          liveKeyUpdate = value.trim();
+        }
+      }
+      if ('plannerApiKey' in record) {
+        const value = record.plannerApiKey;
+        if (value === null) {
+          plannerKeyUpdate = null;
+        } else if (typeof value === 'string' && value.trim()) {
+          plannerKeyUpdate = value.trim();
+        }
       }
     }
     report?.({ stage: 'saving' });
@@ -111,6 +131,11 @@ export class SettingsService {
         this.secretStore.clearLiveApiKey();
       } else if (typeof liveKeyUpdate === 'string') {
         this.secretStore.setLiveApiKey(liveKeyUpdate);
+      }
+      if (plannerKeyUpdate === null) {
+        this.secretStore.clearPlannerApiKey();
+      } else if (typeof plannerKeyUpdate === 'string') {
+        this.secretStore.setPlannerApiKey(plannerKeyUpdate);
       }
       saveSettingsFile(this.settingsFile, next);
       this.settings = next;

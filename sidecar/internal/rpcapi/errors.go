@@ -20,6 +20,12 @@ func toRPCError(err error) *rpc.Error {
 			return &rpc.Error{Code: rpc.CodeLiveBusy, Message: svcErr.Message, Data: data}
 		case service.CodeLiveNotFound:
 			return &rpc.Error{Code: rpc.CodeLiveNotFound, Message: svcErr.Message, Data: data}
+		case service.CodeAgentBusy:
+			return &rpc.Error{Code: rpc.CodeAgentBusy, Message: svcErr.Message, Data: data}
+		case service.CodeAgentNotFound:
+			return &rpc.Error{Code: rpc.CodeAgentNotFound, Message: svcErr.Message, Data: data}
+		case service.CodeSpeechUnavailable:
+			return &rpc.Error{Code: rpc.CodeSpeechUnavailable, Message: svcErr.Message, Data: data}
 		case service.CodeRunNotFound:
 			return &rpc.Error{Code: rpc.CodeRunNotFound, Message: svcErr.Message, Data: data}
 		}

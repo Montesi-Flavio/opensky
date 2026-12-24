@@ -1,4 +1,4 @@
-package live
+package execution
 
 import (
 	"context"
@@ -35,8 +35,8 @@ var actAllowedTools = map[string]bool{
 	"wait_for_change": true,
 }
 
-func (b *ToolBridge) runAct(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, generation uint64) tools.ToolResult {
-	if b == nil || b.deps.Tools == nil {
+func (e *Executor) runAct(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, valid func() bool) tools.ToolResult {
+	if e == nil || e.deps.Tools == nil {
 		return rejectedResult("tools are not configured")
 	}
 	var in actInput
@@ -55,7 +55,7 @@ func (b *ToolBridge) runAct(ctx context.Context, call model.ToolCall, scene *des
 		if err := ctx.Err(); err != nil {
 			return cancelledResult(err.Error())
 		}
-		if !b.disableFencing && generation != b.generation.Load() {
+		if !valid() {
 			return cancelledResult("interrupted")
 		}
 		toolName := strings.TrimSpace(step.Tool)
@@ -73,19 +73,19 @@ func (b *ToolBridge) runAct(ctx context.Context, call model.ToolCall, scene *des
 			Name:  toolName,
 			Input: input,
 		}
-		if err := b.validateCall(sub); err != nil {
+		if err := e.validateCall(sub); err != nil {
 			res := rejectedResult(fmt.Sprintf("step %d (%s): %v", i+1, toolName, err))
 			res.Steps = append(steps, tools.StepResult{Tool: toolName, OK: false, Status: res.Status, Error: res.Error})
 			return res
 		}
 		stepScene := scene
-		if i > 0 && b.state != nil {
-			stepScene = b.state.Snapshot()
+		if i > 0 && e.state != nil {
+			stepScene = e.state.Snapshot()
 		}
-		if stepScene == nil {
-			stepScene = b.sceneSnapshot()
+		if stepScene == nil && e.state != nil {
+			stepScene = e.state.LastSent()
 		}
-		res := b.runCall(ctx, sub, stepScene, generation)
+		res := e.runCall(ctx, sub, stepScene, valid)
 		if res.ObservationID == "" && res.Frame != nil {
 			res.ObservationID = res.Frame.ID
 		}

@@ -2,7 +2,7 @@ import { ipcMain, type WebContents } from 'electron';
 import { IPC } from '../shared/ipc';
 import { RpcMethodKinds, RpcMethods, type RpcMethodName } from '../shared/rpc';
 import type { MessageKey, MessageParams } from '../shared/i18n';
-import type { LiveStartParams } from '../shared/rpc';
+import type { AgentStartParams, LiveStartParams } from '../shared/rpc';
 import type { SidecarClient } from './sidecar';
 
 export type RpcWindowKind = 'console' | 'bar' | 'onboarding' | 'pill';
@@ -30,6 +30,11 @@ const ALLOWED: Record<RpcWindowKind, ReadonlySet<RpcMethodName>> = {
     RpcMethods.liveText,
     RpcMethods.liveInterrupt,
     RpcMethods.liveStop,
+    RpcMethods.agentStart,
+    RpcMethods.agentAudio,
+    RpcMethods.agentAudioCommit,
+    RpcMethods.agentInterrupt,
+    RpcMethods.agentStop,
     RpcMethods.confirmResponse,
     RpcMethods.harnessChoiceResolve,
   ]),
@@ -103,6 +108,14 @@ function prepareParams(method: RpcMethodName, raw: unknown, error: RpcErrorFacto
       return normalizeLiveInterrupt(raw, error);
     case RpcMethods.liveStop:
       return normalizeLiveStop(raw);
+    case RpcMethods.agentStart:
+      return normalizeAgentStart(raw, error);
+    case RpcMethods.agentAudio:
+      return normalizeAgentAudio(raw, error);
+    case RpcMethods.agentAudioCommit:
+    case RpcMethods.agentInterrupt:
+    case RpcMethods.agentStop:
+      return normalizeAgentSessionId(raw, error);
     case RpcMethods.runsList:
       return normalizeRunsList(raw);
     case RpcMethods.runsGet:
@@ -164,6 +177,51 @@ function normalizeLiveAudio(raw: unknown, error: RpcErrorFactory): Record<string
     sampleRate,
     timestampMs,
   };
+}
+
+function normalizeAgentStart(raw: unknown, error: RpcErrorFactory): Record<string, unknown> {
+  const params = asRecord(raw) as Partial<AgentStartParams> | null;
+  if (!params || typeof params.planner !== 'string' || !params.planner.trim()) {
+    throw error('main.error.agentPlannerRequired');
+  }
+  return {
+    planner: params.planner.trim(),
+    model: typeof params.model === 'string' ? params.model.trim() : undefined,
+    instructions: typeof params.instructions === 'string' ? params.instructions : undefined,
+  };
+}
+
+function normalizeAgentAudio(raw: unknown, error: RpcErrorFactory): Record<string, unknown> {
+  const params = asRecord(raw);
+  if (
+    !params ||
+    typeof params.sessionId !== 'string' ||
+    !params.sessionId ||
+    typeof params.pcm !== 'string'
+  ) {
+    throw error('main.error.invalidAgentAudio');
+  }
+  if (params.pcm.length > 2_000_000) {
+    throw error('main.error.agentAudioTooLarge');
+  }
+  const seq = typeof params.seq === 'number' && Number.isFinite(params.seq) ? Math.trunc(params.seq) : 0;
+  const sampleRate =
+    typeof params.sampleRate === 'number' && Number.isFinite(params.sampleRate)
+      ? Math.trunc(params.sampleRate)
+      : 16000;
+  const timestampMs =
+    typeof params.timestampMs === 'number' && Number.isFinite(params.timestampMs)
+      ? Math.trunc(params.timestampMs)
+      : Date.now();
+  return { sessionId: params.sessionId, seq, pcm: params.pcm, sampleRate, timestampMs };
+}
+
+function normalizeAgentSessionId(raw: unknown, error: RpcErrorFactory): Record<string, unknown> {
+  const params = asRecord(raw);
+  if (!params || typeof params.sessionId !== 'string' || !params.sessionId) {
+    throw error('main.error.agentSessionIdRequired');
+  }
+  return { sessionId: params.sessionId };
 }
 
 function normalizeLiveText(raw: unknown, error: RpcErrorFactory): Record<string, unknown> {

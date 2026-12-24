@@ -35,6 +35,12 @@ const (
 	MethodLiveText             MethodName = "live.text"
 	MethodLiveInterrupt        MethodName = "live.interrupt"
 	MethodLiveStop             MethodName = "live.stop"
+	MethodAgentStart           MethodName = "agent.start"
+	MethodAgentText            MethodName = "agent.text"
+	MethodAgentAudio           MethodName = "agent.audio"
+	MethodAgentAudioCommit     MethodName = "agent.audio.commit"
+	MethodAgentInterrupt       MethodName = "agent.interrupt"
+	MethodAgentStop            MethodName = "agent.stop"
 	MethodConfirmResponse      MethodName = "confirm.response"
 	MethodHarnessChoiceResolve MethodName = "harness.choice.resolve"
 )
@@ -73,6 +79,12 @@ var Methods = []MethodSpec{
 	{Name: MethodLiveText, Kind: KindRequest, Params: LiveTextParams{}, Result: OkResult{}},
 	{Name: MethodLiveInterrupt, Kind: KindRequest, Params: LiveInterruptParams{}, Result: OkResult{}},
 	{Name: MethodLiveStop, Kind: KindRequest, Params: LiveStopParams{}, Result: LiveStopResult{}},
+	{Name: MethodAgentStart, Kind: KindRequest, Params: AgentStartParams{}, Result: AgentStartResult{}},
+	{Name: MethodAgentText, Kind: KindRequest, Params: AgentTextParams{}, Result: OkResult{}},
+	{Name: MethodAgentAudio, Kind: KindNotification, Params: AgentAudioParams{}, Result: OkResult{}},
+	{Name: MethodAgentAudioCommit, Kind: KindRequest, Params: AgentAudioCommitParams{}, Result: AgentAudioCommitResult{}},
+	{Name: MethodAgentInterrupt, Kind: KindRequest, Params: AgentInterruptParams{}, Result: OkResult{}},
+	{Name: MethodAgentStop, Kind: KindRequest, Params: AgentStopParams{}, Result: AgentStopResult{}},
 	{Name: MethodConfirmResponse, Kind: KindRequest, Params: ConfirmParams{}, Result: ConfirmResult{}},
 	{Name: MethodHarnessChoiceResolve, Kind: KindRequest, Params: HarnessChoiceResolveParams{}, Result: HarnessChoiceResolveResult{}},
 }

@@ -22,11 +22,13 @@ import (
 	winbridge "github.com/icodehq/icode-dive/sidecar/internal/desktop/windows"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
+	"github.com/icodehq/icode-dive/sidecar/internal/planner"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
 	"github.com/icodehq/icode-dive/sidecar/internal/rpc"
 	"github.com/icodehq/icode-dive/sidecar/internal/rpcapi"
 	"github.com/icodehq/icode-dive/sidecar/internal/service"
+	"github.com/icodehq/icode-dive/sidecar/internal/speech"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 )
 
@@ -60,6 +62,23 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	clarifyModel := fs.String("clarify-model", envOrDefault("ICODE_DIVE_CLARIFY_MODEL", ""), "text model id for model-assisted clarification")
 	clarifyKeyEnv := fs.String("clarify-key-env", envOrDefault("ICODE_DIVE_CLARIFY_KEY_ENV", defaults.ClarifyAPIKeyEnv), "environment variable holding the clarification API key")
 	clarifyTimeout := fs.Duration("clarify-timeout", defaults.ClarifyTimeout, "clarification analyzer timeout")
+	plannerBaseURL := fs.String("planner-base-url", envOrDefault("ICODE_DIVE_PLANNER_BASE_URL", defaults.PlannerBaseURL), "OpenAI-compatible planner base URL (MiniMax by default)")
+	plannerModel := fs.String("planner-model", envOrDefault("ICODE_DIVE_PLANNER_MODEL", defaults.PlannerModel), "turn-based planner model id")
+	plannerReasoningEffort := fs.String("planner-reasoning-effort", envOrDefault("ICODE_DIVE_PLANNER_REASONING_EFFORT", defaults.PlannerReasoningEffort), "planner reasoning effort: low, medium, high, xhigh, or max")
+	plannerMaxTokens := fs.Int("planner-max-tokens", defaults.PlannerMaxCompletionTokens, "planner max completion tokens")
+	plannerTimeout := fs.Duration("planner-timeout", defaults.PlannerTimeout, "planner request timeout")
+	plannerKeyEnv := fs.String("planner-key-env", envOrDefault("ICODE_DIVE_PLANNER_KEY_ENV", defaults.PlannerAPIKeyEnv), "environment variable holding the planner API key")
+	sttBaseURL := fs.String("stt-base-url", envOrDefault("ICODE_DIVE_STT_BASE_URL", envOrDefault("ICODE_DIVE_PLANNER_BASE_URL", defaults.STTBaseURL)), "MiniMax speech-to-text base URL")
+	sttModel := fs.String("stt-model", envOrDefault("ICODE_DIVE_STT_MODEL", defaults.STTModel), "speech-to-text model id")
+	sttLanguage := fs.String("stt-language", envOrDefault("ICODE_DIVE_STT_LANGUAGE", defaults.STTLanguage), "optional speech-to-text language (BCP-47; empty auto-detects)")
+	sttTimeout := fs.Duration("stt-timeout", defaults.STTTimeout, "speech-to-text request timeout")
+	sttKeyEnv := fs.String("stt-key-env", envOrDefault("ICODE_DIVE_STT_KEY_ENV", defaults.STTAPIKeyEnv), "environment variable holding the speech-to-text API key (falls back to the planner key)")
+	ttsBaseURL := fs.String("tts-base-url", envOrDefault("ICODE_DIVE_TTS_BASE_URL", envOrDefault("ICODE_DIVE_PLANNER_BASE_URL", defaults.TTSBaseURL)), "MiniMax text-to-speech base URL")
+	ttsModel := fs.String("tts-model", envOrDefault("ICODE_DIVE_TTS_MODEL", defaults.TTSModel), "text-to-speech model id")
+	ttsVoice := fs.String("tts-voice", envOrDefault("ICODE_DIVE_TTS_VOICE", defaults.TTSVoice), "text-to-speech voice id")
+	ttsSampleRate := fs.Int("tts-sample-rate", defaults.TTSSampleRate, "text-to-speech PCM sample rate")
+	ttsTimeout := fs.Duration("tts-timeout", defaults.TTSTimeout, "text-to-speech request timeout")
+	ttsKeyEnv := fs.String("tts-key-env", envOrDefault("ICODE_DIVE_TTS_KEY_ENV", defaults.TTSAPIKeyEnv), "environment variable holding the text-to-speech API key (falls back to the planner key)")
 	enableMockProvider := fs.Bool("enable-mock-provider", envBool("ICODE_DIVE_ENABLE_MOCK_PROVIDER"), "expose the offline mock realtime provider (demo/evaluation/conformance)")
 	probeDesktop := fs.Bool("probe-desktop", false, "capture the active window once, print JSON metadata, and exit")
 	if err := fs.Parse(args); err != nil {
@@ -85,8 +104,16 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "clarification config error: %v\n", err)
 		return 2
 	}
-	if *groundingTimeout <= 0 || *clarifyTimeout <= 0 {
+	if *groundingTimeout <= 0 || *clarifyTimeout <= 0 || *plannerTimeout <= 0 || *sttTimeout <= 0 || *ttsTimeout <= 0 {
 		fmt.Fprintln(stderr, "model request timeouts must be positive")
+		return 2
+	}
+	if *plannerMaxTokens <= 0 {
+		fmt.Fprintln(stderr, "planner-max-tokens must be positive")
+		return 2
+	}
+	if *ttsSampleRate <= 0 {
+		fmt.Fprintln(stderr, "tts-sample-rate must be positive")
 		return 2
 	}
 	if *groundingMinConfidence <= 0 || *groundingMinConfidence > 1 {
@@ -130,6 +157,23 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	cfg.ClarifyModel = strings.TrimSpace(*clarifyModel)
 	cfg.ClarifyAPIKeyEnv = strings.TrimSpace(*clarifyKeyEnv)
 	cfg.ClarifyTimeout = *clarifyTimeout
+	cfg.PlannerBaseURL = strings.TrimSpace(*plannerBaseURL)
+	cfg.PlannerModel = strings.TrimSpace(*plannerModel)
+	cfg.PlannerReasoningEffort = strings.TrimSpace(*plannerReasoningEffort)
+	cfg.PlannerMaxCompletionTokens = *plannerMaxTokens
+	cfg.PlannerTimeout = *plannerTimeout
+	cfg.PlannerAPIKeyEnv = strings.TrimSpace(*plannerKeyEnv)
+	cfg.STTBaseURL = strings.TrimSpace(*sttBaseURL)
+	cfg.STTModel = strings.TrimSpace(*sttModel)
+	cfg.STTLanguage = strings.TrimSpace(*sttLanguage)
+	cfg.STTTimeout = *sttTimeout
+	cfg.STTAPIKeyEnv = strings.TrimSpace(*sttKeyEnv)
+	cfg.TTSBaseURL = strings.TrimSpace(*ttsBaseURL)
+	cfg.TTSModel = strings.TrimSpace(*ttsModel)
+	cfg.TTSVoice = strings.TrimSpace(*ttsVoice)
+	cfg.TTSSampleRate = *ttsSampleRate
+	cfg.TTSTimeout = *ttsTimeout
+	cfg.TTSAPIKeyEnv = strings.TrimSpace(*ttsKeyEnv)
 	if dir := strings.TrimSpace(*dataDir); dir != "" {
 		cfg.DataDir = dir
 	}
@@ -151,6 +195,52 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	svc.RegisterLiveAdapter(liveproviders.NewQwenAdapter())
 	svc.RegisterLiveAdapter(liveproviders.NewGeminiAdapter())
+	minimaxPlanner, plannerErr := planner.NewMiniMax(planner.MiniMaxConfig{
+		BaseURL:             cfg.PlannerBaseURL,
+		Model:               cfg.PlannerModel,
+		APIKey:              os.Getenv(cfg.PlannerAPIKeyEnv),
+		ReasoningEffort:     cfg.PlannerReasoningEffort,
+		MaxCompletionTokens: cfg.PlannerMaxCompletionTokens,
+		Timeout:             cfg.PlannerTimeout,
+	})
+	if plannerErr != nil {
+		fmt.Fprintf(stderr, "planner config error: %v\n", plannerErr)
+		return 2
+	}
+	svc.RegisterAgentPlanner("minimax", minimaxPlanner)
+	sttKey := strings.TrimSpace(os.Getenv(cfg.STTAPIKeyEnv))
+	if sttKey == "" {
+		sttKey = strings.TrimSpace(os.Getenv(cfg.PlannerAPIKeyEnv))
+	}
+	transcriber, sttErr := speech.NewMiniMaxTranscriber(speech.MiniMaxTranscriberConfig{
+		BaseURL:  cfg.STTBaseURL,
+		Model:    cfg.STTModel,
+		APIKey:   sttKey,
+		Language: cfg.STTLanguage,
+		Timeout:  cfg.STTTimeout,
+	})
+	if sttErr != nil {
+		fmt.Fprintf(stderr, "speech config error: %v\n", sttErr)
+		return 2
+	}
+	svc.SetAgentTranscriber(transcriber)
+	ttsKey := strings.TrimSpace(os.Getenv(cfg.TTSAPIKeyEnv))
+	if ttsKey == "" {
+		ttsKey = strings.TrimSpace(os.Getenv(cfg.PlannerAPIKeyEnv))
+	}
+	synthesizer, ttsErr := speech.NewMiniMaxSynthesizer(speech.MiniMaxSynthesizerConfig{
+		BaseURL:    cfg.TTSBaseURL,
+		Model:      cfg.TTSModel,
+		VoiceID:    cfg.TTSVoice,
+		APIKey:     ttsKey,
+		SampleRate: cfg.TTSSampleRate,
+		Timeout:    cfg.TTSTimeout,
+	})
+	if ttsErr != nil {
+		fmt.Fprintf(stderr, "tts config error: %v\n", ttsErr)
+		return 2
+	}
+	svc.SetAgentSynthesizer(synthesizer)
 	srv := buildServer(stdin, stdout, svc)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

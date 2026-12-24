@@ -45,6 +45,7 @@ test('legacy settings without language load with the default language', () => {
   };
   const normalized = normalizeSettings(legacy);
   assert.equal(normalized.language, 'system');
+  assert.equal(normalized.voiceMode, 'agent');
   assert.equal(normalized.actionFeedback, 'auto');
   assert.equal(normalized.liveProvider, 'mock');
   assert.equal(normalized.liveFps, 2);
@@ -117,6 +118,7 @@ test('validateRawSettings normalizes old payloads and preserves language', () =>
 test('validateSettings reports localized validation errors', () => {
   const qwenWithoutWorkspace = {
     ...DEFAULT_SETTINGS,
+    voiceMode: 'realtime' as const,
     liveProvider: 'qwen',
     liveWorkspaceId: '',
   };
@@ -130,6 +132,26 @@ test('validateSettings reports localized validation errors', () => {
   );
   const invalidFps = { ...DEFAULT_SETTINGS, liveFps: 0 };
   assert.equal(validateSettings(invalidFps, 'zh-CN'), 'liveFps 必须在 0 到 60 之间');
+  const realtimeWithoutProvider = {
+    ...DEFAULT_SETTINGS,
+    voiceMode: 'realtime' as const,
+    liveProvider: '',
+  };
+  assert.equal(
+    validateSettings(realtimeWithoutProvider),
+    'Choose a realtime provider for Realtime mode.',
+  );
+  assert.equal(
+    validateSettings(realtimeWithoutProvider, 'zh-CN'),
+    '实时模式需要选择一个实时模型提供商。',
+  );
+});
+
+test('voice mode normalizes to agent by default and accepts realtime', () => {
+  assert.equal(DEFAULT_SETTINGS.voiceMode, 'agent');
+  assert.equal(normalizeSettings({}).voiceMode, 'agent');
+  assert.equal(normalizeSettings({ voiceMode: 'realtime' }).voiceMode, 'realtime');
+  assert.equal(normalizeSettings({ voiceMode: 'bogus' }).voiceMode, 'agent');
 });
 
 test('action feedback mode accepts supported values and ignores invalid ones', () => {

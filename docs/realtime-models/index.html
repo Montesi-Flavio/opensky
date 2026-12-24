@@ -266,21 +266,20 @@ Client ←─SRTP audio/video tracks + DataChannel events──→ provider</cod
     <li><b>Access and compliance</b>: regional availability, Workspace/Key requirements, network stability, data flow</li>
   </ol>
 
-  <h2 id="icode">10. Why iCode Dive is realtime-only</h2>
-  <p>iCode Dive is a voice-first computer-use harness: Electron is only a UI shell, and a Go sidecar owns sessions, tools, policy, approvals, desktop bridges, logs and replay. We kept one Realtime model as the ears, eyes, voice and decision maker:</p>
-  <pre><code>Dive Bar (voice / text)
+  <h2 id="icode">10. Why iCode Dive uses a turn-based agent by default (and keeps Realtime as an option)</h2>
+  <p>iCode Dive is a voice-first computer-use harness: Electron is only a UI shell, and a Go sidecar owns sessions, tools, policy, approvals, desktop bridges, logs and replay. Our default <b>Agent mode</b> separates the voice front-end (push-to-talk STT and TTS) from a turn-based planner with tool calls, because today's strongest computer-use planners are turn-based rather than realtime. The optional <b>Realtime mode</b> keeps a single Qwen-Omni-Realtime or Gemini Live session for low-latency continuous voice:</p>
+  <pre><code>Dive Bar (push-to-talk or continuous voice)
         │ JSON-RPC over NDJSON stdio
         ▼
 Go sidecar
-  ├─ live session manager: sessions and events
-  ├─ provider adapters: Qwen-Omni-Realtime / Gemini Live / Mock
-  ├─ frame scheduler: active-window capture and frame delivery
-  ├─ tool bridge: tool call → policy → approval → execute → result
+  ├─ Agent mode (default): MiniMax STT → MiniMax M4 planner → MiniMax TTS
+  ├─ Realtime mode (optional): Qwen-Omni-Realtime / Gemini Live / Mock
+  ├─ shared execution core: tool call → policy → approval → execute → observe → verify
   └─ runtime: run.json / journal.jsonl recording
         │
         ▼
-Realtime model</code></pre>
-  <p>Today we connect to <b>Qwen-Omni-Realtime</b> and <b>Gemini Live</b> over <b>WebSocket</b>: the Electron renderer captures 16 kHz PCM with AudioWorklet and plays 24 kHz PCM with WebAudio, while the sidecar handles protocol events, tools and approvals. A built-in Mock provider keeps development and tests offline.</p>
+Planner / Realtime model</code></pre>
+  <p>Agent mode uses <b>MiniMax</b> for STT (<code>asr-1.0</code>), planning (<code>MiniMax-M4</code>) and TTS; it is verified end-to-end against the real APIs. Realtime mode connects to <b>Qwen-Omni-Realtime</b> (verified live) and <b>Gemini Live</b> over <b>WebSocket</b>: the Electron renderer captures 16 kHz PCM with AudioWorklet and plays 24 kHz PCM with WebAudio, while the sidecar handles protocol events, shared tools and approvals. A built-in Mock provider keeps realtime development and tests offline.</p>
   <p>Next: <a href="../evaluating-realtime-models/">How do you evaluate a Realtime model? A practical framework</a>. For more technical detail, see the repository's <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime concepts reference</a> (Chinese), <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime model matrix</a> and <a href="../architecture/">architecture docs</a>.</p>
 
   <h2 id="faq">FAQ</h2>
