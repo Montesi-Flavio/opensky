@@ -1,9 +1,11 @@
 # Live / Realtime 模式设计
 
-Status: implemented in v0.3.0 (2026-12-17). iCode Dive is realtime-only: the
-provider-neutral live session loop is the sole harness path; the legacy whisper.cpp
-and text-planning paths were removed. This page records the design and the
-implemented provider-neutral protocol.
+Status: implemented in v0.3.0 (2026-12-17); updated 2026-12-24. This page records
+the optional Realtime session loop and provider-neutral protocol. The default
+voice path is now the turn-based agent harness (Agent mode, MiniMax planner +
+STT/TTS) over the shared execution core; Realtime mode remains a separate
+session loop selected by `voiceMode: "realtime"` in Settings. The legacy
+whisper.cpp path was removed.
 
 ## Goals
 

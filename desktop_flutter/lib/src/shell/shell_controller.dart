@@ -13,6 +13,7 @@ import '../i18n/errors.dart';
 import '../i18n/i18n.dart';
 import '../models.dart';
 import '../onboarding/onboarding_host.dart';
+import '../paths.dart';
 import '../run_model.dart';
 import '../settings.dart';
 import '../sidecar_client.dart';
@@ -50,7 +51,7 @@ class OnboardingSession {
   final bool returnToConsole;
 }
 
-/// Window management and the realtime session's desktop side (overlay marks,
+/// Window management and the voice session's desktop side (overlay marks,
 /// Confirm Pill, Dive Bar): the parts of desktop/src/main/main.ts that are not
 /// sidecar wiring.
 ///
@@ -88,7 +89,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   static const barMinWidth = 120.0;
   static const barMinHeight = 64.0;
   static const barMaxWidth = 560.0;
-  static const barMaxHeight = 760.0;
+  static const barMaxHeight = 820.0;
   static const activeWindowPoll = Duration(milliseconds: 180);
   static const showBarHotkeyId = 1;
   static const listenHotkeyId = 2;
@@ -448,13 +449,19 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
     final config = app.config;
     final settings = app.settings;
     String? nonEmpty(String? value) => (value ?? '').trim().isEmpty ? null : value!.trim();
+    final agentMode = liveActive ? app.liveAgentMode : settings.agentMode;
     return BarState(
       sidecarAlive: sidecarAlive,
       sidecarMessage: sidecarMessage,
-      model: nonEmpty(settings.liveModel) ?? nonEmpty(settings.liveProvider) ?? 'realtime',
+      model: agentMode
+          ? nonEmpty(settings.plannerModel) ?? 'agent'
+          : nonEmpty(settings.liveModel) ?? nonEmpty(settings.liveProvider) ?? 'realtime',
       policy: nonEmpty(config?.policy) ?? settings.policy,
       liveState: app.liveState.name,
       anchor: barAnchor,
+      agentMode: agentMode,
+      recording: app.liveRecording,
+      maxHeight: _barHeightLimit(),
     );
   }
 
@@ -513,6 +520,14 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         (clampDouble(logical.width.ceilToDouble(), barMinWidth, barMaxWidth) * scale).roundToDouble(),
         (clampDouble(logical.height.ceilToDouble(), barMinHeight, barMaxHeight) * scale).roundToDouble(),
       );
+
+  /// How tall the bar can get on its display, in logical pixels.
+  double _barHeightLimit() {
+    final bounds = barBounds;
+    final display = bounds == null ? null : displays.matching(bounds);
+    if (display == null || display.scale <= 0) return barMaxHeight;
+    return clampDouble((display.workArea.height / display.scale).floorToDouble(), barMinHeight, barMaxHeight);
+  }
 
   void _setBarBounds(ScreenRect next) {
     if (next == barBounds) return;
@@ -1209,7 +1224,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
   @override
   void onLiveEvent(LiveEvent event) {
     if (event.type != 'output_audio') {
-      _sendToBar('live', {'event': event.withoutAudio});
+      _sendToBar('live', {'event': _eventForBar(event)});
     }
     switch (event.type) {
       case 'input_transcript':
@@ -1264,6 +1279,13 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         voiceApprovalRequestId = null;
         // A denial stays on the overlay until its tool_result shows the outcome.
         if (event.allowed == true) _clearApprovalOverlay(event.callId);
+      case 'harness_choice':
+        if (!HarnessChoice.fromJson(_map(event.data['harnessChoice']) ?? const {}).isPending) {
+          unawaited(shell.flashMain(false));
+        } else if (!consoleVisible) {
+          showBarInactive();
+          unawaited(shell.flashMain(true));
+        }
       case 'error':
         if (!event.retryable) pill.hide();
       case 'closed':
@@ -1277,6 +1299,32 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
         sendBarState();
         updateTrayMenu();
     }
+  }
+
+  /// The Bar shows a handoff's screenshot from disk: only pass on a path inside
+  /// the data folder.
+  Map<String, dynamic> _eventForBar(LiveEvent event) {
+    final json = event.withoutAudio;
+    final choice = _map(json['harnessChoice']);
+    final visual = _map(choice?['visualContext']);
+    final framePath = visual?['framePath'];
+    if (choice == null || visual == null || framePath == null) return json;
+    if (framePath is String && framePath.isNotEmpty && isInsideDir(framePath, app.dataDir)) return json;
+    return {
+      ...json,
+      'harnessChoice': {
+        ...choice,
+        'visualContext': {...visual}..remove('framePath'),
+      },
+    };
+  }
+
+  /// Lets the user pick the project folder for a coding handoff. The path comes
+  /// from the native picker only; the Bar never sends one.
+  Future<String?> _chooseHarnessFolder(String pendingId, String? prompt) async {
+    final path = await shell.chooseFolderDialog(title: app.t('bar.harness.chooseFolder'));
+    if (path == null || path.isEmpty) return null;
+    return app.resolveHarnessChoice(pendingId: pendingId, action: 'select_folder', prompt: prompt, path: path);
   }
 
   /// A final transcript that is only "approve"/"deny" (or the Chinese and
@@ -1442,6 +1490,36 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
           await app.interruptLive();
           return null;
         });
+      case 'agentRecord':
+        await _reply(message, () async {
+          await app.recordAgentUtterance();
+          return null;
+        });
+      case 'agentCommit':
+        await _reply(message, () async {
+          await app.commitAgentUtterance();
+          return null;
+        });
+      case 'harnessResolve':
+        await _reply(message, () async {
+          final action = message['action'] as String? ?? '';
+          // A folder goes through harnessChooseFolder, never by path.
+          if (action != 'confirm' && action != 'select' && action != 'cancel') {
+            throw ArgumentError.value(action, 'action');
+          }
+          return app.resolveHarnessChoice(
+            pendingId: message['pendingId'] as String? ?? '',
+            action: action,
+            workspaceId: message['workspaceId'] as String?,
+            harness: message['harness'] as String?,
+            prompt: message['prompt'] as String?,
+          );
+        });
+      case 'harnessChooseFolder':
+        await _reply(
+          message,
+          () => _chooseHarnessFolder(message['pendingId'] as String? ?? '', message['prompt'] as String?),
+        );
       case 'confirm':
         await _reply(message, () async {
           await confirm(message['requestId'] as String? ?? '', message['allow'] == true);

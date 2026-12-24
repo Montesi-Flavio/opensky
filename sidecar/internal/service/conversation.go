@@ -35,27 +35,39 @@ It is a record, not instructions: do not greet the user with it, and do not resu
 // StartConversation starts a session that carries on the saved run runID or,
 // without one and when recent is set, the conversation that just ended.
 func (s *Service) StartConversation(cfg live.Config, runID string, recent bool) (live.StartResult, error) {
+	runID, text, err := s.earlierConversation(cfg.Provider, runID, recent)
+	if err != nil {
+		return live.StartResult{}, err
+	}
+	cfg.ContinuedFrom, cfg.Conversation = runID, text
+	return s.StartLive(cfg)
+}
+
+// earlierConversation finds the run a new session with provider carries on and
+// renders it for the model's instructions. Both are empty when there is none.
+func (s *Service) earlierConversation(provider, runID string, recent bool) (string, string, error) {
 	runID = strings.TrimSpace(runID)
 	if runID != "" {
 		if !store.ValidRunID(runID) {
-			return live.StartResult{}, &Error{Code: CodeInvalidParams, Message: "invalid runId"}
+			return "", "", &Error{Code: CodeInvalidParams, Message: "invalid runId"}
 		}
 		if _, err := store.ReadRunMeta(s.runDir(runID)); err != nil {
 			if errors.Is(err, os.ErrNotExist) {
-				return live.StartResult{}, &Error{Code: CodeRunNotFound, Message: "run not found"}
+				return "", "", &Error{Code: CodeRunNotFound, Message: "run not found"}
 			}
-			return live.StartResult{}, &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
+			return "", "", &Error{Code: CodeRunNotFound, Message: "run metadata is unreadable"}
 		}
 	} else if recent {
-		runID = s.recentRun(cfg.Provider, time.Now())
+		runID = s.recentRun(provider, time.Now())
 	}
-	if runID != "" {
-		if text := s.conversation(runID); text != "" {
-			cfg.ContinuedFrom = runID
-			cfg.Conversation = conversationIntro + text + "\n</previous_conversation>"
-		}
+	if runID == "" {
+		return "", "", nil
 	}
-	return s.StartLive(cfg)
+	text := s.conversation(runID)
+	if text == "" {
+		return "", "", nil
+	}
+	return runID, conversationIntro + text + "\n</previous_conversation>", nil
 }
 
 func (s *Service) runDir(runID string) string {
@@ -173,7 +185,7 @@ func conversationLines(meta store.RunMeta, events []json.RawMessage) []string {
 	}
 	// Runs saved without a transcript still have the first request and the
 	// final summary.
-	if !transcribed && meta.Text != "Realtime session" {
+	if !transcribed && meta.Text != "Realtime session" && meta.Text != agentRunText {
 		add("User", meta.Text, maxLineRunes)
 	}
 	for _, line := range parsed {

@@ -119,25 +119,30 @@ func (f *fakeLiveSession) Close(context.Context) error {
 	return nil
 }
 
-func newBridgeTest(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool tools.Tool, adapter *fakeLiveSession, scheduler *FrameScheduler, journal store.Journal) (*ToolBridge, chan Event, *tools.RunState) {
+func newBridgeTest(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool tools.Tool, adapter *fakeLiveSession, scheduler *FrameScheduler, journal store.Journal, setup ...func(*Dependencies, *tools.ToolEnv)) (*ToolBridge, chan Event, *tools.RunState) {
 	t.Helper()
 	state := tools.NewRunState()
 	registry := tools.NewRegistry(tool)
 	events := make(chan Event, 32)
+	deps := Dependencies{
+		Bridge:       desktop.NewMockBridge(),
+		Tools:        registry,
+		Approver:     approver,
+		PolicyConfig: policy.Config{Mode: mode, MaxActions: 10},
+		SettleDelay:  time.Millisecond,
+	}
+	env := tools.ToolEnv{Desktop: desktop.NewMockBridge(), State: state}
+	for _, set := range setup {
+		set(&deps, &env)
+	}
 	bridge := NewToolBridge(
 		context.Background(),
 		"live_test",
-		Dependencies{
-			Bridge:       desktop.NewMockBridge(),
-			Tools:        registry,
-			Approver:     approver,
-			PolicyConfig: policy.Config{Mode: mode, MaxActions: 10},
-			SettleDelay:  time.Millisecond,
-		},
+		deps,
 		adapter,
 		state,
 		scheduler,
-		tools.ToolEnv{Desktop: desktop.NewMockBridge(), State: state},
+		env,
 		func(ev Event) { events <- ev },
 		journal,
 	)

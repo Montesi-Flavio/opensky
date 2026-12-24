@@ -331,6 +331,40 @@ func consoleEventFor(ev Event) *consoleEvent {
 	}
 }
 
+// EventJournal writes session events in the format of the run history. What is
+// said goes in only when the session saves its conversation.
+type EventJournal struct {
+	journal    store.Journal
+	transcript *transcriptRecorder
+}
+
+// NewEventJournal journals the events of a session that has no realtime runtime.
+func NewEventJournal(journal store.Journal, taskID string, saveTranscript bool) *EventJournal {
+	j := &EventJournal{journal: journal}
+	if saveTranscript {
+		j.transcript = newTranscriptRecorder(func(kind, timestamp, text string) {
+			_ = journal.Append(consoleEvent{Type: kind, TaskID: taskID, Timestamp: timestamp, Text: text})
+		})
+	}
+	return j
+}
+
+// Record journals ev if the run history keeps its type.
+func (j *EventJournal) Record(ev Event) {
+	j.transcript.record(ev)
+	if recorded := consoleEventFor(ev); recorded != nil {
+		_ = j.journal.Append(recorded)
+	}
+}
+
+// Close journals the end of the run and closes the journal.
+func (j *EventJournal) Close(taskID, finishReason string) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	j.transcript.flush(now)
+	_ = j.journal.Append(consoleEvent{Type: "run_end", TaskID: taskID, Timestamp: now, FinishReason: finishReason})
+	_ = j.journal.Close()
+}
+
 func truncateText(value string, max int) string {
 	cleaned := strings.Join(strings.Fields(value), " ")
 	if len(cleaned) <= max {

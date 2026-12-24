@@ -74,12 +74,12 @@
 
   <h2>Why Dive</h2>
   <ul>
-    <li><b>A full voice-first computer-use harness.</b> One realtime model sees the active window, hears you, answers aloud and operates the desktop under your policy — active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
+    <li><b>A full voice-first computer-use harness.</b> A turn-based agent planner (MiniMax by default) sees the active window, hears you through STT, drives policy-gated tools and answers through TTS; an optional realtime mode is also available. Active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
     <li><b>STT is blind.</b> Claude Code <code>/voice</code> can hear “fix this.” It cannot see the error, the button, or the window you are pointing at.</li>
-    <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive makes the realtime model the eyes and voice.</li>
+    <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive separates the voice front-end (STT/TTS) from a turn-based planner over a shared execution core, with realtime as an optional mode.</li>
     <li><b>Coding agents are strong — and stuck in a terminal.</b> Dive gives them a clean, confirmed handoff — with the captured visuals — without taking over their loop.</li>
   </ul>
-  <p><b>Realtime model = eyes, ears, voice. Dive computer-use = screen actions. Your coding agent = planning, tools and code. You = the approval.</b></p>
+  <p><b>Voice front-end = STT + TTS. Agent planner = turn-based planning and tools. Dive computer-use = screen actions under policy and approvals. Your coding agent = code. You = the approval.</b></p>
 
   <div class="hero-media" style="max-width:100%">
     <img src="../assets/screenshots/orb-agent-relationship.png" alt="The Orb is the interface. The agent does the work. You speak to the Orb; the Orb captures your screen context, grounds the prompt, waits for voice confirmation, and hands the prompt plus visuals to your coding agent; your coding agent keeps its structured loop." width="1600" height="900" loading="lazy">
@@ -89,7 +89,7 @@
   <h2>How the Orb works</h2>
   <ol class="steps">
     <li><b>Talk and point.</b> Press the Orb and say what you want: “Fix this error, move that button to the right.”</li>
-    <li><b>Dive looks.</b> The realtime model reads the active window, resolves “this” and “that,” and drafts the exact prompt.</li>
+    <li><b>Dive looks.</b> The agent planner reads the active window, resolves “this” and “that,” and drafts the exact prompt.</li>
     <li><b>You see the handoff.</b> The original words, final prompt, referenced UI elements, and captured visuals are laid out in front of you.</li>
     <li><b>Confirm by voice.</b> Say “confirm.” Edit or cancel before anything reaches the agent.</li>
     <li><b>Your coding agent works.</b> It runs in its own headless session and keeps its own loop.</li>
@@ -180,7 +180,7 @@
 
   <h2>Status</h2>
   <ul>
-    <li><b>Available (v0.5.12):</b> voice-first computer-use harness — Orb, active-window capture, Overlay, Confirm Pill, policy, approvals, local journal/replay.</li>
+    <li><b>Available (v0.5.13):</b> voice-first computer-use harness — Orb, active-window capture, Overlay, Confirm Pill, policy, approvals, local journal/replay.</li>
     <li><b>The Orb for coding agents:</b> captured visuals, grounded prompt, voice confirmation, then Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in a structured headless session.</li>
   </ul>
 

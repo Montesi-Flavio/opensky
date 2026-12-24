@@ -211,9 +211,8 @@ func (f *fakeGrants) Lookup(tool, app string) (approval.Grant, bool) {
 func TestToolBridgeStandingGrantSkipsApproval(t *testing.T) {
 	args := json.RawMessage(`{"target":{"point":{"x":400,"y":300}}}`)
 	approver := &fakeApprover{allow: false}
-	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.ClickTool{}, &fakeLiveSession{}, nil, nil)
 	grants := &fakeGrants{tool: "click", app: "mock-app.exe"}
-	bridge.deps.Grants = grants
+	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.ClickTool{}, &fakeLiveSession{}, nil, nil, withGrants(grants))
 
 	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_granted", Name: "click", Arguments: args}); err != nil {
 		t.Fatal(err)
@@ -249,8 +248,7 @@ func TestToolBridgeStandingGrantSkipsApproval(t *testing.T) {
 
 func TestToolBridgeSensitiveActionIgnoresGrant(t *testing.T) {
 	approver := &fakeApprover{allow: false}
-	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.PressTool{}, &fakeLiveSession{}, nil, nil)
-	bridge.deps.Grants = &fakeGrants{tool: "press", app: "mock-app.exe"}
+	bridge, events, _ := newBridgeTest(t, policy.ModeReview, approver, tools.PressTool{}, &fakeLiveSession{}, nil, nil, withGrants(&fakeGrants{tool: "press", app: "mock-app.exe"}))
 	if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: "call_win", Name: "press", Arguments: json.RawMessage(`{"keys":["win"]}`)}); err != nil {
 		t.Fatal(err)
 	}

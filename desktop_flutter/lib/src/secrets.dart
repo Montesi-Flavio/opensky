@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-// Port of desktop/src/main/secrets.ts. The realtime provider API key is
-// encrypted with the OS (DPAPI on Windows) and stored in secrets.json. The plaintext key is
-// never written to disk, shown in the UI or logged; it only goes to the
-// sidecar's private environment.
+// Port of desktop/src/main/secrets.ts. The API keys (realtime provider and
+// MiniMax planner) are encrypted with the OS (DPAPI on Windows) and stored in
+// secrets.json. A plaintext key is never written to disk, shown in the UI or
+// logged; it only goes to the sidecar's private environment.
 
 /// Encrypts and decrypts with OS secure storage.
 abstract interface class SecretCipher {
@@ -60,12 +60,23 @@ class SecretStore {
   final String filePath;
   final SecretCipher _cipher;
 
-  bool hasLiveApiKey() => _readEncrypted() != null;
+  static const _live = 'liveApiKey';
+  static const _planner = 'plannerApiKey';
+
+  bool hasLiveApiKey() => _entry(_live) != null;
+  Future<String?> getLiveApiKey() => _get(_live);
+  Future<void> setLiveApiKey(String key) => _set(_live, key);
+  Future<void> clearLiveApiKey() => _clear(_live);
+
+  bool hasPlannerApiKey() => _entry(_planner) != null;
+  Future<String?> getPlannerApiKey() => _get(_planner);
+  Future<void> setPlannerApiKey(String key) => _set(_planner, key);
+  Future<void> clearPlannerApiKey() => _clear(_planner);
 
   /// The stored key, or null when there is none or it cannot be decrypted
   /// (for example after the profile was copied to another Windows user).
-  Future<String?> getLiveApiKey() async {
-    final encrypted = _readEncrypted();
+  Future<String?> _get(String kind) async {
+    final encrypted = _entry(kind)?['encrypted'];
     if (encrypted == null) {
       return null;
     }
@@ -78,7 +89,7 @@ class SecretStore {
     }
   }
 
-  Future<void> setLiveApiKey(String key) async {
+  Future<void> _set(String kind, String key) async {
     final trimmed = key.trim();
     if (trimmed.isEmpty) {
       throw const SecretStoreException('API key must not be empty');
@@ -88,28 +99,42 @@ class SecretStore {
     }
     final encrypted = await _cipher.protect(Uint8List.fromList(utf8.encode(trimmed)));
     await _write({
-      'version': 1,
-      'liveApiKey': {
+      ..._read(),
+      kind: {
         'encrypted': base64Encode(encrypted),
         'updatedAt': DateTime.now().toUtc().toIso8601String(),
       },
     });
   }
 
-  Future<void> clearLiveApiKey() => _write({'version': 1});
+  Future<void> _clear(String kind) => _write(_read()..remove(kind));
 
-  String? _readEncrypted() {
+  Map<String, String>? _entry(String kind) => _read()[kind];
+
+  /// The readable entries of secrets.json.
+  Map<String, Map<String, String>> _read() {
+    Object? raw;
     try {
-      final raw = jsonDecode(File(filePath).readAsStringSync());
-      final key = raw is Map ? raw['liveApiKey'] : null;
-      final encrypted = key is Map ? key['encrypted'] : null;
-      return encrypted is String && encrypted.isNotEmpty ? encrypted : null;
+      raw = jsonDecode(File(filePath).readAsStringSync());
     } on Object {
-      return null;
+      return {};
     }
+    return {
+      if (raw is Map)
+        for (final kind in const [_live, _planner])
+          if (raw[kind] case {'encrypted': final String encrypted} when encrypted.isNotEmpty)
+            kind: {
+              'encrypted': encrypted,
+              'updatedAt': switch (raw[kind]) {
+                {'updatedAt': final String at} => at,
+                _ => '',
+              },
+            },
+    };
   }
 
-  Future<void> _write(Map<String, Object> data) async {
+  Future<void> _write(Map<String, Map<String, String>> entries) async {
+    final data = {'version': 1, ...entries};
     await Directory(p.dirname(filePath)).create(recursive: true);
     final temp = File('$filePath.tmp');
     await temp.writeAsString('${const JsonEncoder.withIndent('  ').convert(data)}\n');

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
+	"github.com/icodehq/icode-dive/sidecar/internal/execution"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
@@ -112,7 +113,7 @@ func TestIsActStepOf(t *testing.T) {
 		{"call_1-x", "call_1", false},
 		{"-3", "", false},
 	} {
-		if got := isActStepOf(tt.call, tt.act); got != tt.want {
+		if got := execution.IsActStepOf(tt.call, tt.act); got != tt.want {
 			t.Errorf("isActStepOf(%q, %q) = %v, want %v", tt.call, tt.act, got, tt.want)
 		}
 	}

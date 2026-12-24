@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icode_dive_desktop/src/app_controller.dart';
@@ -78,6 +80,14 @@ void main() {
     });
   });
 
+  test('AgentStartParams sends only what is set', () {
+    expect(const AgentStartParams().toJson(), {'planner': 'minimax'});
+    expect(
+      const AgentStartParams(fileSearch: true, saveTranscript: true, continueRunId: ' r1 ').toJson(),
+      {'planner': 'minimax', 'fileSearch': true, 'saveTranscript': true, 'continueRunId': 'r1'},
+    );
+  });
+
   test('isInsideDir', () {
     final base = p.join(Directory.systemTemp.path, 'dive-data');
     expect(isInsideDir(p.join(base, 'runs', 'f.jpg'), base), isTrue);
@@ -146,6 +156,72 @@ void main() {
       expect(client.isRunning, isFalse);
     }, timeout: const Timeout(Duration(seconds: 30)));
 
+    test('an agent turn: recorded audio, transcript, answer and speech', () async {
+      // A stand-in for MiniMax: speech-to-text, planner and text-to-speech.
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final calls = <String>[];
+      final keys = <String?>{};
+      var audioBytes = 0;
+      server.listen((request) async {
+        final body = await request.fold<int>(0, (sum, chunk) => sum + chunk.length);
+        final call = request.uri.pathSegments.last;
+        calls.add(call);
+        keys.add(request.headers.value('authorization'));
+        if (call == 'speech_to_text') audioBytes = body;
+        request.response
+          ..headers.contentType = ContentType.json
+          ..write(jsonEncode(switch (call) {
+            'speech_to_text' => {'text': 'che ore sono?'},
+            'completions' => {
+                'choices': [
+                  {
+                    'finish_reason': 'stop',
+                    'message': {'role': 'assistant', 'content': 'Sono le tre.'},
+                  },
+                ],
+              },
+            _ => {
+                'data': {'audio': '01000200', 'status': 2},
+                'extra_info': {'audio_sample_rate': 24000, 'audio_format': 'pcm', 'audio_channel': 1},
+                'base_resp': {'status_code': 0},
+              },
+          }));
+        await request.response.close();
+      });
+      final dataDir = await Directory.systemTemp.createTemp('dive-agent-');
+      final settings = AppSettings(plannerBaseUrl: 'http://127.0.0.1:${server.port}/v1');
+      final client = SidecarClient(
+        binaryPath: binary,
+        args: buildSidecarArgs(settings: settings, env: const {'ICODE_DIVE_BRIDGE': 'mock'}, dataDir: dataDir.path),
+        environment: buildSidecarEnvironment(Platform.environment, null, 'test-key'),
+      );
+      addTearDown(() async {
+        await client.dispose();
+        await server.close(force: true);
+        await dataDir.delete(recursive: true);
+      });
+      await client.start();
+      final events = <LiveEvent>[];
+      client.liveEvents.listen(events.add);
+      final started = await client.agentStart(const AgentStartParams(saveTranscript: true));
+      expect(started.state, LiveState.ready);
+      final frame = base64Encode(Uint8List(640));
+      for (var i = 0; i < 25; i++) {
+        client.agentAudio(started.sessionId, i, frame);
+      }
+      await client.agentAudioCommit(started.sessionId).timeout(const Duration(seconds: 15));
+      await pumpEventQueue();
+      expect(calls, ['speech_to_text', 'completions', 't2a_v2']);
+      expect(keys, {'Bearer test-key'});
+      expect(audioBytes, greaterThan(25 * 640), reason: 'every frame arrived before the commit');
+      final types = [for (final event in events) event.type == 'state' ? event.state!.name : event.type];
+      expect(types, containsAllInOrder(['transcribing', 'input_transcript', 'thinking', 'output_text']));
+      expect(events.firstWhere((e) => e.type == 'input_transcript').text, 'che ore sono?');
+      expect(events.firstWhere((e) => e.type == 'output_audio').pcm, base64Encode([1, 0, 2, 0]));
+      await client.agentStop(started.sessionId);
+      expect((await client.listRuns()).single.runId, isNotEmpty);
+    }, timeout: const Timeout(Duration(seconds: 30)));
+
     test('saving settings restarts the sidecar with them', () async {
       final dir = await Directory.systemTemp.createTemp('dive-restart-');
       final settingsPath = p.join(dir.path, 'settings.json');
@@ -166,7 +242,11 @@ void main() {
       final firstPid = controller.requireClient().lastStatus.pid;
       expect(controller.sidecarAlive, isTrue, reason: controller.sidecarMessage);
 
-      await controller.saveSettings(controller.settings.copyWith(policy: 'auto', liveProvider: 'mock'));
+      await controller.saveSettings(controller.settings.copyWith(
+        policy: 'auto',
+        voiceMode: 'realtime',
+        liveProvider: 'mock',
+      ));
       expect(controller.sidecarAlive, isTrue);
       expect(controller.requireClient().lastStatus.pid, isNot(firstPid));
       expect(controller.config?.policy, 'auto');

@@ -250,8 +250,14 @@ void main() {
     await tester.pump();
     await tester.pump();
 
+    expect(find.byKey(const ValueKey('setting-plannerApiKey')), findsOneWidget);
+    expect(find.byKey(const ValueKey('setting-liveProvider-mock')), findsNothing, reason: 'Agent mode');
+    await tester.tap(find.byKey(const ValueKey('setting-voiceMode-realtime')));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('setting-plannerApiKey')), findsNothing);
     expect(find.byKey(const ValueKey('setting-liveProvider-mock')), findsOneWidget);
-    expect(find.byKey(const ValueKey('setting-liveApiKey')), findsNothing, reason: 'no provider yet');
+    // Realtime mode picks the first real provider.
+    expect(find.byKey(const ValueKey('setting-liveApiKey')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('setting-liveProvider-gemini')));
     await tester.pump();
     expect(find.text('Not configured yet'), findsOneWidget);
@@ -272,13 +278,46 @@ void main() {
     expect(saved.single.liveProvider, 'gemini');
     expect(saved.single.liveModel, 'gemini-live-2.5-flash');
     expect(secrets.single?.liveApiKey, 'sk-test');
-    expect(secrets.single?.clear, isFalse);
+    expect(secrets.single?.clearLiveApiKey, isFalse);
+    expect(saved.single.voiceMode, 'realtime');
     expect(find.text('sk-test'), findsNothing, reason: 'the field is cleared after saving');
+  });
+
+  testWidgets('Agent mode saves the MiniMax key, endpoint, model and voice', (tester) async {
+    controller = _OnlineApp();
+    await pumpConsole(tester);
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.textContaining('are sent to MiniMax'), findsOneWidget);
+    Future<void> enter(String field, String text) async {
+      final finder = find.byKey(ValueKey('setting-$field'));
+      await tester.ensureVisible(finder);
+      await tester.enterText(finder, text);
+      await tester.pump();
+    }
+
+    await enter('plannerApiKey', ' mm-key ');
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('setting-plannerApiKey'))).obscureText, isTrue);
+    await enter('plannerBaseUrl', 'https://api.minimax.io/v1');
+    await enter('plannerModel', 'MiniMax-M5');
+    await enter('ttsVoice', 'Italian_Narrator');
+    await tester.pump();
+    await tester.tap(find.text('Save changes'));
+    await tester.pump();
+    expect(saved.single.voiceMode, 'agent');
+    expect(saved.single.plannerBaseUrl, 'https://api.minimax.io/v1');
+    expect(saved.single.plannerModel, 'MiniMax-M5');
+    expect(saved.single.ttsVoice, 'Italian_Narrator');
+    expect(secrets.single?.plannerApiKey, 'mm-key');
+    expect(secrets.single?.liveApiKey, '');
+    expect(find.text('mm-key'), findsNothing);
   });
 
   testWidgets('the microphone picker lists input devices and saves the choice', (tester) async {
     _micRequests.clear();
-    controller = _OnlineApp(settings: const AppSettings(liveProvider: 'gemini', liveInputDeviceId: 'gone-9'));
+    controller = _OnlineApp(settings: const AppSettings(voiceMode: 'realtime', liveProvider: 'gemini', liveInputDeviceId: 'gone-9'));
     await pumpConsole(tester);
     commands.add(const ConsoleNavigate(ConsoleSection.settings));
     await tester.pump();
@@ -290,6 +329,7 @@ void main() {
     expect(_micRequests, [false]);
 
     await tester.ensureVisible(find.byKey(const ValueKey('refresh-microphones')));
+    await tester.pump();
     await tester.tap(find.byKey(const ValueKey('refresh-microphones')));
     await tester.pump();
     expect(_micRequests, [false, true], reason: 'Refresh asks for microphone access');

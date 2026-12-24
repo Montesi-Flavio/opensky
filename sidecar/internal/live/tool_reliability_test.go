@@ -14,6 +14,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/model"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
+	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
@@ -39,29 +40,65 @@ func (t *stateActionTool) Execute(_ context.Context, _ model.ToolCall, env tools
 	return t.result
 }
 
-func newBridgeTestWithBridge(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool tools.Tool, adapter *fakeLiveSession, bridge desktop.Bridge) (*ToolBridge, chan Event, *tools.RunState) {
+func newBridgeTestWithBridge(t *testing.T, mode policy.Mode, approver ApprovalBroker, tool tools.Tool, adapter *fakeLiveSession, bridge desktop.Bridge, setup ...func(*Dependencies, *tools.ToolEnv)) (*ToolBridge, chan Event, *tools.RunState) {
 	t.Helper()
 	state := tools.NewRunState()
 	events := make(chan Event, 32)
+	deps := Dependencies{
+		Bridge:       bridge,
+		Tools:        tools.NewRegistry(tool),
+		Approver:     approver,
+		PolicyConfig: policy.Config{Mode: mode, MaxActions: 10},
+		SettleDelay:  time.Millisecond,
+	}
+	env := tools.ToolEnv{Desktop: bridge, State: state}
+	for _, set := range setup {
+		set(&deps, &env)
+	}
 	tb := NewToolBridge(
 		context.Background(),
 		"live_test",
-		Dependencies{
-			Bridge:       bridge,
-			Tools:        tools.NewRegistry(tool),
-			Approver:     approver,
-			PolicyConfig: policy.Config{Mode: mode, MaxActions: 10},
-			SettleDelay:  time.Millisecond,
-		},
+		deps,
 		adapter,
 		state,
 		nil,
-		tools.ToolEnv{Desktop: bridge, State: state},
+		env,
 		func(ev Event) { events <- ev },
 		nil,
 	)
 	t.Cleanup(func() { tb.Close() })
 	return tb, events, state
+}
+
+func withTools(list ...tools.Tool) func(*Dependencies, *tools.ToolEnv) {
+	return func(deps *Dependencies, _ *tools.ToolEnv) { deps.Tools = tools.NewRegistry(list...) }
+}
+
+func withGrants(grants GrantLookup) func(*Dependencies, *tools.ToolEnv) {
+	return func(deps *Dependencies, _ *tools.ToolEnv) { deps.Grants = grants }
+}
+
+func withFrames(t *testing.T) func(*Dependencies, *tools.ToolEnv) {
+	t.Helper()
+	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(_ *Dependencies, env *tools.ToolEnv) { env.Frames = frames }
+}
+
+// captureScreen records what bridge shows now, as the executor does.
+func captureScreen(bridge desktop.Bridge, state *tools.RunState) (desktop.ObservationSnapshot, error) {
+	capture, err := bridge.Capture(context.Background(), desktop.CaptureRequest{})
+	if err != nil {
+		return desktop.ObservationSnapshot{}, err
+	}
+	bounds := capture.Image.Bounds()
+	thumb := desktop.ThumbnailFromImage(capture.Image)
+	state.RecordObservationWithImage(&capture.Window, &desktop.Frame{
+		WindowID: capture.Window.ID, MimeType: "image/jpeg", Width: bounds.Dx(), Height: bounds.Dy(),
+	}, &thumb, nil, capture.Image)
+	return *state.Snapshot(), nil
 }
 
 func TestToolBridgeRejectsStaleObservation(t *testing.T) {
@@ -535,8 +572,7 @@ func TestNormalizeToolInputExtractsEmbeddedObject(t *testing.T) {
 // cannot announce their outcome.
 func TestToolBridgeRefusesDoneAfterAFailedAction(t *testing.T) {
 	tool := &testTool{name: "type", result: tools.ToolResult{OK: true, Text: "typed"}}
-	bridge, events, state := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, &fakeLiveSession{}, nil, nil)
-	bridge.deps.Tools = tools.NewRegistry(tool, tools.DoneTool{})
+	bridge, events, state := newBridgeTest(t, policy.ModeAuto, &fakeApprover{allow: true}, tool, &fakeLiveSession{}, nil, nil, withTools(tool, tools.DoneTool{}))
 	window, err := desktop.NewMockBridge().ActiveWindow(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -562,37 +598,6 @@ func TestToolBridgeRefusesDoneAfterAFailedAction(t *testing.T) {
 	}
 	if got := call("c4", "done", `{"summary":"it was there already"}`); !*got.OK || !got.Terminal {
 		t.Fatalf("done the third time: %+v", got)
-	}
-}
-
-func TestFailedActions(t *testing.T) {
-	ok, failed := tools.ToolResult{OK: true}, tools.ToolResult{Error: "stale"}
-	for name, tc := range map[string]struct {
-		steps   []string // "-" marks a failure
-		turn    uint64
-		blocked bool
-	}{
-		"nothing failed":        {[]string{"type"}, 1, false},
-		"failed":                {[]string{"type-"}, 1, true},
-		"retried":               {[]string{"type-", "type"}, 1, false},
-		"other way":             {[]string{"click-", "press"}, 1, false},
-		"only switched windows": {[]string{"type-", "focus_window"}, 1, true},
-		"reads do not count":    {[]string{"type-", "observe"}, 1, true},
-		"failed batch":          {[]string{"act-"}, 1, true},
-		"earlier request":       {[]string{"type-"}, 2, false},
-	} {
-		var f failedActions
-		for _, step := range tc.steps {
-			tool, bad := strings.CutSuffix(step, "-")
-			result := ok
-			if bad {
-				result = failed
-			}
-			f.record(model.ToolCall{Name: tool}, result, 1)
-		}
-		if got := f.blockDone("done", tc.turn); (got != "") != tc.blocked {
-			t.Errorf("%s: %q", name, got)
-		}
 	}
 }
 
@@ -642,9 +647,8 @@ func TestToolBridgeRunsKeyboardInputSentTogether(t *testing.T) {
 			screen := &repaintedBridge{MockBridge: desktop.NewMockBridge(), window: "w1"}
 			click := &stateActionTool{name: "click", result: tools.ToolResult{OK: tc.clickOK, Error: "missed"}}
 			next := &stateActionTool{name: tc.next, result: tools.ToolResult{OK: true}}
-			bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, click, &fakeLiveSession{}, screen)
-			bridge.deps.Tools = tools.NewRegistry(click, next)
-			snapshot, err := bridge.captureFresh(context.Background())
+			bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, click, &fakeLiveSession{}, screen, withTools(click, next))
+			snapshot, err := captureScreen(screen, state)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -653,7 +657,7 @@ func TestToolBridgeRunsKeyboardInputSentTogether(t *testing.T) {
 				if tc.clickOK {
 					screen.show(200, "w1")
 				}
-				seen, err := bridge.captureFresh(context.Background())
+				seen, err := captureScreen(screen, state)
 				if err != nil {
 					t.Error(err)
 				}
@@ -704,8 +708,7 @@ func (b *bareDesktopBridge) Execute(ctx context.Context, action desktop.Action) 
 func TestToolBridgeOpensFromTheBareDesktop(t *testing.T) {
 	for _, mode := range []policy.Mode{policy.ModeAuto, policy.ModeReview} { // without and with approval
 		screen := &bareDesktopBridge{MockBridge: desktop.NewMockBridge()}
-		bridge, events, _ := newBridgeTestWithBridge(t, mode, &fakeApprover{allow: true}, tools.OpenURLTool{}, &fakeLiveSession{}, screen)
-		bridge.deps.Tools = tools.NewRegistry(tools.OpenURLTool{}, tools.PressTool{})
+		bridge, events, _ := newBridgeTestWithBridge(t, mode, &fakeApprover{allow: true}, tools.OpenURLTool{}, &fakeLiveSession{}, screen, withTools(tools.OpenURLTool{}, tools.PressTool{}))
 		call := func(id, name, input string) Event {
 			t.Helper()
 			if err := bridge.Enqueue(Event{Type: EventToolCall, CallID: id, Name: name, Arguments: json.RawMessage(input)}); err != nil {

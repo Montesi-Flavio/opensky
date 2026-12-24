@@ -16,15 +16,18 @@ const (
 	CodeInternalError  = -32603
 
 	// Application-specific server errors.
-	CodeTaskBusy         = -32001
-	CodeTaskNotFound     = -32002
-	CodeApprovalNotFound = -32003
-	CodeVoiceBusy        = -32004
-	CodeVoiceNotFound    = -32005
-	CodeRunNotFound      = -32006
-	CodePreviewNotFound  = -32007
-	CodeLiveBusy         = -32008
-	CodeLiveNotFound     = -32009
+	CodeTaskBusy          = -32001
+	CodeTaskNotFound      = -32002
+	CodeApprovalNotFound  = -32003
+	CodeVoiceBusy         = -32004
+	CodeVoiceNotFound     = -32005
+	CodeRunNotFound       = -32006
+	CodePreviewNotFound   = -32007
+	CodeLiveBusy          = -32008
+	CodeLiveNotFound      = -32009
+	CodeAgentBusy         = -32010
+	CodeAgentNotFound     = -32011
+	CodeSpeechUnavailable = -32012
 )
 
 type Request struct {

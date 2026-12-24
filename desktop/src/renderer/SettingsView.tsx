@@ -154,6 +154,9 @@ export default function SettingsView({
   const [liveKeyInput, setLiveKeyInput] = useState('');
   const [showLiveKey, setShowLiveKey] = useState(false);
   const [clearLiveKey, setClearLiveKey] = useState(false);
+  const [plannerKeyInput, setPlannerKeyInput] = useState('');
+  const [showPlannerKey, setShowPlannerKey] = useState(false);
+  const [clearPlannerKey, setClearPlannerKey] = useState(false);
   const [liveProviders, setLiveProviders] = useState<LiveProviderInfo[]>([]);
   const [liveProvidersError, setLiveProvidersError] = useState<string | null>(null);
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
@@ -169,6 +172,9 @@ export default function SettingsView({
     setLiveKeyInput('');
     setShowLiveKey(false);
     setClearLiveKey(false);
+    setPlannerKeyInput('');
+    setShowPlannerKey(false);
+    setClearPlannerKey(false);
   }, [snapshot]);
 
   async function loadAudioInputs(requestAccess = false): Promise<void> {
@@ -236,6 +242,23 @@ export default function SettingsView({
   }, [sidecarAlive, snapshot?.settings.liveProvider]);
 
   useEffect(() => {
+    if (!form || form.voiceMode !== 'realtime' || form.liveProvider || liveProviders.length === 0) {
+      return;
+    }
+    const provider =
+      [...liveProviders].sort(
+        (left, right) => Number(left.id === 'mock') - Number(right.id === 'mock'),
+      )[0];
+    const model =
+      provider.models.find((item) => item.default)?.id ?? provider.models[0]?.id ?? '';
+    setForm((previous) =>
+      previous && previous.voiceMode === 'realtime' && !previous.liveProvider
+        ? { ...previous, liveProvider: provider.id, liveModel: model }
+        : previous,
+    );
+  }, [form, liveProviders]);
+
+  useEffect(() => {
     const off = window.dive.onSettingsSaveProgress((progress: SettingsSaveProgress) => {
       if (!savingRef.current) {
         return;
@@ -252,16 +275,17 @@ export default function SettingsView({
   }, []);
 
   const liveSecretDirty = liveKeyInput.trim() !== '' || clearLiveKey;
+  const plannerSecretDirty = plannerKeyInput.trim() !== '' || clearPlannerKey;
   const dirtyGroupList = useMemo(() => {
     if (!form || !snapshot) {
       return [];
     }
     const groups = computeDirtyGroups(snapshot.settings, form);
-    if (liveSecretDirty && !groups.includes('model')) {
+    if ((liveSecretDirty || plannerSecretDirty) && !groups.includes('model')) {
       groups.push('model');
     }
     return groups;
-  }, [form, snapshot, liveSecretDirty]);
+  }, [form, snapshot, liveSecretDirty, plannerSecretDirty]);
 
   useEffect(() => {
     onDirtyGroupsChange(dirtyGroupList);
@@ -333,6 +357,30 @@ export default function SettingsView({
     setFolderError(null);
   }
 
+  function selectVoiceMode(mode: AppSettings['voiceMode']) {
+    if (mode === 'realtime' && !currentForm.liveProvider) {
+      const provider =
+        orderedLiveProviders.find((item) => item.id !== 'mock') ?? orderedLiveProviders[0];
+      if (provider) {
+        const model =
+          provider.models.find((item) => item.default)?.id ?? provider.models[0]?.id ?? '';
+        setForm((previous) => ({
+          ...(previous ?? currentForm),
+          ...currentForm,
+          voiceMode: mode,
+          liveProvider: provider.id,
+          liveModel: model,
+        }));
+        setSaveStage('idle');
+        setSaveMessage(undefined);
+        setError(null);
+        setFolderError(null);
+        return;
+      }
+    }
+    update('voiceMode', mode);
+  }
+
   function selectLiveProvider(providerId: string) {
     const provider = liveProviders.find((item) => item.id === providerId);
     const defaultModel =
@@ -355,6 +403,9 @@ export default function SettingsView({
     setLiveKeyInput('');
     setShowLiveKey(false);
     setClearLiveKey(false);
+    setPlannerKeyInput('');
+    setShowPlannerKey(false);
+    setClearPlannerKey(false);
     setError(null);
     setSaveStage('idle');
     setSaveMessage(undefined);
@@ -371,12 +422,18 @@ export default function SettingsView({
     setSaveMessage(undefined);
     setError(null);
     try {
-      const secret: { liveApiKey?: string | null } = {};
+      const secret: { liveApiKey?: string | null; plannerApiKey?: string | null } = {};
       const liveKey = liveKeyInput.trim();
       if (clearLiveKey) {
         secret.liveApiKey = null;
       } else if (liveKey) {
         secret.liveApiKey = liveKey;
+      }
+      const plannerKey = plannerKeyInput.trim();
+      if (clearPlannerKey) {
+        secret.plannerApiKey = null;
+      } else if (plannerKey) {
+        secret.plannerApiKey = plannerKey;
       }
       const next = await window.dive.saveSettings(
         form,
@@ -386,6 +443,9 @@ export default function SettingsView({
       setLiveKeyInput('');
       setShowLiveKey(false);
       setClearLiveKey(false);
+      setPlannerKeyInput('');
+      setShowPlannerKey(false);
+      setClearPlannerKey(false);
       setSaveStage('ready');
       onSaved(next);
     } catch (err) {
@@ -468,6 +528,152 @@ export default function SettingsView({
 
         {activeGroup === 'model' && (
           <div className="settings-stack">
+            <section className="settings-card">
+              <div className="settings-card-title">{t('settings.mode.cardTitle')}</div>
+              <div className="settings-field-hint">{t('settings.mode.cardHint')}</div>
+              <div
+                className="live-provider-grid"
+                role="radiogroup"
+                aria-label={t('settings.mode.aria')}
+              >
+                {(['agent', 'realtime'] as const).map((mode) => {
+                  const selected = currentForm.voiceMode === mode;
+                  return (
+                    <label
+                      key={mode}
+                      className={`live-provider-card${selected ? ' is-selected' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="voiceMode"
+                        value={mode}
+                        data-setting="voiceMode"
+                        checked={selected}
+                        onChange={() => selectVoiceMode(mode)}
+                      />
+                      <span className="live-provider-card-copy">
+                        <span className="live-provider-card-name">
+                          {mode === 'agent'
+                            ? t('settings.mode.agentTitle')
+                            : t('settings.mode.realtimeTitle')}
+                        </span>
+                        <span className="live-provider-card-meta">
+                          {mode === 'agent'
+                            ? t('settings.mode.agentHint')
+                            : t('settings.mode.realtimeHint')}
+                        </span>
+                      </span>
+                      <span className="live-provider-card-radio" aria-hidden="true" />
+                    </label>
+                  );
+                })}
+              </div>
+            </section>
+            {currentForm.voiceMode === 'agent' && (
+            <section className="settings-card">
+              <div className="settings-card-title">{t('settings.planner.cardTitle')}</div>
+              <div className="settings-field-hint">{t('settings.planner.cardHint')}</div>
+              <div className="settings-form-grid">
+                <SettingsField
+                  label={t('settings.field.plannerBaseUrl')}
+                  field="plannerBaseUrl"
+                  hint={t('settings.field.plannerBaseUrlHint')}
+                >
+                  <input
+                    type="text"
+                    data-setting="plannerBaseUrl"
+                    value={String(currentForm.plannerBaseUrl)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                  />
+                </SettingsField>
+                <SettingsField label={t('settings.field.plannerModel')} field="plannerModel">
+                  <input
+                    type="text"
+                    data-setting="plannerModel"
+                    value={String(currentForm.plannerModel)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => update('plannerModel', event.target.value)}
+                  />
+                </SettingsField>
+                <SettingsField label={t('settings.field.ttsVoice')} field="ttsVoice">
+                  <input
+                    type="text"
+                    data-setting="ttsVoice"
+                    value={String(currentForm.ttsVoice)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => update('ttsVoice', event.target.value)}
+                  />
+                </SettingsField>
+              </div>
+              <SettingsField
+                label={t('settings.field.plannerApiKey')}
+                hint={t('settings.field.plannerApiKeyHint')}
+              >
+                <div
+                  className="settings-secret-status"
+                  data-planner-api-key-status={
+                    clearPlannerKey
+                      ? 'clearing'
+                      : snapshot.plannerApiKeyConfigured
+                        ? 'configured'
+                        : 'missing'
+                  }
+                >
+                  {clearPlannerKey
+                    ? t('settings.secret.willRemove')
+                    : plannerKeyInput.trim()
+                      ? t('settings.secret.newKey')
+                      : snapshot.plannerApiKeyConfigured
+                        ? t('settings.secret.saved')
+                        : t('settings.secret.notConfigured')}
+                </div>
+                <div className="settings-secret-row">
+                  <input
+                    type={showPlannerKey ? 'text' : 'password'}
+                    data-setting="plannerApiKey"
+                    value={plannerKeyInput}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={
+                      snapshot.plannerApiKeyConfigured
+                        ? t('settings.secret.placeholderSaved')
+                        : t('onboarding.field.apiKeyPlaceholder')
+                    }
+                    onChange={(event) => {
+                      setPlannerKeyInput(event.target.value);
+                      if (event.target.value) setClearPlannerKey(false);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="small-button"
+                    data-action="toggle-planner-api-key"
+                    onClick={() => setShowPlannerKey((value) => !value)}
+                  >
+                    {showPlannerKey ? t('common.hide') : t('common.show')}
+                  </button>
+                  {snapshot.plannerApiKeyConfigured && !clearPlannerKey && (
+                    <button
+                      type="button"
+                      className="small-button"
+                      data-action="clear-planner-api-key"
+                      onClick={() => {
+                        setClearPlannerKey(true);
+                        setPlannerKeyInput('');
+                      }}
+                    >
+                      {t('settings.secret.remove')}
+                    </button>
+                  )}
+                </div>
+              </SettingsField>
+            </section>
+            )}
+            {currentForm.voiceMode === 'realtime' && (
             <section className="settings-card">
               <div className="settings-card-title">{t('settings.model.cardTitle')}</div>
               <div className="settings-field-hint">{t('settings.model.cardHint')}</div>
@@ -809,6 +1015,7 @@ export default function SettingsView({
                 </>
               )}
             </section>
+            )}
           </div>
         )}
 
@@ -969,7 +1176,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.5.12</span>
+                  <span>v0.5.13</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>

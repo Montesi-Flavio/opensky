@@ -1,4 +1,4 @@
-package live
+package execution
 
 import (
 	"context"
@@ -20,8 +20,8 @@ const (
 // since the model saw before. Anywhere but in the same window at the same place
 // it may not. In it, a change counts unless the call does not depend on what
 // changed, or it is something that keeps moving, such as a video.
-func (b *ToolBridge) sceneHolds(ctx context.Context, call model.ToolCall, before, current desktop.ObservationSnapshot) bool {
-	if sceneFresh(before, current) {
+func (e *Executor) sceneHolds(ctx context.Context, call model.ToolCall, before, current desktop.ObservationSnapshot) bool {
+	if SceneFresh(before, current) {
 		return true
 	}
 	if !sameWindow(before, current) {
@@ -43,19 +43,19 @@ func (b *ToolBridge) sceneHolds(ctx context.Context, call model.ToolCall, before
 		}
 	case "type", "press":
 		if in.Target == nil {
-			if tools.FocusHolds(ctx, b.env, current.Window, b.sceneElements) {
+			if tools.FocusHolds(ctx, e.env, current.Window, e.sceneElements) {
 				return true
 			}
-		} else if el, ok := tools.SeenElement(b.seenElements, strings.TrimSpace(in.Target.ElementID)); ok && call.Name == "type" && tools.TextFieldHolds(before, current, el) {
+		} else if el, ok := tools.SeenElement(e.seenElements, strings.TrimSpace(in.Target.ElementID)); ok && call.Name == "type" && tools.TextFieldHolds(before, current, el) {
 			return true
 		}
 	}
-	return b.onlyMotion(ctx, before, current)
+	return e.onlyMotion(ctx, before, current)
 }
 
 // onlyMotion watches the screen for a moment and compares it with before
 // leaving out the areas that move.
-func (b *ToolBridge) onlyMotion(ctx context.Context, before, current desktop.ObservationSnapshot) bool {
+func (e *Executor) onlyMotion(ctx context.Context, before, current desktop.ObservationSnapshot) bool {
 	thumbs := []desktop.Thumbnail{current.Thumbnail}
 	for i := 1; i < motionCaptures; i++ {
 		select {
@@ -63,7 +63,7 @@ func (b *ToolBridge) onlyMotion(ctx context.Context, before, current desktop.Obs
 			return false
 		case <-time.After(motionInterval):
 		}
-		capture, err := b.deps.Bridge.Capture(ctx, desktop.CaptureRequest{})
+		capture, err := e.deps.Bridge.Capture(ctx, desktop.CaptureRequest{})
 		if err != nil || capture.Image == nil || capture.Window.ID != current.Window.ID || capture.Window.Rect != current.Window.Rect {
 			return false
 		}

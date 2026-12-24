@@ -46,6 +46,10 @@ void main() {
 
     test('round-trips through toJson', () {
       const settings = AppSettings(
+        voiceMode: 'realtime',
+        plannerBaseUrl: 'https://api.minimax.io/v1',
+        plannerModel: 'MiniMax-M5',
+        ttsVoice: 'Italian_Narrator',
         liveProvider: 'qwen',
         liveModel: 'qwen-omni',
         liveRegion: 'cn-singapore',
@@ -61,6 +65,28 @@ void main() {
       expect(AppSettings.fromJson(settings.toJson()).toJson(), settings.toJson());
       expect(settings.toJson()['version'], 1);
     });
+  });
+
+  test('voice mode: Agent by default, a configured realtime provider stays', () {
+    expect(const AppSettings().voiceMode, 'agent');
+    String mode(Map<String, Object?> json) => AppSettings.fromJson(json).voiceMode;
+    expect(mode(const {}), 'agent');
+    // A file from before v0.5.13: the provider the user set up keeps working.
+    expect(mode(const {'liveProvider': 'gemini'}), 'realtime');
+    expect(mode(const {'liveProvider': 'gemini', 'voiceMode': 'agent'}), 'agent');
+    expect(mode(const {'voiceMode': 'realtime'}), 'realtime');
+    expect(mode(const {'voiceMode': 'telepathy'}), 'agent');
+  });
+
+  test('planner fields fall back to the defaults', () {
+    const defaults = AppSettings();
+    expect(defaults.plannerBaseUrl, 'https://api.minimaxi.com/v1');
+    expect(defaults.plannerModel, 'MiniMax-M4');
+    expect(defaults.ttsVoice, 'English_Graceful_Lady');
+    final odd = AppSettings.fromJson(const {'plannerBaseUrl': '  ', 'plannerModel': 7, 'ttsVoice': ' v '});
+    expect(odd.plannerBaseUrl, defaults.plannerBaseUrl);
+    expect(odd.plannerModel, defaults.plannerModel);
+    expect(odd.ttsVoice, 'v');
   });
 
   test('conversations are remembered unless switched off', () {
@@ -84,8 +110,17 @@ void main() {
     expect(const AppSettings().validate(), isNull);
     expect(const AppSettings(policy: 'nope').validate(), 'unsupported policy: nope');
     expect(const AppSettings(liveFps: 61).validate(), 'liveFps must be between 0 and 60');
-    expect(const AppSettings(liveProvider: 'qwen').validate(), startsWith('Qwen-Omni-Realtime requires'));
-    expect(const AppSettings(liveProvider: 'qwen', liveWorkspaceId: 'ws-1').validate(), isNull);
+    const realtime = AppSettings(voiceMode: 'realtime');
+    expect(realtime.validate(), 'Choose a realtime provider for Realtime mode.');
+    final qwen = realtime.copyWith(liveProvider: 'qwen');
+    expect(qwen.validate(), startsWith('Qwen-Omni-Realtime requires'));
+    expect(qwen.copyWith(liveWorkspaceId: 'ws-1').validate(), isNull);
+    expect(qwen.copyWith(voiceMode: 'agent').validate(), isNull, reason: 'unused in Agent mode');
+    expect(AppSettings(plannerModel: 'm' * 129).validate(), 'realtime provider settings are too long');
+    for (final url in ['api.minimax.io/v1', 'ftp://x/v1', 'https://', 'not a url']) {
+      expect(AppSettings(plannerBaseUrl: url).validate(), contains('base URL'), reason: url);
+    }
+    expect(const AppSettings(plannerBaseUrl: 'http://127.0.0.1:8080/v1').validate(), isNull);
     expect(AppSettings(liveProvider: 'x' * 65).validate(), 'realtime provider settings are too long');
     expect(AppSettings(liveInputDeviceId: 'm' * 256).validate(), isNull);
     expect(AppSettings(liveInputDeviceId: 'm' * 257).validate(), 'microphone device id is too long');
@@ -93,14 +128,19 @@ void main() {
     expect(validateRawSettings({'liveProvider': 'gemini'}).liveProvider, 'gemini');
   });
 
-  test('buildSidecarArgs only passes policy, data folder and bridge', () {
+  test('buildSidecarArgs passes policy, data folder, bridge and the planner', () {
+    const url = 'https://api.minimaxi.com/v1';
     expect(
       buildSidecarArgs(settings: const AppSettings(policy: 'auto'), env: const {}, dataDir: 'D'),
-      ['--policy', 'auto', '--data-dir', 'D', '--bridge', 'auto'],
+      [
+        '--policy', 'auto', '--data-dir', 'D', '--bridge', 'auto', //
+        '--planner-base-url', url, '--stt-base-url', url, '--tts-base-url', url, //
+        '--planner-model', 'MiniMax-M4', '--tts-voice', 'English_Graceful_Lady',
+      ],
     );
     expect(
       buildSidecarArgs(
-        settings: const AppSettings(),
+        settings: const AppSettings(plannerBaseUrl: ' ', plannerModel: '', ttsVoice: ''),
         env: const {'ICODE_DIVE_BRIDGE': 'mock', 'ICODE_DIVE_POLICY': 'auto'},
         dataDir: 'D',
       ).join(' '),
@@ -108,11 +148,11 @@ void main() {
     );
   });
 
-  test('the sidecar gets the stored realtime key and never an inherited one', () {
-    final env = {'PATH': 'x', sidecarLiveApiKeyEnv: 'inherited'};
+  test('the sidecar gets the stored keys and never inherited ones', () {
+    final env = {'PATH': 'x', sidecarLiveApiKeyEnv: 'inherited', sidecarPlannerApiKeyEnv: 'inherited'};
     expect(buildSidecarEnvironment(env, null), {'PATH': 'x'});
-    expect(buildSidecarEnvironment(env, 'stored')[sidecarLiveApiKeyEnv], 'stored');
-    expect(sidecarLiveApiKeyEnv, 'ICODE_DIVE_LIVE_API_KEY');
+    expect(buildSidecarEnvironment(env, 'live'), {'PATH': 'x', 'ICODE_DIVE_LIVE_API_KEY': 'live'});
+    expect(buildSidecarEnvironment(env, null, 'mm'), {'PATH': 'x', 'ICODE_DIVE_PLANNER_API_KEY': 'mm'});
   });
 
   test('normalizeWorkspaceIdInput keeps the ws- id of a pasted URL', () {
@@ -161,6 +201,29 @@ void main() {
     expect(store.hasLiveApiKey(), isFalse);
   });
 
+  test('SecretStore keeps the two keys apart', () async {
+    final dir = await Directory.systemTemp.createTemp('dive-secrets-');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = SecretStore(p.join(dir.path, 'secrets.json'), _XorCipher());
+    await store.setLiveApiKey('live');
+    await store.setPlannerApiKey('planner');
+    expect(await store.getLiveApiKey(), 'live');
+    expect(await store.getPlannerApiKey(), 'planner');
+    await store.clearLiveApiKey();
+    expect(store.hasLiveApiKey(), isFalse);
+    expect(await store.getPlannerApiKey(), 'planner');
+    await store.setLiveApiKey('live-2');
+    await store.clearPlannerApiKey();
+    expect(store.hasPlannerApiKey(), isFalse);
+    expect(await store.getLiveApiKey(), 'live-2');
+  });
+
+  test('SecretUpdate is empty only when it changes nothing', () {
+    expect(const SecretUpdate(liveApiKey: ' ', plannerApiKey: '').orNull, isNull);
+    expect(const SecretUpdate(plannerApiKey: 'k').orNull, isNotNull);
+    expect(const SecretUpdate(clearLiveApiKey: true).orNull, isNotNull);
+  });
+
   // Port of desktop/tests/settings.test.ts (language setting).
   group('language setting', () {
     test('defaults to system, also for legacy files without it', () {
@@ -195,6 +258,7 @@ void main() {
       addTearDown(() => dir.delete(recursive: true));
       final path = p.join(dir.path, 'settings.json');
       const saved = AppSettings(
+        voiceMode: 'realtime',
         liveProvider: 'qwen',
         liveWorkspaceId: 'ws-demo',
         language: 'zh-CN',
@@ -218,7 +282,7 @@ void main() {
     });
 
     test('validation errors are localized', () {
-      const qwen = AppSettings(liveProvider: 'qwen');
+      const qwen = AppSettings(voiceMode: 'realtime', liveProvider: 'qwen');
       expect(qwen.validate(), 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).');
       expect(qwen.validate(DiveLocale.zhCn), 'Qwen-Omni-Realtime 需要 Workspace ID（以 ws- 开头）。');
       expect(const AppSettings(liveFps: 0).validate(DiveLocale.zhCn), 'liveFps 必须在 0 到 60 之间');

@@ -10,7 +10,10 @@ import 'dart:convert';
 // Bar → Main: `ready`, `resize` {width, height}, `dragStart`, `hide`, `focus`,
 // `openConsole` {section}, `quit`, `setClickThrough` {enabled, regions},
 // `captured`, and the requests `liveMic`, `liveNew`, `liveText` {text}, `liveStart`,
-// `liveStop`, `liveInterrupt`, `confirm` {requestId, allow}.
+// `liveStop`, `liveInterrupt`, `agentRecord`, `agentCommit`, `confirm` {requestId,
+// allow}, `harnessResolve` {pendingId, action, workspaceId?, harness?, prompt?} and
+// `harnessChooseFolder` {pendingId, prompt?}. The last two reply with the handoff's
+// new status (null when the folder picker was cancelled).
 
 enum ConsoleSection { task, history, settings }
 
@@ -46,6 +49,9 @@ class BarState {
     this.policy,
     this.liveState = 'idle',
     this.anchor = BarAnchor.bottomRight,
+    this.agentMode = false,
+    this.recording = false,
+    this.maxHeight,
   });
 
   factory BarState.fromJson(Map<String, dynamic> json) => BarState(
@@ -55,6 +61,9 @@ class BarState {
         policy: json['policy'] as String?,
         liveState: json['liveState'] as String? ?? 'idle',
         anchor: BarAnchor.parse(json['anchor']) ?? BarAnchor.bottomRight,
+        agentMode: json['agentMode'] == true,
+        recording: json['recording'] == true,
+        maxHeight: (json['maxHeight'] as num?)?.toDouble(),
       );
 
   final bool sidecarAlive;
@@ -69,6 +78,15 @@ class BarState {
   /// Which corner the orb sits in; captions and the menu open away from it.
   final BarAnchor anchor;
 
+  /// The session (or the next one) is turn-based with push-to-talk.
+  final bool agentMode;
+
+  /// Agent mode: an utterance is being recorded.
+  final bool recording;
+
+  /// The tallest the stage may get on this display, in logical pixels.
+  final double? maxHeight;
+
   Map<String, Object?> toJson() => {
         'sidecarAlive': sidecarAlive,
         'sidecarMessage': ?sidecarMessage,
@@ -76,6 +94,9 @@ class BarState {
         'policy': ?policy,
         'liveState': liveState,
         'anchor': anchor.wire,
+        'agentMode': agentMode,
+        'recording': recording,
+        'maxHeight': ?maxHeight,
       };
 }
 

@@ -148,6 +148,8 @@ function liveStateLabel(state: LiveState, t: Translate): string {
       return t('live.state.thinking');
     case 'acting':
       return t('live.state.acting');
+    case 'transcribing':
+      return t('live.state.transcribing');
     case 'speaking':
       return t('live.state.speaking');
     case 'closing':
@@ -217,6 +219,8 @@ export default function BarApp() {
         setLiveState(next);
         if (next === 'listening') {
           setLocalError(null);
+          setLiveTranscript('');
+          setLiveReply('');
         }
         if (next === 'idle' || next === 'closed') {
           liveInputRef.current = '';
@@ -354,28 +358,37 @@ export default function BarApp() {
     setLiveToolStatus(null);
     setLiveApproval(null);
     liveInputRef.current = '';
+    const controller = liveRef.current;
+    if (!controller) {
+      return false;
+    }
     try {
       const snapshot = await window.dive.getSettings();
-      const provider = snapshot.settings.liveProvider.trim();
-      if (!provider) {
-        setLocalError(tRef.current('bar.error.noProvider'));
-        return false;
-      }
-      await liveRef.current?.start(
-        {
-          provider,
-          model: snapshot.settings.liveModel || undefined,
-          region: snapshot.settings.liveRegion || undefined,
-          workspaceId: snapshot.settings.liveWorkspaceId || undefined,
-          outputAudio: snapshot.settings.liveSpeakReplies !== false,
-          video: {
-            enabled: snapshot.settings.liveVideoEnabled,
-            fps: snapshot.settings.liveFps,
+      const inputDeviceId = snapshot.settings.liveInputDeviceId || undefined;
+      if (snapshot.settings.voiceMode === 'realtime') {
+        const provider = snapshot.settings.liveProvider.trim();
+        if (!provider) {
+          setLocalError(tRef.current('bar.error.noProvider'));
+          return false;
+        }
+        await controller.start(
+          {
+            provider,
+            model: snapshot.settings.liveModel || undefined,
+            region: snapshot.settings.liveRegion || undefined,
+            workspaceId: snapshot.settings.liveWorkspaceId || undefined,
+            outputAudio: snapshot.settings.liveSpeakReplies !== false,
+            video: {
+              enabled: snapshot.settings.liveVideoEnabled,
+              fps: snapshot.settings.liveFps,
+            },
           },
-        },
-        { captureAudio: true, inputDeviceId: snapshot.settings.liveInputDeviceId || undefined },
-      );
-      return true;
+          { captureAudio: true, inputDeviceId },
+        );
+        return Boolean(controller.activeSessionId);
+      }
+      await controller.startAgent({ planner: 'minimax' }, { inputDeviceId });
+      return Boolean(controller.activeSessionId);
     } catch (error) {
       setLocalError(localizeErrorMessage(error, localeRef.current));
       return false;
@@ -467,11 +480,34 @@ export default function BarApp() {
     }
     toggleInFlightRef.current = true;
     try {
-      if (liveStateRef.current !== 'idle' && liveStateRef.current !== 'closed') {
-        await stopLive();
-      } else {
-        await ensureSession();
+      const controller = liveRef.current;
+      if (!controller) {
+        return;
       }
+      const state = liveStateRef.current;
+      if (state === 'idle' || state === 'closed') {
+        if (await ensureSession() && controller.isAgentMode) {
+          await controller.startRecording();
+        }
+        return;
+      }
+      if (!controller.isAgentMode) {
+        await stopLive();
+        return;
+      }
+      if (controller.isRecording) {
+        await controller.stopRecordingAndCommit();
+        return;
+      }
+      if (liveApproval) {
+        await controller.startRecording();
+        return;
+      }
+      if (state === 'ready' || state === 'listening') {
+        await controller.startRecording();
+        return;
+      }
+      await controller.interrupt();
     } finally {
       toggleInFlightRef.current = false;
     }
@@ -544,7 +580,6 @@ export default function BarApp() {
     if (event.type === 'turn_end') {
       setLiveToolStatus(null);
       setLiveTranscript('');
-      setLiveReply('');
       return;
     }
     if (event.type === 'harness_choice' && event.harnessChoice) {
@@ -725,18 +760,57 @@ export default function BarApp() {
       setMenuOpen(false);
       return;
     }
+    const controller = liveRef.current;
+    if (!controller) {
+      return;
+    }
     if (liveApproval) {
+      if (controller.isAgentMode) {
+        void (controller.isRecording
+          ? controller.stopRecordingAndCommit()
+          : controller.startRecording());
+      }
       return;
     }
     if (!liveActive) {
-      void ensureSession();
+      void (async () => {
+        if (await ensureSession() && controller.isAgentMode) {
+          await controller.startRecording();
+        }
+      })();
+      return;
+    }
+    if (controller.isAgentMode) {
+      if (controller.isRecording || liveState === 'listening') {
+        void controller.stopRecordingAndCommit();
+        return;
+      }
+      if (liveState === 'ready') {
+        void controller.startRecording();
+        return;
+      }
+      if (
+        liveState === 'thinking' ||
+        liveState === 'acting' ||
+        liveState === 'speaking' ||
+        liveState === 'transcribing'
+      ) {
+        void interruptLive();
+        return;
+      }
+      void stopLive();
       return;
     }
     if (liveState === 'listening' || liveState === 'ready') {
       void stopLive();
       return;
     }
-    if (liveState === 'thinking' || liveState === 'acting' || liveState === 'speaking') {
+    if (
+      liveState === 'thinking' ||
+      liveState === 'acting' ||
+      liveState === 'speaking' ||
+      liveState === 'transcribing'
+    ) {
       void interruptLive();
       return;
     }
@@ -755,8 +829,10 @@ export default function BarApp() {
   } else if (harnessChoice) {
     visualState = 'approval';
   } else if (liveActive) {
-    if (liveState === 'listening' || liveState === 'ready') {
+    if (liveState === 'listening') {
       visualState = 'listening';
+    } else if (liveState === 'ready') {
+      visualState = 'idle';
     } else if (liveState === 'speaking') {
       visualState = 'speaking';
     } else if (liveState === 'acting') {
@@ -788,7 +864,11 @@ export default function BarApp() {
     captionTitle = t('bar.orb.state.approval');
     captionText =
       liveApproval.reason || t('bar.approval.title', { name: liveApproval.name });
-    captionSub = t('bar.approval.voiceHint');
+    captionSub = t(
+      liveRef.current?.isAgentMode === false
+        ? 'bar.approval.voiceHint'
+        : 'bar.approval.voiceHintPress',
+    );
   } else if (liveActive) {
     showCaption = true;
     if (liveState === 'speaking') {
@@ -803,11 +883,17 @@ export default function BarApp() {
       captionTitle = t('bar.caption.thinking');
       captionDots = true;
       captionText = liveToolStatus || liveTranscript || t('bar.orb.hint.thinking');
-    } else if (liveState === 'listening' || liveState === 'ready') {
+    } else if (liveState === 'listening') {
       captionTitle = t('bar.caption.listening');
       captionDots = true;
       captionWave = true;
       captionText = liveTranscript || t('bar.orb.hint.listening');
+    } else if (liveState === 'ready') {
+      captionTitle = t('bar.caption.ready');
+      captionText =
+        liveReply ||
+        liveTranscript ||
+        t(liveRef.current?.isAgentMode === false ? 'bar.orb.hint.realtimeReady' : 'bar.orb.hint.ready');
     } else {
       captionTitle = liveStateLabel(liveState, t);
       captionText = liveTranscript || liveToolStatus || '';
@@ -883,7 +969,11 @@ export default function BarApp() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false);
-              void toggleListening();
+              if (liveActive) {
+                void stopLive();
+              } else {
+                void toggleListening();
+              }
             }}
           >
             <MenuMicIcon />

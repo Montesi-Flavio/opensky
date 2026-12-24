@@ -13,8 +13,9 @@ import '../theme.dart';
 import 'onboarding_host.dart';
 
 // Port of desktop/src/renderer/OnboardingApp.tsx: the first-run setup guide.
-// Model → Environment → Safety → Done. One realtime model drives everything,
-// so the guide connects it, checks the desktop and picks the approval policy.
+// Model → Environment → Safety → Done. The guide picks the voice mode, connects
+// its model (MiniMax for Agent mode, a realtime provider otherwise), checks the
+// desktop and picks the approval policy.
 
 /// The step names, as catalog keys.
 const onboardingSteps = [
@@ -129,6 +130,8 @@ class OnboardingPageState extends State<OnboardingPage> {
   late AppSettings _form;
   final _apiKey = TextEditingController();
   final _workspaceId = TextEditingController();
+  final _plannerKey = TextEditingController();
+  final _plannerBaseUrl = TextEditingController();
   final _scroll = ScrollController();
 
   List<LiveProviderInfo> _providers = const [];
@@ -141,6 +144,7 @@ class OnboardingPageState extends State<OnboardingPage> {
   String _saveStage = 'idle';
   bool _finishing = false;
   bool _showApiKey = false;
+  bool _showPlannerKey = false;
 
   bool _envCheckRunning = false;
   late Map<String, EnvCheck> _envChecks;
@@ -172,6 +176,8 @@ class OnboardingPageState extends State<OnboardingPage> {
     widget.host.app.removeListener(_onApp);
     _apiKey.dispose();
     _workspaceId.dispose();
+    _plannerKey.dispose();
+    _plannerBaseUrl.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -200,8 +206,10 @@ class OnboardingPageState extends State<OnboardingPage> {
     }
   }
 
-  /// With no saved provider, picks the first real one (mock is for tests).
+  /// With no saved provider, picks the first real one (mock is for tests). Agent
+  /// mode needs none, unless a realtime key is already saved.
   void _autoSelectProvider() {
+    if (_form.agentMode && !_snapshot.liveApiKeyConfigured) return;
     if (_providers.isEmpty || _form.liveProvider.isNotEmpty) return;
     final first = _providers.firstWhere((provider) => provider.id != 'mock', orElse: () => _providers.first);
     _form = _form.copyWith(liveProvider: first.id, liveModel: first.defaultModel);
@@ -212,6 +220,12 @@ class OnboardingPageState extends State<OnboardingPage> {
     _workspaceId.removeListener(_onWorkspaceText);
     _workspaceId.text = settings.liveWorkspaceId;
     _workspaceId.addListener(_onWorkspaceText);
+    _plannerBaseUrl.text = settings.plannerBaseUrl;
+  }
+
+  void _selectVoiceMode(String mode) {
+    _update(_form.copyWith(voiceMode: mode));
+    setState(_autoSelectProvider);
   }
 
   void _onWorkspaceText() {
@@ -273,8 +287,7 @@ class OnboardingPageState extends State<OnboardingPage> {
         _ => _t('onboarding.save.applying'),
       };
 
-  Future<void> _applySettings(AppSettings next, {String? apiKey}) async {
-    final hasKey = apiKey != null && apiKey.isNotEmpty;
+  Future<void> _applySettings(AppSettings next, {SecretUpdate? secret}) async {
     setState(() {
       _saving = true;
       _saveStage = 'saving';
@@ -283,7 +296,7 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       await widget.host.saveSettings(
         next,
-        secret: hasKey ? SecretUpdate.replace(apiKey) : null,
+        secret: secret,
         onProgress: (stage, [message]) {
           if (!mounted || !_saving) return;
           setState(() {
@@ -300,9 +313,11 @@ class OnboardingPageState extends State<OnboardingPage> {
       setState(() {
         _snapshot = widget.host.app.settingsSnapshot;
         _setForm(_snapshot.settings);
-        if (hasKey) {
+        if (secret != null) {
           _apiKey.clear();
+          _plannerKey.clear();
           _showApiKey = false;
+          _showPlannerKey = false;
         }
         _saveStage = 'ready';
       });
@@ -321,6 +336,11 @@ class OnboardingPageState extends State<OnboardingPage> {
 
   String? _modelFormError() {
     final t = _t;
+    if (_form.agentMode) {
+      return _snapshot.plannerApiKeyConfigured || _plannerKey.text.trim().isNotEmpty
+          ? null
+          : t('onboarding.error.pasteApiKey');
+    }
     if (_form.liveProvider.isEmpty) return t('onboarding.error.chooseProvider');
     if (!_isMock && !_snapshot.liveApiKeyConfigured && _apiKey.text.trim().isEmpty) {
       return t('onboarding.error.pasteApiKey');
@@ -337,7 +357,10 @@ class OnboardingPageState extends State<OnboardingPage> {
       return;
     }
     try {
-      await _applySettings(_form, apiKey: _apiKey.text.trim());
+      await _applySettings(
+        _form,
+        secret: SecretUpdate(liveApiKey: _apiKey.text, plannerApiKey: _plannerKey.text).orNull,
+      );
     } on Object {
       if (mounted) _showError(_error ?? _t('onboarding.save.failed'));
       return;
@@ -592,6 +615,20 @@ class OnboardingPageState extends State<OnboardingPage> {
     return [
       _lead(t('onboarding.model.lead')),
       _OnboardingCard(
+        title: t('settings.mode.cardTitle'),
+        children: [
+          for (final mode in voiceModes)
+            _PolicyOption(
+              key: ValueKey('mode-$mode'),
+              title: t('settings.mode.${mode}Title'),
+              description: t('settings.mode.${mode}Hint'),
+              active: _form.voiceMode == mode,
+              onTap: () => _selectVoiceMode(mode),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      if (_form.agentMode) _plannerCard(t) else _OnboardingCard(
         title: t('onboarding.model.cardTitle'),
         children: [
           if (_providersError != null) _ErrorBox(_providersError!),
@@ -695,6 +732,50 @@ class OnboardingPageState extends State<OnboardingPage> {
     ];
   }
 
+  /// Agent mode: MiniMax plans, transcribes and speaks with one key.
+  Widget _plannerCard(Translator t) => _OnboardingCard(
+        title: t('settings.planner.cardTitle'),
+        children: [
+          _Hint(t('settings.planner.cardHint')),
+          _Hint(t('flutter.planner.privacyHint')),
+          _Field(
+            label: t('settings.field.plannerApiKey'),
+            hint: t('settings.field.plannerApiKeyHint'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _input(
+                    _plannerKey,
+                    _snapshot.plannerApiKeyConfigured
+                        ? t('onboarding.field.apiKeyPlaceholderSaved')
+                        : t('onboarding.field.apiKeyPlaceholder'),
+                    key: const ValueKey('onboarding-plannerApiKey'),
+                    obscure: !_showPlannerKey,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _OnboardingButton(
+                  key: const ValueKey('toggle-planner-api-key'),
+                  label: _showPlannerKey ? t('common.hide') : t('common.show'),
+                  kind: _ButtonKind.secondary,
+                  onPressed: () => setState(() => _showPlannerKey = !_showPlannerKey),
+                ),
+              ],
+            ),
+          ),
+          _Field(
+            label: t('settings.field.plannerBaseUrl'),
+            hint: t('settings.field.plannerBaseUrlHint'),
+            child: _input(
+              _plannerBaseUrl,
+              defaultPlannerBaseUrl,
+              key: const ValueKey('onboarding-plannerBaseUrl'),
+              onChanged: (value) => _update(_form.copyWith(plannerBaseUrl: value.trim())),
+            ),
+          ),
+        ],
+      );
+
   List<Widget> _environmentStep(Translator t) {
     final config = widget.host.app.config;
     return [
@@ -758,6 +839,11 @@ class OnboardingPageState extends State<OnboardingPage> {
           ),
         );
     const valueStyle = TextStyle(fontSize: 12, color: DiveColors.body);
+    String modelName(String model) => model.isEmpty ? t('onboarding.summary.defaultModel') : model;
+    // The agent always speaks its answer and looks at the window when it needs to;
+    // the two switches are the realtime model's.
+    final speaks = _form.agentMode || _form.liveSpeakReplies;
+    final sees = _form.agentMode || _form.liveVideoEnabled;
     return [
       _OnboardingCard(
         title: '',
@@ -791,10 +877,19 @@ class OnboardingPageState extends State<OnboardingPage> {
           Column(
             children: [
               row(
+                t('onboarding.summary.mode'),
+                Text(
+                  t(_form.agentMode ? 'onboarding.summary.modeAgent' : 'onboarding.summary.modeRealtime'),
+                  key: const ValueKey('summary-mode'),
+                  style: valueStyle,
+                ),
+              ),
+              row(
                 t('onboarding.summary.model'),
                 Text(
-                  '${provider?.name ?? _form.liveProvider} · '
-                  '${_form.liveModel.isEmpty ? t('onboarding.summary.defaultModel') : _form.liveModel}',
+                  _form.agentMode
+                      ? '${modelName(_form.plannerModel)} · MiniMax STT/TTS'
+                      : '${provider?.name ?? _form.liveProvider} · ${modelName(_form.liveModel)}',
                   key: const ValueKey('summary-model'),
                   style: mono(size: 11.5, color: DiveColors.body),
                 ),
@@ -802,14 +897,14 @@ class OnboardingPageState extends State<OnboardingPage> {
               row(
                 t('onboarding.summary.voice'),
                 Text(
-                  _form.liveSpeakReplies ? t('onboarding.summary.voiceOn') : t('onboarding.summary.voiceOff'),
+                  t(speaks ? 'onboarding.summary.voiceOn' : 'onboarding.summary.voiceOff'),
                   style: valueStyle,
                 ),
               ),
               row(
                 t('onboarding.summary.screen'),
                 Text(
-                  _form.liveVideoEnabled ? t('onboarding.summary.screenOn') : t('onboarding.summary.screenOff'),
+                  t(sees ? 'onboarding.summary.screenOn' : 'onboarding.summary.screenOff'),
                   style: valueStyle,
                 ),
               ),
@@ -820,6 +915,7 @@ class OnboardingPageState extends State<OnboardingPage> {
             ],
           ),
           _Hint(t('onboarding.done.hint')),
+          if (!_form.agentMode && _isMock) _Hint(t('onboarding.done.demoHint')),
         ],
       ),
     ];
@@ -841,7 +937,7 @@ class OnboardingPageState extends State<OnboardingPage> {
             key: const ValueKey('model-continue'),
             label: _saving ? _saveStageLabel() : t('common.continue'),
             kind: _ButtonKind.primary,
-            onPressed: _saving || _form.liveProvider.isEmpty ? null : () => unawaited(_modelContinue()),
+            onPressed: _saving || (!_form.agentMode && _form.liveProvider.isEmpty) ? null : () => unawaited(_modelContinue()),
           ),
         1 => _OnboardingButton(
             key: const ValueKey('environment-continue'),
@@ -892,10 +988,17 @@ class OnboardingPageState extends State<OnboardingPage> {
     );
   }
 
-  Widget _input(TextEditingController controller, String placeholder, {Key? key, bool obscure = false}) =>
+  Widget _input(
+    TextEditingController controller,
+    String placeholder, {
+    Key? key,
+    bool obscure = false,
+    ValueChanged<String>? onChanged,
+  }) =>
       TextField(
         key: key,
         controller: controller,
+        onChanged: onChanged,
         obscureText: obscure,
         enableSuggestions: !obscure,
         autocorrect: false,

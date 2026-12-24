@@ -10,15 +10,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../i18n/errors.dart';
 import '../i18n/i18n.dart';
+import '../models.dart' show HarnessChoice, HarnessTarget, asJsonMap;
 import '../shell/popup_channel.dart';
 import '../shell/protocol.dart';
+import 'handoff_card.dart';
 import 'popup_common.dart';
 
 // Port of desktop/src/renderer/BarApp.tsx and bar.css: the one-orb Dive Bar.
-// Electron's Bar owns the realtime LiveController; here the main engine does
-// (it owns the sidecar and the microphone), so the Bar sends `liveMic`/
-// `liveText`/`liveStop`/`liveInterrupt` requests and renders the `live` events
-// it is sent.
+// Electron's Bar owns the LiveController; here the main engine does (it owns the
+// sidecar and the microphone), so the Bar sends requests (`liveMic`, `liveText`,
+// `agentRecord`, `agentCommit`, …; see protocol.dart) and renders the `live`
+// events it is sent.
+//
+// In Agent mode the orb is push-to-talk: a click records, the next one sends the
+// utterance, and a click while the agent works interrupts it.
 //
 // The window is sized to the orb stage and anchored to a screen corner, so the
 // orb stays put while captions and the menu grow towards the screen's center.
@@ -46,11 +51,14 @@ const _slotGap = 12.0;
 const _captionMaxWidth = 288.0;
 const _menuWidth = 228.0;
 
-const _activeLiveStates = {'connecting', 'ready', 'listening', 'speaking', 'thinking', 'acting', 'closing'};
+const _activeLiveStates = {
+  'connecting', 'ready', 'listening', 'transcribing', 'speaking', 'thinking', 'acting', 'closing', //
+};
 
 String liveStateLabel(String state, Translator t) => switch (state) {
       'connecting' => t('live.state.connecting'),
       'ready' => t('live.state.ready'),
+      'transcribing' => t('live.state.transcribing'),
       'thinking' => t('live.state.thinking'),
       'acting' => t('live.state.acting'),
       'speaking' => t('live.state.speaking'),
@@ -92,7 +100,7 @@ class _OrbStyle {
       };
 }
 
-/// An approval the realtime model is waiting for.
+/// An approval the model is waiting for.
 class BarLiveApproval {
   const BarLiveApproval({required this.requestId, required this.name, this.callId, this.reason});
 
@@ -139,6 +147,17 @@ class BarAppState extends State<BarApp> {
   String? _liveToolStatus;
   BarLiveApproval? _liveApproval;
   String _liveInput = '';
+
+  /// A coding handoff waiting for the user, and what the card has selected.
+  HarnessChoice? _handoff;
+  String _handoffWorkspace = '';
+  String _handoffHarness = '';
+  bool _handoffBusy = false;
+  String? _handoffError;
+  final _handoffPrompt = TextEditingController();
+
+  /// `workspace · agent` of the coding session the voice session is bound to.
+  String _harnessLabel = '';
   bool _menuOpen = false;
   bool _typing = false;
   bool _submitting = false;
@@ -165,6 +184,9 @@ class BarAppState extends State<BarApp> {
   String? get liveToolStatus => _liveToolStatus;
   BarLiveApproval? get liveApproval => _liveApproval;
   String? get localError => _localError;
+  HarnessChoice? get handoff => _handoff;
+  bool get agentMode => _state?.agentMode ?? false;
+  bool get recording => _state?.recording ?? false;
   bool get menuOpen => _menuOpen;
   bool get typing => _typing;
   BarAnchor get anchor => _state?.anchor ?? BarAnchor.bottomRight;
@@ -176,10 +198,13 @@ class BarAppState extends State<BarApp> {
 
   OrbVisualState get visualState {
     if (_offline) return OrbVisualState.offline;
-    if (_liveApproval != null) return OrbVisualState.approval;
+    // A spoken answer to an approval is being recorded: show that it is.
+    if (_liveApproval != null && !recording) return OrbVisualState.approval;
+    if (_handoff != null && !recording) return OrbVisualState.approval;
     if (liveActive) {
       return switch (liveState) {
-        'listening' || 'ready' => OrbVisualState.listening,
+        'listening' => OrbVisualState.listening,
+        'ready' => OrbVisualState.idle,
         'speaking' => OrbVisualState.speaking,
         'acting' => OrbVisualState.acting,
         _ => OrbVisualState.thinking,
@@ -203,9 +228,11 @@ class BarAppState extends State<BarApp> {
     final approval = _liveApproval;
     if (approval != null) {
       return BarCaption(
-        title: t('bar.orb.state.approval'),
+        title: t(recording ? 'bar.caption.listening' : 'bar.orb.state.approval'),
+        dots: recording,
+        wave: recording,
         text: approval.reason ?? t('bar.approval.title', {'name': approval.name}),
-        sub: t('bar.approval.voiceHint'),
+        sub: t(agentMode && !recording ? 'bar.approval.voiceHintPress' : 'bar.approval.voiceHint'),
       );
     }
     if (liveActive) {
@@ -224,7 +251,15 @@ class BarAppState extends State<BarApp> {
             dots: true,
             text: first([status, _liveTranscript, t('bar.orb.hint.thinking')]),
           ),
-        'listening' || 'ready' => BarCaption(
+        'ready' => BarCaption(
+            title: t('bar.caption.ready'),
+            text: first([
+              _liveReply,
+              _liveTranscript,
+              t(agentMode ? 'bar.orb.hint.ready' : 'bar.orb.hint.realtimeReady'),
+            ]),
+          ),
+        'listening' => BarCaption(
             title: t('bar.caption.listening'),
             dots: true,
             wave: true,
@@ -251,6 +286,7 @@ class BarAppState extends State<BarApp> {
     _orbFocus.dispose();
     _input.dispose();
     _inputFocus.dispose();
+    _handoffPrompt.dispose();
     for (final node in _menuFocus) {
       node.dispose();
     }
@@ -305,10 +341,19 @@ class BarAppState extends State<BarApp> {
     setState(() {
       _state = next;
       if (next.liveState != previous) {
-        if (next.liveState == 'listening') _localError = null;
+        if (next.liveState == 'listening') {
+          _localError = null;
+          _liveTranscript = '';
+          _liveReply = '';
+        } else if (previous == 'ready' && _activeLiveStates.contains(next.liveState)) {
+          // A typed turn starts without `listening`: the last reply stayed up
+          // while the session was ready, and must not get this one appended.
+          _liveReply = '';
+        }
         if (!_activeLiveStates.contains(next.liveState)) {
           _liveInput = '';
           _liveApproval = null;
+          _clearHandoff();
         }
       }
     });
@@ -372,10 +417,20 @@ class BarAppState extends State<BarApp> {
                 t(event['ok'] == true ? 'bar.tool.done' : 'bar.tool.failed', {'name': named('bar.tool.fallbackTitle')});
           }
         case 'turn_end':
+          // The reply stays readable until the next turn.
           _liveToolStatus = null;
           _liveTranscript = '';
-          _liveReply = '';
+        case 'harness_choice':
+          _applyHandoff(HarnessChoice.fromJson(asJsonMap(event['harnessChoice'])));
+        case 'harness_status':
+          final status = asJsonMap(event['harnessStatus']);
+          final workspace = status['workspaceName'], harness = status['harnessLabel'];
+          _harnessLabel = workspace is String && workspace.isNotEmpty && harness is String && harness.isNotEmpty
+              ? '$workspace · $harness'
+              : '';
         case 'closed':
+          _clearHandoff();
+          _harnessLabel = '';
           _liveApproval = null;
           _liveToolStatus = null;
           _liveTranscript = '';
@@ -385,6 +440,82 @@ class BarAppState extends State<BarApp> {
           _localError = localizeLiveEventError(str('code'), message, t.locale);
       }
     });
+  }
+
+  void _clearHandoff() {
+    _handoff = null;
+    _handoffBusy = false;
+    _handoffError = null;
+    _handoffPrompt.clear();
+  }
+
+  /// A `harness_choice` event: opens the card, or closes it once the handoff was
+  /// answered (also by voice).
+  void _applyHandoff(HarnessChoice choice) {
+    if (!choice.isPending) {
+      _clearHandoff();
+      if (choice.status == 'error' && choice.message.isNotEmpty) {
+        _localError = localizeSidecarMessage(choice.message, _t.locale);
+      }
+      return;
+    }
+    String pick(String current, String preferred, List<HarnessTarget> targets) {
+      if (targets.any((target) => target.id == current)) return current;
+      if (preferred.isNotEmpty) return preferred;
+      return targets.isEmpty ? '' : targets.first.id;
+    }
+
+    _handoff = choice;
+    _handoffBusy = false;
+    _handoffError = null;
+    _handoffPrompt.text = choice.finalPrompt;
+    _handoffWorkspace = pick(_handoffWorkspace, choice.defaultWorkspaceId, choice.workspaces);
+    _handoffHarness = pick(_handoffHarness, choice.defaultHarness, choice.availableHarnesses);
+    _typing = false;
+  }
+
+  /// Answers the handoff: `select` sends it, `cancel` drops it and
+  /// `select_folder` opens the native folder picker in the main engine.
+  Future<void> _resolveHandoff(String action) async {
+    final handoff = _handoff;
+    if (handoff == null || _handoffBusy) return;
+    if (handoff.pendingId.isEmpty) {
+      setState(_clearHandoff);
+      return;
+    }
+    setState(() {
+      _handoffBusy = true;
+      _handoffError = null;
+    });
+    final prompt = _handoffPrompt.text.trim();
+    try {
+      final status = action == 'select_folder'
+          ? await widget.channel.request('harnessChooseFolder', {'pendingId': handoff.pendingId, 'prompt': prompt})
+          : await widget.channel.request('harnessResolve', {
+              'pendingId': handoff.pendingId,
+              'action': action,
+              if (action == 'select') ...{
+                'workspaceId': _handoffWorkspace,
+                'harness': _handoffHarness,
+                'prompt': prompt,
+              },
+            });
+      if (!mounted || _handoff?.pendingId != handoff.pendingId) return;
+      setState(() {
+        // null: the folder picker was cancelled.
+        if (status != null && status != 'needs_choice') {
+          _clearHandoff();
+        } else {
+          _handoffBusy = false;
+        }
+      });
+    } on Object catch (err) {
+      if (!mounted || _handoff?.pendingId != handoff.pendingId) return;
+      setState(() {
+        _handoffBusy = false;
+        _handoffError = localizeErrorMessage(err, _t.locale);
+      });
+    }
   }
 
   /// The local part of ensureSession: a new session starts with a clean caption.
@@ -442,8 +573,13 @@ class BarAppState extends State<BarApp> {
 
   Future<void> _interruptLive() => _request('liveInterrupt');
 
-  /// Ctrl+Shift+Space, the menu item and the global shortcut: stop a running
-  /// session, otherwise start listening.
+  Future<void> _record() => _request('agentRecord');
+
+  Future<void> _commit() => _request('agentCommit');
+
+  /// Ctrl+Shift+Space and the global shortcut. Realtime mode: stop a running
+  /// session, otherwise start listening. Agent mode: record, send the utterance,
+  /// or interrupt the agent while it works.
   @visibleForTesting
   Future<void> toggleListening() async {
     final now = DateTime.now();
@@ -452,29 +588,43 @@ class BarAppState extends State<BarApp> {
     if (_toggleInFlight) return;
     _toggleInFlight = true;
     try {
-      if (liveActive) {
-        await _stopLive();
-      } else {
+      if (!liveActive) {
         await _startSession();
+      } else if (!agentMode) {
+        await _stopLive();
+      } else if (recording) {
+        await _commit();
+      } else if (_liveApproval != null || liveState == 'ready' || liveState == 'listening') {
+        await _record();
+      } else {
+        await _interruptLive();
       }
     } finally {
       _toggleInFlight = false;
     }
   }
 
-  /// A click on the orb: start, stop listening, or interrupt the reply.
+  /// A click on the orb: start, stop listening, or interrupt the reply; in agent
+  /// mode record or send an utterance, also as the answer to an approval.
   @visibleForTesting
   void handleOrbClick() {
     if (_menuOpen) {
       setState(() => _menuOpen = false);
       return;
     }
-    if (_liveApproval != null) return;
+    if (_liveApproval != null) {
+      if (agentMode) unawaited(recording ? _commit() : _record());
+      return;
+    }
     if (!liveActive) {
       unawaited(_startSession());
+    } else if (agentMode && (recording || liveState == 'listening')) {
+      unawaited(_commit());
+    } else if (agentMode && liveState == 'ready') {
+      unawaited(_record());
     } else if (liveState == 'listening' || liveState == 'ready') {
       unawaited(_stopLive());
-    } else if (liveState == 'thinking' || liveState == 'acting' || liveState == 'speaking') {
+    } else if (const {'thinking', 'acting', 'speaking', 'transcribing'}.contains(liveState)) {
       unawaited(_interruptLive());
     } else {
       unawaited(_stopLive());
@@ -565,6 +715,10 @@ class BarAppState extends State<BarApp> {
       _orbFocus.requestFocus();
       return KeyEventResult.handled;
     }
+    if (_handoff != null) {
+      unawaited(_resolveHandoff('cancel'));
+      return KeyEventResult.handled;
+    }
     if (_typing) {
       _closeTyping();
       return KeyEventResult.handled;
@@ -582,7 +736,9 @@ class BarAppState extends State<BarApp> {
     widget.channel.send('resize', {'width': size.width.ceil(), 'height': size.height.ceil()});
   }
 
-  /// Keeps the orb, the open menu and the text field clickable; the rest of
+  bool get _showHandoff => _handoff != null && !_offline;
+
+  /// Keeps the orb, the open menu, the handoff card and the text field clickable; the rest of
   /// the window lets clicks through.
   void _reportHitRegions() {
     Map<String, int>? rectOf(GlobalKey key) {
@@ -599,7 +755,7 @@ class BarAppState extends State<BarApp> {
 
     final regions = [
       rectOf(_orbKey),
-      if (_menuOpen || _typing) rectOf(_slotKey),
+      if (_menuOpen || _typing || _showHandoff) rectOf(_slotKey),
     ].whereType<Map<String, int>>().toList();
     final signature = regions.toString();
     if (signature == _lastRegions) return;
@@ -633,6 +789,10 @@ class BarAppState extends State<BarApp> {
     final children = [
       if (slot != null) KeyedSubtree(key: _slotKey, child: slot),
       if (slot != null) const SizedBox(height: _slotGap),
+      if (_harnessLabel.isNotEmpty && !_menuOpen && _handoff == null && !_offline) ...[
+        IgnorePointer(child: HarnessChip(label: _harnessLabel)),
+        const SizedBox(height: _slotGap),
+      ],
       orb,
     ];
     return Focus(
@@ -665,10 +825,19 @@ class BarAppState extends State<BarApp> {
     );
   }
 
-  /// Menu, text field, caption, or the room the hover hint needs.
+  /// Menu, handoff card, text field, caption, or the room the hover hint needs.
   Widget? _slot(_OrbStyle style, bool reduceMotion) {
     final fromBelow = anchor.bottom;
     if (_menuOpen) return _PopIn(fromBelow: fromBelow, offset: 6, reduceMotion: reduceMotion, child: _menu());
+    if (_showHandoff) {
+      return _PopIn(
+        key: const ValueKey('handoff'),
+        fromBelow: fromBelow,
+        offset: 7,
+        reduceMotion: reduceMotion,
+        child: _handoffCard(_handoff!),
+      );
+    }
     if (_typing) return _PopIn(fromBelow: fromBelow, offset: 7, reduceMotion: reduceMotion, child: _typingPanel());
     final caption = this.caption;
     if (caption != null) {
@@ -686,6 +855,26 @@ class BarAppState extends State<BarApp> {
         duration: Duration(milliseconds: reduceMotion ? 0 : 120),
         child: _Tooltip(text: _t('bar.orb.title')),
       ),
+    );
+  }
+
+  Widget _handoffCard(HarnessChoice choice) {
+    // What the stage needs besides the card: its padding, the gap and the orb.
+    final rest = _stagePadding.vertical + _slotGap + _orbSize;
+    final available = (_state?.maxHeight ?? 820) - rest;
+    return HandoffCard(
+      choice: choice,
+      prompt: _handoffPrompt,
+      workspaceId: _handoffWorkspace,
+      harnessId: _handoffHarness,
+      busy: _handoffBusy,
+      error: _handoffError,
+      maxHeight: available.clamp(200.0, HandoffCard.maxCardHeight),
+      onWorkspace: (id) => setState(() => _handoffWorkspace = id),
+      onHarness: (id) => setState(() => _handoffHarness = id),
+      onCancel: () => unawaited(_resolveHandoff('cancel')),
+      onChooseFolder: () => unawaited(_resolveHandoff('select_folder')),
+      onConfirm: () => unawaited(_resolveHandoff('select')),
     );
   }
 
@@ -765,7 +954,7 @@ class BarAppState extends State<BarApp> {
           children: [
             item('orb-menu-toggle', Icons.mic_none_rounded, liveActive ? t('bar.menu.stop') : t('bar.menu.start'), () {
               _closeMenu();
-              unawaited(toggleListening());
+              unawaited(liveActive ? _stopLive() : toggleListening());
             }, kbd: listeningToggleLabel),
             item('orb-menu-new', Icons.add_comment_outlined, t('flutter.bar.menu.newConversation'), () {
               _closeMenu();

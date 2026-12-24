@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>iCode Dive: the open-source alternative to OpenAI Skydive — voice-first computer-use harness</title>
-<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, auditable replay, cross-platform packaging (Windows, Linux, macOS), and the Orb for coding agents: captured visuals, grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.">
+<meta name="description" content="Say it. Dive does it. iCode Dive is the open-source alternative to OpenAI Skydive — a voice-first computer-use harness. Go sidecar runtime, turn-based MiniMax Agent voice path (STT → planner → TTS), optional realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy with loop guards, target-anchored Confirm Pill, auditable replay, cross-platform packaging (Windows, Linux, macOS), and the Orb for coding agents: captured visuals, grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.">
 <link rel="canonical" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="en" href="https://icodehq.github.io/icode-dive/">
 <link rel="alternate" hreflang="zh-Hans" href="https://icodehq.github.io/icode-dive/zh/">
@@ -30,7 +30,7 @@
       "@type": "SoftwareApplication",
       "@id": "https://icodehq.github.io/icode-dive/#app",
       "name": "iCode Dive",
-      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first computer-use harness with a Go sidecar runtime, realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy, target-anchored approvals, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. The Orb for coding agents adds captured visuals, a grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.",
+      "description": "Say it. Dive does it. The open-source alternative to OpenAI Skydive: a voice-first computer-use harness with a Go sidecar runtime, a turn-based MiniMax Agent voice path (STT → planner → TTS), optional realtime Qwen-Omni-Realtime and Gemini Live voice and vision, active-window capture, dry-run/review/auto policy, target-anchored approvals, auditable run history, and JSON-RPC 2.0 over NDJSON stdio. The Orb for coding agents adds captured visuals, a grounded prompt, voice confirmation, and Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi in a structured headless session.",
       "url": "https://icodehq.github.io/icode-dive/",
       "sameAs": ["https://github.com/icodehq/icode-dive"],
       "downloadUrl": "https://github.com/icodehq/icode-dive/releases",
@@ -39,9 +39,9 @@
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
       "isAccessibleForFree": true,
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "softwareVersion": "0.5.12",
+      "softwareVersion": "0.5.13",
       "featureList": [
-        "Voice-first computer-use harness: realtime voice, vision, policy, approvals, Overlay, local journal and replay",
+        "Voice-first computer-use harness: MiniMax Agent mode (STT → planner → TTS) and optional realtime mode, policy, approvals, Overlay, local journal and replay",
         "Orb for coding agents: captured visuals with the grounded prompt, voice confirmation, structured headless sessions",
         "Final prompt and captured visuals shown before sending; voice confirmation required",
         "Structured headless agent sessions for Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode and Pi — no TUI scraping, no harness picker",
@@ -102,7 +102,7 @@
     <h2>Download &amp; quick start</h2>
     <ol class="steps">
       <li><b>Download and install.</b> Get the latest <a href="https://github.com/icodehq/icode-dive/releases/latest">Windows, macOS or Linux build</a> (or use the direct buttons above). Unsigned builds show a first-launch warning; allow Screen Recording and Accessibility permissions when asked.</li>
-      <li><b>Connect a realtime model.</b> On first launch, choose <b>Qwen-Omni-Realtime</b> (with a Qwen Workspace ID) or <b>Gemini Live</b>. Keys stay in OS secure storage and are passed only to the local sidecar.</li>
+      <li><b>Choose a voice mode and connect its model.</b> On first launch, <b>Agent mode</b> (default) uses a MiniMax API key and base URL for STT, planner and TTS; <b>Realtime mode</b> (optional) uses <b>Qwen-Omni-Realtime</b> (needs a Workspace ID) or <b>Gemini Live</b>. Keys stay in OS secure storage and are passed only to the local sidecar.</li>
       <li><b>Say what you want.</b> Press <code>Ctrl+Shift+Space</code> (<code>⌘+Shift+Space</code> on macOS), speak, and approve or deny the target-anchored Confirm Pill. Open the Console to inspect steps, JSONL and renderer-only replay.</li>
     </ol>
     <p>Then try the Orb for coding agents: keep the error window active, say “fix this error,” review the grounded prompt and captured visuals, confirm by voice, and hand it to your coding agent. <a href="agent-voice/">How the Orb works →</a> &nbsp;·&nbsp; <a href="https://github.com/icodehq/icode-dive#faq">FAQ →</a></p>
@@ -110,12 +110,12 @@
 
     <h2 id="why">Why Dive</h2>
     <ul>
-      <li><b>A full voice-first computer-use harness.</b> One realtime model sees the active window, hears you, answers aloud and operates the desktop under your policy — active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
+      <li><b>A full voice-first computer-use harness.</b> A turn-based agent planner (MiniMax by default) sees the active window, hears you through STT, drives policy-gated tools and answers through TTS; an optional realtime mode is also available. Active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
       <li><b>STT is blind.</b> Claude Code <code>/voice</code> can hear “fix this.” It cannot see the error, the button, or the window you are pointing at.</li>
-      <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive makes the realtime model the eyes and voice.</li>
+      <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive separates the voice front-end (STT/TTS) from a turn-based planner over a shared execution core, with realtime as an optional mode.</li>
       <li><b>Coding agents are strong — and stuck in a terminal.</b> Dive gives them a clean, confirmed handoff — with the captured visuals — without taking over their loop.</li>
     </ul>
-    <p><b>Realtime model = eyes, ears, voice. Dive computer-use = screen actions. Your coding agent = planning, tools and code. You = the approval.</b></p>
+    <p><b>Voice front-end = STT + TTS. Agent planner = turn-based planning and tools. Dive computer-use = screen actions under policy and approvals. Your coding agent = code. You = the approval.</b></p>
 
   <div class="hero-media" style="max-width:100%">
     <img src="assets/screenshots/orb-agent-relationship.png" alt="The Orb is the interface. The agent does the work. You speak to the Orb; the Orb captures your screen context, grounds the prompt, waits for voice confirmation, and hands the prompt plus visuals to your coding agent; your coding agent keeps its structured loop." width="1600" height="900" loading="lazy">
@@ -125,7 +125,7 @@
     <h2 id="how-orb">How the Orb works</h2>
     <ol class="steps">
       <li><b>Talk and point.</b> Press the Orb and say what you want: “Fix this error, move that button to the right.”</li>
-      <li><b>Dive looks.</b> The realtime model reads the active window, resolves “this” and “that,” and drafts the exact prompt.</li>
+      <li><b>Dive looks.</b> The agent planner reads the active window, resolves “this” and “that,” and drafts the exact prompt.</li>
       <li><b>You see the handoff.</b> The original words, final prompt, referenced UI elements, and captured visuals are laid out in front of you.</li>
       <li><b>Confirm by voice.</b> Say “confirm.” Edit or cancel before anything reaches the agent.</li>
       <li><b>Your coding agent works.</b> It runs in its own headless session and keeps its own loop.</li>
@@ -256,20 +256,20 @@
     <p>Our 16-task voice-first suite shows today's flagship realtime models are reliable executors for explicit, short multi-step commands — not independent planners for ambiguous or long-horizon work. <a href="evaluating-realtime-models/">Read the evaluation framework</a> and <a href="https://github.com/icodehq/icode-dive/blob/master/docs/evaluation/results/README.md">reports</a>.</p>
 
     <h2 id="today">Available today: the voice-first computer-use harness</h2>
-    <div class="note"><b>Status:</b> v0.5.12 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
-    <p>iCode Dive today is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console, a transparent target Overlay, a target-anchored Confirm Pill, and a Go sidecar runtime. One realtime model (Qwen-Omni-Realtime or Gemini Live) handles microphone audio, spoken replies, optional active-window frames and policy-gated tool calls. The Go sidecar owns the harness around it — desktop bridges, policy, approvals, local journal/history and JSON-RPC — while Electron is a thin shell.</p>
+    <div class="note"><b>Status:</b> v0.5.13 ships the voice-first computer-use harness and the Orb for coding agents — <a href="preview/dive-orb.html">try the Orb preview</a>.</div>
+    <p>iCode Dive today is an open-source, voice-first computer-use harness: a floating Orb, a transient state caption, an on-demand Console, a transparent target Overlay, a target-anchored Confirm Pill, and a Go sidecar runtime. Settings → Model → Voice mode selects the default <b>Agent</b> path (push-to-talk MiniMax STT → MiniMax M4 planner with policy-gated tools → MiniMax TTS) or the optional <b>Realtime</b> path (Qwen-Omni-Realtime or Gemini Live, single continuous session). The Go sidecar owns the shared execution core, policy, approvals, local journal/history and JSON-RPC — while Electron is a thin shell.</p>
 
     <h2>Why iCode Dive</h2>
     <ul>
-      <li><b>A harness, not an assistant.</b> The Go sidecar owns the realtime session loop, tools, policy engine, approvals, local run journal and model adapters behind JSON-RPC 2.0 over NDJSON stdio. Electron is a disposable shell that any CLI, test harness or client can bypass.</li>
-      <li><b>One realtime model, end to end.</b> Qwen-Omni-Realtime and Gemini Live adapters stream microphone audio, optional active-window frames and tool definitions over one session — no whisper pipeline and no separate text-planning endpoint. A deterministic mock provider keeps development, tests and packaged smoke offline.</li>
+      <li><b>A harness, not an assistant.</b> The Go sidecar owns the turn-based agent loop, the optional realtime session loop, the shared execution core, tools, policy engine, approvals, local run journal and model adapters behind JSON-RPC 2.0 over NDJSON stdio. Electron is a disposable shell that any CLI, test harness or client can bypass.</li>
+      <li><b>Two voice modes, one execution core.</b> Agent mode (default) runs push-to-talk MiniMax STT → MiniMax M4 planner/tool loop → MiniMax TTS. Realtime mode streams microphone audio, optional active-window frames and tool definitions to Qwen-Omni-Realtime or Gemini Live over one session. A deterministic mock provider keeps realtime development, tests and packaged smoke offline.</li>
       <li><b>Safe by default.</b> Only the active window is captured. Side-effect tools pass through dry-run / review / auto policy, optional approval, action limits, rate limits and no-change / repeat-call / repeat-click loop guards.</li>
       <li><b>Approval where your eyes are.</b> Coordinate actions raise a Confirm Pill next to the target with a countdown ring, hover-to-pause, <code>Return</code>/<code>Esc</code> shortcuts and focus release back to the target. A per-display overlay shows an AI action layer: a cursor halo and trail, click ripples, drag paths, scroll and keyboard HUDs, amber approval boxes and success/failure marks, while Windows, macOS and Linux X11/XWayland glide the real OS cursor to each target and yield immediately when you move the mouse.</li>
       <li><b>Readable, auditable runs.</b> Structured events become human steps with timings, inputs, results, raw events, frame strips, Copy log and Copy JSONL. History replay is renderer-only and never executes anything.</li>
       <li><b>Policy and replay.</b> Choose <code>review</code> for side-effect approvals, <code>auto</code> for unattended runs, or <code>dry-run</code> to observe without acting. Replay past sessions step by step with frame-local target highlights.</li>
-      <li><b>Realtime voice + vision.</b> Click the Orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. The model receives raw 16 kHz PCM audio (and optional active-window frames), answers with text and spoken audio, and can call harness tools. Click the orb while Dive works to interrupt; Esc ends the session.</li>
-      <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The tools, policy, realtime session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with packaging handled per OS.</li>
-      <li><b>Tested.</b> Sidecar tests with the race detector, realtime adapter tests, desktop typecheck/build and packaged smoke in CI.</li>
+      <li><b>Voice-first agent loop and optional realtime mode.</b> Click the Orb or press <code>Ctrl/Cmd+Shift+Space</code>. In Agent mode it records push-to-talk audio, transcribes it, runs the planner/tool turn and speaks the reply; in Realtime mode it starts a continuous session with raw 16 kHz PCM audio and optional active-window frames. Click while Dive works to interrupt; Esc stops the session.</li>
+      <li><b>Cross-platform by design.</b> One harness for Windows, Linux and macOS. The agent loop, planner/speech clients, execution core, tools, policy, optional realtime session and RPC layer are platform-neutral and tested on all three in CI. Native desktop bridges handle active-window capture, window bounds, input and Per-Monitor DPI mapping, with packaging handled per OS.</li>
+      <li><b>Tested.</b> Sidecar tests with the race detector, realtime adapter tests, desktop typecheck/build and packaged smoke in CI; the MiniMax agent voice loop and Qwen-Omni-Realtime session have also been verified against the real provider APIs.</li>
     </ul>
 
     <h2 id="build">Build from source</h2>
@@ -292,23 +292,24 @@ npm run package -- --platform win --arch x64</code></pre>
 
     <h2>How the computer-use harness runs</h2>
     <ol class="steps">
-      <li><b>Start</b> — click the Orb or press <code>Ctrl/Cmd+Shift+Space</code> to start listening. Voice sessions stream 16 kHz PCM audio to the realtime model; the active window can be shared as optional frames.</li>
-      <li><b>Respond</b> — the realtime model receives audio, frames and tool definitions in one WebSocket session, and returns live transcripts, spoken/text output and tool calls.</li>
-      <li><b>Gate</b> — the policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events.</li>
-      <li><b>Act</b> — the sidecar runs approved tools through the desktop bridge and emits structured events.</li>
+      <li><b>Start</b> — click the Orb or press <code>Ctrl/Cmd+Shift+Space</code>. Agent mode calls <code>agent.start</code> and records push-to-talk audio; Realtime mode calls <code>live.start</code> and streams 16 kHz PCM continuously with optional active-window frames.</li>
+      <li><b>Respond</b> — Agent mode transcribes the utterance, runs the planner/tool loop and synthesizes final text through TTS; Realtime mode receives audio, frames and tool definitions in one WebSocket session and returns live transcripts, spoken/text output and tool calls.</li>
+      <li><b>Gate</b> — the shared policy engine allows read-only tools, requires approval for side effects, or denies/limits actions. Approvals arrive as single-use <code>confirm.response</code> events and can be answered by voice or Confirm Pill.</li>
+      <li><b>Act</b> — the shared execution core validates stale targets, runs approvals and grounding, executes tools through the desktop bridge and emits structured events.</li>
       <li><b>Record</b> — every event is written to the local run journal; history, replay, Copy log and JSONL export read from local data.</li>
     </ol>
 
     <h2>The runtime</h2>
-    <p class="muted small">Electron is the disposable UI shell. The Go sidecar is the harness — the realtime session loop, policy decisions, approvals, run journal, replay and desktop bridges run in one platform-neutral Go runtime.</p>
+    <p class="muted small">Electron is the disposable UI shell. The Go sidecar is the harness — the agent and optional realtime session loops, shared execution core, policy decisions, approvals, run journal, replay and desktop bridges run in one platform-neutral Go runtime.</p>
     <div class="hero-media" style="max-width:100%">
       <img src="assets/screenshots/orb-agent-architecture.png" alt="Dive architecture: Electron UI shell over JSON-RPC 2.0 / NDJSON stdio to a Go sidecar; the sidecar owns realtime session, handoff and policy, agent session host, computer-use tools, local journal and desktop bridge; your coding agent keeps its own loop in a structured headless session." width="1600" height="900" loading="lazy">
     </div>
-    <p class="muted small">Architecture: v0.5.12 runtime with the Orb for coding agents.</p>
+    <p class="muted small">Architecture: v0.5.13 runtime with the Orb for coding agents.</p>
     <ul>
-      <li><b>Realtime session loop:</b> audio and optional screen frames go to Qwen-Omni-Realtime or Gemini Live; tool calls go through policy → execute → observe and return to the same session.</li>
+      <li><b>Agent voice loop (default):</b> push-to-talk audio → MiniMax <code>asr-1.0</code> STT → <code>MiniMax-M4</code> planner/tool loop → MiniMax TTS; tool calls go through policy → execute → observe and return to the agent loop.</li>
+      <li><b>Optional realtime loop:</b> audio and optional screen frames go to Qwen-Omni-Realtime or Gemini Live; tool calls go through the same shared execution core and return to the same session.</li>
       <li><b>Policy engine:</b> dry-run / review / auto, per-action limits, rate limits, loop guards, single-use approvals.</li>
-      <li><b>Cross-platform packaging:</b> the Go core, policy, realtime adapters and RPC are CI-tested on Linux, Windows and macOS. Native desktop bridges and installer packaging are handled per OS.</li>
+      <li><b>Cross-platform packaging:</b> the Go core, agent loop, planner/speech clients, policy, realtime adapters and RPC are CI-tested on Linux, Windows and macOS. Native desktop bridges and installer packaging are handled per OS.</li>
       <li><b>Realtime adapters:</b> native WebSocket adapters for Qwen-Omni-Realtime and Gemini Live, plus a deterministic mock provider for offline tests and packaged smoke.</li>
       <li><b>Machine interface:</b> JSON-RPC 2.0 over NDJSON stdio — a CLI, test harness or any client can drive the harness.</li>
     </ul>

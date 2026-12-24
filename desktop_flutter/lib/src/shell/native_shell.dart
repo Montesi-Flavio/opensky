@@ -186,6 +186,9 @@ abstract interface class DesktopShell {
     required List<String> extensions,
   });
 
+  /// The native folder picker; null when cancelled.
+  Future<String?> chooseFolderDialog({required String title});
+
   Future<List<DisplayInfo>> displays();
   Future<void> setContentProtection(bool enabled);
   Future<bool> setTray({required String tooltip, required List<TrayItem> items});
@@ -340,6 +343,10 @@ class MethodChannelShell implements DesktopShell {
         'filterName': filterName,
         'extensions': extensions,
       });
+
+  @override
+  Future<String?> chooseFolderDialog({required String title}) =>
+      _call<String>('dialog.chooseFolder', {'title': title});
 
   @override
   Future<void> setCloseToTray(bool enabled) =>

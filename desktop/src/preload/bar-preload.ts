@@ -19,6 +19,11 @@ const diveApi = {
   liveText: live.liveText,
   liveInterrupt: live.liveInterrupt,
   liveStop: live.liveStop,
+  agentStart: live.agentStart,
+  agentAudio: live.agentAudio,
+  agentAudioCommit: live.agentAudioCommit,
+  agentInterrupt: live.agentInterrupt,
+  agentStop: live.agentStop,
   resolveHarnessChoice: live.resolveHarnessChoice,
   getFrameDataUrl: (framePath: string) =>
     ipcRenderer.invoke(IPC.FRAME_DATA_URL, framePath) as Promise<string | null>,

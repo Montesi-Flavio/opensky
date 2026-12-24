@@ -267,21 +267,20 @@ WebRTC：
     <li><b>接入与合规</b>：地区可用性、Workspace/Key 申请、网络稳定性、数据流向</li>
   </ol>
 
-  <h2 id="icode">10. iCode Dive 为什么选择 Realtime-only</h2>
-  <p>iCode Dive 是一个语音优先的 computer-use harness：Electron 只是界面壳，Go sidecar 负责会话、工具、策略、审批、桌面桥接、日志和回放。我们最终只保留了一个 Realtime 模型作为“耳朵、眼睛、嘴巴和决策者”：</p>
-  <pre><code>Dive Bar（语音 / 文字）
+  <h2 id="icode">10. iCode Dive 为什么默认用回合制 Agent（同时保留 Realtime 作为选项）</h2>
+  <p>iCode Dive 是一个语音优先的 computer-use harness：Electron 只是界面壳，Go sidecar 负责会话、工具、策略、审批、桌面桥接、日志和回放。默认的 <b>Agent 模式</b>把语音前端（按键说话 STT 和 TTS）与带工具调用的回合制 planner 分开，因为今天最强的 computer-use planner 是回合制模型，而不是 realtime 语音模型。可选的 <b>Realtime 模式</b>保留单会话的 Qwen-Omni-Realtime 或 Gemini Live，提供低延迟持续语音体验：</p>
+  <pre><code>Dive Bar（按键说话或持续语音）
         │ JSON-RPC over NDJSON stdio
         ▼
 Go sidecar
-  ├─ live session manager：会话与事件
-  ├─ provider adapters：Qwen-Omni-Realtime / Gemini Live / Mock
-  ├─ frame scheduler：活动窗口抓帧与发送
-  ├─ tool bridge：工具调用 → 策略 → 审批 → 执行 → 回传
+  ├─ Agent 模式（默认）：MiniMax STT → MiniMax M4 planner → MiniMax TTS
+  ├─ Realtime 模式（可选）：Qwen-Omni-Realtime / Gemini Live / Mock
+  ├─ 共享执行核心：工具调用 → 策略 → 审批 → 执行 → 观察 → 验证
   └─ runtime：run.json / journal.jsonl 记录
         │
         ▼
-Realtime 模型</code></pre>
-  <p>目前我们用 <b>WebSocket</b> 接入 <b>Qwen-Omni-Realtime</b> 和 <b>Gemini Live</b>：Electron 端用 AudioWorklet 采集 16 kHz PCM、用 WebAudio 播放 24 kHz PCM，sidecar 统一处理协议事件、工具与审批；另外内置 Mock provider 方便离线开发和测试。</p>
+Planner / Realtime 模型</code></pre>
+  <p>Agent 模式使用 <b>MiniMax</b> 完成 STT（<code>asr-1.0</code>）、规划（<code>MiniMax-M4</code>）和 TTS，并已用真实 API 端到端验证。Realtime 模式通过 <b>WebSocket</b> 接入 <b>Qwen-Omni-Realtime</b>（已真实联调）和 <b>Gemini Live</b>：Electron 端用 AudioWorklet 采集 16 kHz PCM、用 WebAudio 播放 24 kHz PCM，sidecar 统一处理协议事件、共享工具与审批；另外内置 Mock provider 方便实时路径的离线开发和测试。</p>
   <p>想看更技术向的细节，可以继续阅读仓库里的 <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 模型概念整理</a>、<a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> 和 <a href="../architecture/">架构文档</a>。</p>
 
   <h2 id="faq">常见问题</h2>

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version       = "0.5.12"
+	Version       = "0.5.13"
 	BridgeAuto    = "auto"
 	BridgeMock    = "mock"
 	BridgeFixture = "fixture"
@@ -113,6 +113,26 @@ type Config struct {
 	ClarifyTimeout   time.Duration `json:"-"`
 	ClarifyLogprobs  bool          `json:"-"`
 	ClarifyThreshold float64       `json:"-"`
+
+	PlannerBaseURL             string        `json:"-"`
+	PlannerModel               string        `json:"-"`
+	PlannerReasoningEffort     string        `json:"-"`
+	PlannerMaxCompletionTokens int           `json:"-"`
+	PlannerTimeout             time.Duration `json:"-"`
+	PlannerAPIKeyEnv           string        `json:"-"`
+
+	STTBaseURL   string        `json:"-"`
+	STTModel     string        `json:"-"`
+	STTLanguage  string        `json:"-"`
+	STTTimeout   time.Duration `json:"-"`
+	STTAPIKeyEnv string        `json:"-"`
+
+	TTSBaseURL    string        `json:"-"`
+	TTSModel      string        `json:"-"`
+	TTSVoice      string        `json:"-"`
+	TTSSampleRate int           `json:"-"`
+	TTSTimeout    time.Duration `json:"-"`
+	TTSAPIKeyEnv  string        `json:"-"`
 }
 
 func featureDefaults() *Features {
@@ -140,6 +160,25 @@ func Default() Config {
 		ClarifyGate:            ClarifyEnforce,
 		ClarifyAPIKeyEnv:       "ICODE_DIVE_CLARIFY_API_KEY",
 		ClarifyTimeout:         3 * time.Second,
+
+		PlannerBaseURL:             "https://api.minimax.io/v1",
+		PlannerModel:               "MiniMax-M4",
+		PlannerReasoningEffort:     "low",
+		PlannerMaxCompletionTokens: 8192,
+		PlannerTimeout:             180 * time.Second,
+		PlannerAPIKeyEnv:           "ICODE_DIVE_PLANNER_API_KEY",
+
+		STTBaseURL:   "https://api.minimax.io/v1",
+		STTModel:     "asr-1.0",
+		STTTimeout:   120 * time.Second,
+		STTAPIKeyEnv: "ICODE_DIVE_STT_API_KEY",
+
+		TTSBaseURL:    "https://api.minimax.io/v1",
+		TTSModel:      "speech-2.8-turbo",
+		TTSVoice:      "English_Graceful_Lady",
+		TTSSampleRate: 24000,
+		TTSTimeout:    60 * time.Second,
+		TTSAPIKeyEnv:  "ICODE_DIVE_TTS_API_KEY",
 	}
 }
 

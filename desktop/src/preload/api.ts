@@ -4,6 +4,10 @@ import type { UpdateState, UpdatesApi } from '../shared/updates';
 import {
   RpcMethods,
   type ConfirmResult,
+  type AgentAudioCommitResult,
+  type AgentStartParams,
+  type AgentStartResult,
+  type AgentStopResult,
   type LiveEvent,
   type LiveProvidersResult,
   type LiveStartParams,
@@ -67,6 +71,17 @@ export interface LiveApi {
   liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
   liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
   liveStop(sessionId: string): Promise<LiveStopResult>;
+  agentStart(params: AgentStartParams): Promise<AgentStartResult>;
+  agentAudio(
+    sessionId: string,
+    seq: number,
+    pcmBase64: string,
+    sampleRate?: number,
+    timestampMs?: number,
+  ): Promise<{ ok: boolean }>;
+  agentAudioCommit(sessionId: string): Promise<AgentAudioCommitResult>;
+  agentInterrupt(sessionId: string): Promise<{ ok: boolean }>;
+  agentStop(sessionId: string): Promise<AgentStopResult>;
   resolveHarnessChoice(
     params: HarnessChoiceResolveParams,
   ): Promise<HarnessChoiceResolveResult>;
@@ -97,6 +112,21 @@ export function createLiveApi(): LiveApi {
     liveInterrupt: (sessionId) =>
       invokeRpc(RpcMethods.liveInterrupt, { sessionId }).then((result) => ({ ok: result.ok })),
     liveStop: (sessionId) => invokeRpc(RpcMethods.liveStop, { sessionId }),
+    agentStart: (params) =>
+      invokeRpc(RpcMethods.agentStart, params) as Promise<AgentStartResult>,
+    agentAudio: (sessionId, seq, pcmBase64, sampleRate, timestampMs) =>
+      invokeRpc(RpcMethods.agentAudio, {
+        sessionId,
+        seq,
+        pcm: pcmBase64,
+        sampleRate: typeof sampleRate === 'number' ? sampleRate : 16000,
+        timestampMs: typeof timestampMs === 'number' ? timestampMs : Date.now(),
+      }).then(() => ({ ok: true })),
+    agentAudioCommit: (sessionId) =>
+      invokeRpc(RpcMethods.agentAudioCommit, { sessionId }),
+    agentInterrupt: (sessionId) =>
+      invokeRpc(RpcMethods.agentInterrupt, { sessionId }).then((result) => ({ ok: result.ok })),
+    agentStop: (sessionId) => invokeRpc(RpcMethods.agentStop, { sessionId }),
     resolveHarnessChoice: (params) =>
       invokeRpc(RpcMethods.harnessChoiceResolve, params),
     onLiveEvent: (listener) => {

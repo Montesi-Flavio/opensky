@@ -100,6 +100,7 @@ export type LiveState =
   | 'connecting'
   | 'ready'
   | 'listening'
+  | 'transcribing'
   | 'speaking'
   | 'thinking'
   | 'acting'
@@ -116,6 +117,10 @@ export type LiveStartResult = Omit<Gen.StartResult, 'state'> & { state: LiveStat
 export type LiveEvent = Omit<Gen.LiveEvent, 'state'> & { state?: LiveState };
 
 export type LiveStopResult = Gen.LiveStopResult;
+export type AgentStartParams = Gen.AgentStartParams;
+export type AgentStartResult = Omit<Gen.AgentStartResult, 'state'> & { state: LiveState };
+export type AgentAudioCommitResult = Gen.AgentAudioCommitResult;
+export type AgentStopResult = Gen.AgentStopResult;
 export type HarnessChoice = Gen.HarnessChoice;
 export type HarnessStatus = Gen.HarnessStatus;
 export type HarnessChoiceResolveParams = Gen.HarnessChoiceResolveParams;
@@ -189,6 +194,17 @@ export interface DiveApi {
   liveText(sessionId: string, text: string): Promise<{ ok: boolean }>;
   liveInterrupt(sessionId: string): Promise<{ ok: boolean }>;
   liveStop(sessionId: string): Promise<LiveStopResult>;
+  agentStart(params: AgentStartParams): Promise<AgentStartResult>;
+  agentAudio(
+    sessionId: string,
+    seq: number,
+    pcmBase64: string,
+    sampleRate?: number,
+    timestampMs?: number,
+  ): Promise<{ ok: boolean }>;
+  agentAudioCommit(sessionId: string): Promise<AgentAudioCommitResult>;
+  agentInterrupt(sessionId: string): Promise<{ ok: boolean }>;
+  agentStop(sessionId: string): Promise<AgentStopResult>;
   resolveHarnessChoice(params: HarnessChoiceResolveParams): Promise<HarnessChoiceResolveResult>;
   chooseFolder(): Promise<ChooseFolderResult>;
   onLiveEvent(listener: (event: LiveEvent) => void): () => void;

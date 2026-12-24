@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/icodehq/icode-dive/sidecar/internal/approval"
@@ -18,8 +19,10 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/harnessdispatch"
 	"github.com/icodehq/icode-dive/sidecar/internal/live"
 	liveproviders "github.com/icodehq/icode-dive/sidecar/internal/live/providers"
+	"github.com/icodehq/icode-dive/sidecar/internal/planner"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/protocol"
+	"github.com/icodehq/icode-dive/sidecar/internal/speech"
 	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
@@ -34,6 +37,25 @@ type Service struct {
 	// localGrounder finds labels with UI Automation and OCR (Windows).
 	localGrounder grounding.Grounder
 	harness       *harnessdispatch.Coordinator
+
+	sessionMu   sync.Mutex
+	activeAgent *activeAgentSession
+
+	sinkMu sync.RWMutex
+	sink   func(live.Event) error
+
+	plannersMu sync.RWMutex
+	planners   map[string]planner.Planner
+
+	clarifyMode     clarification.Mode
+	clarifyAnalyzer clarification.Analyzer
+	features        config.Features
+
+	transcriberMu sync.RWMutex
+	transcriber   speech.Transcriber
+
+	synthesizerMu sync.RWMutex
+	synthesizer   speech.Synthesizer
 
 	baseCtx    context.Context
 	baseCancel context.CancelFunc
@@ -111,17 +133,6 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	}
 	// An unreadable grants file grants nothing: every action asks again.
 	approver.grants, _ = approval.OpenGrantStore(grantsPath)
-	svc := &Service{
-		cfg:           cfg,
-		registry:      registry,
-		bridge:        bridge,
-		approver:      approver,
-		baseCtx:       baseCtx,
-		baseCancel:    baseCancel,
-		grounder:      grounder,
-		localGrounder: localGrounder,
-		harness:       harnessCoordinator,
-	}
 	var analyzer clarification.Analyzer = clarification.Rules{}
 	if strings.TrimSpace(cfg.ClarifyURL) != "" && strings.TrimSpace(cfg.ClarifyModel) != "" {
 		if modelAnalyzer, err := clarification.NewOpenAI(clarification.OpenAIConfig{
@@ -143,6 +154,22 @@ func New(cfg config.Config, bridge desktop.Bridge) *Service {
 	features := config.DefaultFeatures()
 	if cfg.Features != nil {
 		features = *cfg.Features
+	}
+
+	svc := &Service{
+		cfg:             cfg,
+		registry:        registry,
+		bridge:          bridge,
+		approver:        approver,
+		baseCtx:         baseCtx,
+		baseCancel:      baseCancel,
+		grounder:        grounder,
+		localGrounder:   localGrounder,
+		harness:         harnessCoordinator,
+		planners:        make(map[string]planner.Planner),
+		clarifyMode:     clarifyMode,
+		clarifyAnalyzer: analyzer,
+		features:        features,
 	}
 
 	svc.live = live.NewManager(
@@ -328,6 +355,9 @@ func (s *Service) ClearRuns() (protocol.RunsClearResult, error) {
 			keep = append(keep, runID)
 		}
 	}
+	if runID := s.activeAgentRunID(); runID != "" {
+		keep = append(keep, runID)
+	}
 	if err := store.ClearRuns(filepath.Join(s.cfg.DataDir, "runs"), keep...); err != nil {
 		return protocol.RunsClearResult{}, fmt.Errorf("clear runs: %w", err)
 	}
@@ -335,6 +365,13 @@ func (s *Service) ClearRuns() (protocol.RunsClearResult, error) {
 }
 
 func (s *Service) Shutdown(timeout time.Duration) error {
+	s.sessionMu.Lock()
+	activeAgent := s.activeAgent
+	s.activeAgent = nil
+	s.sessionMu.Unlock()
+	if activeAgent != nil {
+		s.finishAgent(activeAgent, "shutdown")
+	}
 	s.baseCancel()
 	if timeout <= 0 {
 		timeout = 2 * time.Second

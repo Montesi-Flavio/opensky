@@ -20,7 +20,7 @@ typedef SidecarFactory = SidecarClient Function(
 );
 
 /// Lets the desktop shell (Dive Bar, pill, overlays, tray) follow the
-/// sidecar and the realtime session. Port of the event fan-out in
+/// sidecar and the voice session. Port of the event fan-out in
 /// desktop/src/main/main.ts.
 mixin AppHooks {
   void onSidecarStatus(SidecarStatus status) {}
@@ -44,7 +44,7 @@ mixin AppHooks {
   void onLocaleChanged(DiveLocale locale) {}
 }
 
-/// Sidecar wiring and the realtime session.
+/// Sidecar wiring and the voice session (agent or realtime mode).
 ///
 /// Port of the sidecar wiring and runtime state in desktop/src/main/main.ts,
 /// plus the LiveController that Electron keeps in the Dive Bar's renderer.
@@ -87,7 +87,7 @@ class AppController extends ChangeNotifier {
   /// The process environment (launch switches such as ICODE_DIVE_BRIDGE).
   final Map<String, String> env;
 
-  /// Where the realtime API key is kept; null keeps no key.
+  /// Where the API keys are kept; null keeps no key.
   final SecretStore? secrets;
   final KeepAwake _keepAwake;
   final String Function() _systemLocale;
@@ -173,6 +173,7 @@ class AppController extends ChangeNotifier {
   SettingsSnapshot get settingsSnapshot => SettingsSnapshot(
         settings: settings,
         liveApiKeyConfigured: secrets?.hasLiveApiKey() ?? false,
+        plannerApiKeyConfigured: secrets?.hasPlannerApiKey() ?? false,
         dataDir: dataDir,
       );
 
@@ -199,7 +200,7 @@ class AppController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Realtime session (ensureSession, stopLive, … in BarApp.tsx)
+  // Voice session (ensureSession, stopLive, … in BarApp.tsx)
 
   /// What the next session continues when the user chose: a saved run, or
   /// nothing ([_newConversation]). Kept until a session really opens.
@@ -215,10 +216,17 @@ class AppController extends ChangeNotifier {
     await ensureLiveSession();
   }
 
-  /// Opens a realtime session with the saved provider unless one is open.
-  /// [captureAudio] false opens it for typed turns: no microphone, and manual
-  /// turn detection when the screen is shared. Throws [SidecarException] with
-  /// a message for the Dive Bar.
+  /// The open session is a turn-based agent session.
+  bool get liveAgentMode => live.isAgentMode;
+
+  /// Agent mode: an utterance is being recorded.
+  bool get liveRecording => live.isRecording;
+
+  /// Opens a session in the saved voice mode unless one is open. In agent mode
+  /// it starts recording the first utterance at once; in realtime mode it uses
+  /// the saved provider. [captureAudio] false opens it for typed turns: no
+  /// microphone, and manual turn detection when the screen is shared. Throws
+  /// [SidecarException] with a message for the Dive Bar.
   Future<void> ensureLiveSession({bool captureAudio = true}) async {
     if (!sidecarAlive) {
       throw SidecarException(t('bar.error.runtimeOffline'));
@@ -228,14 +236,27 @@ class AppController extends ChangeNotifier {
     }
     final s = settings;
     final provider = s.liveProvider.trim();
-    if (provider.isEmpty) {
+    if (!s.agentMode && provider.isEmpty) {
       throw SidecarException(t('bar.error.noProvider'));
     }
     String? error;
     final previousOnError = _liveErrorSink;
     _liveErrorSink = (message) => error ??= message;
+    final continueRecent = s.rememberConversations && !_newConversation && _continueRunId == null;
     try {
-      await live.start(
+      if (s.agentMode) {
+        await live.startAgent(
+          AgentStartParams(
+            fileSearch: s.fileSearch,
+            saveTranscript: s.rememberConversations,
+            continueRunId: _continueRunId,
+            continueRecent: continueRecent,
+          ),
+          inputDeviceId: s.liveInputDeviceId,
+        );
+        if (captureAudio) await live.startRecording();
+      } else {
+        await live.start(
         LiveStartParams(
           provider: provider,
           model: s.liveModel,
@@ -246,12 +267,13 @@ class AppController extends ChangeNotifier {
           fileSearch: s.fileSearch,
           saveTranscript: s.rememberConversations,
           continueRunId: _continueRunId,
-          continueRecent: s.rememberConversations && !_newConversation && _continueRunId == null,
+          continueRecent: continueRecent,
           video: LiveVideoConfig(enabled: s.liveVideoEnabled, fps: s.liveFps),
         ),
         captureAudio: captureAudio,
         inputDeviceId: s.liveInputDeviceId,
-      );
+        );
+      }
     } finally {
       _liveErrorSink = previousOnError;
     }
@@ -291,6 +313,33 @@ class AppController extends ChangeNotifier {
 
   Future<void> interruptLive() => live.interrupt();
 
+  /// Agent mode: records the next utterance, opening a session when needed.
+  Future<void> recordAgentUtterance() async {
+    if (!liveActive) return ensureLiveSession();
+    await live.startRecording();
+  }
+
+  /// Agent mode: ends the utterance and submits it.
+  Future<void> commitAgentUtterance() => live.stopRecordingAndCommit();
+
+  /// Answers a coding handoff; returns its new status.
+  Future<String> resolveHarnessChoice({
+    required String pendingId,
+    required String action,
+    String? workspaceId,
+    String? harness,
+    String? prompt,
+    String? path,
+  }) =>
+      requireClient().resolveHarnessChoice(
+        pendingId: pendingId,
+        action: action,
+        workspaceId: workspaceId,
+        harness: harness,
+        prompt: prompt,
+        path: path,
+      );
+
   Future<List<LiveProviderInfo>> listLiveProviders() => requireClient().listLiveProviders();
 
   final Future<List<InputDevice>> Function({bool requestAccess}) _inputDevices;
@@ -315,7 +364,7 @@ class AppController extends ChangeNotifier {
   /// Revokes one grant, or all of them when [id] is null.
   Future<void> revokeGrants({String? id}) => requireClient().revokeGrants(id: id);
 
-  /// Validates and saves [next] and the API key change in [secret], then
+  /// Validates and saves [next] and the API key changes in [secret], then
   /// restarts the sidecar with them. Throws [SettingsException],
   /// [SecretStoreException] or [SidecarException] with a message for the UI.
   /// [onProgress] gets `saving`, `restarting`, `ready` or `error`.
@@ -333,16 +382,22 @@ class AppController extends ChangeNotifier {
     }
     onProgress?.call('saving');
     try {
-      if (secret != null) {
+      if (secret != null && !secret.isEmpty) {
         final store = secrets;
         if (store == null) {
           throw SecretStoreException(t('main.error.secureStorageNotInitialized'));
         }
-        final key = secret.liveApiKey?.trim() ?? '';
-        if (secret.clear) {
+        final liveKey = secret.liveApiKey?.trim() ?? '';
+        if (secret.clearLiveApiKey) {
           await store.clearLiveApiKey();
-        } else if (key.isNotEmpty) {
-          await store.setLiveApiKey(key);
+        } else if (liveKey.isNotEmpty) {
+          await store.setLiveApiKey(liveKey);
+        }
+        final plannerKey = secret.plannerApiKey?.trim() ?? '';
+        if (secret.clearPlannerApiKey) {
+          await store.clearPlannerApiKey();
+        } else if (plannerKey.isNotEmpty) {
+          await store.setPlannerApiKey(plannerKey);
         }
       }
       final path = settingsPath;
@@ -386,9 +441,10 @@ class AppController extends ChangeNotifier {
 
   Future<SidecarClient> _startSidecar() async {
     final liveApiKey = await secrets?.getLiveApiKey();
+    final plannerApiKey = await secrets?.getPlannerApiKey();
     final client = _sidecarFactory(
       buildSidecarArgs(settings: settings, env: env, dataDir: dataDir),
-      buildSidecarEnvironment(env, liveApiKey),
+      buildSidecarEnvironment(env, liveApiKey, plannerApiKey),
     );
     client.errorFactory = (info) => SidecarException(localizeSidecarRpcError(locale.value, info));
     _client = client;

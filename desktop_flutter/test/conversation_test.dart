@@ -30,6 +30,20 @@ class _FakeClient extends SidecarClient {
   }
 
   @override
+  Future<AgentStartResult> agentStart(AgentStartParams params) async {
+    started.add(params.toJson());
+    return AgentStartResult(sessionId: 'a${started.length}', state: LiveState.ready);
+  }
+
+  @override
+  Future<void> agentText(String sessionId, String text) async => agentTexts.add(text);
+
+  @override
+  Future<void> agentStop(String sessionId) async {}
+
+  final agentTexts = <String>[];
+
+  @override
   Future<void> liveStop(String sessionId) async {}
 
   @override
@@ -57,7 +71,7 @@ void main() {
     client = _FakeClient();
   });
 
-  Future<AppController> start({AppSettings settings = const AppSettings(liveProvider: 'mock')}) async {
+  Future<AppController> start({AppSettings settings = const AppSettings(voiceMode: 'realtime', liveProvider: 'mock')}) async {
     final app = AppController(
       sidecarFactory: (_, _) => client,
       dataDir: 'C:/dive-data',
@@ -117,8 +131,23 @@ void main() {
     expect(_asked(client), recent);
   });
 
+  test('Agent mode needs no provider and continues conversations the same way', () async {
+    final app = await start(settings: const AppSettings(fileSearch: true));
+    await listen(app.startConversation(continueRunId: 'agent-1'));
+    expect(app.liveAgentMode, isTrue);
+    expect(client.started.last, {
+      'planner': 'minimax',
+      'fileSearch': true,
+      'saveTranscript': true,
+      'continueRunId': 'agent-1',
+    });
+    await type(app);
+    expect(_asked(client), recent);
+    expect(client.agentTexts, ['ciao']);
+  });
+
   test('switched off, nothing is saved or continued unless picked', () async {
-    final app = await start(settings: const AppSettings(liveProvider: 'mock', rememberConversations: false));
+    final app = await start(settings: const AppSettings(voiceMode: 'realtime', liveProvider: 'mock', rememberConversations: false));
     await type(app);
     expect(_asked(client), isEmpty);
     await listen(app.startConversation(continueRunId: 'live-1'));

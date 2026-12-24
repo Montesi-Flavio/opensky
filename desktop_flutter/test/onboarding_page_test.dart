@@ -62,6 +62,7 @@ class _FakeApp extends AppController {
   List<LiveProviderInfo>? providers = _providers;
   bool runtimeUp = true;
   bool keyConfigured = false;
+  bool plannerKeyConfigured = false;
   final client = _FakeClient();
 
   void comeOnline() {
@@ -89,7 +90,12 @@ class _FakeApp extends AppController {
 
   @override
   SettingsSnapshot get settingsSnapshot =>
-      SettingsSnapshot(settings: settings, liveApiKeyConfigured: keyConfigured, dataDir: dataDir);
+      SettingsSnapshot(
+        settings: settings,
+        liveApiKeyConfigured: keyConfigured,
+        plannerApiKeyConfigured: plannerKeyConfigured,
+        dataDir: dataDir,
+      );
 }
 
 class _FakeHost implements OnboardingHost {
@@ -109,7 +115,8 @@ class _FakeHost implements OnboardingHost {
   }) async {
     saves.add((next, secret));
     app.settings = next;
-    if (secret?.liveApiKey != null) app.keyConfigured = true;
+    if ((secret?.liveApiKey ?? '').isNotEmpty) app.keyConfigured = true;
+    if ((secret?.plannerApiKey ?? '').isNotEmpty) app.plannerKeyConfigured = true;
     onProgress?.call('ready');
   }
 
@@ -129,7 +136,8 @@ void main() {
     opened = [];
   });
 
-  Future<void> pumpGuide(WidgetTester tester) async {
+  /// Opens the guide; with [realtime] it is a step further, in Realtime mode.
+  Future<void> pumpGuide(WidgetTester tester, {bool realtime = true}) async {
     tester.view.physicalSize = const Size(520, 760);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -144,6 +152,12 @@ void main() {
       ),
     ));
     await tester.pump(); // providers load
+    if (realtime && !host.app.settings.agentMode) return;
+    if (realtime) {
+      await tester.ensureVisible(find.byKey(const ValueKey('mode-realtime')));
+      await tester.tap(find.byKey(const ValueKey('mode-realtime')));
+      await tester.pump();
+    }
   }
 
   /// Lets the environment checks (runtime, config, microphone) finish.
@@ -229,6 +243,31 @@ void main() {
     expect(host.finished, isTrue);
   });
 
+  testWidgets('Agent mode is the default and needs only the MiniMax key', (tester) async {
+    await pumpGuide(tester, realtime: false);
+    expect(find.byKey(const ValueKey('provider-qwen')), findsNothing);
+    expect(find.textContaining('are sent to MiniMax'), findsOneWidget);
+    await tapKey(tester, 'model-continue');
+    expect(find.text('Paste your API key to continue.'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const ValueKey('onboarding-plannerApiKey')));
+    await tester.enterText(find.byKey(const ValueKey('onboarding-plannerApiKey')), ' mm-key ');
+    await tester.ensureVisible(find.byKey(const ValueKey('onboarding-plannerBaseUrl')));
+    await tester.enterText(find.byKey(const ValueKey('onboarding-plannerBaseUrl')), 'https://api.minimax.io/v1');
+    await tapKey(tester, 'model-continue');
+    await tester.pump();
+    final (settings, secret) = host.saves.single;
+    expect(settings.voiceMode, 'agent');
+    expect(settings.liveProvider, '');
+    expect(settings.plannerBaseUrl, 'https://api.minimax.io/v1');
+    expect(secret?.plannerApiKey?.trim(), 'mm-key');
+    await settleChecks(tester);
+    await tapKey(tester, 'environment-continue');
+    await tapKey(tester, 'safety-continue');
+    expect(find.text('Agent (MiniMax)'), findsOneWidget);
+    expect(find.text('MiniMax-M4 · MiniMax STT/TTS'), findsOneWidget);
+    expect(find.text('Active window shared'), findsOneWidget);
+  });
+
   testWidgets('Gemini needs only a key; screen sharing can be turned off', (tester) async {
     await pumpGuide(tester);
     await tapKey(tester, 'provider-gemini');
@@ -282,7 +321,7 @@ void main() {
   testWidgets('a saved key is not asked for again', (tester) async {
     host.app
       ..keyConfigured = true
-      ..settings = const AppSettings(liveProvider: 'gemini', liveModel: 'gemini-live-2.5-flash');
+      ..settings = const AppSettings(voiceMode: 'realtime', liveProvider: 'gemini', liveModel: 'gemini-live-2.5-flash');
     await pumpGuide(tester);
     expect(find.text('A key is saved securely on this device. Enter a new key to replace it.'), findsOneWidget);
     await tapKey(tester, 'model-continue');

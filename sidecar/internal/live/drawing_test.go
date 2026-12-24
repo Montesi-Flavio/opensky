@@ -12,7 +12,6 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
-	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
 
@@ -100,14 +99,8 @@ func TestStrokesThatTouchAreDrawnTogether(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			sheet := newCanvasBridge()
 			sheet.blot = tc.blot
-			bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, tools.DragTool{}, &fakeLiveSession{}, sheet)
-			bridge.deps.Tools = tools.NewRegistry(tools.DragTool{}, tools.ActTool{})
-			frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: t.TempDir()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			bridge.env.Frames = frames
-			seen, err := bridge.captureFresh(context.Background())
+			bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, tools.DragTool{}, &fakeLiveSession{}, sheet, withFrames(t), withTools(tools.DragTool{}, tools.ActTool{}))
+			seen, err := captureScreen(sheet, state)
 			if err != nil {
 				t.Fatal(err)
 			}

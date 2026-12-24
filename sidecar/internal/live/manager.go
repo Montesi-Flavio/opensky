@@ -11,6 +11,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/icodehq/icode-dive/sidecar/internal/execution"
 )
 
 const (
@@ -638,7 +640,7 @@ func (m *Manager) run(sess *session) {
 				}
 			case EventToolResult:
 				if pendingApprovalCallID != "" &&
-					(ev.CallID == pendingApprovalCallID || isActStepOf(pendingApprovalCallID, ev.CallID)) {
+					(ev.CallID == pendingApprovalCallID || execution.IsActStepOf(pendingApprovalCallID, ev.CallID)) {
 					clearApproval()
 				}
 				if _, ok := pendingCalls[ev.CallID]; ok {

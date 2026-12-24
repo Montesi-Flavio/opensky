@@ -233,6 +233,9 @@ enum LiveState {
   connecting,
   ready,
   listening,
+
+  /// Agent mode: the utterance is being turned into text.
+  transcribing,
   speaking,
   thinking,
   acting,
@@ -428,6 +431,169 @@ class LiveStartResult {
   final String? model;
   final LiveState state;
   final LiveCapabilities capabilities;
+}
+
+/// `agent.start`: a turn-based session with push-to-talk audio. The planner's
+/// API key never crosses the RPC; the sidecar has it in its environment.
+class AgentStartParams {
+  const AgentStartParams({
+    this.planner = 'minimax',
+    this.fileSearch = false,
+    this.saveTranscript = false,
+    this.continueRunId,
+    this.continueRecent = false,
+  });
+
+  final String planner;
+
+  /// The fork's options, the same as in [LiveStartParams].
+  final bool fileSearch;
+  final bool saveTranscript;
+  final String? continueRunId;
+  final bool continueRecent;
+
+  Map<String, Object> toJson() {
+    final runId = continueRunId?.trim() ?? '';
+    return {
+      'planner': planner.trim(),
+      if (fileSearch) 'fileSearch': true,
+      if (saveTranscript) 'saveTranscript': true,
+      if (runId.isNotEmpty) 'continueRunId': runId,
+      if (continueRecent) 'continueRecent': true,
+    };
+  }
+}
+
+class AgentStartResult {
+  const AgentStartResult({required this.sessionId, required this.state, this.model});
+
+  factory AgentStartResult.fromJson(Map<String, dynamic> json) => AgentStartResult(
+        sessionId: _string(json, 'sessionId') ?? '',
+        state: LiveState.parse(json['state']) ?? LiveState.ready,
+        model: _string(json, 'model'),
+      );
+
+  final String sessionId;
+  final LiveState state;
+  final String? model;
+}
+
+// ---------------------------------------------------------------------------
+// Coding handoff: what a `harness_choice` event asks the user to confirm.
+
+/// A project or a coding agent the handoff can go to.
+class HarnessTarget {
+  const HarnessTarget({required this.id, required this.label, this.available = true});
+
+  final String id;
+  final String label;
+  final bool available;
+
+  static List<HarnessTarget> _list(Object? raw, String labelKey) => [
+        if (raw is List)
+          for (final item in raw)
+            if (item is Map)
+              if (asJsonMap(item) case final json when (_string(json, 'id') ?? '').isNotEmpty)
+                HarnessTarget(
+                  id: _string(json, 'id')!,
+                  label: _string(json, labelKey) ?? _string(json, 'id')!,
+                  available: json['available'] != false,
+                ),
+      ];
+}
+
+/// The active window the handoff was asked from.
+class HarnessVisualContext {
+  const HarnessVisualContext({
+    this.windowTitle = '',
+    this.processName = '',
+    this.framePath = '',
+    this.hasFrame = false,
+    this.elements = const [],
+  });
+
+  factory HarnessVisualContext.fromJson(Map<String, dynamic> json) {
+    final elements = json['elements'];
+    final framePath = _string(json, 'framePath') ?? '';
+    return HarnessVisualContext(
+      windowTitle: (_string(json, 'windowTitle') ?? '').trim(),
+      processName: (_string(json, 'processName') ?? '').trim(),
+      framePath: framePath,
+      hasFrame: framePath.isNotEmpty || (_string(json, 'frameId') ?? '').isNotEmpty,
+      elements: [
+        if (elements is List)
+          for (final item in elements)
+            if (item is Map)
+              if (asJsonMap(item) case final element)
+                (name: _string(element, 'name') ?? '', role: _string(element, 'role') ?? ''),
+      ],
+    );
+  }
+
+  final String windowTitle;
+  final String processName;
+
+  /// The screenshot in the data folder; empty when there is none.
+  final String framePath;
+  final bool hasFrame;
+  final List<({String name, String role})> elements;
+
+  /// The window title, with the program when the title does not name it.
+  String get windowLabel {
+    final title = windowTitle.isNotEmpty ? windowTitle : processName;
+    return processName.isNotEmpty && !title.toLowerCase().contains(processName.toLowerCase())
+        ? '$title · $processName'
+        : title;
+  }
+
+  bool get isEmpty => windowLabel.isEmpty && elements.isEmpty && !hasFrame;
+}
+
+class HarnessChoice {
+  const HarnessChoice({
+    required this.status,
+    this.pendingId = '',
+    this.question = '',
+    this.originalText = '',
+    this.finalPrompt = '',
+    this.visualContext = const HarnessVisualContext(),
+    this.defaultWorkspaceId = '',
+    this.defaultHarness = '',
+    this.workspaces = const [],
+    this.harnesses = const [],
+    this.message = '',
+  });
+
+  factory HarnessChoice.fromJson(Map<String, dynamic> json) => HarnessChoice(
+        status: _string(json, 'status') ?? '',
+        pendingId: _string(json, 'pendingId') ?? '',
+        question: _string(json, 'question') ?? '',
+        originalText: _string(json, 'originalText') ?? '',
+        finalPrompt: _string(json, 'finalPrompt') ?? '',
+        visualContext: HarnessVisualContext.fromJson(asJsonMap(json['visualContext'])),
+        defaultWorkspaceId: _string(json, 'defaultWorkspaceId') ?? '',
+        defaultHarness: _string(json, 'defaultHarness') ?? '',
+        workspaces: HarnessTarget._list(json['workspaces'], 'name'),
+        harnesses: HarnessTarget._list(json['harnesses'], 'label'),
+        message: _string(json, 'message') ?? '',
+      );
+
+  final String status;
+  final String pendingId;
+  final String question;
+  final String originalText;
+  final String finalPrompt;
+  final HarnessVisualContext visualContext;
+  final String defaultWorkspaceId;
+  final String defaultHarness;
+  final List<HarnessTarget> workspaces;
+  final List<HarnessTarget> harnesses;
+  final String message;
+
+  /// Nothing was sent yet: the user has to answer.
+  bool get isPending => status == 'pending' || status == 'needs_folder';
+  bool get needsFolder => status == 'needs_folder';
+  List<HarnessTarget> get availableHarnesses => [for (final item in harnesses) if (item.available) item];
 }
 
 /// A `live.event` notification. Keeps the raw map like [RunEvent].

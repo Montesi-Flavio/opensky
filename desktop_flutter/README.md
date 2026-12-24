@@ -2,16 +2,32 @@
 
 Flutter port of the Electron shell in `../desktop`. Like the Electron shell it is
 a pure UI: all logic stays in the Go sidecar, which it starts and drives over
-JSON-RPC 2.0 on NDJSON stdio. The sidecar protocol is unchanged.
+JSON-RPC 2.0 on NDJSON stdio. It follows upstream v0.5.13.
 
-Like upstream v0.3, the app is **realtime-only**: one realtime model (Qwen-Omni
+Like upstream, the app has two **voice modes** (Settings → Model, or the setup
+guide).
+
+**Agent mode** is turn-based and push-to-talk: the utterance goes to MiniMax
+speech-to-text, the MiniMax-M4 planner works with the sidecar's tools until it has
+an answer, and MiniMax text-to-speech speaks it (`agent.start`, `agent.audio`,
+`agent.audio.commit`, `agent.text`, `agent.interrupt`, `agent.stop`; events arrive
+on `live.event`). One MiniMax key covers all three. Typed turns, New conversation,
+Continue, saved transcripts, file search and "Always" grants work as in Realtime
+mode. **What leaves the PC:** the recorded voice, its transcript and, when the
+agent calls a tool that looks at the screen, screenshots and element names of the
+active window go to the MiniMax endpoint in Settings. The *screen sharing* switch
+belongs to Realtime mode and does not turn this off.
+
+**Realtime mode** keeps one continuous session with a realtime model (Qwen-Omni
 Realtime, Gemini Live, or the offline Mock Live, which the sidecar only lists
 when the app starts with `ICODE_DIVE_ENABLE_MOCK_PROVIDER=1`) handles audio, optional
 active-window frames and policy-gated tool calls through the sidecar's `live.*`
 methods (`live.providers.list`, `live.start`, `live.audio`, `live.text`,
-`live.interrupt`, `live.stop`, notifications on `live.event`). There is no
-whisper/speech-to-text step, push-to-talk, text planning model, `task.submit`,
-dry-run preview or model check any more.
+`live.interrupt`, `live.stop`, notifications on `live.event`).
+
+New installs start in Agent mode, like upstream. **Difference from upstream:** a
+`settings.json` from before v0.5.13 that has a realtime provider stays in Realtime
+mode, while Electron moves everyone to Agent mode.
 
 **Claude (fork addition, experimental).** The sidecar also lists a `claude`
 provider (`internal/live/providers/claude.go`). Claude has no realtime audio
@@ -58,19 +74,24 @@ Preload disappears: the Console's Dart code talks to the sidecar directly.
 ## Windows and processes
 
 On first launch the main window shows the **setup guide** in four steps: Model
-(realtime provider, API key, Qwen workspace ID and region, screen sharing),
+(voice mode, then the MiniMax key and base URL, or the realtime provider with its
+API key, Qwen workspace ID and region, and screen sharing),
 Environment (runtime, screen capture and microphone checks), Safety (approval
 policy) and Done; closing it quits, finishing it starts the app. **Settings →
 About → Open setup guide** runs it again, and closing it then returns to the
 Console. Electron uses a separate window for the guide; here it takes over the
 main window (520×600, not resizable) because the main engine already owns the
-sidecar and the realtime session.
+sidecar and the voice session.
 
 After that, like the Electron shell (upstream v0.5), the app starts with the
 **Dive Bar**: a single orb in the bottom-right corner of the primary screen.
-Click the orb to start listening, click again to stop (or to interrupt a reply
-while the model thinks, acts or speaks); `Ctrl+Shift+Space` does the same from
-any app without taking the focus, and `Esc` stops the session. A caption next to
+In Agent mode a click records, the next one sends the utterance, and a click while
+the agent transcribes, thinks, acts or speaks interrupts it; the session stays open
+(orb idle, "Ready") for the next turn, with the microphone closed. In Realtime mode
+a click starts listening and the next one stops (or interrupts a reply while the
+model thinks, acts or speaks). `Ctrl+Shift+Space` works from any app without taking
+the focus: like the click in Agent mode, start/stop in Realtime mode. `Esc` and the
+menu's *Stop listening* end the session. A caption next to
 the orb shows the state, the transcript, the reply and the tool status. Drag the
 orb anywhere: it stays where it is dropped (saved in `ui-state.json`), and the
 corner it is closest to decides which way captions and the menu open.
@@ -85,13 +106,26 @@ and focuses the Dive Bar, and only one instance runs at a time.
 
 While an approval is pending, the orb shows a badge and the overlay rings the
 target. Besides Allow/Deny in the Confirm Pill (or Enter/Esc), a short spoken
-answer resolves it through the same single-use `confirm.response` path:
+answer (in Agent mode after a click on the orb, which records it) resolves it through the same single-use `confirm.response` path:
 "approve"/"yes"/"deny"/"no"… and the Chinese words, like upstream, plus
 Italian ("approva", "sì", "va bene", "nega", "no", "annulla"…; fork addition,
 `src/approval_voice.dart`). Questions, negated approvals and longer sentences
-never match. While a spoken reply plays, the microphone upload is gated so the
-reply's echo is not transcribed; talking over it (or over the model while it
-thinks or acts) interrupts it (`src/barge_in.dart`, port of `bargeIn.ts`).
+never match. In Realtime mode the microphone upload is gated while a spoken reply
+plays and while the model thinks or acts, so that neither the reply's echo nor room
+noise reaches the provider, where it could cancel the running tool; sustained
+speech interrupts the model and is then sent (`src/barge_in.dart`, port of
+`bargeIn.ts`). An approval waiting for an answer opens the microphone again.
+
+**Coding handoff.** When a request is work for a coding agent (Claude Code, Codex…)
+the sidecar asks before sending it: a card above the orb shows what you said, the
+editable prompt, the window it was asked from, and the project and agent to use
+(`src/popups/handoff_card.dart`). Nothing is sent before *Confirm & send* (or a
+spoken confirmation); `Esc` cancels. *Choose folder…* opens the native folder
+picker in the main process: the Bar never names a path itself, and it only gets a
+screenshot path inside the data folder. The sidecar runs these agents through the
+**agent host** (`../agent-host`, Node.js 24+). Debug builds find `agent-host/dist` in
+this repo; release builds do not include it, so set `ICODE_DIVE_AGENT_HOST_ENTRY` to
+its entry file and have `node` on `PATH`.
 
 Right before the sidecar runs a click, scroll, drag, type, press or open action
 it sends an `action` event; the overlay draws a halo along the real cursor's
@@ -112,11 +146,12 @@ The Console window is frameless, with its own title bar (drag, double-click to
 maximize, minimize/maximize/close). The native side removes the caption in
 `WM_NCCALCSIZE` and keeps the resize borders.
 
-The Console engine owns all the state (sidecar, realtime session, approvals);
+The Console engine owns all the state (sidecar, voice session, approvals);
 popups only render what it sends them (`src/shell/protocol.dart`) and report
 clicks back. In Electron the Bar renderer owns the `LiveController`; here the
 main engine owns it (`AppController`) because the bar is a separate process, and
-the bar drives it with `liveMic`/`liveText`/`liveInterrupt`/`liveStop` requests
+the bar drives it with `liveMic`/`liveText`/`liveInterrupt`/`liveStop` and
+`agentRecord`/`agentCommit` requests
 while the main engine forwards every `live.event` (except audio) to it.
 
 Every window is excluded from screen capture (`WDA_EXCLUDEFROMCAPTURE`) so the
@@ -165,17 +200,19 @@ powershell -ExecutionPolicy Bypass -File tool\smoke.ps1
 
 ## Settings and history
 
-**Settings** in the Console has the groups Model (provider, API key, Qwen
-workspace ID, readiness line, advanced model/region, spoken replies, screen
-sharing), Approval & Safety, Desktop & Bridge, Privacy & Logs and About, and
+**Settings** in the Console has the groups Model (voice mode; MiniMax key, base URL,
+planner model and voice; or realtime provider, API key, Qwen workspace ID, readiness
+line, advanced model/region, spoken replies, screen sharing; microphone), Approval & Safety, Desktop & Bridge, Privacy & Logs and About, and
 saves to `settings.json` (the orb's placement goes to `ui-state.json`); saving restarts the sidecar with the new flags
-(`--policy`, `--data-dir`, `--bridge`). It is refused while a realtime session
-is active.
+(`--policy`, `--data-dir`, `--bridge`, `--planner-base-url`, `--stt-base-url`,
+`--tts-base-url`, `--planner-model`, `--tts-voice`). It is refused while a session is
+active.
 
-The **live API key** is entered in the setup guide or in Settings → Model. It is
-encrypted with Windows DPAPI (current user) into `secrets.json` (`liveApiKey`)
-and never written to `settings.json`, logs or the screen; the sidecar gets it in
-its own environment as `ICODE_DIVE_LIVE_API_KEY`. An old `apiKeyEnv` field is
+The **API keys** (realtime provider and MiniMax) are entered in the setup guide or in
+Settings → Model. They are encrypted with Windows DPAPI (current user) into
+`secrets.json` (`liveApiKey`, `plannerApiKey`) and never written to `settings.json`,
+logs or the screen; the sidecar gets them in its own environment as
+`ICODE_DIVE_LIVE_API_KEY` and `ICODE_DIVE_PLANNER_API_KEY`. An old `apiKeyEnv` field is
 removed from `settings.json` on load. Mock Live needs no key (and
 `ICODE_DIVE_ENABLE_MOCK_PROVIDER=1`, passed on to the sidecar).
 
@@ -224,12 +261,15 @@ tool arguments may appear in it.
   cancellation and noise suppression depend on the platform's capture stack.
 - Spoken replies (`output_audio`) play through native waveOut in the runner
   instead of Web Audio.
-- The realtime session lives in the main engine, not in the Dive Bar (see
+- The voice session lives in the main engine, not in the Dive Bar (see
   above).
 - The orb's hover hint is drawn inside the bar window, which keeps room for
-  it while idle; everything but the orb and the open menu lets clicks through
+  it while idle; everything but the orb, the open menu and the handoff card lets clicks through
   (hit regions). Electron uses a separate tooltip window instead. The orb is
   moved by the native move loop, so the drop is settled when it ends.
+- The agent host for coding handoffs is not bundled in release builds (see above).
+- Agent mode has the microphone picker too, and an error answering a handoff shows
+  inside its card.
 - No auto-update: upstream's `electron-updater` flow (Settings → About → Auto
   update, the Console banner) has no counterpart without an installer. Its
   texts are translated but not shown.

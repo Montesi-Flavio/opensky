@@ -1,4 +1,4 @@
-import type { LiveEvent, LiveStartParams, LiveState } from '../../shared/rpc';
+import type { AgentStartParams, LiveEvent, LiveStartParams, LiveState } from '../../shared/rpc';
 import type { MessageKey, MessageParams } from '../../shared/i18n';
 import {
   BargeInDetector,
@@ -100,6 +100,11 @@ export class LiveController {
   private bargeInCooldownUntil = 0;
   private ambientRms = 0;
   private approvalPending = false;
+  private mode: 'idle' | 'realtime' | 'agent' = 'idle';
+  private agentRecording = false;
+  private agentInputDeviceId?: string;
+  private agentSeq = 0;
+  private pendingAgentFrames = new Set<Promise<unknown>>();
 
   constructor(private readonly callbacks: LiveControllerCallbacks) {}
 
@@ -111,6 +116,14 @@ export class LiveController {
     return this.sessionId;
   }
 
+  get isRecording(): boolean {
+    return this.agentRecording;
+  }
+
+  get isAgentMode(): boolean {
+    return this.mode === 'agent';
+  }
+
   async start(
     params: LiveStartParams,
     options?: { captureAudio?: boolean; inputDeviceId?: string },
@@ -118,11 +131,12 @@ export class LiveController {
     if (this.disposed) {
       return;
     }
-    if (this.starting || this.state !== 'idle') {
+    if (this.starting || (this.state !== 'idle' && this.state !== 'closed')) {
       this.callbacks.onError(this.callbacks.translate('live.error.alreadyActive'));
       return;
     }
     this.starting = true;
+    this.mode = 'realtime';
     this.seq = 0;
     this.earlyEvents = [];
     this.resetVoiceBargeIn();
@@ -140,6 +154,7 @@ export class LiveController {
       const sessionId = this.sessionId;
       this.sessionId = null;
       this.starting = false;
+      this.mode = 'idle';
       await this.cleanupLocalCapture();
       if (sessionId) {
         await window.dive.liveStop(sessionId).catch(() => undefined);
@@ -164,16 +179,115 @@ export class LiveController {
     }
   }
 
+  async startAgent(
+    params: AgentStartParams,
+    options?: { inputDeviceId?: string },
+  ): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
+    if (this.starting || (this.state !== 'idle' && this.state !== 'closed')) {
+      this.callbacks.onError(this.callbacks.translate('live.error.alreadyActive'));
+      return;
+    }
+    this.starting = true;
+    this.mode = 'agent';
+    this.agentRecording = false;
+    this.agentInputDeviceId = options?.inputDeviceId;
+    this.agentSeq = 0;
+    this.earlyEvents = [];
+    this.resetVoiceBargeIn();
+    this.stopPlayback();
+    this.setState('connecting');
+    try {
+      const started = await window.dive.agentStart(params);
+      this.sessionId = started.sessionId;
+      this.setState(started.state);
+    } catch (error) {
+      this.sessionId = null;
+      this.starting = false;
+      this.mode = 'idle';
+      this.setState('idle');
+      this.callbacks.onError(
+        this.callbacks.translate('live.error.sessionFailed', {
+          detail: this.callbacks.localizeError(error),
+        }),
+      );
+      return;
+    }
+    this.starting = false;
+    const buffered = this.earlyEvents;
+    this.earlyEvents = [];
+    for (const event of buffered) {
+      this.handleEvent(event);
+    }
+    if (this.disposed || (this.state as LiveState) === 'closed') {
+      await this.stop();
+    }
+  }
+
+  async startRecording(): Promise<void> {
+    if (this.disposed || this.mode !== 'agent' || !this.sessionId) {
+      return;
+    }
+    if (this.agentRecording) {
+      return;
+    }
+    this.stopPlayback();
+    try {
+      if (!this.capture) {
+        await this.setupCapture(this.agentInputDeviceId);
+      }
+    } catch (error) {
+      this.callbacks.onError(this.callbacks.localizeError(error));
+      return;
+    }
+    if (this.disposed || this.mode !== 'agent' || !this.sessionId) {
+      await this.cleanupLocalCapture();
+      return;
+    }
+    this.agentSeq = 0;
+    this.agentRecording = true;
+    this.setState('listening');
+  }
+
+  async stopRecordingAndCommit(): Promise<void> {
+    if (this.mode !== 'agent' || !this.agentRecording) {
+      return;
+    }
+    const sessionId = this.sessionId;
+    this.agentRecording = false;
+    this.setState('transcribing');
+    await this.cleanupLocalCapture();
+    if (!sessionId || this.sessionId !== sessionId || this.disposed) {
+      return;
+    }
+    void window.dive.agentAudioCommit(sessionId).catch((error) => {
+      if (!this.disposed && this.sessionId === sessionId) {
+        this.callbacks.onError(this.callbacks.localizeError(error));
+        if (this.mode === 'agent' && this.state === 'transcribing') {
+          this.setState('ready');
+        }
+      }
+    });
+  }
+
   async stop(): Promise<void> {
     const sessionId = this.sessionId;
+    const mode = this.mode;
     this.starting = false;
+    this.agentRecording = false;
     this.earlyEvents = [];
     this.stopPlayback();
     this.resetVoiceBargeIn();
     await this.cleanupLocalCapture();
     if (sessionId) {
       try {
-        await window.dive.liveStop(sessionId);
+        if (mode === 'agent') {
+          await window.dive.agentStop(sessionId);
+        } else {
+          await window.dive.liveStop(sessionId);
+        }
       } catch (error) {
         this.callbacks.onError(this.callbacks.localizeError(error));
       }
@@ -181,6 +295,7 @@ export class LiveController {
     if (this.sessionId === sessionId) {
       this.sessionId = null;
     }
+    this.mode = 'idle';
     this.setState('idle');
   }
 
@@ -193,7 +308,11 @@ export class LiveController {
       return;
     }
     try {
-      await window.dive.liveInterrupt(sessionId);
+      if (this.mode === 'agent') {
+        await window.dive.agentInterrupt(sessionId);
+      } else {
+        await window.dive.liveInterrupt(sessionId);
+      }
     } catch (error) {
       this.callbacks.onError(this.callbacks.localizeError(error));
     }
@@ -218,13 +337,18 @@ export class LiveController {
     }
     this.disposed = true;
     const sessionId = this.sessionId;
+    const mode = this.mode;
     this.sessionId = null;
     this.acceptingFrames = false;
+    this.agentRecording = false;
     this.stopPlayback();
     this.resetVoiceBargeIn();
     void this.cleanupLocalCapture().then(() => {
       if (sessionId) {
-        return window.dive.liveStop(sessionId).catch(() => undefined);
+        return (mode === 'agent'
+          ? window.dive.agentStop(sessionId)
+          : window.dive.liveStop(sessionId)
+        ).catch(() => undefined);
       }
       return undefined;
     });
@@ -266,6 +390,8 @@ export class LiveController {
       );
     } else if (event.type === 'closed') {
       this.sessionId = null;
+      this.mode = 'idle';
+      this.agentRecording = false;
       this.stopPlayback();
       this.resetVoiceBargeIn();
       void this.cleanupLocalCapture();
@@ -386,6 +512,13 @@ export class LiveController {
       return;
     }
     const nowMs = Date.now();
+    if (this.mode === 'agent') {
+      if (!this.agentRecording || this.sessionId !== sessionId) {
+        return;
+      }
+      this.uploadAgentFrame(sessionId, bytes, nowMs);
+      return;
+    }
     if (this.bargeInBusy) {
       // Hold frames captured while the interrupt RPC is in flight so they are
       // flushed after response.cancel without racing the provider.
@@ -444,6 +577,22 @@ export class LiveController {
       }
       return;
     }
+  }
+
+  private uploadAgentFrame(sessionId: string, bytes: Uint8Array, timestampMs: number): void {
+    const seq = this.agentSeq++;
+    const pcmBase64 = encodeBase64(bytes);
+    const pending = window.dive
+      .agentAudio(sessionId, seq, pcmBase64, 16000, timestampMs)
+      .catch((error) => {
+        if (this.mode === 'agent' && this.agentRecording && this.sessionId === sessionId) {
+          this.callbacks.onError(this.callbacks.localizeError(error));
+        }
+      })
+      .finally(() => {
+        this.pendingAgentFrames.delete(pending);
+      });
+    this.pendingAgentFrames.add(pending);
   }
 
   private uploadFrame(sessionId: string, bytes: Uint8Array, timestampMs: number): void {
@@ -557,6 +706,10 @@ export class LiveController {
     if (this.pendingFrames.size > 0) {
       await Promise.allSettled([...this.pendingFrames]);
       this.pendingFrames.clear();
+    }
+    if (this.pendingAgentFrames.size > 0) {
+      await Promise.allSettled([...this.pendingAgentFrames]);
+      this.pendingAgentFrames.clear();
     }
   }
 

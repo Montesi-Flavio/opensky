@@ -56,9 +56,14 @@ bool _isInterruptedTurnReason(String? reason) {
   return normalized == 'cancelled' || normalized == 'canceled' || normalized == 'interrupted';
 }
 
-/// Owner of one realtime session: opens it with `live.start`, streams 16 kHz
-/// PCM16 microphone frames as `live.audio`, plays `output_audio` and forwards
-/// the session's events.
+/// Which kind of session [LiveController] owns.
+enum _SessionMode { idle, realtime, agent }
+
+/// Owner of the voice session. In realtime mode it opens the session with
+/// `live.start` and streams 16 kHz PCM16 microphone frames as `live.audio`; in
+/// agent mode ([startAgent]) the microphone is push-to-talk: [startRecording]
+/// opens it and [stopRecordingAndCommit] closes it and submits the utterance.
+/// Both play `output_audio` and forward the session's events.
 ///
 /// Port of desktop/src/renderer/live/liveController.ts. Electron runs it in the
 /// Dive Bar's renderer; here the main engine owns it (the sidecar and the
@@ -66,11 +71,12 @@ bool _isInterruptedTurnReason(String? reason) {
 /// `record` plugin replaces getUserMedia + the PCM AudioWorklet, and
 /// [AudioOutput] replaces the Web Audio playback queue.
 ///
-/// Voice barge-in (bargeIn.ts): while a spoken reply plays the microphone
-/// upload is gated so speaker echo is not transcribed; sustained speech louder
-/// than the expected echo stops playback, interrupts the turn and flushes the
-/// buffered speech. While the model thinks or acts, sustained speech over the
-/// ambient noise interrupts it. waveOut playback has no clock the Dart side can
+/// Voice barge-in (bargeIn.ts, realtime mode only): while a spoken reply plays,
+/// and while the model thinks or acts, the microphone upload is gated, so that
+/// neither speaker echo nor room noise reaches the provider (its voice detection
+/// would cancel the running tool and start a phantom turn). Sustained speech,
+/// louder than the expected echo or than the ambient noise, stops playback,
+/// interrupts the turn and flushes the buffered speech. waveOut playback has no clock the Dart side can
 /// read, so the controller keeps its own playback timeline in wall-clock time.
 class LiveController {
   LiveController({
@@ -129,10 +135,18 @@ class LiveController {
   List<_BufferedFrame> _candidateFrames = [];
   List<_BufferedFrame> _bargeInQueue = [];
   bool _bargeInBusy = false;
-  bool _openMicInterruptInFlight = false;
-  int _bargeInCooldownUntil = 0;
   double _ambientRms = 0;
   bool _approvalPending = false;
+
+  // Agent mode.
+  _SessionMode _mode = _SessionMode.idle;
+  bool _agentRecording = false;
+  bool _openingRecording = false;
+  String? _agentInputDeviceId;
+
+  /// Counts the session's `error` events, so that a failed request does not
+  /// repeat what its event already said.
+  int _errorEvents = 0;
 
   /// Wall-clock end (ms) of the reply audio queued so far, and the RMS
   /// envelope of that audio on the same timeline (in seconds).
@@ -147,6 +161,12 @@ class LiveController {
   /// Whether the microphone is streaming into the session.
   bool get capturing => _acceptingFrames;
 
+  /// Agent mode: an utterance is being recorded.
+  bool get isRecording => _agentRecording;
+
+  /// The open session is a turn-based agent session.
+  bool get isAgentMode => _mode == _SessionMode.agent;
+
   /// Opens a session. With [captureAudio] false (typed turns) the microphone
   /// stays closed. Errors go to [onError]; the controller returns to idle.
   /// [inputDeviceId] picks the microphone (empty: the OS default); when that
@@ -159,11 +179,9 @@ class LiveController {
     if (_disposed) {
       return;
     }
-    if (_starting || _state != LiveState.idle) {
-      onError(_t('live.error.alreadyActive'));
-      return;
-    }
+    if (!_canStart()) return;
     _starting = true;
+    _mode = _SessionMode.realtime;
     _seq = 0;
     _earlyEvents = [];
     _resetVoiceBargeIn();
@@ -175,7 +193,7 @@ class LiveController {
       final started = await _client().liveStart(params);
       if (stops != _stops) {
         // Stopped while connecting: do not open the microphone after all.
-        await _stopRemote(started.sessionId);
+        await _stopRemote(started.sessionId, _SessionMode.realtime);
         return;
       }
       _sessionId = started.sessionId;
@@ -188,15 +206,59 @@ class LiveController {
       final sessionId = _sessionId;
       _sessionId = null;
       _starting = false;
+      _mode = _SessionMode.idle;
       await _cleanupLocalCapture();
       if (sessionId != null) {
-        await _stopRemote(sessionId);
+        await _stopRemote(sessionId, _SessionMode.realtime);
       }
       _setState(LiveState.idle);
       onError(_t('live.error.sessionFailed', {'detail': _message(error)}));
       return;
     }
 
+    await _finishStart();
+  }
+
+  /// Opens a turn-based agent session. The microphone stays closed until
+  /// [startRecording]. Errors are reported like in [start].
+  Future<void> startAgent(AgentStartParams params, {String? inputDeviceId}) async {
+    if (_disposed || !_canStart()) return;
+    _starting = true;
+    _mode = _SessionMode.agent;
+    _agentRecording = false;
+    _agentInputDeviceId = inputDeviceId;
+    _earlyEvents = [];
+    _resetVoiceBargeIn();
+    _stopPlayback();
+    _setState(LiveState.connecting);
+    final stops = _stops;
+    try {
+      final started = await _client().agentStart(params);
+      if (stops != _stops) {
+        await _stopRemote(started.sessionId, _SessionMode.agent);
+        return;
+      }
+      _sessionId = started.sessionId;
+      _setState(started.state);
+    } on Object catch (error) {
+      if (stops != _stops) return;
+      _sessionId = null;
+      _starting = false;
+      _mode = _SessionMode.idle;
+      _setState(LiveState.idle);
+      onError(_t('live.error.sessionFailed', {'detail': _message(error)}));
+      return;
+    }
+    await _finishStart();
+  }
+
+  bool _canStart() {
+    if (!_starting && (_state == LiveState.idle || _state == LiveState.closed)) return true;
+    onError(_t('live.error.alreadyActive'));
+    return false;
+  }
+
+  Future<void> _finishStart() async {
     _starting = false;
     final buffered = _earlyEvents;
     _earlyEvents = [];
@@ -206,17 +268,72 @@ class LiveController {
     }
   }
 
+  /// Agent mode: opens the microphone for one utterance and silences the reply
+  /// that is playing.
+  Future<void> startRecording() async {
+    final sessionId = _sessionId;
+    if (_disposed || !isAgentMode || sessionId == null || _agentRecording || _openingRecording) {
+      return;
+    }
+    final stops = _stops;
+    _openingRecording = true;
+    _stopPlayback();
+    try {
+      await _setupCapture(_agentInputDeviceId);
+    } on Object catch (error) {
+      await _cleanupLocalCapture();
+      onError(_message(error));
+      return;
+    } finally {
+      _openingRecording = false;
+    }
+    if (_disposed || stops != _stops || !isAgentMode || _sessionId != sessionId) {
+      return;
+    }
+    _seq = 0;
+    _stopPlayback();
+    _agentRecording = true;
+    _setState(LiveState.listening, always: true);
+  }
+
+  /// Agent mode: closes the microphone and submits the utterance. Returns once
+  /// it is on its way; the turn itself is followed through the events.
+  Future<void> stopRecordingAndCommit() async {
+    if (!isAgentMode || !_agentRecording) return;
+    final sessionId = _sessionId;
+    _agentRecording = false;
+    _setState(LiveState.transcribing, always: true);
+    await _cleanupLocalCapture();
+    if (sessionId == null || _sessionId != sessionId || _disposed) return;
+    unawaited(_agentTurn(sessionId, () => _client().agentAudioCommit(sessionId)));
+  }
+
+  /// Runs a request that answers only when the whole turn is over.
+  Future<void> _agentTurn(String sessionId, Future<void> Function() request) async {
+    final errorEvents = _errorEvents;
+    try {
+      await request();
+    } on Object catch (error) {
+      if (_disposed || _sessionId != sessionId) return;
+      final cancelled = _rawMessage(error).contains('context canceled');
+      if (!cancelled && errorEvents == _errorEvents) onError(_message(error));
+      if (isAgentMode && _state == LiveState.transcribing) _setState(LiveState.ready);
+    }
+  }
+
   Future<void> stop() async {
     _stops++;
     final sessionId = _sessionId;
+    final mode = _mode;
     _starting = false;
+    _agentRecording = false;
     _earlyEvents = [];
     _stopPlayback();
     _resetVoiceBargeIn();
     await _cleanupLocalCapture();
     if (sessionId != null) {
       try {
-        await _client().liveStop(sessionId);
+        await _stopSession(sessionId, mode);
       } on Object catch (error) {
         onError(_message(error));
       }
@@ -224,19 +341,23 @@ class LiveController {
     if (_sessionId == sessionId) {
       _sessionId = null;
     }
+    _mode = _SessionMode.idle;
     _setState(LiveState.idle);
   }
 
   Future<void> interrupt() async {
     _stopPlayback();
     _bargeIn.resetCandidate();
-    _bargeInCooldownUntil = _nowMs + 600;
     final sessionId = _sessionId;
     if (sessionId == null) {
       return;
     }
     try {
-      await _client().liveInterrupt(sessionId);
+      if (isAgentMode) {
+        await _client().agentInterrupt(sessionId);
+      } else {
+        await _client().liveInterrupt(sessionId);
+      }
     } on Object catch (error) {
       onError(_message(error));
     }
@@ -246,6 +367,12 @@ class LiveController {
     final sessionId = _sessionId;
     final trimmed = text.trim();
     if (sessionId == null || trimmed.isEmpty) {
+      return;
+    }
+    if (isAgentMode) {
+      // Like a committed utterance: do not wait for the whole turn.
+      _stopPlayback();
+      unawaited(_agentTurn(sessionId, () => _client().agentText(sessionId, trimmed)));
       return;
     }
     try {
@@ -258,6 +385,8 @@ class LiveController {
   /// The runtime went away: drop the session without talking to it.
   Future<void> abandon() async {
     _sessionId = null;
+    _mode = _SessionMode.idle;
+    _agentRecording = false;
     _starting = false;
     _earlyEvents = [];
     _stopPlayback();
@@ -272,12 +401,14 @@ class LiveController {
     }
     _disposed = true;
     final sessionId = _sessionId;
+    final mode = _mode;
     _sessionId = null;
+    _agentRecording = false;
     _stopPlayback();
     _resetVoiceBargeIn();
     await _cleanupLocalCapture();
     if (sessionId != null) {
-      await _stopRemote(sessionId);
+      await _stopRemote(sessionId, mode);
     }
     await _recorder?.dispose();
     _recorder = null;
@@ -300,13 +431,19 @@ class LiveController {
       return;
     }
 
+    if (_agentRecording && (event.type == 'state' || event.type == 'output_audio')) {
+      // The user is talking (a spoken answer to an approval, for example): the
+      // turn still running must neither end the recording nor talk into it.
+      return;
+    }
+
     final pcm = event.pcm;
     if (event.type == 'output_audio' && pcm != null && pcm.isNotEmpty && !_bargeInBusy) {
       _playAudio(pcm, event.sampleRate ?? 24000);
     }
     if (event.type == 'approval_request') {
       _approvalPending = true;
-    } else if (event.type == 'tool_result') {
+    } else if (event.type == 'tool_result' || event.type == 'approval_resolved') {
       _approvalPending = false;
     } else if (event.type == 'turn_end' && _isInterruptedTurnReason(event.reason)) {
       // Provider-side barge-in or a superseded turn: drop the queued reply
@@ -317,10 +454,13 @@ class LiveController {
     if (event.type == 'state' && state != null) {
       _setState(state);
     } else if (event.type == 'error') {
+      _errorEvents++;
       final text = event.errorText;
       onError(localizeLiveEventError(event.code, text.isNotEmpty ? text : null, _locale()));
     } else if (event.type == 'closed') {
       _sessionId = null;
+      _mode = _SessionMode.idle;
+      _agentRecording = false;
       _stopPlayback();
       _resetVoiceBargeIn();
       unawaited(_cleanupLocalCapture());
@@ -363,17 +503,19 @@ class LiveController {
   }
 
   Future<void> _setupCapture(String? inputDeviceId) async {
+    final sessionId = _sessionId;
+    final stops = _stops;
+    bool gone() => _disposed || stops != _stops || _sessionId != sessionId;
     final recorder = _recorder ??= _recorderFactory();
     if (!await recorder.hasPermission()) {
       throw StateError('microphone permission denied');
     }
-    if (_disposed || _sessionId == null) {
+    if (sessionId == null || gone()) {
       return;
     }
     final stream = await _openMicrophone(recorder, inputDeviceId);
     _recording = true;
-    final sessionId = _sessionId;
-    if (_disposed || sessionId == null) {
+    if (gone()) {
       await _cleanupLocalCapture();
       return;
     }
@@ -410,6 +552,10 @@ class LiveController {
       return;
     }
     final nowMs = _nowMs;
+    if (isAgentMode) {
+      if (_agentRecording) _uploadFrame(sessionId, bytes, nowMs);
+      return;
+    }
     if (_bargeInBusy) {
       // Hold frames captured while the interrupt is in flight; they are sent
       // after the cancel so they do not race the provider.
@@ -417,60 +563,54 @@ class LiveController {
       if (_bargeInQueue.length > 100) _bargeInQueue.removeAt(0);
       return;
     }
-    final gateActive = nowMs < _micGateUntil;
-    if (gateActive && _approvalPending) {
+    final playbackGate = nowMs < _micGateUntil;
+    if (playbackGate && _approvalPending) {
       _candidateFrames = [];
       _bargeIn.resetCandidate();
       return;
     }
     final busyState =
         _state == LiveState.speaking || _state == LiveState.acting || _state == LiveState.thinking;
-    final monitorActive = gateActive || (busyState && !_approvalPending);
+    // Any frame uploaded while the model works can start a phantom user turn at
+    // the provider and cancel the tool that is running.
+    final gateActive = playbackGate || (busyState && !_approvalPending);
     final micRms = pcm16Rms(bytes);
-    if (!monitorActive) {
+    if (!gateActive) {
+      _candidateFrames = [];
       _updateAmbientNoise(micRms);
       _bargeIn.process(BargeInFrame(nowMs: nowMs.toDouble(), micRms: 0, referenceRms: 0, active: false));
       _uploadFrame(sessionId, bytes, nowMs);
       return;
     }
-    final referenceRms = gateActive ? recentPlaybackRms(_envelope, nowMs / 1000) : 0.0;
+    final referenceRms = playbackGate ? recentPlaybackRms(_envelope, nowMs / 1000) : 0.0;
     final decision = _bargeIn.process(BargeInFrame(
       nowMs: nowMs.toDouble(),
       micRms: micRms,
       referenceRms: referenceRms,
       active: true,
       ambientRms: _ambientRms,
-      openMic: !gateActive,
+      openMic: !playbackGate,
     ));
-    if (gateActive) {
-      // Half-duplex guard: keep reply echo out of the provider stream, but
-      // watch the gated microphone for sustained speech that should barge in.
-      if (!decision.speech) {
-        _candidateFrames = [];
-        return;
-      }
-      _candidateFrames.add(_BufferedFrame(Uint8List.fromList(bytes), nowMs));
-      if (_candidateFrames.length > 100) _candidateFrames.removeAt(0);
-      if (decision.triggered) _triggerGateBargeIn(sessionId);
+    // Half-duplex guard: keep reply echo and room noise out of the provider
+    // stream, but watch the gated microphone for sustained speech that should
+    // barge in.
+    if (!decision.speech) {
+      _candidateFrames = [];
       return;
     }
-    // While the mic is open, keep streaming. Sustained speech cancels the
-    // in-flight response or tool work with live.interrupt.
-    _uploadFrame(sessionId, bytes, nowMs);
-    if (decision.triggered && !_openMicInterruptInFlight && nowMs >= _bargeInCooldownUntil) {
-      _triggerOpenMicInterrupt();
-    }
+    _candidateFrames.add(_BufferedFrame(Uint8List.fromList(bytes), nowMs));
+    if (_candidateFrames.length > 100) _candidateFrames.removeAt(0);
+    if (decision.triggered) _triggerGateBargeIn(sessionId);
   }
 
   void _uploadFrame(String sessionId, Uint8List bytes, int timestampMs) {
+    final pcm = base64Encode(bytes);
     try {
-      _client().liveAudio(
-        sessionId,
-        _seq++,
-        base64Encode(bytes),
-        sampleRate: sampleRate,
-        timestampMs: timestampMs,
-      );
+      if (isAgentMode) {
+        _client().agentAudio(sessionId, _seq++, pcm, sampleRate: sampleRate, timestampMs: timestampMs);
+      } else {
+        _client().liveAudio(sessionId, _seq++, pcm, sampleRate: sampleRate, timestampMs: timestampMs);
+      }
     } on Object catch (error) {
       _streamFailed(sessionId, error);
     }
@@ -482,7 +622,6 @@ class LiveController {
     final buffered = _candidateFrames;
     _candidateFrames = [];
     _stopPlayback();
-    _bargeInCooldownUntil = _nowMs + 600;
     unawaited(_finishGateBargeIn(sessionId, buffered));
   }
 
@@ -505,14 +644,6 @@ class LiveController {
     }
   }
 
-  void _triggerOpenMicInterrupt() {
-    if (_openMicInterruptInFlight || _disposed) return;
-    _openMicInterruptInFlight = true;
-    _bargeIn.resetCandidate();
-    _bargeInCooldownUntil = _nowMs + 600;
-    unawaited(interrupt().whenComplete(() => _openMicInterruptInFlight = false));
-  }
-
   /// Background mic noise while frames stream normally. It drops quickly so
   /// the tail of an utterance does not leave the floor high, and rises very
   /// slowly so short speech or keyboard bursts do not inflate it.
@@ -530,8 +661,6 @@ class LiveController {
     _candidateFrames = [];
     _bargeInQueue = [];
     _bargeInBusy = false;
-    _openMicInterruptInFlight = false;
-    _bargeInCooldownUntil = 0;
     _ambientRms = 0;
     _approvalPending = false;
     _bargeIn.reset();
@@ -605,16 +734,21 @@ class LiveController {
     unawaited(_audio.stop());
   }
 
-  Future<void> _stopRemote(String sessionId) async {
+  Future<void> _stopSession(String sessionId, _SessionMode mode) =>
+      mode == _SessionMode.agent ? _client().agentStop(sessionId) : _client().liveStop(sessionId);
+
+  Future<void> _stopRemote(String sessionId, _SessionMode mode) async {
     try {
-      await _client().liveStop(sessionId);
+      await _stopSession(sessionId, mode);
     } on Object {
       // The sidecar may be gone; nothing left to stop.
     }
   }
 
-  void _setState(LiveState state) {
-    if (_state == state) {
+  /// [always] reports the state even when it is the current one, because
+  /// [isRecording] changed with it.
+  void _setState(LiveState state, {bool always = false}) {
+    if (_state == state && !always) {
       return;
     }
     _state = state;
@@ -629,8 +763,8 @@ class LiveController {
 
   String _t(String key, [MessageParams? params]) => translate(_locale(), key, params);
 
-  String _message(Object error) => localizeSidecarMessage(
-        error is SidecarException ? error.message : (error is StateError ? error.message : cleanErrorMessage(error)),
-        _locale(),
-      );
+  String _rawMessage(Object error) =>
+      error is SidecarException ? error.message : (error is StateError ? error.message : cleanErrorMessage(error));
+
+  String _message(Object error) => localizeSidecarMessage(_rawMessage(error), _locale());
 }

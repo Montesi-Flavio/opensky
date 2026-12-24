@@ -18,6 +18,9 @@ enum SettingsGroup {
   String get descriptionKey => 'settings.group.$name.description';
 }
 
+/// The fields of Agent mode shown in the Model group.
+const plannerSettingFields = ['plannerBaseUrl', 'plannerModel', 'ttsVoice'];
+
 /// The realtime-model fields shown in the Model group.
 const liveSettingFields = [
   'liveProvider',
@@ -31,7 +34,7 @@ const liveSettingFields = [
 ];
 
 const groupFields = {
-  SettingsGroup.model: liveSettingFields,
+  SettingsGroup.model: ['voiceMode', ...liveSettingFields, ...plannerSettingFields],
   SettingsGroup.approval: ['policy'],
   SettingsGroup.desktop: ['actionFeedback'],
   SettingsGroup.privacy: ['contentProtection', 'fileSearch', 'rememberConversations'],

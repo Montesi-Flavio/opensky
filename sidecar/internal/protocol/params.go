@@ -127,6 +127,74 @@ type LiveStopResult struct {
 	SessionID string `json:"sessionId,omitempty"`
 }
 
+// AgentStartParams starts one turn-based agent session. The planner API key is
+// read from the sidecar environment by the handler and never crosses RPC.
+type AgentStartParams struct {
+	Planner      string `json:"planner"`
+	Model        string `json:"model,omitempty"`
+	Instructions string `json:"instructions,omitempty"`
+	// The same as in LiveStartParams. ContinueRecent looks for an agent run.
+	FileSearch     bool   `json:"fileSearch,omitempty"`
+	SaveTranscript bool   `json:"saveTranscript,omitempty"`
+	ContinueRunID  string `json:"continueRunId,omitempty"`
+	ContinueRecent bool   `json:"continueRecent,omitempty"`
+}
+
+// AgentStartResult is returned by agent.start.
+type AgentStartResult struct {
+	SessionID string `json:"sessionId"`
+	Mode      string `json:"mode"`
+	Planner   string `json:"planner"`
+	Model     string `json:"model,omitempty"`
+	State     string `json:"state"`
+	// ContinuedFrom is the saved run whose conversation the model was given.
+	ContinuedFrom string `json:"continuedFrom,omitempty"`
+}
+
+// AgentTextParams sends one user message to the active agent session.
+type AgentTextParams struct {
+	SessionID string `json:"sessionId"`
+	Text      string `json:"text"`
+}
+
+// AgentAudioParams appends one push-to-talk PCM16 microphone chunk to the
+// active agent session. Audio is buffered until agent.audio.commit.
+type AgentAudioParams struct {
+	SessionID   string `json:"sessionId"`
+	Seq         int    `json:"seq"`
+	PCM         string `json:"pcm"`
+	SampleRate  int    `json:"sampleRate"`
+	TimestampMs int64  `json:"timestampMs"`
+}
+
+// AgentAudioCommitParams ends the current utterance and triggers transcription.
+type AgentAudioCommitParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// AgentAudioCommitResult is returned by agent.audio.commit.
+type AgentAudioCommitResult struct {
+	OK         bool   `json:"ok"`
+	SessionID  string `json:"sessionId,omitempty"`
+	Transcript string `json:"transcript,omitempty"`
+}
+
+// AgentInterruptParams cancels the current planner/tool turn.
+type AgentInterruptParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// AgentStopParams ends the active agent session.
+type AgentStopParams struct {
+	SessionID string `json:"sessionId"`
+}
+
+// AgentStopResult is returned by agent.stop.
+type AgentStopResult struct {
+	OK        bool   `json:"ok"`
+	SessionID string `json:"sessionId,omitempty"`
+}
+
 // ConfirmParams answers an approval request by single-use request ID.
 type ConfirmParams struct {
 	RequestID string `json:"requestId"`

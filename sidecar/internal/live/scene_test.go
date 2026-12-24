@@ -11,7 +11,6 @@ import (
 
 	"github.com/icodehq/icode-dive/sidecar/internal/desktop"
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
-	"github.com/icodehq/icode-dive/sidecar/internal/store"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
 )
 
@@ -72,13 +71,8 @@ func newPage(t *testing.T) (*pageBridge, *ToolBridge, func(id, tool, input strin
 	page := &pageBridge{MockBridge: desktop.NewMockBridge(), video: true, elements: []desktop.Element{
 		control("textfield", "Cerca", 100, 10, true), control("button", "Altre azioni", 200, 30, false),
 	}}
-	bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, tools.ClickTool{}, &fakeLiveSession{}, page)
-	bridge.deps.Tools = tools.NewRegistry(tools.ObserveTool{}, tools.ClickTool{}, tools.TypeTool{}, tools.PressTool{}, tools.ScrollTool{}, tools.OpenURLTool{})
-	frames, err := store.NewFileFrameStore(store.FileFrameStoreOptions{Dir: t.TempDir()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bridge.env.Frames = frames
+	bridge, events, state := newBridgeTestWithBridge(t, policy.ModeAuto, &fakeApprover{allow: true}, tools.ClickTool{}, &fakeLiveSession{}, page, withFrames(t),
+		withTools(tools.ObserveTool{}, tools.ClickTool{}, tools.TypeTool{}, tools.PressTool{}, tools.ScrollTool{}, tools.OpenURLTool{}))
 	call := func(id, tool, input string) Event {
 		t.Helper()
 		if tool != "" { // else it is queued already
@@ -169,36 +163,5 @@ func TestElementIDsBelongToTheTableTheModelSaw(t *testing.T) {
 	call("o2", "observe", `{}`)
 	if got := call("c2", "click", `{"target":{"element_id":"e2"},"button":"right"}`); !*got.OK || !strings.Contains(got.Target.Label, "Preferito") {
 		t.Fatalf("clicked %+v: %s", got.Target, got.Error)
-	}
-}
-
-func TestSameButForMotion(t *testing.T) {
-	thumb := func(cells ...[3]int) desktop.Thumbnail {
-		gray := make([]byte, 64*36)
-		for _, c := range cells {
-			gray[c[1]*64+c[0]] = byte(c[2])
-		}
-		return desktop.Thumbnail{Width: 64, Height: 36, Gray: gray}
-	}
-	area := func(x, y, w, h, shade int) (cells [][3]int) {
-		for i := 0; i < w*h; i++ {
-			cells = append(cells, [3]int{x + i%w, y + i/w, shade})
-		}
-		return
-	}
-	video := func(shade int) [][3]int { return area(5, 5, 20, 12, shade) }
-	popup := area(40, 10, 10, 10, 200)
-	for name, tc := range map[string]struct {
-		before, now, next desktop.Thumbnail
-		want              bool
-	}{
-		"video":              {thumb(video(50)...), thumb(video(90)...), thumb(video(120)...), true},
-		"video and popup":    {thumb(video(50)...), thumb(append(video(90), popup...)...), thumb(append(video(120), popup...)...), false},
-		"popup, no movement": {thumb(), thumb(popup...), thumb(popup...), false},
-		"everything moves":   {thumb(), thumb(area(0, 0, 64, 30, 90)...), thumb(area(0, 0, 64, 30, 50)...), false},
-	} {
-		if got := sameButForMotion(tc.before, []desktop.Thumbnail{tc.now, tc.next}); got != tc.want {
-			t.Errorf("%s: %v", name, got)
-		}
 	}
 }

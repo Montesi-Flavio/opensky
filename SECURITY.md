@@ -48,8 +48,8 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   adapter argv is used with no shell; cancellation kills the process tree.
 - **Voice Harness dispatch keeps paths out of the model.** The sidecar
   `internal/harnessdispatch` registry stores workspace absolute paths and reports
-  only opaque `workspaceId` values plus short display names to the realtime model
-  and desktop choice card. A new folder enters only through the trusted desktop
+  only opaque `workspaceId` values plus short display names to the active agent
+  planner or realtime model and desktop choice card. A new folder enters only through the trusted desktop
   folder picker or a validated folder path on `harness.choice.resolve`; model tools
   (`dispatch_harness_task`, `resolve_harness_choice`, etc.) reject paths and
   select only catalogued IDs. Pending choices are single-use and time-bounded;
@@ -57,7 +57,7 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   request, while the trusted desktop UI resolves through `harness.choice.resolve`.
   One live Harness task is allowed at a time. Target confirmation is **not**
   permission approval: Harness permission modes are mapped by each adapter, the
-  voice model cannot select `unattended`, and per-action approvals inside headless
+  agent planner or realtime model cannot select `unattended`, and per-action approvals inside headless
   Harnesses remain the Harness's own responsibility until a hooks/plugin approval
   bridge is added. Workspace/session state is stored at
   `<dataDir>/harness-state.json` with mode `0600`.
@@ -67,8 +67,10 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
   separate process and protocol. The bundled desktop copies `agent-host/dist` and
   its runtime dependency outside the app asar.
 - **Active-window capture is the default boundary.** iCode Dive does not stream the
-  whole desktop or microphone continuously. Dive Bar, Console, Overlay and Confirm
-  Pill are excluded from model screenshots and screen-sharing capture by default.
+  whole desktop. In Agent mode the microphone is captured only while push-to-talk
+  recording is active; in Realtime mode it streams only while that session is
+  active. Dive Bar, Console, Overlay and Confirm Pill are excluded from model
+  screenshots and screen-sharing capture by default.
 - **Accessibility data stays in the active window.** Optional element tables are
   read from the active window only, capped at 150 items, drop off-window
   elements, and redact values for secure/password fields. Element ids are
@@ -80,8 +82,17 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
 - **Approvals are single-use and time-bounded.** A reply cannot approve a different
   action or replay an earlier approval.
 - **Keys use OS secure storage.** DPAPI on Windows, Keychain on macOS, OS keyring on
-  Linux. Keys are not written to `settings.json`, returned through RPC, rendered back
-  into the UI or written to logs.
+  Linux. Planner, STT, TTS and optional realtime keys are not written to
+  `settings.json`, returned through RPC, rendered back into the UI or written to
+  logs; the main process passes them to the local sidecar only through its child
+  environment.
+- **Model data flows are mode-specific.** In Agent mode, push-to-talk audio goes to
+  the configured STT provider, the transcript plus active-window screenshots and
+  accessibility data goes to the planner provider, and final assistant text goes
+  to the TTS provider. In Realtime mode, microphone audio and optional active-window
+  frames go to the configured realtime provider. Both modes share policy, approvals,
+  verification and journal; the desktop selects one mode per session and the
+  renderer cannot choose arbitrary endpoints.
 - **No account, no analytics SDK, no telemetry endpoint.** Run journals, settings and
   frames stay in the local app data directory.
 - **Run folders stay inside the data directory.** Frame paths are validated before
@@ -116,8 +127,8 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
 
 - Keep the default **review** policy for side-effect actions; use **dry-run** when
   trying a new model or a new app.
-- Use **dry-run** or a local whisper.cpp/STT setup if speech should not leave the
-  machine.
+- Use **dry-run** or a local/self-hosted STT, planner and TTS setup if speech or
+  screen context should not leave the machine.
 - Keep **content protection** enabled and exclude sensitive apps from the active
   window you expose to a model.
 - Press `Esc` twice to stop a task immediately; close the microphone to end a voice

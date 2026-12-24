@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:icode_dive_desktop/src/popups/bar_app.dart';
 import 'package:icode_dive_desktop/src/shell/popup_channel.dart';
@@ -11,6 +12,10 @@ class _FakeChannel extends PopupChannel {
   final controller = StreamController<Map<String, dynamic>>.broadcast();
   final sent = <({String type, Map<String, Object?> fields})>[];
   final requests = <String>[];
+  final requestFields = <Map<String, Object?>>[];
+
+  /// What the main engine answers.
+  Object? reply;
   int drags = 0;
 
   @override
@@ -22,16 +27,33 @@ class _FakeChannel extends PopupChannel {
   @override
   Future<Object?> request(String type, [Map<String, Object?> fields = const {}]) async {
     requests.add(type);
-    return null;
+    requestFields.add(fields);
+    return reply;
   }
 
   @override
   void startDrag() => drags++;
 
-  void state({bool alive = true, String live = 'idle', BarAnchor anchor = BarAnchor.bottomRight, String? message}) =>
+  void state({
+    bool alive = true,
+    String live = 'idle',
+    BarAnchor anchor = BarAnchor.bottomRight,
+    String? message,
+    bool agent = false,
+    bool recording = false,
+    double? maxHeight,
+  }) =>
       controller.add({
         'type': 'state',
-        'state': BarState(sidecarAlive: alive, liveState: live, anchor: anchor, sidecarMessage: message).toJson(),
+        'state': BarState(
+          sidecarAlive: alive,
+          liveState: live,
+          anchor: anchor,
+          sidecarMessage: message,
+          agentMode: agent,
+          recording: recording,
+          maxHeight: maxHeight,
+        ).toJson(),
       });
 
   void live(Map<String, Object?> event) => controller.add({'type': 'live', 'event': event});
@@ -250,5 +272,194 @@ void main() {
     final caption = tester.getCenter(find.byKey(const ValueKey('orb-caption')));
     final orb = tester.getCenter(find.byKey(const ValueKey('orb')));
     expect(caption.dy, greaterThan(orb.dy));
+  });
+
+  testWidgets('agent mode: the orb records, sends and interrupts', (tester) async {
+    final channel = await _pumpBar(tester);
+    Future<String> click({required String live, bool recording = false}) async {
+      channel.state(live: live, agent: true, recording: recording);
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('orb')));
+      await _settle(tester);
+      return channel.requests.last;
+    }
+
+    expect(await click(live: 'idle'), 'liveMic');
+    expect(await click(live: 'listening', recording: true), 'agentCommit');
+    expect(await click(live: 'transcribing'), 'liveInterrupt');
+    expect(find.text('Transcribing…'), findsOneWidget);
+    expect(await click(live: 'thinking'), 'liveInterrupt');
+    expect(await click(live: 'ready'), 'agentRecord');
+    expect(find.text('Tap to talk'), findsOneWidget);
+    expect(_bar(tester).visualState, OrbVisualState.idle);
+  });
+
+  testWidgets('agent mode: the shortcut records and sends, the menu stops', (tester) async {
+    final channel = await _pumpBar(tester);
+    Future<String> toggle({required String live, bool recording = false}) async {
+      channel.state(live: live, agent: true, recording: recording);
+      await _settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 260)));
+      channel.controller.add({'type': 'toggleListening'});
+      await _settle(tester);
+      return channel.requests.last;
+    }
+
+    expect(await toggle(live: 'ready'), 'agentRecord');
+    expect(await toggle(live: 'listening', recording: true), 'agentCommit');
+    expect(await toggle(live: 'acting'), 'liveInterrupt');
+    _bar(tester).toggleMenu();
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('orb-menu-toggle')));
+    await _settle(tester);
+    expect(channel.requests.last, 'liveStop');
+  });
+
+  testWidgets('agent mode: an approval is answered by recording', (tester) async {
+    final channel = await _pumpBar(tester);
+    channel.state(live: 'acting', agent: true);
+    channel.live({'type': 'approval_request', 'requestId': 'r1', 'callId': 'c1', 'name': 'click'});
+    await _settle(tester);
+    expect(find.text('Tap the orb, then say “approve” or “deny”'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('orb')));
+    await _settle(tester);
+    expect(channel.requests, ['agentRecord']);
+
+    channel.state(live: 'listening', agent: true, recording: true);
+    await _settle(tester);
+    expect(_bar(tester).visualState, OrbVisualState.listening);
+    expect(find.text('Say “approve” or “deny”'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('orb')));
+    await _settle(tester);
+    expect(channel.requests, ['agentRecord', 'agentCommit']);
+  });
+
+  testWidgets('the reply stays after the turn, until the next one', (tester) async {
+    final channel = await _pumpBar(tester);
+    channel.state(live: 'speaking', agent: true);
+    channel.live({'type': 'output_text', 'text': 'Done.', 'final': true});
+    channel.live({'type': 'turn_end'});
+    channel.state(live: 'ready', agent: true);
+    await _settle(tester);
+    expect(find.text('Ready'), findsOneWidget);
+    expect(find.text('Done.'), findsOneWidget);
+    // A typed turn goes straight to thinking.
+    channel.state(live: 'thinking', agent: true);
+    channel.live({'type': 'output_text', 'delta': 'Next'});
+    await _settle(tester);
+    expect(_bar(tester).liveReply, 'Next');
+  });
+
+  group('coding handoff', () {
+    const choice = {
+      'type': 'harness_choice',
+      'harnessChoice': {
+        'status': 'pending',
+        'pendingId': 'p1',
+        'originalText': 'fix the login',
+        'finalPrompt': 'Fix the login form',
+        'visualContext': {
+          'windowTitle': 'Login',
+          'processName': 'chrome.exe',
+          'elements': [
+            {'id': 'e1', 'role': 'button', 'name': 'Sign in'},
+          ],
+        },
+        'defaultWorkspaceId': 'w1',
+        'defaultHarness': 'claude',
+        'workspaces': [
+          {'id': 'w1', 'name': 'web'},
+          {'id': 'w2', 'name': 'api'},
+        ],
+        'harnesses': [
+          {'id': 'claude', 'label': 'Claude Code', 'available': true},
+          {'id': 'codex', 'label': 'Codex', 'available': false},
+        ],
+      },
+    };
+
+    Future<_FakeChannel> pumpCard(WidgetTester tester, {double maxHeight = 820}) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(560, 820);
+      addTearDown(tester.view.reset);
+      final channel = _FakeChannel();
+      await tester.pumpWidget(MaterialApp(
+        home: Material(type: MaterialType.transparency, child: BarApp(channel: channel)),
+      ));
+      channel.state(live: 'acting', agent: true, maxHeight: maxHeight);
+      channel.live(choice);
+      await tester.pump(const Duration(milliseconds: 50));
+      await _settle(tester);
+      return channel;
+    }
+
+    testWidgets('shows what would be sent and sends the edited prompt', (tester) async {
+      final channel = await pumpCard(tester);
+      expect(_bar(tester).visualState, OrbVisualState.approval);
+      expect(find.text('“fix the login”'), findsOneWidget);
+      expect(find.text('→ Claude Code · web'), findsOneWidget);
+      expect(find.textContaining('Login · chrome.exe'), findsOneWidget);
+      expect(find.textContaining('Sign in'), findsOneWidget);
+      expect(find.text('Codex'), findsNothing, reason: 'not installed');
+      final regions = channel.sent.lastWhere((m) => m.type == 'setClickThrough').fields['regions']! as List;
+      expect(regions, hasLength(2), reason: 'the card takes clicks');
+
+      await tester.tap(find.byKey(const ValueKey('handoff-workspace-w2')));
+      await tester.enterText(find.byKey(const ValueKey('handoff-prompt')), 'Fix it well');
+      await _settle(tester);
+      channel.reply = 'dispatched';
+      await tester.tap(find.byKey(const ValueKey('handoff-confirm')));
+      await _settle(tester);
+      expect(channel.requests, ['harnessResolve']);
+      expect(channel.requestFields.single, {
+        'pendingId': 'p1',
+        'action': 'select',
+        'workspaceId': 'w2',
+        'harness': 'claude',
+        'prompt': 'Fix it well',
+      });
+      expect(_bar(tester).handoff, isNull);
+    });
+
+    testWidgets('an empty prompt cannot be sent; Esc cancels', (tester) async {
+      final channel = await pumpCard(tester);
+      await tester.enterText(find.byKey(const ValueKey('handoff-prompt')), '  ');
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('handoff-confirm')));
+      await _settle(tester);
+      expect(channel.requests, isEmpty);
+      channel.reply = 'cancelled';
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await _settle(tester);
+      expect(channel.requestFields.single, {'pendingId': 'p1', 'action': 'cancel'});
+      expect(_bar(tester).handoff, isNull);
+    });
+
+    testWidgets('a cancelled folder picker keeps the card; an answer by voice closes it', (tester) async {
+      final channel = await pumpCard(tester);
+      await tester.tap(find.byKey(const ValueKey('handoff-folder')));
+      await _settle(tester);
+      expect(channel.requests, ['harnessChooseFolder']);
+      expect(_bar(tester).handoff, isNotNull);
+
+      channel.live({
+        'type': 'harness_choice',
+        'harnessChoice': {'status': 'resolved', 'pendingId': 'p1'},
+      });
+      channel.live({
+        'type': 'harness_status',
+        'harnessStatus': {'workspaceName': 'web', 'harnessLabel': 'Claude Code'},
+      });
+      await _settle(tester);
+      expect(_bar(tester).handoff, isNull);
+      expect(find.text('web · Claude Code'), findsOneWidget);
+    });
+
+    testWidgets('fits a short screen and keeps its buttons in view', (tester) async {
+      await pumpCard(tester, maxHeight: 520);
+      final card = tester.getSize(find.byKey(const ValueKey('handoff-card')));
+      expect(card.height, lessThanOrEqualTo(520 - 134));
+      expect(find.byKey(const ValueKey('handoff-confirm')).hitTestable(), findsOneWidget);
+    });
   });
 }

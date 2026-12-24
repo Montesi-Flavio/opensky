@@ -25,7 +25,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.5.6';
+const releaseLabel = 'v0.5.13';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',
@@ -78,7 +78,7 @@ class SettingsView extends StatefulWidget {
   final String dataDir;
   final bool sidecarAlive;
 
-  /// A realtime session is active; saving waits until it ends.
+  /// A voice session is active; saving waits until it ends.
   final bool running;
   final ConfigView? config;
   final ValueChanged<List<SettingsGroup>> onDirtyGroupsChange;
@@ -117,11 +117,33 @@ class SettingsView extends StatefulWidget {
   State<SettingsView> createState() => SettingsViewState();
 }
 
+/// What the user typed for one stored API key.
+class _SecretInput {
+  final controller = TextEditingController();
+  bool show = false;
+
+  /// Remove the stored key on save.
+  bool clear = false;
+
+  String get value => controller.text.trim();
+  bool get dirty => value.isNotEmpty || clear;
+
+  void reset() {
+    controller.clear();
+    show = false;
+    clear = false;
+  }
+}
+
 @visibleForTesting
 class SettingsViewState extends State<SettingsView> {
   late AppSettings _form;
-  final _apiKey = TextEditingController();
+  final _liveKey = _SecretInput();
+  final _plannerKey = _SecretInput();
   final _workspace = TextEditingController();
+  final _plannerBaseUrl = TextEditingController();
+  final _plannerModel = TextEditingController();
+  final _ttsVoice = TextEditingController();
   bool _saving = false;
   String _stage = 'idle';
   String? _saveMessage;
@@ -130,8 +152,6 @@ class SettingsViewState extends State<SettingsView> {
   String? _logsMessage;
   String? _logsError;
   bool _exportingLogs = false;
-  bool _showApiKey = false;
-  bool _clearApiKey = false;
   bool _advancedOpen = false;
   List<LiveProviderInfo> _providers = const [];
   String? _providersError;
@@ -143,7 +163,6 @@ class SettingsViewState extends State<SettingsView> {
   @override
   void initState() {
     super.initState();
-    _apiKey.addListener(_onApiKey);
     _workspace.addListener(_onWorkspace);
     _reset(widget.snapshot.settings);
     if (widget.sidecarAlive) unawaited(_loadProviders());
@@ -179,8 +198,16 @@ class SettingsViewState extends State<SettingsView> {
   void dispose() {
     _providersRequest++;
     _audioInputsRequest++;
-    _apiKey.dispose();
-    _workspace.dispose();
+    for (final controller in [
+      _liveKey.controller,
+      _plannerKey.controller,
+      _workspace,
+      _plannerBaseUrl,
+      _plannerModel,
+      _ttsVoice,
+    ]) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -192,6 +219,7 @@ class SettingsViewState extends State<SettingsView> {
       setState(() {
         _providers = providers;
         _providersError = null;
+        if (!_form.agentMode) _form = _withDefaultProvider(_form);
       });
     } on Object catch (err) {
       if (!mounted || request != _providersRequest) return;
@@ -201,10 +229,16 @@ class SettingsViewState extends State<SettingsView> {
 
   void _reset(AppSettings settings) {
     _form = settings;
-    _showApiKey = false;
-    _clearApiKey = false;
-    _setText(_apiKey, _onApiKey, '');
+    _resetSecrets();
     _setText(_workspace, _onWorkspace, settings.liveWorkspaceId);
+    _plannerBaseUrl.text = settings.plannerBaseUrl;
+    _plannerModel.text = settings.plannerModel;
+    _ttsVoice.text = settings.ttsVoice;
+  }
+
+  void _resetSecrets() {
+    _liveKey.reset();
+    _plannerKey.reset();
   }
 
   static void _setText(TextEditingController controller, VoidCallback listener, String text) {
@@ -216,13 +250,7 @@ class SettingsViewState extends State<SettingsView> {
     controller.addListener(listener);
   }
 
-  String get _apiKeyInput => _apiKey.text.trim();
-
-  bool get _secretDirty => _apiKeyInput.isNotEmpty || _clearApiKey;
-
-  void _onApiKey() => setState(() {
-        if (_apiKey.text.isNotEmpty) _clearApiKey = false;
-      });
+  bool get _secretDirty => _liveKey.dirty || _plannerKey.dirty;
 
   void _onWorkspace() {
     final normalized = normalizeWorkspaceIdInput(_workspace.text);
@@ -244,6 +272,19 @@ class SettingsViewState extends State<SettingsView> {
     _saveMessage = null;
     _error = null;
     _folderError = null;
+  }
+
+  /// Realtime mode needs a provider: without one, the first real one (mock is
+  /// for tests).
+  AppSettings _withDefaultProvider(AppSettings settings) {
+    if (settings.liveProvider.isNotEmpty || _providers.isEmpty) return settings;
+    final provider = _providers.firstWhere((item) => item.id != 'mock', orElse: () => _providers.first);
+    return settings.copyWith(liveProvider: provider.id, liveModel: provider.defaultModel);
+  }
+
+  void _selectVoiceMode(String mode) {
+    final next = _form.copyWith(voiceMode: mode);
+    _update(next.agentMode ? next : _withDefaultProvider(next));
   }
 
   void _selectProvider(String providerId) {
@@ -281,12 +322,12 @@ class SettingsViewState extends State<SettingsView> {
       _error = null;
     });
     try {
-      final key = _apiKeyInput;
-      final secret = _clearApiKey
-          ? const SecretUpdate.remove()
-          : key.isNotEmpty
-              ? SecretUpdate.replace(key)
-              : null;
+      final secret = SecretUpdate(
+        liveApiKey: _liveKey.value,
+        clearLiveApiKey: _liveKey.clear,
+        plannerApiKey: _plannerKey.value,
+        clearPlannerApiKey: _plannerKey.clear,
+      ).orNull;
       await widget.onSave(_form, secret, (stage, [message]) {
         if (!mounted || !_saving) return;
         setState(() {
@@ -300,9 +341,7 @@ class SettingsViewState extends State<SettingsView> {
       });
       if (!mounted) return;
       setState(() {
-        _setText(_apiKey, _onApiKey, '');
-        _showApiKey = false;
-        _clearApiKey = false;
+        _resetSecrets();
         _stage = 'ready';
       });
       widget.onSaved();
@@ -420,7 +459,7 @@ class SettingsViewState extends State<SettingsView> {
     final snapshot = widget.snapshot;
     switch (group) {
       case SettingsGroup.model:
-        return [_modelCard(t)];
+        return [_voiceModeCard(t), _form.agentMode ? _plannerCard(t) : _modelCard(t)];
       case SettingsGroup.approval:
         return [
           _Card(t('settings.approval.cardTitle'), [
@@ -579,6 +618,71 @@ class SettingsViewState extends State<SettingsView> {
 
   // ---------------------------------------------------------------- Model group
 
+  Widget _voiceModeCard(Translator t) => _Card(t('settings.mode.cardTitle'), [
+        _Hint(t('settings.mode.cardHint')),
+        Semantics(
+          label: t('settings.mode.aria'),
+          child: _providerGrid([
+            for (final mode in voiceModes)
+              _ProviderCard(
+                key: ValueKey('setting-voiceMode-$mode'),
+                name: t('settings.mode.${mode}Title'),
+                meta: t('settings.mode.${mode}Hint'),
+                selected: _form.voiceMode == mode,
+                onTap: () => _selectVoiceMode(mode),
+              ),
+          ]),
+        ),
+      ]);
+
+  /// Agent mode: MiniMax plans, transcribes and speaks with one key.
+  Widget _plannerCard(Translator t) => _Card(t('settings.planner.cardTitle'), [
+        _Hint(t('settings.planner.cardHint')),
+        _Hint(t('flutter.planner.privacyHint')),
+        _secretField(
+          t,
+          _plannerKey,
+          id: 'planner',
+          label: t('settings.field.plannerApiKey'),
+          hint: t('settings.field.plannerApiKeyHint'),
+          configured: widget.snapshot.plannerApiKeyConfigured,
+        ),
+        _labeled(
+          t('settings.field.plannerBaseUrl'),
+          _textField('plannerBaseUrl', _plannerBaseUrl, (v) => _form.copyWith(plannerBaseUrl: v),
+              placeholder: defaultPlannerBaseUrl),
+          hint: t('settings.field.plannerBaseUrlHint'),
+        ),
+        _grid([
+          _labeled(
+            t('settings.field.plannerModel'),
+            _textField('plannerModel', _plannerModel, (v) => _form.copyWith(plannerModel: v)),
+          ),
+          _labeled(
+            t('settings.field.ttsVoice'),
+            _textField('ttsVoice', _ttsVoice, (v) => _form.copyWith(ttsVoice: v)),
+          ),
+        ]),
+        _microphoneField(t),
+      ]);
+
+  Widget _textField(
+    String field,
+    TextEditingController controller,
+    AppSettings Function(String value) change, {
+    String placeholder = '',
+  }) =>
+      TextField(
+        key: ValueKey('setting-$field'),
+        controller: controller,
+        enableSuggestions: false,
+        autocorrect: false,
+        style: const TextStyle(color: DiveColors.text, fontSize: 12),
+        cursorColor: DiveColors.accent,
+        decoration: _inputDecoration(placeholder),
+        onChanged: (value) => _update(change(value.trim())),
+      );
+
   Widget _modelCard(Translator t) {
     final snapshot = widget.snapshot;
     final form = _form;
@@ -589,16 +693,13 @@ class SettingsViewState extends State<SettingsView> {
     final isQwen = form.liveProvider == 'qwen';
     final isMock = form.liveProvider == 'mock';
     final ordered = [..._providers]..sort((a, b) => (a.id == 'mock' ? 1 : 0) - (b.id == 'mock' ? 1 : 0));
-    final keyInput = _apiKeyInput;
-    final keyReady = isMock ||
-        (snapshot.liveApiKeyConfigured && !_clearApiKey) ||
-        (keyInput.isNotEmpty && !_clearApiKey);
+    final keyReady = isMock || _liveKey.value.isNotEmpty || (snapshot.liveApiKeyConfigured && !_liveKey.clear);
     final workspaceReady = !isQwen || form.liveWorkspaceId.trim().isNotEmpty;
     final savedJson = snapshot.settings.toJson();
     final formJson = form.toJson();
-    final liveDirty = liveSettingFields.any((field) => formJson[field] != savedJson[field]) ||
-        keyInput.isNotEmpty ||
-        _clearApiKey;
+    final liveDirty = formJson['voiceMode'] != savedJson['voiceMode'] ||
+        liveSettingFields.any((field) => formJson[field] != savedJson[field]) ||
+        _liveKey.dirty;
     final tone = form.liveProvider.isEmpty
         ? 'idle'
         : !keyReady || !workspaceReady
@@ -663,7 +764,17 @@ class SettingsViewState extends State<SettingsView> {
       ),
       if (selected != null) ...[
         _setupGuide(selected, t, isQwen: isQwen, isMock: isMock),
-        if (isMock) _Hint(t('settings.mockNoCreds')) else _apiKeyField(t),
+        if (isMock)
+          _Hint(t('settings.mockNoCreds'))
+        else
+          _secretField(
+            t,
+            _liveKey,
+            id: 'live',
+            label: t('settings.field.apiKey'),
+            hint: t('settings.field.apiKeyHint'),
+            configured: snapshot.liveApiKeyConfigured,
+          ),
         if (isQwen)
           _labeled(
             t('settings.field.workspaceId'),
@@ -932,26 +1043,32 @@ class SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _apiKeyField(Translator t) {
-    final configured = widget.snapshot.liveApiKeyConfigured;
-    final status = _clearApiKey
+  Widget _secretField(
+    Translator t,
+    _SecretInput secret, {
+    required String id,
+    required String label,
+    required String hint,
+    required bool configured,
+  }) {
+    final status = secret.clear
         ? t('settings.secret.willRemove')
-        : _apiKeyInput.isNotEmpty
+        : secret.value.isNotEmpty
             ? t('settings.secret.newKey')
             : configured
                 ? t('settings.secret.saved')
                 : t('settings.secret.notConfigured');
     return _labeled(
-      t('settings.field.apiKey'),
+      label,
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             status,
-            key: const ValueKey('live-api-key-status'),
+            key: ValueKey('$id-api-key-status'),
             style: TextStyle(
               fontSize: 11,
-              color: _clearApiKey
+              color: secret.clear
                   ? DiveColors.amber
                   : configured
                       ? DiveColors.green
@@ -963,9 +1080,12 @@ class SettingsViewState extends State<SettingsView> {
             children: [
               Expanded(
                 child: TextField(
-                  key: const ValueKey('setting-liveApiKey'),
-                  controller: _apiKey,
-                  obscureText: !_showApiKey,
+                  key: ValueKey('setting-${id}ApiKey'),
+                  controller: secret.controller,
+                  obscureText: !secret.show,
+                  onChanged: (value) => setState(() {
+                    if (value.isNotEmpty) secret.clear = false;
+                  }),
                   enableSuggestions: false,
                   autocorrect: false,
                   style: const TextStyle(color: DiveColors.text, fontSize: 12),
@@ -977,18 +1097,18 @@ class SettingsViewState extends State<SettingsView> {
               ),
               const SizedBox(width: 6),
               SmallButton(
-                key: const ValueKey('toggle-live-api-key'),
-                label: _showApiKey ? t('common.hide') : t('common.show'),
-                onPressed: () => setState(() => _showApiKey = !_showApiKey),
+                key: ValueKey('toggle-$id-api-key'),
+                label: secret.show ? t('common.hide') : t('common.show'),
+                onPressed: () => setState(() => secret.show = !secret.show),
               ),
-              if (configured && !_clearApiKey) ...[
+              if (configured && !secret.clear) ...[
                 const SizedBox(width: 6),
                 SmallButton(
-                  key: const ValueKey('clear-live-api-key'),
+                  key: ValueKey('clear-$id-api-key'),
                   label: t('settings.secret.remove'),
                   onPressed: () => setState(() {
-                    _setText(_apiKey, _onApiKey, '');
-                    _clearApiKey = true;
+                    secret.controller.clear();
+                    secret.clear = true;
                   }),
                 ),
               ],
@@ -996,7 +1116,7 @@ class SettingsViewState extends State<SettingsView> {
           ),
         ],
       ),
-      hint: t('settings.field.apiKeyHint'),
+      hint: hint,
     );
   }
 

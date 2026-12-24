@@ -18,8 +18,20 @@ func (s *Service) RegisterLiveAdapter(adapter live.Adapter) {
 }
 
 func (s *Service) SetLiveSink(sink func(live.Event) error) {
+	s.sinkMu.Lock()
+	s.sink = sink
+	s.sinkMu.Unlock()
 	if s.live != nil {
 		s.live.SetSink(sink)
+	}
+}
+
+func (s *Service) emitSessionEvent(ev live.Event) {
+	s.sinkMu.RLock()
+	sink := s.sink
+	s.sinkMu.RUnlock()
+	if sink != nil {
+		_ = sink(ev)
 	}
 }
 
@@ -56,9 +68,20 @@ When the user only asks a question about capabilities or the screen, answer dire
 When the user asks to hand coding work to a coding agent or Harness (for example Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code or Cursor), call dispatch_harness_task with the complete task prompt. Never invent a workspace, filesystem path, harness id, or session id; only use short names and ids returned by the tool. If dispatch_harness_task returns status needs_choice, read the returned question aloud in the user's language using the short candidate names, then stop and wait for the user's answer. Never start a Harness task before the user confirms. When the user confirms or names an alternative candidate, call resolve_harness_choice with the returned pending_id: use action confirm for the proposed default, select with candidate ids for an alternative, choose_folder when the user wants to pick a folder on screen, or cancel. Do not claim a Harness task started until the tool returns started=true. For follow-up instructions to the active coding task, call dispatch_harness_task again; for status call get_harness_task_status; when the user says stop or cancel the active coding task call stop_harness_task.
 Keep spoken replies short, natural and focused on the task. Use the user's language.`
 
+const (
+	fileSearchInstructions = "To open a program, document or folder whose exact path you do not know, call find_files with part of its name first and use a path it returns; never guess a path."
+	groundingInstructions  = "A target locator is available: for click/drag on visible labeled controls, use target.query with the control's label copied exactly as shown on screen, in the screen's language (for example \"Pausa\", not \"pause button\"), instead of estimating target.point coordinates. If it reports target_not_found or several matches, use a longer exact label or target.point. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
+)
+
 func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if s.live == nil {
 		return live.StartResult{}, &Error{Code: CodeLiveNotFound, Message: "realtime session is unavailable"}
+	}
+	s.sessionMu.Lock()
+	agentActive := s.activeAgent != nil
+	s.sessionMu.Unlock()
+	if agentActive {
+		return live.StartResult{}, &Error{Code: CodeLiveBusy, Message: "an agent session is already active"}
 	}
 	grounder, definitionOptions := s.groundingForSession(cfg)
 	definitionOptions.FileSearch = cfg.FileSearch
@@ -74,10 +97,10 @@ func (s *Service) StartLive(cfg live.Config) (live.StartResult, error) {
 	if strings.TrimSpace(cfg.Instructions) == "" {
 		cfg.Instructions = defaultLiveInstructions + "\nCurrent policy mode: " + s.cfg.Policy + "."
 		if cfg.FileSearch {
-			cfg.Instructions += "\nTo open a program, document or folder whose exact path you do not know, call find_files with part of its name first and use a path it returns; never guess a path."
+			cfg.Instructions += "\n" + fileSearchInstructions
 		}
 		if grounder != nil {
-			cfg.Instructions += "\nA target locator is available: for click/drag on visible labeled controls, use target.query with the control's label copied exactly as shown on screen, in the screen's language (for example \"Pausa\", not \"pause button\"), instead of estimating target.point coordinates. If it reports target_not_found or several matches, use a longer exact label or target.point. Use point or bounds only when the target is unlabeled or the exact position is already known. For scroll, prefer target.point near the center of the page or pane (for example {\"x\":250,\"y\":500} for the left page) instead of target.query so the scroll is immediate and reliable."
+			cfg.Instructions += "\n" + groundingInstructions
 		}
 	}
 	cfg.Instructions += cfg.Conversation

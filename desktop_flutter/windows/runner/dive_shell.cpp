@@ -9,6 +9,7 @@
 #include <wincrypt.h>
 #include <windowsx.h>
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 #include <algorithm>
 #include <cmath>
@@ -190,6 +191,79 @@ EncodableValue SaveFileDialog(HWND owner, const EncodableMap& args) {
   }
   Microsoft::WRL::ComPtr<IShellItem> item;
   if (FAILED(dialog->GetResult(&item))) {
+    return EncodableValue();
+  }
+  PWSTR path = nullptr;
+  if (FAILED(item->GetDisplayName(SIGDN_FILESYSPATH, &path)) || !path) {
+    return EncodableValue();
+  }
+  std::string utf8 = Utf8FromUtf16(path);
+  CoTaskMemFree(path);
+  return utf8.empty() ? EncodableValue() : EncodableValue(utf8);
+}
+
+// Brings a file dialog to the front once: it is opened from the Dive Bar, which
+// lives in another process, so Windows would leave it behind the active window.
+class DialogForegrounder
+    : public Microsoft::WRL::RuntimeClass<
+          Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IFileDialogEvents> {
+ public:
+  IFACEMETHODIMP OnFolderChange(IFileDialog* dialog) override {
+    if (done_) {
+      return S_OK;
+    }
+    Microsoft::WRL::ComPtr<IOleWindow> window;
+    HWND hwnd = nullptr;
+    if (SUCCEEDED(dialog->QueryInterface(IID_PPV_ARGS(&window))) &&
+        SUCCEEDED(window->GetWindow(&hwnd)) && hwnd) {
+      done_ = true;
+      ForceForeground(hwnd);
+    }
+    return S_OK;
+  }
+  IFACEMETHODIMP OnFileOk(IFileDialog*) override { return S_OK; }
+  IFACEMETHODIMP OnFolderChanging(IFileDialog*, IShellItem*) override { return S_OK; }
+  IFACEMETHODIMP OnSelectionChange(IFileDialog*) override { return S_OK; }
+  IFACEMETHODIMP OnShareViolation(IFileDialog*, IShellItem*,
+                                  FDE_SHAREVIOLATION_RESPONSE*) override {
+    return S_OK;
+  }
+  IFACEMETHODIMP OnTypeChange(IFileDialog*) override { return S_OK; }
+  IFACEMETHODIMP OnOverwrite(IFileDialog*, IShellItem*, FDE_OVERWRITE_RESPONSE*) override {
+    return S_OK;
+  }
+
+ private:
+  bool done_ = false;
+};
+
+// Shows the folder picker (port of Electron's dialog.showOpenDialog with
+// openDirectory). Args: title. Returns the chosen path, or null when canceled.
+EncodableValue ChooseFolderDialog(HWND owner, const EncodableMap& args) {
+  Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+  if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                              IID_PPV_ARGS(&dialog)))) {
+    return EncodableValue();
+  }
+  FILEOPENDIALOGOPTIONS options = 0;
+  if (FAILED(dialog->GetOptions(&options)) ||
+      FAILED(dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM |
+                                FOS_PATHMUSTEXIST))) {
+    return EncodableValue();
+  }
+  const std::wstring title = Widen(GetString(args, "title"));
+  if (!title.empty()) {
+    dialog->SetTitle(title.c_str());
+  }
+  DWORD cookie = 0;
+  const auto events = Microsoft::WRL::Make<DialogForegrounder>();
+  const bool advised = events && SUCCEEDED(dialog->Advise(events.Get(), &cookie));
+  const HRESULT shown = dialog->Show(owner);
+  if (advised) {
+    dialog->Unadvise(cookie);
+  }
+  Microsoft::WRL::ComPtr<IShellItem> item;
+  if (FAILED(shown) || FAILED(dialog->GetResult(&item))) {
     return EncodableValue();
   }
   PWSTR path = nullptr;
@@ -525,6 +599,10 @@ void DiveShell::HandleCall(
     result->Success(EncodableValue(ok));
   } else if (method == "dialog.saveFile") {
     result->Success(SaveFileDialog(main_window_, args));
+  } else if (method == "dialog.chooseFolder") {
+    // Usually asked from the Dive Bar while the main window is in the tray.
+    result->Success(
+        ChooseFolderDialog(IsWindowVisible(main_window_) ? main_window_ : nullptr, args));
   } else if (method == "main.setCloseToTray") {
     close_to_tray_ = GetBool(args, "enabled", false);
     result->Success(EncodableValue(true));

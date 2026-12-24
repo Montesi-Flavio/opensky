@@ -264,6 +264,72 @@ class SidecarClient {
 
   Future<void> liveStop(String sessionId) => request('live.stop', {'sessionId': sessionId});
 
+  Future<AgentStartResult> agentStart(AgentStartParams params) async {
+    if (params.planner.trim().isEmpty) {
+      throw SidecarException('agent.start requires a planner');
+    }
+    return AgentStartResult.fromJson(asJsonMap(await request('agent.start', params.toJson())));
+  }
+
+  /// Appends one push-to-talk frame (base64 PCM16) to the current utterance.
+  void agentAudio(String sessionId, int seq, String pcmBase64, {int sampleRate = 16000, int? timestampMs}) {
+    if (sessionId.isEmpty) {
+      throw SidecarException('invalid agent.audio parameters');
+    }
+    if (pcmBase64.length > maxPcmBase64Length) {
+      throw SidecarException('agent audio frame is too large');
+    }
+    notify('agent.audio', {
+      'sessionId': sessionId,
+      'seq': seq,
+      'pcm': pcmBase64,
+      'sampleRate': sampleRate,
+      'timestampMs': timestampMs ?? DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  /// Ends the utterance; answers once it is transcribed and submitted.
+  Future<void> agentAudioCommit(String sessionId) => _agentRequest('agent.audio.commit', sessionId);
+
+  Future<void> agentText(String sessionId, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return Future.error(SidecarException('agent.text requires sessionId and text'));
+    return _agentRequest('agent.text', sessionId, {'text': trimmed});
+  }
+
+  Future<void> agentInterrupt(String sessionId) => _agentRequest('agent.interrupt', sessionId);
+
+  Future<void> agentStop(String sessionId) => _agentRequest('agent.stop', sessionId);
+
+  Future<void> _agentRequest(String method, String sessionId, [Map<String, Object?> fields = const {}]) {
+    if (sessionId.isEmpty) {
+      return Future.error(SidecarException('agent voice request requires sessionId'));
+    }
+    return request(method, {'sessionId': sessionId, ...fields});
+  }
+
+  /// Answers a pending coding handoff and returns its new status. [path] may
+  /// only come from the native folder picker.
+  Future<String> resolveHarnessChoice({
+    required String pendingId,
+    required String action,
+    String? workspaceId,
+    String? harness,
+    String? prompt,
+    String? path,
+  }) async {
+    String? value(String? text) => (text ?? '').trim().isEmpty ? null : text!.trim();
+    final result = asJsonMap(await request('harness.choice.resolve', {
+      'pendingId': pendingId,
+      'action': action,
+      'workspaceId': ?value(workspaceId),
+      'harness': ?value(harness),
+      'prompt': ?value(prompt),
+      'path': ?value(path),
+    }));
+    return result['status'] is String ? result['status'] as String : '';
+  }
+
   /// Closes stdin so the sidecar exits on EOF, then kills it after [timeout].
   Future<void> shutdown({Duration timeout = const Duration(seconds: 2)}) async {
     final process = _process;

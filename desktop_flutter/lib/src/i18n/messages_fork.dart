@@ -6,6 +6,15 @@
 // exist upstream (e.g. settings.mockNoCreds) override the upstream text.
 
 const Map<String, String> forkMessagesEn = {
+  // Voice modes (Claude is a realtime provider only here; typed turns work
+  // without a microphone).
+  'onboarding.env.micUnavailableDetail': 'Microphone unavailable — you can still type from the orb menu ({detail})',
+  'onboarding.model.lead': 'Choose a voice mode and connect the matching model. Agent mode uses MiniMax; Realtime mode uses Qwen, Gemini or Claude.',
+  'onboarding.model.cardTitle': 'Realtime model (Qwen / Gemini / Claude)',
+  'onboarding.summary.modeRealtime': 'Realtime (Qwen / Gemini / Claude)',
+  'settings.mode.realtimeTitle': 'Realtime (Qwen / Gemini / Claude)',
+  'flutter.error.plannerBaseUrl': 'The MiniMax base URL must start with https:// (or http://) and name a host.',
+  'flutter.planner.privacyHint': 'In Agent mode your recorded voice, its transcript and, when the agent needs to see, screenshots and element names of the active window are sent to MiniMax. The screen-sharing switch only applies to Realtime mode.',
   // Conversations carried on in later sessions (fork addition).
   'flutter.bar.menu.newConversation': 'New conversation',
   'event.userText': 'You',
@@ -71,6 +80,15 @@ const Map<String, String> forkMessagesEn = {
 };
 
 const Map<String, String> forkMessagesZhCn = {
+  // Voice modes (Claude is a realtime provider only here; typed turns work
+  // without a microphone).
+  'onboarding.env.micUnavailableDetail': '麦克风不可用 — 仍可从悬浮球菜单输入文字（{detail}）',
+  'onboarding.model.lead': '选择语音模式并连接对应的模型。Agent 模式使用 MiniMax；Realtime 模式使用 Qwen、Gemini 或 Claude。',
+  'onboarding.model.cardTitle': '实时模型（Qwen / Gemini / Claude）',
+  'onboarding.summary.modeRealtime': 'Realtime（Qwen / Gemini / Claude）',
+  'settings.mode.realtimeTitle': 'Realtime（Qwen / Gemini / Claude）',
+  'flutter.error.plannerBaseUrl': 'MiniMax base URL 必须以 https://（或 http://）开头并包含主机名。',
+  'flutter.planner.privacyHint': '在 Agent 模式下，你的录音、转写文字，以及智能体需要查看屏幕时活动窗口的截图和元素名称，都会发送给 MiniMax。屏幕共享开关仅适用于 Realtime 模式。',
   // Conversations carried on in later sessions (fork addition).
   'flutter.bar.menu.newConversation': '新对话',
   'event.userText': '你',
@@ -135,6 +153,15 @@ const Map<String, String> forkMessagesZhCn = {
 };
 
 const Map<String, String> forkMessagesIt = {
+  // Voice modes (Claude is a realtime provider only here; typed turns work
+  // without a microphone).
+  'onboarding.env.micUnavailableDetail': 'Microfono non disponibile: puoi comunque scrivere dal menu della sfera ({detail})',
+  'onboarding.model.lead': 'Scegli una modalità vocale e collega il modello corrispondente. La modalità Agente usa MiniMax; la modalità Realtime usa Qwen, Gemini o Claude.',
+  'onboarding.model.cardTitle': 'Modello realtime (Qwen / Gemini / Claude)',
+  'onboarding.summary.modeRealtime': 'Realtime (Qwen / Gemini / Claude)',
+  'settings.mode.realtimeTitle': 'Realtime (Qwen / Gemini / Claude)',
+  'flutter.error.plannerBaseUrl': 'L\'URL di base MiniMax deve iniziare con https:// (o http://) e indicare un host.',
+  'flutter.planner.privacyHint': 'In modalità Agente la tua voce registrata, la trascrizione e, quando l\'agente ha bisogno di vedere, schermate e nomi degli elementi della finestra attiva vengono inviati a MiniMax. L\'interruttore di condivisione dello schermo vale solo per la modalità Realtime.',
   // Conversations carried on in later sessions (fork addition).
   'flutter.bar.menu.newConversation': 'Nuova conversazione',
   'event.userText': 'Tu',
