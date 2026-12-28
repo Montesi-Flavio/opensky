@@ -61,8 +61,7 @@ class _FakeApp extends AppController {
 
   List<LiveProviderInfo>? providers = _providers;
   bool runtimeUp = true;
-  bool keyConfigured = false;
-  bool plannerKeyConfigured = false;
+  final configuredKeys = <ApiKeyKind>{};
   final client = _FakeClient();
 
   void comeOnline() {
@@ -92,8 +91,7 @@ class _FakeApp extends AppController {
   SettingsSnapshot get settingsSnapshot =>
       SettingsSnapshot(
         settings: settings,
-        liveApiKeyConfigured: keyConfigured,
-        plannerApiKeyConfigured: plannerKeyConfigured,
+        configuredKeys: {...configuredKeys},
         dataDir: dataDir,
       );
 }
@@ -115,8 +113,7 @@ class _FakeHost implements OnboardingHost {
   }) async {
     saves.add((next, secret));
     app.settings = next;
-    if ((secret?.liveApiKey ?? '').isNotEmpty) app.keyConfigured = true;
-    if ((secret?.plannerApiKey ?? '').isNotEmpty) app.plannerKeyConfigured = true;
+    app.configuredKeys.addAll(secret?.keys.keys ?? const []);
     onProgress?.call('ready');
   }
 
@@ -169,6 +166,7 @@ void main() {
 
   Future<void> tapKey(WidgetTester tester, String key) async {
     await tester.ensureVisible(find.byKey(ValueKey(key)));
+    await tester.pump();
     await tester.tap(find.byKey(ValueKey(key)));
     await tester.pump();
   }
@@ -213,7 +211,7 @@ void main() {
     expect(settings.liveModel, 'qwen3-omni-flash-realtime');
     expect(settings.liveWorkspaceId, 'ws-abc123');
     expect(settings.liveRegion, 'cn-beijing');
-    expect(secret?.liveApiKey, 'sk-live');
+    expect(secret?.keys[ApiKeyKind.live], 'sk-live');
 
     // Environment checks run on arrival.
     expect(find.text('Step 2 of 4'), findsOneWidget);
@@ -246,7 +244,7 @@ void main() {
   testWidgets('Agent mode is the default and needs only the MiniMax key', (tester) async {
     await pumpGuide(tester, realtime: false);
     expect(find.byKey(const ValueKey('provider-qwen')), findsNothing);
-    expect(find.textContaining('are sent to MiniMax'), findsOneWidget);
+    expect(find.textContaining('are sent to the planner'), findsOneWidget);
     await tapKey(tester, 'model-continue');
     expect(find.text('Paste your API key to continue.'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const ValueKey('onboarding-plannerApiKey')));
@@ -259,13 +257,59 @@ void main() {
     expect(settings.voiceMode, 'agent');
     expect(settings.liveProvider, '');
     expect(settings.plannerBaseUrl, 'https://api.minimax.io/v1');
-    expect(secret?.plannerApiKey?.trim(), 'mm-key');
+    expect(secret?.keys, {ApiKeyKind.planner: 'mm-key'});
     await settleChecks(tester);
     await tapKey(tester, 'environment-continue');
     await tapKey(tester, 'safety-continue');
     expect(find.text('Agent (MiniMax)'), findsOneWidget);
     expect(find.text('MiniMax-M4 · MiniMax STT/TTS'), findsOneWidget);
     expect(find.text('Active window shared'), findsOneWidget);
+  });
+
+  testWidgets('Claude needs its key and those of the voice provider', (tester) async {
+    await pumpGuide(tester, realtime: false);
+    Future<void> enter(String field, String text) async {
+      final finder = find.byKey(ValueKey('onboarding-$field'));
+      await tester.ensureVisible(finder);
+      await tester.enterText(finder, text);
+    }
+
+    // A key typed for a provider that is not used in the end is not saved.
+    await tapKey(tester, 'agent-provider-deepseek');
+    await enter('deepseekApiKey', 'ds-key');
+    await tapKey(tester, 'agent-provider-qwen');
+    await enter('qwenApiKey', 'qw-key');
+    await enter('liveWorkspaceId', 'https://bailian.console.aliyun.com/?ws=ws-ab12#/x');
+    await tester.pump();
+    await tapKey(tester, 'agent-provider-claude');
+    expect(find.byKey(const ValueKey('onboarding-qwenApiKey')), findsOneWidget, reason: 'Qwen is ready: it speaks');
+    await tapKey(tester, 'model-continue');
+    expect(find.text('Paste your API key to continue.'), findsOneWidget);
+    expect(host.saves, isEmpty);
+
+    await enter('claudeApiKey', 'cl-key');
+    await tapKey(tester, 'model-continue');
+    await tester.pump();
+    final (settings, secret) = host.saves.single;
+    expect(settings.agentProvider, 'claude');
+    expect(settings.speechProvider, 'qwen');
+    expect(settings.liveWorkspaceId, 'ws-ab12');
+    expect(secret?.keys, {ApiKeyKind.claude: 'cl-key', ApiKeyKind.qwen: 'qw-key'});
+    await settleChecks(tester);
+    await tapKey(tester, 'environment-continue');
+    await tapKey(tester, 'safety-continue');
+    expect(find.text('Agent (Claude)'), findsOneWidget);
+    expect(find.text('claude-opus-5-6 · Qwen Audio STT/TTS'), findsOneWidget);
+  });
+
+  testWidgets('Qwen in Agent mode asks for a workspace', (tester) async {
+    host.app
+      ..configuredKeys.add(ApiKeyKind.qwen)
+      ..settings = const AppSettings(agentProvider: 'qwen');
+    await pumpGuide(tester, realtime: false);
+    await tapKey(tester, 'model-continue');
+    expect(host.saves, isEmpty);
+    expect(find.byKey(const ValueKey('onboarding-error')), findsOneWidget);
   });
 
   testWidgets('Gemini needs only a key; screen sharing can be turned off', (tester) async {
@@ -287,7 +331,7 @@ void main() {
     expect(settings.liveProvider, 'gemini');
     expect(settings.liveModel, 'gemini-live-2.5-flash');
     expect(settings.liveVideoEnabled, isFalse);
-    expect(secret?.liveApiKey, 'g-key');
+    expect(secret?.keys[ApiKeyKind.live], 'g-key');
 
     await settleChecks(tester);
     await tapKey(tester, 'environment-continue');
@@ -320,7 +364,7 @@ void main() {
 
   testWidgets('a saved key is not asked for again', (tester) async {
     host.app
-      ..keyConfigured = true
+      ..configuredKeys.add(ApiKeyKind.live)
       ..settings = const AppSettings(voiceMode: 'realtime', liveProvider: 'gemini', liveModel: 'gemini-live-2.5-flash');
     await pumpGuide(tester);
     expect(find.text('A key is saved securely on this device. Enter a new key to replace it.'), findsOneWidget);

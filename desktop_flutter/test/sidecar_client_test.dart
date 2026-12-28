@@ -82,6 +82,8 @@ void main() {
 
   test('AgentStartParams sends only what is set', () {
     expect(const AgentStartParams().toJson(), {'planner': 'minimax'});
+    expect(const AgentStartParams(planner: 'claude', model: ' m ').toJson(), {'planner': 'claude', 'model': 'm'});
+    expect(const AgentStartParams(model: ' ').toJson(), {'planner': 'minimax'});
     expect(
       const AgentStartParams(fileSearch: true, saveTranscript: true, continueRunId: ' r1 ').toJson(),
       {'planner': 'minimax', 'fileSearch': true, 'saveTranscript': true, 'continueRunId': 'r1'},
@@ -193,7 +195,7 @@ void main() {
       final client = SidecarClient(
         binaryPath: binary,
         args: buildSidecarArgs(settings: settings, env: const {'ICODE_DIVE_BRIDGE': 'mock'}, dataDir: dataDir.path),
-        environment: buildSidecarEnvironment(Platform.environment, null, 'test-key'),
+        environment: buildSidecarEnvironment(Platform.environment, const {ApiKeyKind.planner: 'test-key'}),
       );
       addTearDown(() async {
         await client.dispose();
@@ -221,6 +223,31 @@ void main() {
       await client.agentStop(started.sessionId);
       expect((await client.listRuns()).single.runId, isNotEmpty);
     }, timeout: const Timeout(Duration(seconds: 30)));
+
+    for (final provider in agentProviders) {
+      test('the sidecar takes the flags and keys of $provider', () async {
+        final dataDir = await Directory.systemTemp.createTemp('dive-provider-');
+        final settings = AppSettings(agentProvider: provider, speechProvider: 'qwen', liveWorkspaceId: 'ws-1');
+        final client = SidecarClient(
+          binaryPath: binary,
+          args: buildSidecarArgs(settings: settings, env: const {'ICODE_DIVE_BRIDGE': 'mock'}, dataDir: dataDir.path),
+          environment: buildSidecarEnvironment(
+            Platform.environment,
+            {for (final kind in settings.neededKeys) kind: 'test-key'},
+          ),
+        );
+        addTearDown(() async {
+          await client.dispose();
+          await dataDir.delete(recursive: true);
+        });
+        await client.start();
+        await client.ping();
+        final started = await client.agentStart(AgentStartParams(planner: provider, model: settings.agentModel));
+        expect(started.state, LiveState.ready);
+        expect(started.model, settings.agentModel);
+        await client.agentStop(started.sessionId);
+      }, timeout: const Timeout(Duration(seconds: 30)));
+    }
 
     test('saving settings restarts the sidecar with them', () async {
       final dir = await Directory.systemTemp.createTemp('dive-restart-');

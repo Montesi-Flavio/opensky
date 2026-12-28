@@ -50,6 +50,19 @@ void main() {
         plannerBaseUrl: 'https://api.minimax.io/v1',
         plannerModel: 'MiniMax-M5',
         ttsVoice: 'Italian_Narrator',
+        agentProvider: 'claude',
+        deepseekBaseUrl: 'https://deepseek.example',
+        deepseekModel: 'deepseek-pro',
+        deepseekTtsVoice: 'tide',
+        qwenModel: 'qwen-x',
+        qwenReasoningEffort: 'xhigh',
+        qwenAsrModel: 'asr-x',
+        qwenTtsModel: 'tts-x',
+        qwenTtsVoice: 'voice-x',
+        claudeBaseUrl: 'https://claude.example',
+        claudeModel: 'claude-opus-5-5',
+        claudeEffort: 'max',
+        speechProvider: 'deepseek',
         liveProvider: 'qwen',
         liveModel: 'qwen-omni',
         liveRegion: 'cn-singapore',
@@ -89,6 +102,90 @@ void main() {
     expect(odd.ttsVoice, 'v');
   });
 
+  // Port of desktop/tests/settings.test.ts (agent providers).
+  group('agent providers', () {
+    test('defaults, and fallbacks for odd values', () {
+      const d = AppSettings();
+      expect(d.agentProvider, 'minimax');
+      expect(d.deepseekBaseUrl, 'https://api.deepseek.com');
+      expect(d.deepseekModel, 'deepseek-flash');
+      expect(d.qwenModel, 'qwen3.8-max');
+      expect(d.claudeBaseUrl, 'https://api.anthropic.com');
+      expect(d.claudeModel, 'claude-opus-5-6');
+      expect(d.speechProvider, 'minimax');
+      final odd = AppSettings.fromJson({
+        'agentProvider': 'openai',
+        'speechProvider': 'claude',
+        'claudeEffort': 'extreme',
+        'qwenReasoningEffort': 3,
+        for (final field in [
+          'deepseekBaseUrl', 'qwenModel', 'qwenAsrModel', 'qwenTtsModel', 'qwenTtsVoice', //
+          'claudeBaseUrl', 'claudeModel',
+        ])
+          field: '  ',
+      });
+      expect(odd, d);
+      final blank = AppSettings.fromJson(const {'deepseekModel': ' ', 'deepseekTtsVoice': ''});
+      expect((blank.deepseekModel, blank.deepseekTtsVoice), ('', ''), reason: 'the sidecar has its own defaults');
+    });
+
+    test('efforts and the speech provider ignore case', () {
+      final settings = AppSettings.fromJson(const {
+        'claudeEffort': ' XHigh ',
+        'qwenReasoningEffort': 'LOW',
+        'speechProvider': ' Qwen ',
+      });
+      expect(settings.claudeEffort, 'xhigh');
+      expect(settings.qwenReasoningEffort, 'low');
+      expect(settings.speechProvider, 'qwen');
+      for (final value in ['high', 'MAX']) {
+        expect(AppSettings.fromJson({'qwenReasoningEffort': value}).qwenReasoningEffort, 'xhigh');
+      }
+    });
+
+    test('model, voice and keys follow the provider', () {
+      AppSettings on(String provider) => AppSettings(agentProvider: provider, speechProvider: 'deepseek');
+      expect([for (final id in agentProviders) on(id).agentModel],
+          ['MiniMax-M4', 'deepseek-flash', 'qwen3.8-max', 'claude-opus-5-6']);
+      expect([for (final id in agentProviders) on(id).effectiveSpeechProvider],
+          ['minimax', 'deepseek', 'qwen', 'deepseek'], reason: 'only Claude uses speechProvider');
+      expect(on('minimax').neededKeys, {ApiKeyKind.planner});
+      expect(on('qwen').neededKeys, {ApiKeyKind.qwen});
+      expect(on('claude').neededKeys, {ApiKeyKind.claude, ApiKeyKind.deepseek});
+      expect(on('claude').copyWith(voiceMode: 'realtime').neededKeys, {ApiKeyKind.live});
+    });
+
+    test('Claude starts with a voice provider that is ready', () {
+      String speech(AppSettings from, Set<ApiKeyKind> keys) =>
+          from.withAgentProvider('claude', keys.contains).speechProvider;
+      const all = {ApiKeyKind.planner, ApiKeyKind.deepseek, ApiKeyKind.qwen};
+      expect(speech(const AppSettings(), all), 'minimax');
+      expect(speech(const AppSettings(), {ApiKeyKind.deepseek}), 'deepseek');
+      expect(speech(const AppSettings(), {ApiKeyKind.qwen}), 'minimax', reason: 'Qwen lacks a workspace');
+      expect(speech(const AppSettings(liveWorkspaceId: 'ws-1'), {ApiKeyKind.qwen}), 'qwen');
+      expect(speech(const AppSettings(agentProvider: 'deepseek'), const {}), 'deepseek');
+      const claude = AppSettings(agentProvider: 'claude', speechProvider: 'qwen');
+      expect(speech(claude, {ApiKeyKind.planner}), 'qwen', reason: 'already on Claude: the choice stays');
+    });
+
+    test('validation', () {
+      const required = 'Qwen requires a Workspace ID (starts with ws-).';
+      const qwen = AppSettings(agentProvider: 'qwen');
+      expect(qwen.validate(), required);
+      expect(qwen.copyWith(liveWorkspaceId: 'ws_1').validate(), contains('letters, digits and hyphens'));
+      expect(qwen.copyWith(liveWorkspaceId: 'ws-1').validate(), isNull);
+      const claude = AppSettings(agentProvider: 'claude', speechProvider: 'qwen');
+      expect(claude.validate(), required);
+      expect(claude.copyWith(speechProvider: 'minimax').validate(), isNull);
+      expect(const AppSettings(speechProvider: 'qwen').validate(), isNull, reason: 'unused without Claude');
+      expect(const AppSettings(claudeBaseUrl: 'ftp://x').validate(), 'Claude base URL must be a valid http(s) URL.');
+      expect(const AppSettings(deepseekBaseUrl: 'api.deepseek.com').validate(), contains('DeepSeek base URL'));
+      expect(const AppSettings(deepseekBaseUrl: '', claudeBaseUrl: '').validate(), isNull);
+      expect(AppSettings(qwenTtsVoice: 'v' * 129).validate(), 'provider settings are too long');
+      expect(AppSettings(claudeBaseUrl: 'https://${'x' * 512}').validate(), 'provider settings are too long');
+    });
+  });
+
   test('conversations are remembered unless switched off', () {
     expect(AppSettings.fromJson(const {}).rememberConversations, isTrue);
     final off = const AppSettings().copyWith(rememberConversations: false);
@@ -113,15 +210,15 @@ void main() {
     const realtime = AppSettings(voiceMode: 'realtime');
     expect(realtime.validate(), 'Choose a realtime provider for Realtime mode.');
     final qwen = realtime.copyWith(liveProvider: 'qwen');
-    expect(qwen.validate(), startsWith('Qwen-Omni-Realtime requires'));
+    expect(qwen.validate(), startsWith('Qwen requires'));
     expect(qwen.copyWith(liveWorkspaceId: 'ws-1').validate(), isNull);
     expect(qwen.copyWith(voiceMode: 'agent').validate(), isNull, reason: 'unused in Agent mode');
-    expect(AppSettings(plannerModel: 'm' * 129).validate(), 'realtime provider settings are too long');
+    expect(AppSettings(plannerModel: 'm' * 129).validate(), 'provider settings are too long');
     for (final url in ['api.minimax.io/v1', 'ftp://x/v1', 'https://', 'not a url']) {
       expect(AppSettings(plannerBaseUrl: url).validate(), contains('base URL'), reason: url);
     }
     expect(const AppSettings(plannerBaseUrl: 'http://127.0.0.1:8080/v1').validate(), isNull);
-    expect(AppSettings(liveProvider: 'x' * 65).validate(), 'realtime provider settings are too long');
+    expect(AppSettings(liveProvider: 'x' * 65).validate(), 'provider settings are too long');
     expect(AppSettings(liveInputDeviceId: 'm' * 256).validate(), isNull);
     expect(AppSettings(liveInputDeviceId: 'm' * 257).validate(), 'microphone device id is too long');
     expect(() => validateRawSettings({'liveProvider': 'qwen'}), throwsA(isA<SettingsException>()));
@@ -131,28 +228,60 @@ void main() {
   test('buildSidecarArgs passes policy, data folder, bridge and the planner', () {
     const url = 'https://api.minimaxi.com/v1';
     expect(
-      buildSidecarArgs(settings: const AppSettings(policy: 'auto'), env: const {}, dataDir: 'D'),
+      buildSidecarArgs(
+        settings: const AppSettings(policy: 'auto', liveWorkspaceId: ' ws-1 '),
+        env: const {},
+        dataDir: 'D',
+      ),
       [
         '--policy', 'auto', '--data-dir', 'D', '--bridge', 'auto', //
+        '--agent-provider', 'minimax', '--speech-provider', 'minimax', //
         '--planner-base-url', url, '--stt-base-url', url, '--tts-base-url', url, //
-        '--planner-model', 'MiniMax-M4', '--tts-voice', 'English_Graceful_Lady',
+        '--planner-model', 'MiniMax-M4', '--tts-voice', 'English_Graceful_Lady', //
+        '--deepseek-base-url', 'https://api.deepseek.com', '--deepseek-model', 'deepseek-flash', //
+        '--deepseek-tts-voice', 'stella', //
+        '--qwen-workspace-id', 'ws-1', '--qwen-region', 'cn-beijing', '--qwen-model', 'qwen3.8-max', //
+        '--qwen-reasoning-effort', 'medium', '--qwen-asr-model', 'qwen-audio-3.1-asr-flash', //
+        '--qwen-tts-model', 'qwen-audio-3.1-tts-plus', '--qwen-tts-voice', 'longanhuan_v3.1', //
+        '--claude-base-url', 'https://api.anthropic.com', '--claude-model', 'claude-opus-5-6', //
+        '--claude-effort', 'medium',
       ],
     );
+    final claude = buildSidecarArgs(
+      settings: const AppSettings(agentProvider: 'claude', speechProvider: 'deepseek', liveWorkspaceId: 'my space'),
+      env: const {},
+      dataDir: 'D',
+    );
+    expect(claude.join(' '), contains('--agent-provider claude --speech-provider deepseek'));
+    expect(claude, isNot(contains('--qwen-workspace-id')), reason: 'the sidecar would exit on a malformed one');
     expect(
       buildSidecarArgs(
-        settings: const AppSettings(plannerBaseUrl: ' ', plannerModel: '', ttsVoice: ''),
+        settings: const AppSettings(
+          plannerBaseUrl: ' ', plannerModel: '', ttsVoice: '', liveRegion: '', //
+          deepseekBaseUrl: '', deepseekModel: '', deepseekTtsVoice: ' ',
+          qwenModel: '', qwenReasoningEffort: '', qwenAsrModel: '', qwenTtsModel: '', qwenTtsVoice: '',
+          claudeBaseUrl: '', claudeModel: '', claudeEffort: '',
+        ),
         env: const {'ICODE_DIVE_BRIDGE': 'mock', 'ICODE_DIVE_POLICY': 'auto'},
         dataDir: 'D',
       ).join(' '),
-      '--policy review --data-dir D --bridge mock',
+      '--policy review --data-dir D --bridge mock --agent-provider minimax --speech-provider minimax',
     );
   });
 
   test('the sidecar gets the stored keys and never inherited ones', () {
-    final env = {'PATH': 'x', sidecarLiveApiKeyEnv: 'inherited', sidecarPlannerApiKeyEnv: 'inherited'};
-    expect(buildSidecarEnvironment(env, null), {'PATH': 'x'});
-    expect(buildSidecarEnvironment(env, 'live'), {'PATH': 'x', 'ICODE_DIVE_LIVE_API_KEY': 'live'});
-    expect(buildSidecarEnvironment(env, null, 'mm'), {'PATH': 'x', 'ICODE_DIVE_PLANNER_API_KEY': 'mm'});
+    const names = [
+      'ICODE_DIVE_LIVE_API_KEY', 'ICODE_DIVE_PLANNER_API_KEY', 'ICODE_DIVE_DEEPSEEK_API_KEY', //
+      'ICODE_DIVE_QWEN_API_KEY', 'ICODE_DIVE_CLAUDE_API_KEY',
+    ];
+    final env = {'PATH': 'x', for (final name in names) name: 'inherited'};
+    expect(buildSidecarEnvironment(env, const {}), {'PATH': 'x'});
+    expect(buildSidecarEnvironment(env, const {ApiKeyKind.live: 'live', ApiKeyKind.qwen: ''}),
+        {'PATH': 'x', 'ICODE_DIVE_LIVE_API_KEY': 'live'});
+    expect(buildSidecarEnvironment(env, {for (final kind in ApiKeyKind.values) kind: kind.name}), {
+      'PATH': 'x',
+      for (final (index, kind) in ApiKeyKind.values.indexed) names[index]: kind.name,
+    });
   });
 
   test('normalizeWorkspaceIdInput keeps the ws- id of a pasted URL', () {
@@ -188,40 +317,44 @@ void main() {
     final dir = await Directory.systemTemp.createTemp('dive-secrets-');
     addTearDown(() => dir.delete(recursive: true));
     final store = SecretStore(p.join(dir.path, 'secrets.json'), _XorCipher());
-    expect(store.hasLiveApiKey(), isFalse);
-    expect(await store.getLiveApiKey(), isNull);
-    await store.setLiveApiKey('  sk-secret  ');
-    expect(store.hasLiveApiKey(), isTrue);
+    expect(store.stored, isEmpty);
+    expect(await store.get(ApiKeyKind.live), isNull);
+    await store.set(ApiKeyKind.live, '  sk-secret  ');
+    expect(store.stored, {ApiKeyKind.live});
     final raw = File(store.filePath).readAsStringSync();
     expect(raw, isNot(contains('sk-secret')));
     expect(jsonDecode(raw), contains('liveApiKey'));
-    expect(await store.getLiveApiKey(), 'sk-secret');
-    expect(() => store.setLiveApiKey(' '), throwsA(isA<SecretStoreException>()));
-    await store.clearLiveApiKey();
-    expect(store.hasLiveApiKey(), isFalse);
+    expect(await store.get(ApiKeyKind.live), 'sk-secret');
+    expect(() => store.set(ApiKeyKind.live, ' '), throwsA(isA<SecretStoreException>()));
+    await store.clear(ApiKeyKind.live);
+    expect(store.stored, isEmpty);
   });
 
-  test('SecretStore keeps the two keys apart', () async {
+  test('SecretStore keeps the keys apart', () async {
     final dir = await Directory.systemTemp.createTemp('dive-secrets-');
     addTearDown(() => dir.delete(recursive: true));
     final store = SecretStore(p.join(dir.path, 'secrets.json'), _XorCipher());
-    await store.setLiveApiKey('live');
-    await store.setPlannerApiKey('planner');
-    expect(await store.getLiveApiKey(), 'live');
-    expect(await store.getPlannerApiKey(), 'planner');
-    await store.clearLiveApiKey();
-    expect(store.hasLiveApiKey(), isFalse);
-    expect(await store.getPlannerApiKey(), 'planner');
-    await store.setLiveApiKey('live-2');
-    await store.clearPlannerApiKey();
-    expect(store.hasPlannerApiKey(), isFalse);
-    expect(await store.getLiveApiKey(), 'live-2');
+    for (final kind in ApiKeyKind.values) {
+      await store.set(kind, 'key of ${kind.name}');
+    }
+    final raw = jsonDecode(File(store.filePath).readAsStringSync()) as Map;
+    expect(raw.keys, [
+      'version', 'liveApiKey', 'plannerApiKey', 'deepseekApiKey', 'qwenApiKey', 'claudeApiKey', //
+    ]);
+    for (final kind in ApiKeyKind.values) {
+      expect(await store.get(kind), 'key of ${kind.name}');
+    }
+    await store.clear(ApiKeyKind.planner);
+    expect(store.stored, ApiKeyKind.values.toSet()..remove(ApiKeyKind.planner));
+    await store.set(ApiKeyKind.live, 'live-2');
+    expect(await store.get(ApiKeyKind.live), 'live-2');
+    expect(await store.get(ApiKeyKind.claude), 'key of claude');
   });
 
   test('SecretUpdate is empty only when it changes nothing', () {
-    expect(const SecretUpdate(liveApiKey: ' ', plannerApiKey: '').orNull, isNull);
-    expect(const SecretUpdate(plannerApiKey: 'k').orNull, isNotNull);
-    expect(const SecretUpdate(clearLiveApiKey: true).orNull, isNotNull);
+    expect(const SecretUpdate(keys: {ApiKeyKind.live: ' ', ApiKeyKind.planner: ''}).orNull, isNull);
+    expect(const SecretUpdate(keys: {ApiKeyKind.claude: 'k'}).orNull, isNotNull);
+    expect(const SecretUpdate(clear: {ApiKeyKind.live}).orNull, isNotNull);
   });
 
   // Port of desktop/tests/settings.test.ts (language setting).
@@ -283,8 +416,8 @@ void main() {
 
     test('validation errors are localized', () {
       const qwen = AppSettings(voiceMode: 'realtime', liveProvider: 'qwen');
-      expect(qwen.validate(), 'Qwen-Omni-Realtime requires a Workspace ID (starts with ws-).');
-      expect(qwen.validate(DiveLocale.zhCn), 'Qwen-Omni-Realtime 需要 Workspace ID（以 ws- 开头）。');
+      expect(qwen.validate(), 'Qwen requires a Workspace ID (starts with ws-).');
+      expect(qwen.validate(DiveLocale.zhCn), 'Qwen 需要 Workspace ID（以 ws- 开头）。');
       expect(const AppSettings(liveFps: 0).validate(DiveLocale.zhCn), 'liveFps 必须在 0 到 60 之间');
     });
   });

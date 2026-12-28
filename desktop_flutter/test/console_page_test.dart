@@ -277,8 +277,8 @@ void main() {
     await tester.pump();
     expect(saved.single.liveProvider, 'gemini');
     expect(saved.single.liveModel, 'gemini-live-2.5-flash');
-    expect(secrets.single?.liveApiKey, 'sk-test');
-    expect(secrets.single?.clearLiveApiKey, isFalse);
+    expect(secrets.single?.keys, {ApiKeyKind.live: 'sk-test'});
+    expect(secrets.single?.clear, isEmpty);
     expect(saved.single.voiceMode, 'realtime');
     expect(find.text('sk-test'), findsNothing, reason: 'the field is cleared after saving');
   });
@@ -290,7 +290,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.textContaining('are sent to MiniMax'), findsOneWidget);
+    expect(find.textContaining('are sent to the planner'), findsOneWidget);
     Future<void> enter(String field, String text) async {
       final finder = find.byKey(ValueKey('setting-$field'));
       await tester.ensureVisible(finder);
@@ -310,9 +310,60 @@ void main() {
     expect(saved.single.plannerBaseUrl, 'https://api.minimax.io/v1');
     expect(saved.single.plannerModel, 'MiniMax-M5');
     expect(saved.single.ttsVoice, 'Italian_Narrator');
-    expect(secrets.single?.plannerApiKey, 'mm-key');
-    expect(secrets.single?.liveApiKey, '');
+    expect(secrets.single?.keys, {ApiKeyKind.planner: 'mm-key'});
     expect(find.text('mm-key'), findsNothing);
+  });
+
+  testWidgets('each agent provider shows its own fields', (tester) async {
+    controller = _OnlineApp();
+    await pumpConsole(tester);
+    commands.add(const ConsoleNavigate(ConsoleSection.settings));
+    await tester.pump();
+    await tester.pump();
+
+    Finder field(String name) => find.byKey(ValueKey('setting-$name'));
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pump();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> enter(String name, String text) async {
+      await tester.ensureVisible(field(name));
+      await tester.enterText(field(name), text);
+      await tester.pump();
+    }
+
+    await tap(field('agentProvider-deepseek'));
+    expect(field('plannerApiKey'), findsNothing);
+    expect(field('deepseekTtsVoice'), findsOneWidget);
+    await enter('deepseekApiKey', 'ds-key');
+
+    await tap(field('agentProvider-qwen'));
+    expect(field('deepseekApiKey'), findsNothing);
+    await enter('qwenTtsVoice', 'voice-x');
+    await enter('liveWorkspaceId', 'ws-1');
+
+    await tap(field('agentProvider-claude'));
+    expect(field('speechProvider-deepseek'), findsOneWidget, reason: 'the only voice provider with a key');
+    expect(field('deepseekApiKey'), findsOneWidget);
+    expect(field('deepseekModel'), findsNothing, reason: 'Claude plans');
+    expect(find.text('Add your Claude API key to continue.'), findsOneWidget);
+    await enter('claudeApiKey', 'cl-key');
+    expect(find.text('Ready. Open the Dive Bar and press the mic.'), findsOneWidget);
+    await tap(field('claudeEffort-medium'));
+    await tap(find.text('xhigh').last);
+
+    await tester.tap(find.text('Save changes'));
+    await tester.pump();
+    final settings = saved.single;
+    expect(settings.agentProvider, 'claude');
+    expect(settings.speechProvider, 'deepseek');
+    expect(settings.claudeEffort, 'xhigh');
+    expect(settings.qwenTtsVoice, 'voice-x');
+    expect(settings.liveWorkspaceId, 'ws-1');
+    expect(secrets.single?.keys, {ApiKeyKind.deepseek: 'ds-key', ApiKeyKind.claude: 'cl-key'});
   });
 
   testWidgets('the microphone picker lists input devices and saves the choice', (tester) async {

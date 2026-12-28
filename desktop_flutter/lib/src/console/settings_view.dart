@@ -25,7 +25,7 @@ typedef SaveSettings = Future<void> Function(
 /// Link the About card may open (same allowlist as the Electron shell's
 /// OPEN_EXTERNAL handler).
 const repositoryUrl = 'https://github.com/icodehq/icode-dive';
-const releaseLabel = 'v0.5.13';
+const releaseLabel = 'v0.5.19';
 
 String platformLabel(String platform) => switch (platform) {
       'win32' => 'Windows',
@@ -138,12 +138,19 @@ class _SecretInput {
 @visibleForTesting
 class SettingsViewState extends State<SettingsView> {
   late AppSettings _form;
-  final _liveKey = _SecretInput();
-  final _plannerKey = _SecretInput();
+  final _secrets = {for (final kind in ApiKeyKind.values) kind: _SecretInput()};
   final _workspace = TextEditingController();
-  final _plannerBaseUrl = TextEditingController();
-  final _plannerModel = TextEditingController();
-  final _ttsVoice = TextEditingController();
+
+  /// The text fields of Agent mode, by setting.
+  final _texts = {
+    for (final field in const [
+      'plannerBaseUrl', 'plannerModel', 'ttsVoice', //
+      'deepseekBaseUrl', 'deepseekModel', 'deepseekTtsVoice',
+      'qwenModel', 'qwenAsrModel', 'qwenTtsModel', 'qwenTtsVoice',
+      'claudeBaseUrl', 'claudeModel',
+    ])
+      field: TextEditingController(),
+  };
   bool _saving = false;
   String _stage = 'idle';
   String? _saveMessage;
@@ -199,12 +206,9 @@ class SettingsViewState extends State<SettingsView> {
     _providersRequest++;
     _audioInputsRequest++;
     for (final controller in [
-      _liveKey.controller,
-      _plannerKey.controller,
+      for (final secret in _secrets.values) secret.controller,
       _workspace,
-      _plannerBaseUrl,
-      _plannerModel,
-      _ttsVoice,
+      ..._texts.values,
     ]) {
       controller.dispose();
     }
@@ -231,14 +235,14 @@ class SettingsViewState extends State<SettingsView> {
     _form = settings;
     _resetSecrets();
     _setText(_workspace, _onWorkspace, settings.liveWorkspaceId);
-    _plannerBaseUrl.text = settings.plannerBaseUrl;
-    _plannerModel.text = settings.plannerModel;
-    _ttsVoice.text = settings.ttsVoice;
+    final values = settings.toJson();
+    _texts.forEach((field, controller) => controller.text = '${values[field]}');
   }
 
   void _resetSecrets() {
-    _liveKey.reset();
-    _plannerKey.reset();
+    for (final secret in _secrets.values) {
+      secret.reset();
+    }
   }
 
   static void _setText(TextEditingController controller, VoidCallback listener, String text) {
@@ -250,7 +254,13 @@ class SettingsViewState extends State<SettingsView> {
     controller.addListener(listener);
   }
 
-  bool get _secretDirty => _liveKey.dirty || _plannerKey.dirty;
+  bool get _secretDirty => _secrets.values.any((secret) => secret.dirty);
+
+  /// The key is typed in, or stored and not about to be removed.
+  bool _hasKey(ApiKeyKind kind) {
+    final secret = _secrets[kind]!;
+    return secret.value.isNotEmpty || (widget.snapshot.configuredKeys.contains(kind) && !secret.clear);
+  }
 
   void _onWorkspace() {
     final normalized = normalizeWorkspaceIdInput(_workspace.text);
@@ -323,10 +333,14 @@ class SettingsViewState extends State<SettingsView> {
     });
     try {
       final secret = SecretUpdate(
-        liveApiKey: _liveKey.value,
-        clearLiveApiKey: _liveKey.clear,
-        plannerApiKey: _plannerKey.value,
-        clearPlannerApiKey: _plannerKey.clear,
+        keys: {
+          for (final MapEntry(key: kind, value: secret) in _secrets.entries)
+            if (secret.value.isNotEmpty) kind: secret.value,
+        },
+        clear: {
+          for (final MapEntry(key: kind, value: secret) in _secrets.entries)
+            if (secret.clear) kind,
+        },
       ).orNull;
       await widget.onSave(_form, secret, (stage, [message]) {
         if (!mounted || !_saving) return;
@@ -635,53 +649,177 @@ class SettingsViewState extends State<SettingsView> {
         ),
       ]);
 
-  /// Agent mode: MiniMax plans, transcribes and speaks with one key.
+  /// Agent mode: one provider plans, transcribes and speaks; Claude only plans
+  /// and is paired with one that does the rest.
   Widget _plannerCard(Translator t) => _Card(t('settings.planner.cardTitle'), [
         _Hint(t('settings.planner.cardHint')),
         _Hint(t('flutter.planner.privacyHint')),
-        _secretField(
-          t,
-          _plannerKey,
-          id: 'planner',
-          label: t('settings.field.plannerApiKey'),
-          hint: t('settings.field.plannerApiKeyHint'),
-          configured: widget.snapshot.plannerApiKeyConfigured,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              t('settings.agentProvider.choose'),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: DiveColors.header),
+            ),
+            const SizedBox(height: 8),
+            Semantics(
+              label: t('settings.agentProvider.aria'),
+              child: _providerGrid([
+                for (final provider in agentProviders)
+                  _ProviderCard(
+                    key: ValueKey('setting-agentProvider-$provider'),
+                    name: t('settings.agentProvider.${provider}Name'),
+                    meta: t('settings.agentProvider.${provider}Hint'),
+                    selected: _form.agentProvider == provider,
+                    onTap: () => _update(_form.withAgentProvider(provider, _hasKey)),
+                  ),
+              ]),
+            ),
+          ],
         ),
-        _labeled(
-          t('settings.field.plannerBaseUrl'),
-          _textField('plannerBaseUrl', _plannerBaseUrl, (v) => _form.copyWith(plannerBaseUrl: v),
-              placeholder: defaultPlannerBaseUrl),
-          hint: t('settings.field.plannerBaseUrlHint'),
-        ),
-        _grid([
-          _labeled(
-            t('settings.field.plannerModel'),
-            _textField('plannerModel', _plannerModel, (v) => _form.copyWith(plannerModel: v)),
-          ),
-          _labeled(
-            t('settings.field.ttsVoice'),
-            _textField('ttsVoice', _ttsVoice, (v) => _form.copyWith(ttsVoice: v)),
-          ),
-        ]),
+        ...switch (_form.agentProvider) {
+          'deepseek' => _deepseekFields(t),
+          'qwen' => _qwenFields(t),
+          'claude' => _claudeFields(t),
+          _ => _minimaxFields(t),
+        },
         _microphoneField(t),
       ]);
 
+  /// [speechOnly]: for Claude, just what the voice needs.
+  List<Widget> _minimaxFields(Translator t, {bool speechOnly = false}) => [
+        _agentKeyField(t, ApiKeyKind.planner),
+        _textField(t, 'plannerBaseUrl', (v) => _form.copyWith(plannerBaseUrl: v), placeholder: defaultPlannerBaseUrl),
+        if (!speechOnly)
+          _grid([
+            _textField(t, 'plannerModel', (v) => _form.copyWith(plannerModel: v), hint: false),
+            _textField(t, 'ttsVoice', (v) => _form.copyWith(ttsVoice: v), hint: false),
+          ]),
+      ];
+
+  List<Widget> _deepseekFields(Translator t, {bool speechOnly = false}) => [
+        _agentKeyField(t, ApiKeyKind.deepseek),
+        _textField(t, 'deepseekBaseUrl', (v) => _form.copyWith(deepseekBaseUrl: v),
+            placeholder: defaultDeepseekBaseUrl),
+        if (!speechOnly)
+          _grid([
+            _textField(t, 'deepseekModel', (v) => _form.copyWith(deepseekModel: v)),
+            _textField(t, 'deepseekTtsVoice', (v) => _form.copyWith(deepseekTtsVoice: v)),
+          ]),
+      ];
+
+  List<Widget> _qwenFields(Translator t, {bool speechOnly = false}) => [
+        _agentKeyField(t, ApiKeyKind.qwen),
+        _grid([
+          _workspaceField(t, t('settings.field.qwenWorkspaceHint')),
+          _regionField(t),
+          if (!speechOnly) ...[
+            _textField(t, 'qwenModel', (v) => _form.copyWith(qwenModel: v)),
+            _effortField(t, 'qwenReasoningEffort', qwenReasoningEfforts, (v) => _form.copyWith(qwenReasoningEffort: v)),
+            _textField(t, 'qwenAsrModel', (v) => _form.copyWith(qwenAsrModel: v)),
+            _textField(t, 'qwenTtsModel', (v) => _form.copyWith(qwenTtsModel: v)),
+            _textField(t, 'qwenTtsVoice', (v) => _form.copyWith(qwenTtsVoice: v)),
+          ],
+        ]),
+      ];
+
+  List<Widget> _claudeFields(Translator t) {
+    final speech = _form.speechProvider;
+    final problem = !_hasKey(ApiKeyKind.claude)
+        ? 'settings.readiness.claudeKeyMissing'
+        : speech == 'qwen' && _form.liveWorkspaceId.trim().isEmpty
+            ? 'settings.readiness.addWorkspace'
+            : !_hasKey(ApiKeyKind.of(speech))
+                ? 'settings.readiness.speechKeyMissing'
+                : null;
+    return [
+      _Hint(t('settings.claude.notLiveVerified')),
+      _agentKeyField(t, ApiKeyKind.claude),
+      _grid([
+        _textField(t, 'claudeModel', (v) => _form.copyWith(claudeModel: v)),
+        _effortField(t, 'claudeEffort', claudeEfforts, (v) => _form.copyWith(claudeEffort: v)),
+        _textField(t, 'claudeBaseUrl', (v) => _form.copyWith(claudeBaseUrl: v), placeholder: defaultClaudeBaseUrl),
+      ]),
+      _select(
+        'speechProvider',
+        t('settings.field.speechProvider'),
+        speechProviders,
+        {for (final id in speechProviders) id: t('settings.speechProvider.${id}Option')},
+        (v) => _update(_form.copyWith(speechProvider: v)),
+        hint: t('settings.field.speechProviderHint'),
+      ),
+      ...switch (speech) {
+        'deepseek' => _deepseekFields(t, speechOnly: true),
+        'qwen' => _qwenFields(t, speechOnly: true),
+        _ => _minimaxFields(t, speechOnly: true),
+      },
+      _Readiness(
+        key: const ValueKey('claude-readiness'),
+        tone: problem == null ? 'ready' : 'warn',
+        text: t(problem ?? 'settings.readiness.ready'),
+      ),
+    ];
+  }
+
+  Widget _agentKeyField(Translator t, ApiKeyKind kind) => _secretField(
+        t,
+        kind,
+        label: t('settings.field.${kind.entry}'),
+        hint: t('settings.field.${kind.entry}Hint'),
+      );
+
+  /// The text field of an Agent mode setting, with its label and [hint].
   Widget _textField(
+    Translator t,
     String field,
-    TextEditingController controller,
     AppSettings Function(String value) change, {
     String placeholder = '',
+    bool hint = true,
   }) =>
-      TextField(
-        key: ValueKey('setting-$field'),
-        controller: controller,
-        enableSuggestions: false,
-        autocorrect: false,
-        style: const TextStyle(color: DiveColors.text, fontSize: 12),
-        cursorColor: DiveColors.accent,
-        decoration: _inputDecoration(placeholder),
-        onChanged: (value) => _update(change(value.trim())),
+      _labeled(
+        t('settings.field.$field'),
+        TextField(
+          key: ValueKey('setting-$field'),
+          controller: _texts[field],
+          enableSuggestions: false,
+          autocorrect: false,
+          style: const TextStyle(color: DiveColors.text, fontSize: 12),
+          cursorColor: DiveColors.accent,
+          decoration: _inputDecoration(placeholder),
+          onChanged: (value) => _update(change(value.trim())),
+        ),
+        hint: hint ? t('settings.field.${field}Hint') : null,
       );
+
+  Widget _effortField(
+    Translator t,
+    String field,
+    List<String> efforts,
+    AppSettings Function(String value) change,
+  ) =>
+      _select(field, t('settings.field.$field'), efforts, const {}, (v) => _update(change(v)),
+          hint: t('settings.field.${field}Hint'));
+
+  /// The Qwen workspace and region, shared by both voice modes.
+  Widget _workspaceField(Translator t, String hint) => _labeled(
+        t('settings.field.workspaceId'),
+        TextField(
+          key: const ValueKey('setting-liveWorkspaceId'),
+          controller: _workspace,
+          enableSuggestions: false,
+          autocorrect: false,
+          style: const TextStyle(color: DiveColors.text, fontSize: 12),
+          cursorColor: DiveColors.accent,
+          decoration: _inputDecoration('ws-xxxxxxxx'),
+        ),
+        hint: hint,
+      );
+
+  Widget _regionField(Translator t) =>
+      _select('liveRegion', t('settings.field.region'), const ['cn-beijing', 'cn-singapore'], {
+        'cn-beijing': t('region.cnBeijing'),
+        'cn-singapore': t('region.cnSingapore'),
+      }, (v) => _update(_form.copyWith(liveRegion: v)));
 
   Widget _modelCard(Translator t) {
     final snapshot = widget.snapshot;
@@ -693,13 +831,13 @@ class SettingsViewState extends State<SettingsView> {
     final isQwen = form.liveProvider == 'qwen';
     final isMock = form.liveProvider == 'mock';
     final ordered = [..._providers]..sort((a, b) => (a.id == 'mock' ? 1 : 0) - (b.id == 'mock' ? 1 : 0));
-    final keyReady = isMock || _liveKey.value.isNotEmpty || (snapshot.liveApiKeyConfigured && !_liveKey.clear);
+    final keyReady = isMock || _hasKey(ApiKeyKind.live);
     final workspaceReady = !isQwen || form.liveWorkspaceId.trim().isNotEmpty;
     final savedJson = snapshot.settings.toJson();
     final formJson = form.toJson();
     final liveDirty = formJson['voiceMode'] != savedJson['voiceMode'] ||
         liveSettingFields.any((field) => formJson[field] != savedJson[field]) ||
-        _liveKey.dirty;
+        _secrets[ApiKeyKind.live]!.dirty;
     final tone = form.liveProvider.isEmpty
         ? 'idle'
         : !keyReady || !workspaceReady
@@ -769,26 +907,11 @@ class SettingsViewState extends State<SettingsView> {
         else
           _secretField(
             t,
-            _liveKey,
-            id: 'live',
+            ApiKeyKind.live,
             label: t('settings.field.apiKey'),
             hint: t('settings.field.apiKeyHint'),
-            configured: snapshot.liveApiKeyConfigured,
           ),
-        if (isQwen)
-          _labeled(
-            t('settings.field.workspaceId'),
-            TextField(
-              key: const ValueKey('setting-liveWorkspaceId'),
-              controller: _workspace,
-              enableSuggestions: false,
-              autocorrect: false,
-              style: const TextStyle(color: DiveColors.text, fontSize: 12),
-              cursorColor: DiveColors.accent,
-              decoration: _inputDecoration('ws-xxxxxxxx'),
-            ),
-            hint: t('settings.field.workspaceIdHint'),
-          ),
+        if (isQwen) _workspaceField(t, t('settings.field.workspaceIdHint')),
         _microphoneField(t),
         _Readiness(key: const ValueKey('live-readiness'), tone: tone, text: statusText),
         _advanced(selected, t, isQwen: isQwen),
@@ -1031,11 +1154,7 @@ class SettingsViewState extends State<SettingsView> {
                 (v) => _update(_form.copyWith(liveModel: v)),
                 enabled: models.isNotEmpty,
               ),
-              if (isQwen)
-                _select('liveRegion', t('settings.field.region'), const ['cn-beijing', 'cn-singapore'], {
-                  'cn-beijing': t('region.cnBeijing'),
-                  'cn-singapore': t('region.cnSingapore'),
-                }, (v) => _update(_form.copyWith(liveRegion: v))),
+              if (isQwen) _regionField(t),
             ]),
           ],
         ],
@@ -1045,12 +1164,13 @@ class SettingsViewState extends State<SettingsView> {
 
   Widget _secretField(
     Translator t,
-    _SecretInput secret, {
-    required String id,
+    ApiKeyKind kind, {
     required String label,
     required String hint,
-    required bool configured,
   }) {
+    final secret = _secrets[kind]!;
+    final configured = widget.snapshot.configuredKeys.contains(kind);
+    final id = kind.name;
     final status = secret.clear
         ? t('settings.secret.willRemove')
         : secret.value.isNotEmpty

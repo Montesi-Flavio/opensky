@@ -454,7 +454,7 @@ class ShellController with AppHooks implements OnboardingHost, WindowControls {
       sidecarAlive: sidecarAlive,
       sidecarMessage: sidecarMessage,
       model: agentMode
-          ? nonEmpty(settings.plannerModel) ?? 'agent'
+          ? nonEmpty(settings.agentModel) ?? 'agent'
           : nonEmpty(settings.liveModel) ?? nonEmpty(settings.liveProvider) ?? 'realtime',
       policy: nonEmpty(config?.policy) ?? settings.policy,
       liveState: app.liveState.name,

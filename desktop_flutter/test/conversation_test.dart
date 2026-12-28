@@ -22,6 +22,22 @@ class _FakeClient extends SidecarClient {
   @override
   Future<void> start() async {}
 
+  // Survives the restart that saving settings does.
+  @override
+  bool get isRunning => true;
+
+  @override
+  SidecarStatus get lastStatus => const SidecarStatus(alive: true);
+
+  @override
+  Future<void> ping() async {}
+
+  @override
+  Future<ConfigView> getConfig() async => const ConfigView(version: 'test', bridge: 'mock');
+
+  @override
+  Future<void> dispose() async {}
+
   @override
   Future<LiveStartResult> liveStart(LiveStartParams params) async {
     started.add(params.toJson());
@@ -137,6 +153,7 @@ void main() {
     expect(app.liveAgentMode, isTrue);
     expect(client.started.last, {
       'planner': 'minimax',
+      'model': 'MiniMax-M4',
       'fileSearch': true,
       'saveTranscript': true,
       'continueRunId': 'agent-1',
@@ -144,6 +161,20 @@ void main() {
     await type(app);
     expect(_asked(client), recent);
     expect(client.agentTexts, ['ciao']);
+  });
+
+  test('another agent provider does not get the recent conversation', () async {
+    final app = await start(settings: const AppSettings());
+    await type(app);
+    expect(_asked(client), recent);
+    await app.stopLive();
+    await app.saveSettings(app.settings.copyWith(agentProvider: 'deepseek'));
+    await type(app);
+    expect(client.started.last['planner'], 'deepseek');
+    expect(client.started.last['model'], 'deepseek-flash');
+    expect(_asked(client), {'saveTranscript': true});
+    await type(app);
+    expect(_asked(client), recent);
   });
 
   test('switched off, nothing is saved or continued unless picked', () async {

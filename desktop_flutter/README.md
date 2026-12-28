@@ -2,21 +2,30 @@
 
 Flutter port of the Electron shell in `../desktop`. Like the Electron shell it is
 a pure UI: all logic stays in the Go sidecar, which it starts and drives over
-JSON-RPC 2.0 on NDJSON stdio. It follows upstream v0.5.13.
+JSON-RPC 2.0 on NDJSON stdio. It follows upstream v0.5.19.
 
 Like upstream, the app has two **voice modes** (Settings → Model, or the setup
 guide).
 
-**Agent mode** is turn-based and push-to-talk: the utterance goes to MiniMax
-speech-to-text, the MiniMax-M4 planner works with the sidecar's tools until it has
-an answer, and MiniMax text-to-speech speaks it (`agent.start`, `agent.audio`,
-`agent.audio.commit`, `agent.text`, `agent.interrupt`, `agent.stop`; events arrive
-on `live.event`). One MiniMax key covers all three. Typed turns, New conversation,
-Continue, saved transcripts, file search and "Always" grants work as in Realtime
-mode. **What leaves the PC:** the recorded voice, its transcript and, when the
-agent calls a tool that looks at the screen, screenshots and element names of the
-active window go to the MiniMax endpoint in Settings. The *screen sharing* switch
-belongs to Realtime mode and does not turn this off.
+**Agent mode** is turn-based and push-to-talk: the utterance goes to
+speech-to-text, the planner works with the sidecar's tools until it has an answer,
+and text-to-speech speaks it (`agent.start`, `agent.audio`, `agent.audio.commit`,
+`agent.text`, `agent.interrupt`, `agent.stop`; events arrive on `live.event`). Typed
+turns, New conversation, Continue, saved transcripts, file search and "Always"
+grants work as in Realtime mode. One provider does all three jobs, except Claude:
+
+| Agent provider       | Planner (default model) | Voice (STT/TTS)                      | Needs                                    |
+| -------------------- | ----------------------- | ------------------------------------ | ---------------------------------------- |
+| MiniMax (default)    | `MiniMax-M4`            | MiniMax                              | MiniMax key                              |
+| DeepSeek (experimental) | `deepseek-flash`     | DeepSeek                             | DeepSeek key                             |
+| Qwen                 | `qwen3.8-max`           | Qwen Audio 3.1                       | Bailian key, Workspace ID and region     |
+| Claude (experimental) | `claude-opus-5-6`      | MiniMax, Qwen or DeepSeek, as chosen | Anthropic key and the voice provider's   |
+
+**What leaves the PC:** the recorded voice and the replies to speak go to the voice
+provider; the transcript and, when the agent calls a tool that looks at the screen,
+screenshots and element names of the active window go to the planner. Both are the
+endpoints in Settings; a custom base URL also receives that provider's API key. The
+*screen sharing* switch belongs to Realtime mode and does not turn this off.
 
 **Realtime mode** keeps one continuous session with a realtime model (Qwen-Omni
 Realtime, Gemini Live, or the offline Mock Live, which the sidecar only lists
@@ -29,8 +38,9 @@ New installs start in Agent mode, like upstream. **Difference from upstream:** a
 `settings.json` from before v0.5.13 that has a realtime provider stays in Realtime
 mode, while Electron moves everyone to Agent mode.
 
-**Claude (fork addition, experimental).** The sidecar also lists a `claude`
-provider (`internal/live/providers/claude.go`). Claude has no realtime audio
+**Claude in Realtime mode (fork addition, experimental).** Not to be confused with
+the Claude planner of Agent mode, which has its own key. The sidecar also lists a
+`claude` realtime provider (`internal/live/providers/claude.go`). Claude has no realtime audio
 API, so this provider is turn-based: each typed turn (or spoken one, see below)
 goes to the Claude Messages API with the latest active-window frame, the reply
 streams back as text (no spoken replies), and `tool_use` blocks run through the
@@ -74,7 +84,7 @@ Preload disappears: the Console's Dart code talks to the sidecar directly.
 ## Windows and processes
 
 On first launch the main window shows the **setup guide** in four steps: Model
-(voice mode, then the MiniMax key and base URL, or the realtime provider with its
+(voice mode, then the agent provider with its keys, or the realtime provider with its
 API key, Qwen workspace ID and region, and screen sharing),
 Environment (runtime, screen capture and microphone checks), Safety (approval
 policy) and Done; closing it quits, finishing it starts the app. **Settings →
@@ -200,19 +210,26 @@ powershell -ExecutionPolicy Bypass -File tool\smoke.ps1
 
 ## Settings and history
 
-**Settings** in the Console has the groups Model (voice mode; MiniMax key, base URL,
-planner model and voice; or realtime provider, API key, Qwen workspace ID, readiness
+**Settings** in the Console has the groups Model (voice mode; agent provider with its
+key, endpoint, models and voice, plus the voice provider for Claude; or realtime provider, API key, Qwen workspace ID, readiness
 line, advanced model/region, spoken replies, screen sharing; microphone), Approval & Safety, Desktop & Bridge, Privacy & Logs and About, and
 saves to `settings.json` (the orb's placement goes to `ui-state.json`); saving restarts the sidecar with the new flags
 (`--policy`, `--data-dir`, `--bridge`, `--planner-base-url`, `--stt-base-url`,
-`--tts-base-url`, `--planner-model`, `--tts-voice`). It is refused while a session is
-active.
+`--tts-base-url`, `--planner-model`, `--tts-voice`, and since v0.5.19
+`--agent-provider`, `--speech-provider`, `--deepseek-*`, `--qwen-*`, `--claude-*`). It is
+refused while a session is active. The Qwen workspace ID and region are shared by the
+two voice modes. The sidecar exits on a malformed URL or workspace ID, so (difference
+from upstream) the DeepSeek and MiniMax base URLs are checked before saving, and a
+malformed workspace ID that is not in use is not passed on.
 
-The **API keys** (realtime provider and MiniMax) are entered in the setup guide or in
+The **API keys** (realtime provider, MiniMax, DeepSeek, Qwen, Claude) are entered in the setup guide or in
 Settings → Model. They are encrypted with Windows DPAPI (current user) into
-`secrets.json` (`liveApiKey`, `plannerApiKey`) and never written to `settings.json`,
-logs or the screen; the sidecar gets them in its own environment as
-`ICODE_DIVE_LIVE_API_KEY` and `ICODE_DIVE_PLANNER_API_KEY`. An old `apiKeyEnv` field is
+`secrets.json` (`liveApiKey`, `plannerApiKey` for MiniMax, `deepseekApiKey`,
+`qwenApiKey`, `claudeApiKey`) and never written to `settings.json`, logs or the screen.
+The sidecar gets every stored key, also those of providers not selected, in its own
+environment as `ICODE_DIVE_LIVE_API_KEY`, `ICODE_DIVE_PLANNER_API_KEY`,
+`ICODE_DIVE_DEEPSEEK_API_KEY`, `ICODE_DIVE_QWEN_API_KEY` and `ICODE_DIVE_CLAUDE_API_KEY`;
+values of these variables inherited by the app are dropped. An old `apiKeyEnv` field is
 removed from `settings.json` on load. Mock Live needs no key (and
 `ICODE_DIVE_ENABLE_MOCK_PROVIDER=1`, passed on to the sidecar).
 
@@ -237,7 +254,8 @@ what was said in earlier sessions* (on by default) the app saves what you and th
 model say, as text, in the session's `journal.jsonl`. A session started within 30
 minutes of the last one, with the same provider, gets that conversation as
 context; so the model still knows what you were talking about after a task ends
-the session. **New conversation** in the orb menu starts without it, and
+the session. Changing the agent provider starts a new conversation, so the old one
+does not go to another company by itself. **New conversation** in the orb menu starts without it, and
 **Continue** on a saved session picks that one up, however old and with whatever
 provider is selected. Continuing sends the earlier text and actions (not the
 screenshots) to the provider. Sessions saved before this feature, or with the

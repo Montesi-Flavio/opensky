@@ -14,8 +14,8 @@ import 'onboarding_host.dart';
 
 // Port of desktop/src/renderer/OnboardingApp.tsx: the first-run setup guide.
 // Model → Environment → Safety → Done. The guide picks the voice mode, connects
-// its model (MiniMax for Agent mode, a realtime provider otherwise), checks the
-// desktop and picks the approval policy.
+// its model (an agent or a realtime provider), checks the desktop and picks the
+// approval policy.
 
 /// The step names, as catalog keys.
 const onboardingSteps = [
@@ -46,6 +46,13 @@ const _policies = [
 const _regionKeys = {
   'cn-beijing': 'region.cnBeijing',
   'cn-singapore': 'region.cnSingapore',
+};
+
+/// The Claude planner models offered; any other saved one is kept.
+const _claudeModels = {
+  'claude-opus-5-6': 'claude-opus-5-6',
+  'claude-opus-5-5': 'claude-opus-5-5 (ZDR)',
+  'claude-sonnet-5-6': 'claude-sonnet-5-6',
 };
 
 /// The `language` setting values, with their label keys.
@@ -128,10 +135,10 @@ class OnboardingPage extends StatefulWidget {
 class OnboardingPageState extends State<OnboardingPage> {
   late SettingsSnapshot _snapshot;
   late AppSettings _form;
-  final _apiKey = TextEditingController();
+  final _keys = {for (final kind in ApiKeyKind.values) kind: TextEditingController()};
   final _workspaceId = TextEditingController();
-  final _plannerKey = TextEditingController();
   final _plannerBaseUrl = TextEditingController();
+  final _deepseekBaseUrl = TextEditingController();
   final _scroll = ScrollController();
 
   List<LiveProviderInfo> _providers = const [];
@@ -143,8 +150,7 @@ class OnboardingPageState extends State<OnboardingPage> {
   bool _saving = false;
   String _saveStage = 'idle';
   bool _finishing = false;
-  bool _showApiKey = false;
-  bool _showPlannerKey = false;
+  final _shownKeys = <ApiKeyKind>{};
 
   bool _envCheckRunning = false;
   late Map<String, EnvCheck> _envChecks;
@@ -164,7 +170,6 @@ class OnboardingPageState extends State<OnboardingPage> {
     final notChecked = EnvCheck(CheckState.checking, _t('onboarding.check.notChecked'));
     _envChecks = {'runtime': notChecked, 'screen': notChecked, 'microphone': notChecked};
     _workspaceId.addListener(_onWorkspaceText);
-    _apiKey.addListener(_onApiKeyText);
     _lastAlive = app.sidecarAlive;
     app.addListener(_onApp);
     if (app.config == null) unawaited(app.refreshConfig());
@@ -174,10 +179,9 @@ class OnboardingPageState extends State<OnboardingPage> {
   @override
   void dispose() {
     widget.host.app.removeListener(_onApp);
-    _apiKey.dispose();
-    _workspaceId.dispose();
-    _plannerKey.dispose();
-    _plannerBaseUrl.dispose();
+    for (final controller in [..._keys.values, _workspaceId, _plannerBaseUrl, _deepseekBaseUrl]) {
+      controller.dispose();
+    }
     _scroll.dispose();
     super.dispose();
   }
@@ -209,7 +213,7 @@ class OnboardingPageState extends State<OnboardingPage> {
   /// With no saved provider, picks the first real one (mock is for tests). Agent
   /// mode needs none, unless a realtime key is already saved.
   void _autoSelectProvider() {
-    if (_form.agentMode && !_snapshot.liveApiKeyConfigured) return;
+    if (_form.agentMode && !_snapshot.configuredKeys.contains(ApiKeyKind.live)) return;
     if (_providers.isEmpty || _form.liveProvider.isNotEmpty) return;
     final first = _providers.firstWhere((provider) => provider.id != 'mock', orElse: () => _providers.first);
     _form = _form.copyWith(liveProvider: first.id, liveModel: first.defaultModel);
@@ -221,6 +225,7 @@ class OnboardingPageState extends State<OnboardingPage> {
     _workspaceId.text = settings.liveWorkspaceId;
     _workspaceId.addListener(_onWorkspaceText);
     _plannerBaseUrl.text = settings.plannerBaseUrl;
+    _deepseekBaseUrl.text = settings.deepseekBaseUrl;
   }
 
   void _selectVoiceMode(String mode) {
@@ -241,7 +246,8 @@ class OnboardingPageState extends State<OnboardingPage> {
     if (normalized != _form.liveWorkspaceId) _update(_form.copyWith(liveWorkspaceId: normalized));
   }
 
-  void _onApiKeyText() => setState(() {});
+  bool _hasKey(ApiKeyKind kind) =>
+      _snapshot.configuredKeys.contains(kind) || _keys[kind]!.text.trim().isNotEmpty;
 
   void _update(AppSettings next) => setState(() {
         _form = next;
@@ -313,11 +319,9 @@ class OnboardingPageState extends State<OnboardingPage> {
       setState(() {
         _snapshot = widget.host.app.settingsSnapshot;
         _setForm(_snapshot.settings);
-        if (secret != null) {
-          _apiKey.clear();
-          _plannerKey.clear();
-          _showApiKey = false;
-          _showPlannerKey = false;
+        for (final kind in secret?.keys.keys ?? const <ApiKeyKind>[]) {
+          _keys[kind]!.clear();
+          _shownKeys.remove(kind);
         }
         _saveStage = 'ready';
       });
@@ -336,16 +340,12 @@ class OnboardingPageState extends State<OnboardingPage> {
 
   String? _modelFormError() {
     final t = _t;
-    if (_form.agentMode) {
-      return _snapshot.plannerApiKeyConfigured || _plannerKey.text.trim().isNotEmpty
-          ? null
-          : t('onboarding.error.pasteApiKey');
-    }
-    if (_form.liveProvider.isEmpty) return t('onboarding.error.chooseProvider');
-    if (!_isMock && !_snapshot.liveApiKeyConfigured && _apiKey.text.trim().isEmpty) {
-      return t('onboarding.error.pasteApiKey');
-    }
-    if (_isQwen && _form.liveWorkspaceId.trim().isEmpty) return t('onboarding.error.workspaceId');
+    final agent = _form.agentMode;
+    if (!agent && _form.liveProvider.isEmpty) return t('onboarding.error.chooseProvider');
+    if ((agent || !_isMock) && !_form.neededKeys.every(_hasKey)) return t('onboarding.error.pasteApiKey');
+    final usesQwen = agent ? _form.effectiveSpeechProvider == 'qwen' : _isQwen;
+    if (usesQwen && _form.liveWorkspaceId.trim().isEmpty) return t('onboarding.error.workspaceId');
+    // The other rules (a malformed workspace or URL) are checked on save.
     return null;
   }
 
@@ -359,7 +359,11 @@ class OnboardingPageState extends State<OnboardingPage> {
     try {
       await _applySettings(
         _form,
-        secret: SecretUpdate(liveApiKey: _apiKey.text, plannerApiKey: _plannerKey.text).orNull,
+        // Only the keys of the selected providers.
+        secret: SecretUpdate(keys: {
+          for (final kind in _form.neededKeys)
+            if (_keys[kind]!.text.trim().isNotEmpty) kind: _keys[kind]!.text.trim(),
+        }).orNull,
       );
     } on Object {
       if (mounted) _showError(_error ?? _t('onboarding.save.failed'));
@@ -607,7 +611,6 @@ class OnboardingPageState extends State<OnboardingPage> {
       );
 
   List<Widget> _modelStep(Translator t) {
-    final configured = _snapshot.liveApiKeyConfigured;
     final selected = _selectedProvider;
     final ordered = [..._providers]
       ..sort((left, right) => (left.id == 'mock' ? 1 : 0) - (right.id == 'mock' ? 1 : 0));
@@ -677,47 +680,17 @@ class OnboardingPageState extends State<OnboardingPage> {
               ],
             ),
           if (selected != null && !_isMock) ...[
-            _Field(
+            _keyField(
+              t,
+              ApiKeyKind.live,
               label: t('onboarding.field.apiKey'),
-              hint: configured ? t('onboarding.field.apiKeySavedHint') : t('onboarding.field.apiKeyHint'),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _input(
-                      _apiKey,
-                      configured
-                          ? t('onboarding.field.apiKeyPlaceholderSaved')
-                          : t('onboarding.field.apiKeyPlaceholder'),
-                      key: const ValueKey('onboarding-apiKey'),
-                      obscure: !_showApiKey,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  _OnboardingButton(
-                    key: const ValueKey('toggle-api-key'),
-                    label: _showApiKey ? t('common.hide') : t('common.show'),
-                    kind: _ButtonKind.secondary,
-                    onPressed: () => setState(() => _showApiKey = !_showApiKey),
-                  ),
-                ],
+              hint: t(
+                _snapshot.configuredKeys.contains(ApiKeyKind.live)
+                    ? 'onboarding.field.apiKeySavedHint'
+                    : 'onboarding.field.apiKeyHint',
               ),
             ),
-            if (_isQwen) ...[
-              _Field(
-                label: t('onboarding.field.workspaceId'),
-                hint: t('onboarding.field.workspaceIdHint'),
-                child: _input(_workspaceId, 'ws-xxxxxxxx', key: const ValueKey('onboarding-liveWorkspaceId')),
-              ),
-              _Field(
-                label: t('onboarding.field.region'),
-                child: _dropdown(
-                  key: const ValueKey('onboarding-liveRegion'),
-                  value: _form.liveRegion,
-                  options: {for (final entry in _regionKeys.entries) entry.key: t(entry.value)},
-                  onChanged: (value) => _update(_form.copyWith(liveRegion: value)),
-                ),
-              ),
-            ],
+            if (_isQwen) ..._workspaceFields(t, t('onboarding.field.workspaceIdHint')),
           ],
           if (selected != null && selected.capabilities.videoMode != 'none')
             _ToggleOption(
@@ -732,47 +705,129 @@ class OnboardingPageState extends State<OnboardingPage> {
     ];
   }
 
-  /// Agent mode: MiniMax plans, transcribes and speaks with one key.
+  /// An API key input. The keys of Agent mode have their own [label] and [hint].
+  Widget _keyField(Translator t, ApiKeyKind kind, {String? label, String? hint}) {
+    final shown = _shownKeys.contains(kind);
+    final live = kind == ApiKeyKind.live;
+    return _Field(
+      label: label ?? t('settings.field.${kind.entry}'),
+      hint: hint ?? t('settings.field.${kind.entry}Hint'),
+      child: Row(
+        children: [
+          Expanded(
+            child: _input(
+              _keys[kind]!,
+              _snapshot.configuredKeys.contains(kind)
+                  ? t('onboarding.field.apiKeyPlaceholderSaved')
+                  : t('onboarding.field.apiKeyPlaceholder'),
+              key: ValueKey(live ? 'onboarding-apiKey' : 'onboarding-${kind.entry}'),
+              obscure: !shown,
+            ),
+          ),
+          const SizedBox(width: 8),
+          _OnboardingButton(
+            key: ValueKey(live ? 'toggle-api-key' : 'toggle-${kind.name}-api-key'),
+            label: shown ? t('common.hide') : t('common.show'),
+            kind: _ButtonKind.secondary,
+            onPressed: () => setState(() => shown ? _shownKeys.remove(kind) : _shownKeys.add(kind)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The Qwen workspace and region, shared by both voice modes.
+  List<Widget> _workspaceFields(Translator t, String hint) => [
+        _Field(
+          label: t('onboarding.field.workspaceId'),
+          hint: hint,
+          child: _input(_workspaceId, 'ws-xxxxxxxx', key: const ValueKey('onboarding-liveWorkspaceId')),
+        ),
+        _Field(
+          label: t('onboarding.field.region'),
+          child: _dropdown(
+            key: const ValueKey('onboarding-liveRegion'),
+            value: _form.liveRegion,
+            options: {for (final entry in _regionKeys.entries) entry.key: t(entry.value)},
+            onChanged: (value) => _update(_form.copyWith(liveRegion: value)),
+          ),
+        ),
+      ];
+
+  /// Agent mode: one provider plans, transcribes and speaks; Claude only plans
+  /// and is paired with one that does the rest.
   Widget _plannerCard(Translator t) => _OnboardingCard(
         title: t('settings.planner.cardTitle'),
         children: [
           _Hint(t('settings.planner.cardHint')),
           _Hint(t('flutter.planner.privacyHint')),
-          _Field(
-            label: t('settings.field.plannerApiKey'),
-            hint: t('settings.field.plannerApiKeyHint'),
-            child: Row(
-              children: [
-                Expanded(
+          for (final provider in agentProviders)
+            _PolicyOption(
+              key: ValueKey('agent-provider-$provider'),
+              title: t('settings.agentProvider.${provider}Name'),
+              description: t('settings.agentProvider.${provider}Hint'),
+              active: _form.agentProvider == provider,
+              onTap: () => _update(_form.withAgentProvider(provider, _hasKey)),
+            ),
+          if (_form.agentProvider == 'claude') ...[
+            _Hint(t('settings.claude.notLiveVerified')),
+            _keyField(t, ApiKeyKind.claude),
+            _Field(
+              label: t('settings.field.claudeModel'),
+              hint: t('settings.field.claudeModelHint'),
+              child: _dropdown(
+                key: const ValueKey('onboarding-claudeModel'),
+                value: _form.claudeModel,
+                options: {
+                  ..._claudeModels,
+                  if (!_claudeModels.containsKey(_form.claudeModel)) _form.claudeModel: _form.claudeModel,
+                },
+                onChanged: (value) => _update(_form.copyWith(claudeModel: value)),
+              ),
+            ),
+            _Field(
+              label: t('settings.field.speechProvider'),
+              hint: t('settings.field.speechProviderHint'),
+              child: _dropdown(
+                key: const ValueKey('onboarding-speechProvider'),
+                value: _form.speechProvider,
+                options: {for (final id in speechProviders) id: t('settings.speechProvider.${id}Option')},
+                onChanged: (value) => _update(_form.copyWith(speechProvider: value)),
+              ),
+            ),
+          ],
+          ...switch (_form.effectiveSpeechProvider) {
+            'deepseek' => [
+                _keyField(t, ApiKeyKind.deepseek),
+                _Field(
+                  label: t('settings.field.deepseekBaseUrl'),
+                  hint: t('settings.field.deepseekBaseUrlHint'),
                   child: _input(
-                    _plannerKey,
-                    _snapshot.plannerApiKeyConfigured
-                        ? t('onboarding.field.apiKeyPlaceholderSaved')
-                        : t('onboarding.field.apiKeyPlaceholder'),
-                    key: const ValueKey('onboarding-plannerApiKey'),
-                    obscure: !_showPlannerKey,
+                    _deepseekBaseUrl,
+                    defaultDeepseekBaseUrl,
+                    key: const ValueKey('onboarding-deepseekBaseUrl'),
+                    onChanged: (value) => _update(_form.copyWith(deepseekBaseUrl: value.trim())),
                   ),
                 ),
-                const SizedBox(width: 8),
-                _OnboardingButton(
-                  key: const ValueKey('toggle-planner-api-key'),
-                  label: _showPlannerKey ? t('common.hide') : t('common.show'),
-                  kind: _ButtonKind.secondary,
-                  onPressed: () => setState(() => _showPlannerKey = !_showPlannerKey),
+              ],
+            'qwen' => [
+                _keyField(t, ApiKeyKind.qwen),
+                ..._workspaceFields(t, t('onboarding.field.qwenWorkspaceHint')),
+              ],
+            _ => [
+                _keyField(t, ApiKeyKind.planner),
+                _Field(
+                  label: t('settings.field.plannerBaseUrl'),
+                  hint: t('settings.field.plannerBaseUrlHint'),
+                  child: _input(
+                    _plannerBaseUrl,
+                    defaultPlannerBaseUrl,
+                    key: const ValueKey('onboarding-plannerBaseUrl'),
+                    onChanged: (value) => _update(_form.copyWith(plannerBaseUrl: value.trim())),
+                  ),
                 ),
               ],
-            ),
-          ),
-          _Field(
-            label: t('settings.field.plannerBaseUrl'),
-            hint: t('settings.field.plannerBaseUrlHint'),
-            child: _input(
-              _plannerBaseUrl,
-              defaultPlannerBaseUrl,
-              key: const ValueKey('onboarding-plannerBaseUrl'),
-              onChanged: (value) => _update(_form.copyWith(plannerBaseUrl: value.trim())),
-            ),
-          ),
+          },
         ],
       );
 
@@ -844,6 +899,9 @@ class OnboardingPageState extends State<OnboardingPage> {
     // the two switches are the realtime model's.
     final speaks = _form.agentMode || _form.liveSpeakReplies;
     final sees = _form.agentMode || _form.liveVideoEnabled;
+    final agentName = t('settings.agentProvider.${_form.agentProvider}Name');
+    final speechName =
+        _form.agentProvider == 'claude' ? t('settings.speechProvider.${_form.speechProvider}Name') : agentName;
     return [
       _OnboardingCard(
         title: '',
@@ -879,7 +937,9 @@ class OnboardingPageState extends State<OnboardingPage> {
               row(
                 t('onboarding.summary.mode'),
                 Text(
-                  t(_form.agentMode ? 'onboarding.summary.modeAgent' : 'onboarding.summary.modeRealtime'),
+                  _form.agentMode
+                      ? t('onboarding.summary.modeAgent', {'provider': agentName})
+                      : t('onboarding.summary.modeRealtime'),
                   key: const ValueKey('summary-mode'),
                   style: valueStyle,
                 ),
@@ -888,7 +948,7 @@ class OnboardingPageState extends State<OnboardingPage> {
                 t('onboarding.summary.model'),
                 Text(
                   _form.agentMode
-                      ? '${modelName(_form.plannerModel)} · MiniMax STT/TTS'
+                      ? '${modelName(_form.agentModel)} · ${t('onboarding.summary.speechStack', {'provider': speechName})}'
                       : '${provider?.name ?? _form.liveProvider} · ${modelName(_form.liveModel)}',
                   key: const ValueKey('summary-model'),
                   style: mono(size: 11.5, color: DiveColors.body),

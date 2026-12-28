@@ -172,8 +172,7 @@ class AppController extends ChangeNotifier {
 
   SettingsSnapshot get settingsSnapshot => SettingsSnapshot(
         settings: settings,
-        liveApiKeyConfigured: secrets?.hasLiveApiKey() ?? false,
-        plannerApiKeyConfigured: secrets?.hasPlannerApiKey() ?? false,
+        configuredKeys: secrets?.stored ?? const {},
         dataDir: dataDir,
       );
 
@@ -247,6 +246,8 @@ class AppController extends ChangeNotifier {
       if (s.agentMode) {
         await live.startAgent(
           AgentStartParams(
+            planner: s.agentProvider,
+            model: s.agentModel,
             fileSearch: s.fileSearch,
             saveTranscript: s.rememberConversations,
             continueRunId: _continueRunId,
@@ -387,23 +388,22 @@ class AppController extends ChangeNotifier {
         if (store == null) {
           throw SecretStoreException(t('main.error.secureStorageNotInitialized'));
         }
-        final liveKey = secret.liveApiKey?.trim() ?? '';
-        if (secret.clearLiveApiKey) {
-          await store.clearLiveApiKey();
-        } else if (liveKey.isNotEmpty) {
-          await store.setLiveApiKey(liveKey);
-        }
-        final plannerKey = secret.plannerApiKey?.trim() ?? '';
-        if (secret.clearPlannerApiKey) {
-          await store.clearPlannerApiKey();
-        } else if (plannerKey.isNotEmpty) {
-          await store.setPlannerApiKey(plannerKey);
+        for (final kind in ApiKeyKind.values) {
+          final key = secret.keys[kind]?.trim() ?? '';
+          if (secret.clear.contains(kind)) {
+            await store.clear(kind);
+          } else if (key.isNotEmpty) {
+            await store.set(kind, key);
+          }
         }
       }
       final path = settingsPath;
       if (path != null) {
         await saveSettingsFile(path, next);
       }
+      // Agent runs do not record their provider, so the sidecar would continue the
+      // last conversation with the new one.
+      if (next.agentProvider != settings.agentProvider) _newConversation = true;
       settings = next;
       onProgress?.call('restarting');
       await _restartSidecar();
@@ -440,11 +440,14 @@ class AppController extends ChangeNotifier {
   }
 
   Future<SidecarClient> _startSidecar() async {
-    final liveApiKey = await secrets?.getLiveApiKey();
-    final plannerApiKey = await secrets?.getPlannerApiKey();
+    final store = secrets;
+    final keys = {
+      if (store != null)
+        for (final kind in store.stored) kind: ?await store.get(kind),
+    };
     final client = _sidecarFactory(
       buildSidecarArgs(settings: settings, env: env, dataDir: dataDir),
-      buildSidecarEnvironment(env, liveApiKey, plannerApiKey),
+      buildSidecarEnvironment(env, keys),
     );
     client.errorFactory = (info) => SidecarException(localizeSidecarRpcError(locale.value, info));
     _client = client;

@@ -438,13 +438,17 @@ class LiveStartResult {
 class AgentStartParams {
   const AgentStartParams({
     this.planner = 'minimax',
+    this.model,
     this.fileSearch = false,
     this.saveTranscript = false,
     this.continueRunId,
     this.continueRecent = false,
   });
 
+  /// The provider preset the sidecar was started with, and its planner model
+  /// (null or empty: the sidecar's).
   final String planner;
+  final String? model;
 
   /// The fork's options, the same as in [LiveStartParams].
   final bool fileSearch;
@@ -454,8 +458,10 @@ class AgentStartParams {
 
   Map<String, Object> toJson() {
     final runId = continueRunId?.trim() ?? '';
+    final model = this.model?.trim() ?? '';
     return {
       'planner': planner.trim(),
+      if (model.isNotEmpty) 'model': model,
       if (fileSearch) 'fileSearch': true,
       if (saveTranscript) 'saveTranscript': true,
       if (runId.isNotEmpty) 'continueRunId': runId,

@@ -19,7 +19,24 @@ enum SettingsGroup {
 }
 
 /// The fields of Agent mode shown in the Model group.
-const plannerSettingFields = ['plannerBaseUrl', 'plannerModel', 'ttsVoice'];
+const plannerSettingFields = [
+  'plannerBaseUrl',
+  'plannerModel',
+  'ttsVoice',
+  'agentProvider',
+  'deepseekBaseUrl',
+  'deepseekModel',
+  'deepseekTtsVoice',
+  'qwenModel',
+  'qwenReasoningEffort',
+  'qwenAsrModel',
+  'qwenTtsModel',
+  'qwenTtsVoice',
+  'claudeBaseUrl',
+  'claudeModel',
+  'claudeEffort',
+  'speechProvider',
+];
 
 /// The realtime-model fields shown in the Model group.
 const liveSettingFields = [
