@@ -36,9 +36,10 @@ Separate three concerns:
    desktop bridge, journal, frames, replay and normalized events are
    implemented once and used by any session loop. Models never execute tools
    directly.
-3. **Realtime voice path (optional, separate session loop).**
-   The existing Qwen/Gemini live path remains a separate session mode. It shares
-   the execution core but does not share the agent loop or its context model.
+3. **Realtime voice mode (separate session loop).**
+   The existing Qwen/Gemini live path is a first-class voice mode selected
+   alongside Agent mode. It shares the execution core but does not share the
+   agent loop or its context model.
 
 Voice is a front-end concern:
 
@@ -46,8 +47,9 @@ Voice is a front-end concern:
 push-to-talk audio -> STT -> user message -> agent harness -> TTS
 ```
 
-The turn-based agent harness is the core path. Realtime mode is optional and
-must not drive the core architecture.
+The turn-based agent harness is the default voice mode. Realtime mode is a
+first-class system mode, and neither mode's mechanics should drive the shared
+execution core or force coupling into the other mode.
 
 ## Target architecture
 
@@ -61,8 +63,8 @@ Voice/UI front-end (Electron, thin)
                     v
 Go sidecar
   Session manager / RPC facade
-    |- AgentSession (core) -- turn-based agent loop
-    `- RealtimeSession (optional) -- existing Qwen/Gemini live session
+    |- AgentSession (default) -- turn-based agent loop
+    `- RealtimeSession (separate mode) -- existing Qwen/Gemini live session
                     |
                     v
   Shared execution core
@@ -80,7 +82,7 @@ Go sidecar
 - `internal/execution`: shared `ToolExecutor` (validation, policy, approvals,
   freshness, execution, verification, loop guards) and result encoding.
 - `internal/session`: shared event/state/error contract aliased by the
-  realtime path as `live.Event`.
+  Realtime mode as `live.Event`.
 - `internal/tools`, `internal/desktop`, `internal/policy`, `internal/approval`,
   `internal/verify`, `internal/store`, `internal/grounding`,
   `internal/clarification`: shared implementations.
@@ -109,7 +111,7 @@ receive user message (voice transcript or text)
 The harness owns messages and context; providers do not own conversation state.
 The initial implementation uses push-to-talk STT rather than always-open mic.
 
-### Realtime path
+### Realtime mode
 
 Realtime stays a separate session loop and uses the shared execution core for
 all tool calls. It keeps realtime-only concerns (live audio/video, provider
@@ -141,12 +143,13 @@ provider wiring or UI redesign in one phase.
 ## Consequences
 
 - `AGENTS.md`'s realtime-only rule is replaced by: no new realtime-only coupling;
-  shared tool execution stays model/session agnostic; realtime is optional.
+  shared tool execution stays model/session agnostic; Agent and Realtime are
+  both first-class voice modes.
 - Trust boundary expands when the cascade path ships: audio goes to STT,
   transcript + active-window screenshot/AX go to the planner, assistant text
   goes to TTS. Documentation and security reviews must be updated with that
   change.
-- Realtime providers remain available but are not the core product path.
+- Realtime providers power the Realtime voice mode; Agent mode remains the default.
 - The shared core must be tested independently from any model or voice provider.
 
 ## Implementation status (2026-12-24)

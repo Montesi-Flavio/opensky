@@ -217,3 +217,30 @@ func TestAgentMaxStepsEmitsError(t *testing.T) {
 		t.Fatal("expected error event")
 	}
 }
+
+func TestAgentCarriesProviderStateIntoAssistantHistory(t *testing.T) {
+	tool := &testTool{name: "probe", result: tools.ToolResult{OK: true, Text: "probed"}}
+	opaque := "opaque-claude-thinking-state"
+	p := &scriptedPlanner{responses: []planner.Response{
+		{
+			Text:          "checking",
+			ProviderState: opaque,
+			ToolCalls:     []model.ToolCall{{ID: "c1", Name: "probe", Input: json.RawMessage(`{}`)}},
+		},
+		{Text: "done"},
+	}}
+	sess, _, _ := newAgentForTest(t, p, policy.ModeAuto, tool, &testApprover{allow: true}, 8)
+	if err := sess.SubmitUserText(context.Background(), "do the task"); err != nil {
+		t.Fatalf("SubmitUserText: %v", err)
+	}
+	if len(p.requests) != 2 {
+		t.Fatalf("planner requests = %d, want 2", len(p.requests))
+	}
+	assistant := p.requests[1].Messages[1]
+	if assistant.Role != planner.RoleAssistant || assistant.ProviderState != opaque {
+		t.Fatalf("assistant message did not preserve provider state: %+v", assistant)
+	}
+	if messages := sess.Messages(); len(messages) != 4 || messages[1].ProviderState != opaque {
+		t.Fatalf("session messages did not preserve provider state: %+v", messages)
+	}
+}

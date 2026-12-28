@@ -17,6 +17,9 @@ export interface SidecarSupervisorOptions {
   getSettings(): AppSettings;
   getLiveApiKey(): string | null;
   getPlannerApiKey(): string | null;
+  getDeepSeekApiKey(): string | null;
+  getQwenApiKey(): string | null;
+  getClaudeApiKey(): string | null;
   onStatus(status: SidecarStatus): void;
   onLiveEvent(event: LiveEvent): void;
   onConfigChanged(config: ConfigView | null): void;
@@ -67,6 +70,24 @@ export class SidecarSupervisor {
       childEnv.ICODE_DIVE_PLANNER_API_KEY = plannerApiKey;
     } else {
       delete childEnv.ICODE_DIVE_PLANNER_API_KEY;
+    }
+    const deepseekApiKey = this.options.getDeepSeekApiKey();
+    if (deepseekApiKey) {
+      childEnv.ICODE_DIVE_DEEPSEEK_API_KEY = deepseekApiKey;
+    } else {
+      delete childEnv.ICODE_DIVE_DEEPSEEK_API_KEY;
+    }
+    const qwenApiKey = this.options.getQwenApiKey();
+    if (qwenApiKey) {
+      childEnv.ICODE_DIVE_QWEN_API_KEY = qwenApiKey;
+    } else {
+      delete childEnv.ICODE_DIVE_QWEN_API_KEY;
+    }
+    const claudeApiKey = this.options.getClaudeApiKey();
+    if (claudeApiKey) {
+      childEnv.ICODE_DIVE_CLAUDE_API_KEY = claudeApiKey;
+    } else {
+      delete childEnv.ICODE_DIVE_CLAUDE_API_KEY;
     }
     // The Agent Host stays an independent Node service. The desktop only
     // supplies the bundled Node runtime path and the host entry location; the

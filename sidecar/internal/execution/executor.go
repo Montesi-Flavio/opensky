@@ -459,9 +459,9 @@ func (l *lastAction) sceneFor(call model.ToolCall, req Request) *desktop.Observa
 // limit is for a result that is there anyway, such as a page already open.
 const maxDoneRefusals = 2
 
-// failedActions remembers the last action that failed in a user turn, so that
-// done is refused: a model may announce success over a failed action. Only
-// Execute uses it.
+// failedActions remembers the last action that failed, or that verification
+// contradicted, in a user turn, so that done is refused: a model may announce
+// success over a failed action. Only Execute uses it.
 type failedActions struct {
 	tool, input, reason string
 	turn                uint64
@@ -473,8 +473,15 @@ func (f *failedActions) record(call model.ToolCall, result tools.ToolResult, tur
 	if tool != "act" && !policy.IsSideEffect(tool) {
 		return
 	}
-	if !result.OK {
-		*f = failedActions{tool: tool, input: compactInput(call.Input), reason: result.Error, turn: turn}
+	reason, failed := result.Error, !result.OK
+	if v := result.Verdict; !failed && v != nil && v.Kind == verify.VerdictContradicted {
+		reason, failed = "the screen contradicts it", true
+		if v.Reason != "" {
+			reason += ": " + v.Reason
+		}
+	}
+	if failed {
+		*f = failedActions{tool: tool, input: compactInput(call.Input), reason: reason, turn: turn}
 		return
 	}
 	switch tool {
@@ -507,7 +514,7 @@ func (f *failedActions) blockDone(tool string, turn uint64) string {
 	if f.refusals > 1 {
 		return fmt.Sprintf("still not done: %s %s did not succeed and no action has succeeded since, so its effect is missing. If the task needs it, do it now. Call done again only if you can see the final result itself on the screen, not just the step before it; otherwise call fail", f.tool, f.input)
 	}
-	return fmt.Sprintf("not done: your last %s did not succeed (%s). Observe the screen and finish the task, or call fail and tell the user what is missing. Call done again only if the screen shows the result", f.tool, f.reason)
+	return fmt.Sprintf("done rejected: your last %s did not succeed (%s). Observe the screen and finish the task, or call fail and tell the user what is missing. Call done again only if the screen shows the result", f.tool, f.reason)
 }
 
 func (e *Executor) runCall(ctx context.Context, call model.ToolCall, scene *desktop.ObservationSnapshot, valid func() bool) tools.ToolResult {

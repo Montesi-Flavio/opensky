@@ -82,17 +82,43 @@ The design is documented in [README.md](README.md#security-and-trust-boundaries)
 - **Approvals are single-use and time-bounded.** A reply cannot approve a different
   action or replay an earlier approval.
 - **Keys use OS secure storage.** DPAPI on Windows, Keychain on macOS, OS keyring on
-  Linux. Planner, STT, TTS and optional realtime keys are not written to
+  Linux. Planner, STT, TTS and realtime keys are not written to
   `settings.json`, returned through RPC, rendered back into the UI or written to
   logs; the main process passes them to the local sidecar only through its child
-  environment.
+  environment. MiniMax (`ICODE_DIVE_PLANNER_API_KEY`), DeepSeek
+  (`ICODE_DIVE_DEEPSEEK_API_KEY`), Qwen (`ICODE_DIVE_QWEN_API_KEY`) and
+  Anthropic/Claude (`ICODE_DIVE_CLAUDE_API_KEY`) keys are stored separately; a
+  key is never reused across providers. The Claude adapter does not read ambient
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_BASE_URL` values: it
+  uses only the configured sidecar key and an explicit, validated base URL.
 - **Model data flows are mode-specific.** In Agent mode, push-to-talk audio goes to
-  the configured STT provider, the transcript plus active-window screenshots and
-  accessibility data goes to the planner provider, and final assistant text goes
-  to the TTS provider. In Realtime mode, microphone audio and optional active-window
-  frames go to the configured realtime provider. Both modes share policy, approvals,
-  verification and journal; the desktop selects one mode per session and the
-  renderer cannot choose arbitrary endpoints.
+  the configured STT provider, the transcript plus tool results, active-window
+  screenshots and accessibility data goes to the planner provider, and final
+  assistant text goes to the TTS provider. The desktop exposes one Agent provider
+  preset: MiniMax (default), DeepSeek (experimental full-stack preset), Qwen
+  (experimental quality-first full-stack preset) or Claude (experimental,
+  adapter-only planner, not live-verified). Claude has no STT/TTS; when Claude is
+  selected, planning goes to the configured Anthropic endpoint and the selected
+  MiniMax, Qwen Audio or DeepSeek provider handles STT/TTS with its own key. The
+  Claude adapter is covered by mock HTTP tests only (no Anthropic key was
+  available for live verification), does not enable provider-side/server tools,
+  and does not let Claude Code sign-in credentials stand in for an API key.
+  Its default `claude-opus-5-6` requires 30-day Anthropic data retention; users
+  who require zero data retention should select `claude-opus-5-5`. DeepSeek
+  server-side tools (web search, OCR, fetch) and Qwen provider-side search/tools
+  (`enable_search`) are not enabled; every tool call still passes through the
+  harness's policy and approval path. Neither DeepSeek nor the Qwen or Claude
+  Agent preset is a realtime provider. The Qwen Agent preset (and Qwen speech when
+  paired with Claude) uses a Bailian Workspace ID and an allow-listed region
+  (`cn-beijing`/`ap-southeast-1`); the workspace ID is validated as a hostname-safe
+  label before it is used in workspace-scoped Qwen URLs, and ASR/TTS base URLs are
+  derived by the sidecar rather than supplied by the renderer. A Claude base URL
+  is user-configured in Settings and validated by the sidecar before use; the
+  per-session RPC cannot select arbitrary endpoints. In Realtime mode,
+  microphone audio and optional active-window frames go to the configured realtime
+  provider (Qwen or Gemini). Both modes share policy,
+  approvals, verification and journal; the desktop selects one mode and provider
+  preset per session and the renderer cannot choose arbitrary endpoints.
 - **No account, no analytics SDK, no telemetry endpoint.** Run journals, settings and
   frames stay in the local app data directory.
 - **Run folders stay inside the data directory.** Frame paths are validated before

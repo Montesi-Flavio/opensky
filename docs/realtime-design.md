@@ -1,11 +1,11 @@
 # Live / Realtime 模式设计
 
 Status: implemented in v0.3.0 (2026-12-17); updated 2026-12-24. This page records
-the optional Realtime session loop and provider-neutral protocol. The default
-voice path is now the turn-based agent harness (Agent mode, MiniMax planner +
-STT/TTS) over the shared execution core; Realtime mode remains a separate
-session loop selected by `voiceMode: "realtime"` in Settings. The legacy
-whisper.cpp path was removed.
+the Realtime-mode session loop and provider-neutral protocol. iCode Dive has two
+first-class voice modes over the shared execution core: Agent mode (default,
+turn-based harness with MiniMax planner + STT/TTS) and Realtime mode (a separate
+continuous-session loop selected by `voiceMode: "realtime"` in Settings). The
+legacy whisper.cpp path was removed.
 
 ## Goals
 
@@ -258,7 +258,7 @@ renderer --live.start--> sidecar service.liveManager
 New settings fields (main process, OS-encrypted key):
 
 - `liveProvider` (`qwen`, `gemini`, `openai`, `stepfun`, `local`, `mock`)
-- `liveModel`, `liveRegion`, optional `liveWorkspaceId`
+- `liveModel`, `liveRegion`, `liveWorkspaceId` (required for Qwen)
 - `liveVideoEnabled`, `liveFps` (clamped by profile), `liveOutputAudio`
 - secret storage: `liveApiKey` (single active provider key; never in `settings.json` or logs)
 
@@ -271,7 +271,7 @@ UI:
 
 - Settings → Voice: "Live 模式" provider cards with capability badges
   (video / tools / audio reply), official docs + console links, privacy notice, cost estimate.
-- Onboarding: optional Live step after model/voice setup.
+- Onboarding: the voice-mode step selects Agent or Realtime and connects its model.
 - Bar: Live button/state (connecting/listening/speaking/acting), transcript captions,
   Stop/Interrupt, screen-sharing indicator, error banner.
 - Do not render provider-specific options in renderer; render capability-driven controls only.

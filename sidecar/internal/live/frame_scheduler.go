@@ -121,13 +121,15 @@ func (s *FrameScheduler) loop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if _, err := s.captureOnce(ctx, false, true); err != nil {
+				// Show Desktop / minimizing every window can temporarily leave
+				// no active application window. Keep polling instead of
+				// permanently degrading screen sharing.
+				if errors.Is(err, desktop.ErrNoActiveWindow) || errors.Is(err, desktop.ErrNoAppWindow) {
+					continue
+				}
 				if errors.Is(err, ErrUnsupported) {
 					s.degrade(err)
 					return
-				}
-				if errors.Is(err, desktop.ErrNoAppWindow) {
-					// The user is on the desktop: nothing is wrong with capturing.
-					continue
 				}
 				s.failures++
 				if s.failures >= frameMaxFailures {

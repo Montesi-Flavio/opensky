@@ -76,9 +76,9 @@
 
   <h2>为什么是 Dive</h2>
   <ul>
-    <li><b>完整的语音优先 computer-use harness。</b> 回合制 Agent planner（默认 MiniMax）看活动窗口，通过 STT 听你说话，驱动受策略约束的工具，并通过 TTS 语音回复；也可以选择可选的 realtime 模式。只捕获活动窗口，带 Confirm Pill、Overlay、本地 journal 和回放，Windows、Linux、macOS 跨平台。</li>
+    <li><b>完整的语音优先 computer-use harness。</b> 回合制 Agent planner（默认 MiniMax，或实验性 DeepSeek/Qwen）看活动窗口，通过 STT 听你说话，驱动受策略约束的工具，并通过 TTS 语音回复；Realtime 模式运行单个持续的 Qwen-Omni-Realtime 或 Gemini Live 会话。只捕获活动窗口，带 Confirm Pill、Overlay、本地 journal 和回放，Windows、Linux、macOS 跨平台。</li>
     <li><b>STT 是瞎的。</b>Claude Code <code>/voice</code> 能听见“把这个修一下”，但它看不见报错、按钮，也看不见你正指着的那个窗口。</li>
-    <li><b>realtime computer-use 还扛不起整件事。</b>Skydive 让 realtime 模型自己干活；Dive 把语音前端（STT/TTS）和回合制 planner 分开，运行在共享执行核心之上，realtime 作为可选模式保留。</li>
+    <li><b>realtime computer-use 还扛不起整件事。</b>Skydive 让 realtime 模型自己干活；Dive 把语音前端（STT/TTS）和回合制 planner 分开，运行在共享执行核心之上；Realtime 则是同一核心上的独立语音模式。</li>
     <li><b>coding agents 很强，但被困在终端里。</b>Dive 给它们一个干净、经过确认、带捕获视觉上下文的 handoff，同时不接管它们的循环。</li>
   </ul>
   <p><b>语音前端 = STT + TTS。Agent planner = 回合制规划与工具。Dive computer-use = 策略与审批下的屏幕操作。你的 coding agent = 代码。你 = 批准。</b></p>
@@ -182,7 +182,7 @@
 
   <h2>状态</h2>
   <ul>
-    <li><b>当前可用（v0.5.13）：</b>voice-first computer-use harness — Orb、活动窗口捕获、Overlay、Confirm Pill、policy、approvals、本地 journal/replay。</li>
+    <li><b>当前可用（v0.5.19）：</b>voice-first computer-use harness — Orb、活动窗口捕获、Overlay、Confirm Pill、policy、approvals、本地 journal/replay。</li>
     <li><b>给 coding agents 用的 Orb：</b>捕获视觉上下文、grounded Prompt、语音确认，然后交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 或 Pi 在结构化 headless session 里执行。</li>
   </ul>
 

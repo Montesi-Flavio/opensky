@@ -72,7 +72,7 @@
   <div class="hero-media" style="max-width:100%">
     <img src="../../assets/screenshots/orb-agent-architecture.png" alt="Dive 架构：Electron UI 壳通过 JSON-RPC 2.0 / NDJSON stdio 连接 Go sidecar；sidecar 负责实时会话、handoff 与策略、agent session host、computer-use 工具、本地 journal 与桌面 bridge；你的 coding agent 在结构化 headless session 里保持自己的循环，并接收捕获的视觉上下文。" width="1600" height="900" loading="lazy">
   </div>
-  <p class="muted small">架构：v0.5.13 运行时加上给 coding agents 用的 Orb。下方运行时结构图描述 sidecar 组件。</p>
+  <p class="muted small">架构：v0.5.19 运行时加上给 coding agents 用的 Orb。下方运行时结构图描述 sidecar 组件。</p>
 
   <h2>运行时结构图</h2>
 <pre><code>按键说话或持续语音
@@ -90,11 +90,11 @@
 │  voice agent       按键说话音频 → STT        │
 │                    → Agent planner 循环 →    │
 │                    TTS → WebAudio            │
-│  planner / speech  MiniMax-M4, asr-1.0, TTS  │
+│  planner/speech    MiniMax/DeepSeek/Qwen/Claude│
 │  execution core    工具调用 → 策略 →         │
 │                    审批 → 执行 →             │
 │                    观察 → 验证               │
-│  optional realtime Qwen-Omni-Realtime,       │
+│  realtime mode     Qwen-Omni-Realtime,       │
 │                    Gemini Live, mock         │
 │  tools             observe, observe_region,  │
 │                    wait_for_change, plan,    │
@@ -118,7 +118,7 @@
   <h2>一个任务如何运行</h2>
   <ol class="steps">
     <li><b>启动</b> — 在 设置 → 模型 → 语音模式 中选择 Agent 或 Realtime，然后点击 Dive Bar 悬浮球或按全局快捷键。Agent 模式调用 <code>agent.start</code> 并录制按键说话音频；Realtime 模式调用 <code>live.start</code> 并持续发送音频和可选活动窗口画面。</li>
-    <li><b>规划与回复</b> — Agent 模式转写语音（<code>agent.audio.commit</code>），运行 <code>MiniMax-M4</code> planner/工具循环，并用 MiniMax TTS 合成最终回复。Realtime 模式在一个 WebSocket 会话中接收音频、画面和工具定义，返回实时转写、文字/语音回复与工具调用。</li>
+    <li><b>规划与回复</b> — Agent 模式转写语音（<code>agent.audio.commit</code>），运行所选 planner（默认 <code>MiniMax-M4</code>，或 DeepSeek <code>deepseek-flash</code> / Qwen <code>qwen3.8-max</code>，或仅适配的 Claude <code>claude-opus-5-6</code>，未真实联调），并用所选提供商的 TTS 合成最终回复。Realtime 模式在一个 WebSocket 会话中接收音频、画面和工具定义，返回实时转写、文字/语音回复与工具调用。</li>
     <li><b>过闸</b> — 共享策略引擎放行只读工具、对副作用要求审批，或拒绝/限制操作。审批以一次性 <code>confirm.response</code> 事件下发，可用语音或 Confirm Pill 回答；审批语音不会成为新的 planner 回合，也不允许模型自己批准动作。</li>
     <li><b>执行</b> — 共享执行核心校验活动窗口是否仍与观察一致、执行操作前等待与审批、完成目标定位，发出 <code>action</code> 事件驱动 Overlay，通过桌面 bridge 运行工具或调用所选 coding agent，并发出包括最终 <code>tool_result</code> 判定在内的结构化事件。</li>
     <li><b>记录</b> — 每个事件写入本地运行 journal；历史、回放、Copy log 和 JSONL 导出都读取本地数据。原始音频默认不保存。</li>
@@ -128,10 +128,10 @@
   <ul>
     <li><b>Electron UI 壳</b> — React + TypeScript 渲染进程、主进程和命名 preload bridge。<code>contextIsolation: true</code>、<code>nodeIntegration: false</code>；不能直接执行工具。Dive Bar 与 Settings 可在 Agent 和 Realtime 语音模式间切换。</li>
     <li><b>Agent harness</b>（<code>sidecar/internal/agent</code>）— 回合制循环、对话消息、planner 调用、工具调用循环、标准化事件和终止结果。</li>
-    <li><b>Planner 与语音</b>（<code>sidecar/internal/planner</code>、<code>internal/speech</code>）— MiniMax <code>MiniMax-M4</code> OpenAI 兼容 planner、MiniMax <code>asr-1.0</code> STT（PCM16 WAV 封装）和 MiniMax TTS（24 kHz PCM）。</li>
+    <li><b>Planner 与语音</b>（<code>sidecar/internal/planner</code>、<code>internal/speech</code>）— 共享的 OpenAI 兼容 planner 映射与 MiniMax <code>MiniMax-M4</code>（默认）、DeepSeek <code>deepseek-flash</code> 和 Qwen <code>qwen3.8-max</code>（实验性），以及实验性仅适配的 Claude planner（Anthropic Go SDK、自适应思考、保留 provider 状态；仅 mock 测试，未真实联调；搭配单独选择的语音提供商）；MiniMax <code>asr-1.0</code> / DeepSeek / Qwen Audio ASR（PCM16 WAV 封装）和 MiniMax / DeepSeek / Qwen Audio TTS（24 kHz PCM）。DeepSeek 服务端工具、Qwen 服务端搜索/工具与 Claude provider 侧工具保持关闭。</li>
     <li><b>共享执行核心</b>（<code>sidecar/internal/execution</code>）— Agent 与 Realtime 循环共用的校验、策略、审批、目标新鲜度、执行、验证、循环保护和结构化工具结果。</li>
     <li><b>工具与策略</b>（<code>sidecar/internal/tools</code>、<code>policy</code>）— 观察、坐标操作、URL/应用启动、模式评估、限制和审批。</li>
-    <li><b>可选实时循环</b>（<code>sidecar/internal/live</code>）— 会话管理器、Qwen-Omni-Realtime / Gemini Live / mock 适配器、帧调度器、上下文预算和运行记录器。</li>
+    <li><b>Realtime 模式循环</b>（<code>sidecar/internal/live</code>）— 会话管理器、Qwen-Omni-Realtime / Gemini Live / mock 适配器、帧调度器、上下文预算和运行记录器。</li>
     <li><b>The Orb for coding agents</b> — 当前 Agent planner 或 realtime 模型捕获视觉上下文、生成可见的 grounded Prompt、要求语音确认，然后把结构化 headless session 交给 Claude Code、Codex、Gemini CLI、Cursor、GitHub Copilot、Windsurf、Cline、Amp、Qwen Code、Goose、OpenCode 和 Pi。</li>
     <li><b>桌面 bridge</b>（<code>sidecar/internal/desktop</code>）— bridge 接口、缩略图/ROI diff、几何、Per-Monitor DPI 映射以及原生/mock 实现。</li>
     <li><b>服务与存储</b>（<code>internal/service</code>、<code>internal/store</code>）— Agent/实时会话生命周期、审批、运行历史、JSONL journal 和画面帧。</li>
@@ -139,7 +139,7 @@
   </ul>
 
   <h2>平台层</h2>
-  <p>Go harness、Agent 循环、planner/语音客户端、共享执行核心、工具、策略、可选实时会话、存储和 RPC 层与平台无关，并在 Windows、Linux 和 macOS 上进行 CI 测试。桌面 bridge 按操作系统实现于 bridge 接口之后；Windows、Linux 和 macOS 是平等目标。原生 bridge 已覆盖 Windows（Win32）、Linux（通过 XTEST 的 X11/XWayland）和 macOS（CoreGraphics/ApplicationServices）。打包在 CI 中构建 Windows NSIS、Linux AppImage 和 macOS DMG 产物；Linux bridge 剩余的工作是原生 Wayland 捕获和输入。</p>
+  <p>Go harness、Agent 循环、planner/语音客户端、共享执行核心、工具、策略、Realtime 会话、存储和 RPC 层与平台无关，并在 Windows、Linux 和 macOS 上进行 CI 测试。桌面 bridge 按操作系统实现于 bridge 接口之后；Windows、Linux 和 macOS 是平等目标。原生 bridge 已覆盖 Windows（Win32）、Linux（通过 XTEST 的 X11/XWayland）和 macOS（CoreGraphics/ApplicationServices）。打包在 CI 中构建 Windows NSIS、Linux AppImage 和 macOS DMG 产物；Linux bridge 剩余的工作是原生 Wayland 捕获和输入。</p>
 
   <h2>信任边界</h2>
   <ul>
@@ -147,8 +147,8 @@
     <li>运行文件夹和画面帧读取限制在本地数据目录内；读取或显示前会校验帧路径。</li>
     <li>内容保护会把应用窗口排除在模型截图和屏幕捕获之外。</li>
     <li>sidecar 是通过 stdio 说 NDJSON 的子进程——不是网络服务。</li>
-    <li>API key（planner/STT/TTS 和可选实时模型）使用操作系统安全存储；永远不会写入 <code>settings.json</code>、RPC 或日志，只通过子进程环境传给 sidecar。</li>
-    <li>Agent 模式把按键说话音频发给 STT、转写文本与活动窗口上下文发给 planner、最终回复文本发给 TTS；Realtime 模式把麦克风音频和可选活动窗口画面发给配置的 Qwen/Gemini 提供商。两种模式共享策略、审批、验证和 journal。</li>
+    <li>API key（MiniMax、DeepSeek、Qwen、Anthropic/Claude、Realtime、STT/TTS）使用操作系统安全存储并分开保存；不会跨提供商复用，Claude 适配器忽略环境中的 <code>ANTHROPIC_*</code> 变量；永远不会写入 <code>settings.json</code>、RPC 或日志，只通过子进程环境传给 sidecar。</li>
+    <li>Agent 模式把按键说话音频发给 STT、转写文本与工具结果及活动窗口上下文发给所选 planner、最终回复文本发给其 TTS 提供商（默认 MiniMax、实验性 DeepSeek/Qwen，或仅适配的 Claude planner + 所选 MiniMax/Qwen/DeepSeek 语音提供商；Claude 未真实联调）；Realtime 模式把麦克风音频和可选活动窗口画面发给配置的 Qwen/Gemini 提供商。两种模式共享策略、审批、验证和 journal。</li>
   </ul>
 
   <h2>继续阅读</h2>

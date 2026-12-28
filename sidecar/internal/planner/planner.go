@@ -39,6 +39,11 @@ type Message struct {
 	ToolCallID string
 	ToolName   string
 	IsError    bool
+	// ProviderState is opaque provider-specific assistant state (for example,
+	// signed thinking blocks). Only the planner that produced it consumes it;
+	// other planners and the harness ignore it. It is kept in memory and is not
+	// persisted or logged.
+	ProviderState any
 }
 
 // Request is one stateless planner call. The harness owns conversation state
@@ -52,11 +57,12 @@ type Request struct {
 // Response is the planner's proposed next step. A response with no tool calls
 // is treated as the assistant's user-facing final text for this turn.
 type Response struct {
-	Text       string
-	Reasoning  string
-	ToolCalls  []model.ToolCall
-	StopReason string
-	Usage      session.Usage
+	Text          string
+	Reasoning     string
+	ToolCalls     []model.ToolCall
+	StopReason    string
+	Usage         session.Usage
+	ProviderState any
 }
 
 // Planner is a turn-based planner model client.

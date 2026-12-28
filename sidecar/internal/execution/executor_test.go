@@ -13,6 +13,7 @@ import (
 	"github.com/icodehq/icode-dive/sidecar/internal/policy"
 	"github.com/icodehq/icode-dive/sidecar/internal/session"
 	"github.com/icodehq/icode-dive/sidecar/internal/tools"
+	"github.com/icodehq/icode-dive/sidecar/internal/verify"
 )
 
 type testTool struct {
@@ -152,5 +153,71 @@ func TestExecutorLoopGuardBlocksRepeatedNoChange(t *testing.T) {
 	}
 	if tool.calls != 2 {
 		t.Fatalf("calls = %d, want 2", tool.calls)
+	}
+}
+
+func newDoneGateExecutor(t *testing.T, click *testTool) *Executor {
+	t.Helper()
+	state := tools.NewRunState()
+	bridge := desktop.NewMockBridge()
+	return NewExecutor("test_session", Dependencies{
+		Bridge:          bridge,
+		Tools:           tools.NewRegistry(click, tools.DoneTool{}),
+		PolicyConfig:    policy.Config{Mode: policy.ModeAuto, MaxActions: 10},
+		DisableStale:    true,
+		DisableVerifier: true,
+	}, state, tools.ToolEnv{Desktop: bridge, State: state}, func(session.Event) {}, Options{})
+}
+
+func TestExecutorRejectsDoneAfterFailedSideEffect(t *testing.T) {
+	click := &testTool{name: "click", result: tools.ToolResult{OK: false, Error: "action failed"}}
+	exec := newDoneGateExecutor(t, click)
+	ctx := context.Background()
+
+	if res := exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c1", Name: "click", Input: json.RawMessage(`{}`)}}); res.OK {
+		t.Fatalf("click should fail: %+v", res)
+	}
+	doneCall := model.ToolCall{ID: "c2", Name: "done", Input: json.RawMessage(`{"summary":"closed"}`)}
+	done := exec.Execute(ctx, Request{Call: doneCall})
+	if done.OK || done.Terminal || !strings.Contains(done.Error, "done rejected") {
+		t.Fatalf("done should be rejected after failed action: %+v", done)
+	}
+
+	click.result = tools.ToolResult{OK: true, Text: "clicked"}
+	if res := exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c3", Name: "click", Input: json.RawMessage(`{}`)}}); !res.OK {
+		t.Fatalf("click retry should succeed: %+v", res)
+	}
+	done = exec.Execute(ctx, Request{Call: doneCall})
+	if !done.OK || !done.Terminal || done.FinishReason != "done" {
+		t.Fatalf("done should succeed after a successful side effect: %+v", done)
+	}
+}
+
+func TestExecutorRejectsDoneAfterContradictedSideEffect(t *testing.T) {
+	click := &testTool{name: "click", result: tools.ToolResult{
+		OK:      true,
+		Text:    "clicked",
+		Verdict: &verify.Verdict{Kind: verify.VerdictContradicted},
+	}}
+	exec := newDoneGateExecutor(t, click)
+	ctx := context.Background()
+	if res := exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c1", Name: "click", Input: json.RawMessage(`{}`)}}); !res.OK {
+		t.Fatalf("click should execute: %+v", res)
+	}
+	done := exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c2", Name: "done", Input: json.RawMessage(`{"summary":"clicked"}`)}})
+	if done.OK || done.Terminal || !strings.Contains(done.Error, "done rejected") {
+		t.Fatalf("done should be rejected after contradicted action: %+v", done)
+	}
+}
+
+func TestExecutorResetsDoneGateOnNewUserTurn(t *testing.T) {
+	click := &testTool{name: "click", result: tools.ToolResult{OK: false, Error: "action failed"}}
+	exec := newDoneGateExecutor(t, click)
+	ctx := context.Background()
+	_ = exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c1", Name: "click", Input: json.RawMessage(`{}`)}})
+	exec.RecordUserText("that is enough, report back")
+	done := exec.Execute(ctx, Request{Call: model.ToolCall{ID: "c2", Name: "done", Input: json.RawMessage(`{"summary":"could not close it"}`)}})
+	if !done.OK || !done.Terminal {
+		t.Fatalf("new user turn should clear the previous failure gate: %+v", done)
 	}
 }

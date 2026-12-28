@@ -387,7 +387,19 @@ export default function BarApp() {
         );
         return Boolean(controller.activeSessionId);
       }
-      await controller.startAgent({ planner: 'minimax' }, { inputDeviceId });
+      const agentProvider = snapshot.settings.agentProvider;
+      const agentModel =
+        agentProvider === 'deepseek'
+          ? snapshot.settings.deepseekModel
+          : agentProvider === 'qwen'
+            ? snapshot.settings.qwenModel
+            : agentProvider === 'claude'
+              ? snapshot.settings.claudeModel
+              : snapshot.settings.plannerModel;
+      await controller.startAgent(
+        { planner: agentProvider, model: agentModel || undefined },
+        { inputDeviceId },
+      );
       return Boolean(controller.activeSessionId);
     } catch (error) {
       setLocalError(localizeErrorMessage(error, localeRef.current));

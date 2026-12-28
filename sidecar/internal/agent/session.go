@@ -183,10 +183,11 @@ func (s *Session) runLoop(ctx context.Context) error {
 		}
 		calls := s.normalizeCalls(resp.ToolCalls)
 		s.messages = append(s.messages, planner.Message{
-			Role:      planner.RoleAssistant,
-			Text:      resp.Text,
-			Reasoning: resp.Reasoning,
-			ToolCalls: calls,
+			Role:          planner.RoleAssistant,
+			Text:          resp.Text,
+			Reasoning:     resp.Reasoning,
+			ToolCalls:     calls,
+			ProviderState: resp.ProviderState,
 		})
 		if strings.TrimSpace(resp.Text) != "" {
 			s.emitEvent(session.Event{

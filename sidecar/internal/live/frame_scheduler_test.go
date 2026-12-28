@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -321,5 +322,102 @@ func TestFrameSchedulerPausesAutomaticFramesButForcedCaptureStillSends(t *testin
 	defer mu.Unlock()
 	if len(sent) != 2 {
 		t.Fatalf("resumed automatic capture should send one frame, sent=%d", len(sent))
+	}
+}
+
+// noActiveBridge simulates Show Desktop / all windows minimized while
+// switchable back to a normal active-window bridge.
+type noActiveBridge struct {
+	mock     desktop.Bridge
+	noActive atomic.Bool
+	calls    atomic.Int32
+}
+
+func (b *noActiveBridge) ActiveWindow(ctx context.Context) (desktop.WindowInfo, error) {
+	return b.mock.ActiveWindow(ctx)
+}
+func (b *noActiveBridge) FocusWindow(ctx context.Context, id string) error {
+	return b.mock.FocusWindow(ctx, id)
+}
+func (b *noActiveBridge) Capture(ctx context.Context, req desktop.CaptureRequest) (desktop.CaptureResult, error) {
+	b.calls.Add(1)
+	if b.noActive.Load() {
+		return desktop.CaptureResult{}, fmt.Errorf("capture active window: %w", desktop.ErrNoActiveWindow)
+	}
+	return b.mock.Capture(ctx, req)
+}
+func (b *noActiveBridge) Execute(ctx context.Context, action desktop.Action) (desktop.ActionResult, error) {
+	return b.mock.Execute(ctx, action)
+}
+func (b *noActiveBridge) WaitForChange(ctx context.Context, req desktop.WaitRequest) (desktop.ChangeResult, error) {
+	return b.mock.WaitForChange(ctx, req)
+}
+
+func TestFrameSchedulerRetriesNoActiveWindowWithoutDegrading(t *testing.T) {
+	bridge := &noActiveBridge{mock: desktop.NewMockBridge()}
+	bridge.noActive.Store(true)
+	var mu sync.Mutex
+	var events []Event
+	sent := 0
+	scheduler := NewFrameScheduler(
+		"live_1",
+		VideoConfig{Enabled: true, FPS: 10},
+		Capabilities{VideoMode: VideoModeFrames, MaxFPS: 10},
+		bridge,
+		tools.NewRunState(),
+		func(context.Context, ImageFrame) error {
+			mu.Lock()
+			sent++
+			mu.Unlock()
+			return nil
+		},
+		func(ev Event) {
+			mu.Lock()
+			events = append(events, ev)
+			mu.Unlock()
+		},
+	)
+	if _, err := scheduler.CaptureNow(context.Background()); !errors.Is(err, desktop.ErrNoActiveWindow) {
+		t.Fatalf("CaptureNow error = %v, want ErrNoActiveWindow", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	scheduler.Start(ctx)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for bridge.calls.Load() < 5 {
+		if time.Now().After(deadline) {
+			t.Fatalf("scheduler made %d captures, want at least 5", bridge.calls.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if scheduler.degraded.Load() {
+		t.Fatal("scheduler degraded while no active window was available")
+	}
+	mu.Lock()
+	nEvents := len(events)
+	sentBefore := sent
+	mu.Unlock()
+	if nEvents != 0 || sentBefore != 0 {
+		t.Fatalf("unexpected output while no active window: events=%d sent=%d", nEvents, sentBefore)
+	}
+
+	bridge.noActive.Store(false)
+	deadline = time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := sent
+		mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("scheduler did not resume after an active window returned")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if scheduler.degraded.Load() {
+		t.Fatal("scheduler should recover after no-active-window state")
 	}
 }

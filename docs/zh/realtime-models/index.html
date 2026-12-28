@@ -267,20 +267,20 @@ WebRTC：
     <li><b>接入与合规</b>：地区可用性、Workspace/Key 申请、网络稳定性、数据流向</li>
   </ol>
 
-  <h2 id="icode">10. iCode Dive 为什么默认用回合制 Agent（同时保留 Realtime 作为选项）</h2>
-  <p>iCode Dive 是一个语音优先的 computer-use harness：Electron 只是界面壳，Go sidecar 负责会话、工具、策略、审批、桌面桥接、日志和回放。默认的 <b>Agent 模式</b>把语音前端（按键说话 STT 和 TTS）与带工具调用的回合制 planner 分开，因为今天最强的 computer-use planner 是回合制模型，而不是 realtime 语音模型。可选的 <b>Realtime 模式</b>保留单会话的 Qwen-Omni-Realtime 或 Gemini Live，提供低延迟持续语音体验：</p>
+  <h2 id="icode">10. iCode Dive 的两种语音模式：回合制 Agent 与 Realtime</h2>
+  <p>iCode Dive 是一个语音优先的 computer-use harness：Electron 只是界面壳，Go sidecar 负责会话、工具、策略、审批、桌面桥接、日志和回放。默认的 <b>Agent 模式</b>把语音前端（按键说话 STT 和 TTS）与带工具调用的回合制 planner 分开，因为今天最强的 computer-use planner 是回合制模型，而不是 realtime 语音模型。<b>Realtime 模式</b>使用单会话的 Qwen-Omni-Realtime 或 Gemini Live，提供低延迟持续语音体验：</p>
   <pre><code>Dive Bar（按键说话或持续语音）
         │ JSON-RPC over NDJSON stdio
         ▼
 Go sidecar
-  ├─ Agent 模式（默认）：MiniMax STT → MiniMax M4 planner → MiniMax TTS
-  ├─ Realtime 模式（可选）：Qwen-Omni-Realtime / Gemini Live / Mock
+  ├─ Agent 模式（默认）：MiniMax（或 DeepSeek/Qwen，或 Claude planner + 语音）STT → planner → TTS
+  ├─ Realtime 模式：Qwen-Omni-Realtime / Gemini Live / Mock
   ├─ 共享执行核心：工具调用 → 策略 → 审批 → 执行 → 观察 → 验证
   └─ runtime：run.json / journal.jsonl 记录
         │
         ▼
 Planner / Realtime 模型</code></pre>
-  <p>Agent 模式使用 <b>MiniMax</b> 完成 STT（<code>asr-1.0</code>）、规划（<code>MiniMax-M4</code>）和 TTS，并已用真实 API 端到端验证。Realtime 模式通过 <b>WebSocket</b> 接入 <b>Qwen-Omni-Realtime</b>（已真实联调）和 <b>Gemini Live</b>：Electron 端用 AudioWorklet 采集 16 kHz PCM、用 WebAudio 播放 24 kHz PCM，sidecar 统一处理协议事件、共享工具与审批；另外内置 Mock provider 方便实时路径的离线开发和测试。</p>
+  <p>Agent 模式用一个提供商预设同时配置 STT、规划和 TTS：默认 <b>MiniMax</b>（<code>asr-1.0</code>、<code>MiniMax-M4</code>、MiniMax TTS，已用真实 API 端到端验证），实验性的 <b>DeepSeek</b> 预设（<code>deepseek-flash</code> + DeepSeek ASR/TTS）、<b>Qwen</b> 预设（<code>qwen3.8-max</code> + Qwen Audio ASR/TTS；一个百炼 key + Workspace ID + 区域），或实验性仅适配的 <b>Claude</b> planner（默认 <code>claude-opus-5-6</code>；仅 mock 测试、未真实联调；需单独选择 MiniMax/Qwen/DeepSeek 语音提供商），各自使用独立 key。Realtime 模式通过 <b>WebSocket</b> 接入 <b>Qwen-Omni-Realtime</b>（已真实联调）和 <b>Gemini Live</b>：Electron 端用 AudioWorklet 采集 16 kHz PCM、用 WebAudio 播放 24 kHz PCM，sidecar 统一处理协议事件、共享工具与审批；另外内置 Mock provider 方便 Realtime 模式的离线开发和测试。</p>
   <p>想看更技术向的细节，可以继续阅读仓库里的 <a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-concepts.md">Realtime 模型概念整理</a>、<a href="https://github.com/icodehq/icode-dive/blob/master/docs/realtime-models.md">Realtime 模型矩阵</a> 和 <a href="../architecture/">架构文档</a>。</p>
 
   <h2 id="faq">常见问题</h2>

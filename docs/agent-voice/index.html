@@ -74,9 +74,9 @@
 
   <h2>Why Dive</h2>
   <ul>
-    <li><b>A full voice-first computer-use harness.</b> A turn-based agent planner (MiniMax by default) sees the active window, hears you through STT, drives policy-gated tools and answers through TTS; an optional realtime mode is also available. Active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
+    <li><b>A full voice-first computer-use harness.</b> A turn-based agent planner (MiniMax by default, or experimental DeepSeek/Qwen) sees the active window, hears you through STT, drives policy-gated tools and answers through TTS; Realtime mode runs a continuous Qwen-Omni-Realtime or Gemini Live session. Active-window capture only, with Confirm Pill, Overlay, local journal and replay, cross-platform on Windows, Linux and macOS.</li>
     <li><b>STT is blind.</b> Claude Code <code>/voice</code> can hear “fix this.” It cannot see the error, the button, or the window you are pointing at.</li>
-    <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive separates the voice front-end (STT/TTS) from a turn-based planner over a shared execution core, with realtime as an optional mode.</li>
+    <li><b>Realtime computer-use is not ready to run the whole job.</b> Skydive makes the realtime model do the work. Dive separates the voice front-end (STT/TTS) from a turn-based planner over a shared execution core, with Realtime as a separate selectable voice mode over the same core.</li>
     <li><b>Coding agents are strong — and stuck in a terminal.</b> Dive gives them a clean, confirmed handoff — with the captured visuals — without taking over their loop.</li>
   </ul>
   <p><b>Voice front-end = STT + TTS. Agent planner = turn-based planning and tools. Dive computer-use = screen actions under policy and approvals. Your coding agent = code. You = the approval.</b></p>
@@ -180,7 +180,7 @@
 
   <h2>Status</h2>
   <ul>
-    <li><b>Available (v0.5.13):</b> voice-first computer-use harness — Orb, active-window capture, Overlay, Confirm Pill, policy, approvals, local journal/replay.</li>
+    <li><b>Available (v0.5.19):</b> voice-first computer-use harness — Orb, active-window capture, Overlay, Confirm Pill, policy, approvals, local journal/replay.</li>
     <li><b>The Orb for coding agents:</b> captured visuals, grounded prompt, voice confirmation, then Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot, Windsurf, Cline, Amp, Qwen Code, Goose, OpenCode or Pi in a structured headless session.</li>
   </ul>
 

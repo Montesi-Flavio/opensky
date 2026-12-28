@@ -11,9 +11,12 @@ interface StoredSecrets {
   version: 1;
   liveApiKey?: StoredEntry;
   plannerApiKey?: StoredEntry;
+  deepseekApiKey?: StoredEntry;
+  qwenApiKey?: StoredEntry;
+  claudeApiKey?: StoredEntry;
 }
 
-type SecretKind = 'liveApiKey' | 'plannerApiKey';
+type SecretKind = 'liveApiKey' | 'plannerApiKey' | 'deepseekApiKey' | 'qwenApiKey' | 'claudeApiKey';
 
 /**
  * Stores provider API keys encrypted with Electron safeStorage (DPAPI on
@@ -53,6 +56,54 @@ export class SecretStore {
 
   clearPlannerApiKey(): void {
     this.clearSecret('plannerApiKey');
+  }
+
+  hasDeepSeekApiKey(): boolean {
+    return this.entry('deepseekApiKey') !== null;
+  }
+
+  getDeepSeekApiKey(): string | null {
+    return this.decryptEntry(this.entry('deepseekApiKey'));
+  }
+
+  setDeepSeekApiKey(key: string): void {
+    this.setSecret('deepseekApiKey', key);
+  }
+
+  clearDeepSeekApiKey(): void {
+    this.clearSecret('deepseekApiKey');
+  }
+
+  hasQwenApiKey(): boolean {
+    return this.entry('qwenApiKey') !== null;
+  }
+
+  getQwenApiKey(): string | null {
+    return this.decryptEntry(this.entry('qwenApiKey'));
+  }
+
+  setQwenApiKey(key: string): void {
+    this.setSecret('qwenApiKey', key);
+  }
+
+  clearQwenApiKey(): void {
+    this.clearSecret('qwenApiKey');
+  }
+
+  hasClaudeApiKey(): boolean {
+    return this.entry('claudeApiKey') !== null;
+  }
+
+  getClaudeApiKey(): string | null {
+    return this.decryptEntry(this.entry('claudeApiKey'));
+  }
+
+  setClaudeApiKey(key: string): void {
+    this.setSecret('claudeApiKey', key);
+  }
+
+  clearClaudeApiKey(): void {
+    this.clearSecret('claudeApiKey');
   }
 
   private setSecret(kind: SecretKind, key: string): void {
@@ -103,9 +154,15 @@ export class SecretStore {
       const record = raw as Record<string, unknown>;
       const liveApiKey = this.parseEntry(record.liveApiKey);
       const plannerApiKey = this.parseEntry(record.plannerApiKey);
+      const deepseekApiKey = this.parseEntry(record.deepseekApiKey);
+      const qwenApiKey = this.parseEntry(record.qwenApiKey);
+      const claudeApiKey = this.parseEntry(record.claudeApiKey);
       const out: StoredSecrets = { version: 1 };
       if (liveApiKey) out.liveApiKey = liveApiKey;
       if (plannerApiKey) out.plannerApiKey = plannerApiKey;
+      if (deepseekApiKey) out.deepseekApiKey = deepseekApiKey;
+      if (qwenApiKey) out.qwenApiKey = qwenApiKey;
+      if (claudeApiKey) out.claudeApiKey = claudeApiKey;
       return out;
     } catch {
       return { version: 1 };

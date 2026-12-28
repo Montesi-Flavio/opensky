@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_SETTINGS,
+  effectiveSpeechProvider,
   normalizeSettings,
   validateSettings,
   type AppSettings,
@@ -37,8 +38,18 @@ export function buildSettingsSnapshot(
   settings: AppSettings,
   liveApiKeyConfigured = false,
   plannerApiKeyConfigured = false,
+  deepseekApiKeyConfigured = false,
+  qwenApiKeyConfigured = false,
+  claudeApiKeyConfigured = false,
 ): SettingsSnapshot {
-  return { settings, liveApiKeyConfigured, plannerApiKeyConfigured };
+  return {
+    settings,
+    liveApiKeyConfigured,
+    plannerApiKeyConfigured,
+    deepseekApiKeyConfigured,
+    qwenApiKeyConfigured,
+    claudeApiKeyConfigured,
+  };
 }
 
 export function validateRawSettings(raw: unknown, locale: Locale = 'en'): AppSettings {
@@ -55,6 +66,8 @@ export function buildSidecarArgs(options: {
   env: NodeJS.ProcessEnv;
   dataDir: string;
 }): string[] {
+  const agentProvider = options.settings.agentProvider;
+  const speechProvider = effectiveSpeechProvider(options.settings);
   const args = [
     '--policy',
     options.settings.policy,
@@ -62,6 +75,10 @@ export function buildSidecarArgs(options: {
     options.dataDir,
     '--bridge',
     options.env.ICODE_DIVE_BRIDGE || 'auto',
+    '--agent-provider',
+    agentProvider,
+    '--speech-provider',
+    speechProvider,
     '--enable-mock-provider',
   ];
   const plannerBaseUrl = options.settings.plannerBaseUrl.trim();
@@ -82,6 +99,58 @@ export function buildSidecarArgs(options: {
   const ttsVoice = options.settings.ttsVoice.trim();
   if (ttsVoice) {
     args.push('--tts-voice', ttsVoice);
+  }
+  const deepseekBaseUrl = options.settings.deepseekBaseUrl.trim();
+  if (deepseekBaseUrl) {
+    args.push('--deepseek-base-url', deepseekBaseUrl);
+  }
+  const deepseekModel = options.settings.deepseekModel.trim();
+  if (deepseekModel) {
+    args.push('--deepseek-model', deepseekModel);
+  }
+  const deepseekTtsVoice = options.settings.deepseekTtsVoice.trim();
+  if (deepseekTtsVoice) {
+    args.push('--deepseek-tts-voice', deepseekTtsVoice);
+  }
+  const qwenWorkspaceId = options.settings.liveWorkspaceId.trim();
+  if (qwenWorkspaceId) {
+    args.push('--qwen-workspace-id', qwenWorkspaceId);
+  }
+  const qwenRegion = options.settings.liveRegion.trim();
+  if (qwenRegion) {
+    args.push('--qwen-region', qwenRegion);
+  }
+  const qwenModel = options.settings.qwenModel.trim();
+  if (qwenModel) {
+    args.push('--qwen-model', qwenModel);
+  }
+  const qwenReasoningEffort = options.settings.qwenReasoningEffort.trim();
+  if (qwenReasoningEffort) {
+    args.push('--qwen-reasoning-effort', qwenReasoningEffort);
+  }
+  const qwenAsrModel = options.settings.qwenAsrModel.trim();
+  if (qwenAsrModel) {
+    args.push('--qwen-asr-model', qwenAsrModel);
+  }
+  const qwenTtsModel = options.settings.qwenTtsModel.trim();
+  if (qwenTtsModel) {
+    args.push('--qwen-tts-model', qwenTtsModel);
+  }
+  const qwenTtsVoice = options.settings.qwenTtsVoice.trim();
+  if (qwenTtsVoice) {
+    args.push('--qwen-tts-voice', qwenTtsVoice);
+  }
+  const claudeBaseUrl = options.settings.claudeBaseUrl.trim();
+  if (claudeBaseUrl) {
+    args.push('--claude-base-url', claudeBaseUrl);
+  }
+  const claudeModel = options.settings.claudeModel.trim();
+  if (claudeModel) {
+    args.push('--claude-model', claudeModel);
+  }
+  const claudeEffort = options.settings.claudeEffort.trim();
+  if (claudeEffort) {
+    args.push('--claude-effort', claudeEffort);
   }
   return args;
 }

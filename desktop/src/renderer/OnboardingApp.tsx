@@ -66,6 +66,30 @@ function providerSummary(providerId: string, t: Translate): string {
   return t('provider.summary.realtimeModel');
 }
 
+function agentProviderName(provider: AppSettings['agentProvider'], t: Translate): string {
+  if (provider === 'deepseek') return t('settings.agentProvider.deepseekName');
+  if (provider === 'qwen') return t('settings.agentProvider.qwenName');
+  if (provider === 'claude') return t('settings.agentProvider.claudeName');
+  return t('settings.agentProvider.minimaxName');
+}
+
+function agentProviderHint(provider: AppSettings['agentProvider'], t: Translate): string {
+  if (provider === 'deepseek') return t('settings.agentProvider.deepseekHint');
+  if (provider === 'qwen') return t('settings.agentProvider.qwenHint');
+  if (provider === 'claude') return t('settings.agentProvider.claudeHint');
+  return t('settings.agentProvider.minimaxHint');
+}
+
+function speechProviderName(provider: AppSettings['speechProvider'], t: Translate): string {
+  if (provider === 'qwen') return t('settings.speechProvider.qwenName');
+  if (provider === 'deepseek') return t('settings.speechProvider.deepseekName');
+  return t('settings.speechProvider.minimaxName');
+}
+
+function isValidQwenWorkspaceId(value: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9-]*$/.test(value.trim());
+}
+
 function policyLabel(policy: string | undefined, t: Translate): string {
   switch (policy) {
     case 'review':
@@ -129,6 +153,12 @@ export default function OnboardingApp() {
   const [showLiveKey, setShowLiveKey] = useState(false);
   const [plannerKeyInput, setPlannerKeyInput] = useState('');
   const [showPlannerKey, setShowPlannerKey] = useState(false);
+  const [deepseekKeyInput, setDeepseekKeyInput] = useState('');
+  const [showDeepseekKey, setShowDeepseekKey] = useState(false);
+  const [qwenKeyInput, setQwenKeyInput] = useState('');
+  const [showQwenKey, setShowQwenKey] = useState(false);
+  const [claudeKeyInput, setClaudeKeyInput] = useState('');
+  const [showClaudeKey, setShowClaudeKey] = useState(false);
 
   const savingRef = useRef(false);
   const envCheckBusyRef = useRef(false);
@@ -260,6 +290,19 @@ export default function OnboardingApp() {
   const selectedProvider = providers.find((provider) => provider.id === form.liveProvider);
   const isQwen = form.liveProvider === 'qwen';
   const isMock = form.liveProvider === 'mock';
+  const selectedAgentProviderName = agentProviderName(form.agentProvider, t);
+  const selectedSpeechProviderName =
+    form.agentProvider === 'claude'
+      ? speechProviderName(form.speechProvider, t)
+      : selectedAgentProviderName;
+  const agentModel =
+    form.agentProvider === 'deepseek'
+      ? form.deepseekModel
+      : form.agentProvider === 'qwen'
+        ? form.qwenModel
+        : form.agentProvider === 'claude'
+          ? form.claudeModel
+          : form.plannerModel;
 
   function update<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
     setForm((previous) => (previous ? { ...previous, [key]: value } : previous));
@@ -276,6 +319,60 @@ export default function OnboardingApp() {
     setError(null);
   }
 
+  function selectAgentProvider(provider: AppSettings['agentProvider']) {
+    setForm((previous) => {
+      if (!previous) return previous;
+      if (provider !== 'claude' || previous.agentProvider === 'claude') {
+        return { ...previous, agentProvider: provider };
+      }
+      const previousProvider = previous.agentProvider;
+      const configured = (candidate: AppSettings['speechProvider']): boolean => {
+        switch (candidate) {
+          case 'minimax':
+            return (
+              Boolean(snapshot?.plannerApiKeyConfigured) ||
+              (previousProvider === 'minimax' && plannerKeyInput.trim() !== '')
+            );
+          case 'deepseek':
+            return (
+              Boolean(snapshot?.deepseekApiKeyConfigured) ||
+              (previousProvider === 'deepseek' && deepseekKeyInput.trim() !== '')
+            );
+          case 'qwen':
+            return (
+              (Boolean(snapshot?.qwenApiKeyConfigured) ||
+                (previousProvider === 'qwen' && qwenKeyInput.trim() !== '')) &&
+              previous.liveWorkspaceId.trim() !== ''
+            );
+          default:
+            return false;
+        }
+      };
+      const candidates: AppSettings['speechProvider'][] = [];
+      if (
+        previousProvider === 'minimax' ||
+        previousProvider === 'deepseek' ||
+        previousProvider === 'qwen'
+      ) {
+        candidates.push(previousProvider);
+      }
+      candidates.push('qwen', 'minimax', 'deepseek');
+      let speechProvider: AppSettings['speechProvider'] =
+        previousProvider === 'qwen' || previousProvider === 'deepseek'
+          ? previousProvider
+          : 'minimax';
+      for (const candidate of candidates) {
+        if (configured(candidate)) {
+          speechProvider = candidate;
+          break;
+        }
+      }
+      return { ...previous, agentProvider: 'claude', speechProvider };
+    });
+    setError(null);
+    setSaveStage('idle');
+  }
+
   function saveStageLabel(): string {
     if (saveStage === 'restarting') return t('onboarding.save.restarting');
     if (saveStage === 'saving') return t('onboarding.save.saving');
@@ -284,7 +381,13 @@ export default function OnboardingApp() {
 
   async function applySettings(
     nextForm: AppSettings,
-    secret?: { liveApiKey?: string; plannerApiKey?: string },
+    secret?: {
+      liveApiKey?: string;
+      plannerApiKey?: string;
+      deepseekApiKey?: string;
+      qwenApiKey?: string;
+      claudeApiKey?: string;
+    },
   ): Promise<SettingsSnapshot> {
     savingRef.current = true;
     setSaving(true);
@@ -301,6 +404,18 @@ export default function OnboardingApp() {
       if (secret?.plannerApiKey) {
         setPlannerKeyInput('');
         setShowPlannerKey(false);
+      }
+      if (secret?.deepseekApiKey) {
+        setDeepseekKeyInput('');
+        setShowDeepseekKey(false);
+      }
+      if (secret?.qwenApiKey) {
+        setQwenKeyInput('');
+        setShowQwenKey(false);
+      }
+      if (secret?.claudeApiKey) {
+        setClaudeKeyInput('');
+        setShowClaudeKey(false);
       }
       setSaveStage('ready');
       return next;
@@ -350,10 +465,45 @@ export default function OnboardingApp() {
       }
       return null;
     }
+    if (form.agentProvider === 'claude') {
+      if (!(snapshot.claudeApiKeyConfigured || Boolean(claudeKeyInput.trim()))) {
+        return t('onboarding.error.pasteApiKey');
+      }
+      if (form.speechProvider === 'qwen') {
+        if (!(snapshot.qwenApiKeyConfigured || Boolean(qwenKeyInput.trim()))) {
+          return t('onboarding.error.pasteApiKey');
+        }
+        if (!form.liveWorkspaceId.trim()) {
+          return t('onboarding.error.workspaceId');
+        }
+        if (!isValidQwenWorkspaceId(form.liveWorkspaceId)) {
+          return t('settings.error.qwenWorkspaceInvalid');
+        }
+      } else if (form.speechProvider === 'deepseek') {
+        if (!(snapshot.deepseekApiKeyConfigured || Boolean(deepseekKeyInput.trim()))) {
+          return t('onboarding.error.pasteApiKey');
+        }
+      } else if (!(snapshot.plannerApiKeyConfigured || Boolean(plannerKeyInput.trim()))) {
+        return t('onboarding.error.pasteApiKey');
+      }
+      return null;
+    }
     const hasPlannerKey =
-      snapshot.plannerApiKeyConfigured || Boolean(plannerKeyInput.trim());
+      form.agentProvider === 'deepseek'
+        ? snapshot.deepseekApiKeyConfigured || Boolean(deepseekKeyInput.trim())
+        : form.agentProvider === 'qwen'
+          ? snapshot.qwenApiKeyConfigured || Boolean(qwenKeyInput.trim())
+          : snapshot.plannerApiKeyConfigured || Boolean(plannerKeyInput.trim());
     if (!hasPlannerKey) {
       return t('onboarding.error.pasteApiKey');
+    }
+    if (form.agentProvider === 'qwen') {
+      if (!form.liveWorkspaceId.trim()) {
+        return t('onboarding.error.workspaceId');
+      }
+      if (!isValidQwenWorkspaceId(form.liveWorkspaceId)) {
+        return t('settings.error.qwenWorkspaceInvalid');
+      }
     }
     return null;
   }
@@ -366,11 +516,39 @@ export default function OnboardingApp() {
       return;
     }
     try {
-      const key = liveKeyInput.trim();
-      const plannerKey = plannerKeyInput.trim();
-      const secret: { liveApiKey?: string; plannerApiKey?: string } = {};
-      if (key) secret.liveApiKey = key;
-      if (plannerKey) secret.plannerApiKey = plannerKey;
+      const secret: {
+        liveApiKey?: string;
+        plannerApiKey?: string;
+        deepseekApiKey?: string;
+        qwenApiKey?: string;
+        claudeApiKey?: string;
+      } = {};
+      if (form.voiceMode === 'realtime') {
+        const key = liveKeyInput.trim();
+        if (key) secret.liveApiKey = key;
+      } else if (form.agentProvider === 'claude') {
+        const claudeKey = claudeKeyInput.trim();
+        if (claudeKey) secret.claudeApiKey = claudeKey;
+        if (form.speechProvider === 'qwen') {
+          const qwenKey = qwenKeyInput.trim();
+          if (qwenKey) secret.qwenApiKey = qwenKey;
+        } else if (form.speechProvider === 'deepseek') {
+          const deepseekKey = deepseekKeyInput.trim();
+          if (deepseekKey) secret.deepseekApiKey = deepseekKey;
+        } else {
+          const plannerKey = plannerKeyInput.trim();
+          if (plannerKey) secret.plannerApiKey = plannerKey;
+        }
+      } else if (form.agentProvider === 'deepseek') {
+        const deepseekKey = deepseekKeyInput.trim();
+        if (deepseekKey) secret.deepseekApiKey = deepseekKey;
+      } else if (form.agentProvider === 'qwen') {
+        const qwenKey = qwenKeyInput.trim();
+        if (qwenKey) secret.qwenApiKey = qwenKey;
+      } else {
+        const plannerKey = plannerKeyInput.trim();
+        if (plannerKey) secret.plannerApiKey = plannerKey;
+      }
       await applySettings(form, Object.keys(secret).length > 0 ? secret : undefined);
       await waitForRuntime();
       setStep(1);
@@ -577,46 +755,400 @@ export default function OnboardingApp() {
             <section className="onboarding-card">
               <div className="onboarding-card-title">{t('settings.planner.cardTitle')}</div>
               <div className="onboarding-hint">{t('settings.planner.cardHint')}</div>
-              <Field
-                label={t('settings.field.plannerApiKey')}
-                hint={t('settings.field.plannerApiKeyHint')}
+              <div
+                className="onboarding-form-grid"
+                role="radiogroup"
+                aria-label={t('settings.agentProvider.aria')}
               >
-                <div className="onboarding-secret-row">
-                  <input
-                    type={showPlannerKey ? 'text' : 'password'}
-                    data-setting="plannerApiKey"
-                    value={plannerKeyInput}
-                    autoComplete="off"
-                    placeholder={
-                      snapshot.plannerApiKeyConfigured
-                        ? t('onboarding.field.apiKeyPlaceholderSaved')
-                        : t('onboarding.field.apiKeyPlaceholder')
-                    }
-                    onChange={(event) => setPlannerKeyInput(event.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="onboarding-button secondary"
-                    data-action="toggle-planner-api-key"
-                    onClick={() => setShowPlannerKey((value) => !value)}
+                {(['minimax', 'deepseek', 'qwen', 'claude'] as const).map((provider) => {
+                  const active = form.agentProvider === provider;
+                  return (
+                    <button
+                      type="button"
+                      key={provider}
+                      className={`onboarding-policy ${active ? 'active' : ''}`}
+                      data-agent-provider={provider}
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => selectAgentProvider(provider)}
+                    >
+                      <span className="onboarding-policy-radio" aria-hidden="true" />
+                      <span className="onboarding-policy-copy">
+                        <span className="onboarding-policy-title">
+                          {agentProviderName(provider, t)}
+                        </span>
+                        <span className="onboarding-policy-description">
+                          {agentProviderHint(provider, t)}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {form.agentProvider === 'claude' ? (
+                <>
+                  <div className="onboarding-hint" data-claude-adapter-status="not-live-verified">
+                    {t('settings.claude.notLiveVerified')}
+                  </div>
+                  <Field
+                    label={t('settings.field.claudeApiKey')}
+                    hint={t('settings.field.claudeApiKeyHint')}
                   >
-                    {showPlannerKey ? t('common.hide') : t('common.show')}
-                  </button>
-                </div>
-              </Field>
-              <Field
-                label={t('settings.field.plannerBaseUrl')}
-                hint={t('settings.field.plannerBaseUrlHint')}
-              >
-                <input
-                  type="text"
-                  data-setting="plannerBaseUrl"
-                  value={form.plannerBaseUrl}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={(event) => update('plannerBaseUrl', event.target.value)}
-                />
-              </Field>
+                    <div className="onboarding-secret-row">
+                      <input
+                        type={showClaudeKey ? 'text' : 'password'}
+                        data-setting="claudeApiKey"
+                        value={claudeKeyInput}
+                        autoComplete="off"
+                        placeholder={
+                          snapshot.claudeApiKeyConfigured
+                            ? t('onboarding.field.apiKeyPlaceholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => setClaudeKeyInput(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="onboarding-button secondary"
+                        data-action="toggle-claude-api-key"
+                        onClick={() => setShowClaudeKey((value) => !value)}
+                      >
+                        {showClaudeKey ? t('common.hide') : t('common.show')}
+                      </button>
+                    </div>
+                  </Field>
+                  <Field
+                    label={t('settings.field.claudeModel')}
+                    hint={t('settings.field.claudeModelHint')}
+                  >
+                    <select
+                      data-setting="claudeModel"
+                      value={form.claudeModel}
+                      onChange={(event) => update('claudeModel', event.target.value)}
+                    >
+                      <option value="claude-opus-5-6">claude-opus-5-6</option>
+                      <option value="claude-opus-5-5">claude-opus-5-5 (ZDR)</option>
+                      <option value="claude-sonnet-5-6">claude-sonnet-5-6</option>
+                      {!['claude-opus-5-6', 'claude-opus-5-5', 'claude-sonnet-5-6'].includes(
+                        form.claudeModel,
+                      ) && <option value={form.claudeModel}>{form.claudeModel}</option>}
+                    </select>
+                  </Field>
+                  <Field
+                    label={t('settings.field.speechProvider')}
+                    hint={t('settings.field.speechProviderHint')}
+                  >
+                    <select
+                      data-setting="speechProvider"
+                      value={form.speechProvider}
+                      onChange={(event) =>
+                        update(
+                          'speechProvider',
+                          event.target.value as AppSettings['speechProvider'],
+                        )
+                      }
+                    >
+                      <option value="minimax">
+                        {t('settings.speechProvider.minimaxOption')}
+                      </option>
+                      <option value="qwen">{t('settings.speechProvider.qwenOption')}</option>
+                      <option value="deepseek">
+                        {t('settings.speechProvider.deepseekOption')}
+                      </option>
+                    </select>
+                  </Field>
+                  {form.speechProvider === 'minimax' && (
+                    <Field
+                      label={t('settings.field.plannerApiKey')}
+                      hint={t('settings.field.plannerApiKeyHint')}
+                    >
+                      <div className="onboarding-secret-row">
+                        <input
+                          type={showPlannerKey ? 'text' : 'password'}
+                          data-setting="plannerApiKey"
+                          value={plannerKeyInput}
+                          autoComplete="off"
+                          placeholder={
+                            snapshot.plannerApiKeyConfigured
+                              ? t('onboarding.field.apiKeyPlaceholderSaved')
+                              : t('onboarding.field.apiKeyPlaceholder')
+                          }
+                          onChange={(event) => setPlannerKeyInput(event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="onboarding-button secondary"
+                          data-action="toggle-planner-api-key"
+                          onClick={() => setShowPlannerKey((value) => !value)}
+                        >
+                          {showPlannerKey ? t('common.hide') : t('common.show')}
+                        </button>
+                      </div>
+                    </Field>
+                  )}
+                  {form.speechProvider === 'minimax' && (
+                    <Field
+                      label={t('settings.field.plannerBaseUrl')}
+                      hint={t('settings.field.plannerBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="plannerBaseUrl"
+                        value={form.plannerBaseUrl}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                      />
+                    </Field>
+                  )}
+                  {form.speechProvider === 'deepseek' && (
+                    <Field
+                      label={t('settings.field.deepseekApiKey')}
+                      hint={t('settings.field.deepseekApiKeyHint')}
+                    >
+                      <div className="onboarding-secret-row">
+                        <input
+                          type={showDeepseekKey ? 'text' : 'password'}
+                          data-setting="deepseekApiKey"
+                          value={deepseekKeyInput}
+                          autoComplete="off"
+                          placeholder={
+                            snapshot.deepseekApiKeyConfigured
+                              ? t('onboarding.field.apiKeyPlaceholderSaved')
+                              : t('onboarding.field.apiKeyPlaceholder')
+                          }
+                          onChange={(event) => setDeepseekKeyInput(event.target.value)}
+                        />
+                        <button
+                          type="button"
+                          className="onboarding-button secondary"
+                          data-action="toggle-deepseek-api-key"
+                          onClick={() => setShowDeepseekKey((value) => !value)}
+                        >
+                          {showDeepseekKey ? t('common.hide') : t('common.show')}
+                        </button>
+                      </div>
+                    </Field>
+                  )}
+                  {form.speechProvider === 'deepseek' && (
+                    <Field
+                      label={t('settings.field.deepseekBaseUrl')}
+                      hint={t('settings.field.deepseekBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="deepseekBaseUrl"
+                        value={form.deepseekBaseUrl}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('deepseekBaseUrl', event.target.value)}
+                      />
+                    </Field>
+                  )}
+                  {form.speechProvider === 'qwen' && (
+                    <>
+                      <Field
+                        label={t('settings.field.qwenApiKey')}
+                        hint={t('settings.field.qwenApiKeyHint')}
+                      >
+                        <div className="onboarding-secret-row">
+                          <input
+                            type={showQwenKey ? 'text' : 'password'}
+                            data-setting="qwenApiKey"
+                            value={qwenKeyInput}
+                            autoComplete="off"
+                            placeholder={
+                              snapshot.qwenApiKeyConfigured
+                                ? t('onboarding.field.apiKeyPlaceholderSaved')
+                                : t('onboarding.field.apiKeyPlaceholder')
+                            }
+                            onChange={(event) => setQwenKeyInput(event.target.value)}
+                          />
+                          <button
+                            type="button"
+                            className="onboarding-button secondary"
+                            data-action="toggle-qwen-api-key"
+                            onClick={() => setShowQwenKey((value) => !value)}
+                          >
+                            {showQwenKey ? t('common.hide') : t('common.show')}
+                          </button>
+                        </div>
+                      </Field>
+                      <Field
+                        label={t('settings.field.workspaceId')}
+                        hint={t('onboarding.field.qwenWorkspaceHint')}
+                      >
+                        <input
+                          type="text"
+                          data-setting="liveWorkspaceId"
+                          value={form.liveWorkspaceId}
+                          placeholder="ws-xxxxxxxx"
+                          autoComplete="off"
+                          spellCheck={false}
+                          onChange={(event) =>
+                            update(
+                              'liveWorkspaceId',
+                              normalizeWorkspaceIdInput(event.target.value),
+                            )
+                          }
+                        />
+                      </Field>
+                      <Field label={t('onboarding.field.region')}>
+                        <select
+                          data-setting="liveRegion"
+                          value={form.liveRegion}
+                          onChange={(event) => update('liveRegion', event.target.value)}
+                        >
+                          <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                          <option value="cn-singapore">{t('region.cnSingapore')}</option>
+                        </select>
+                      </Field>
+                    </>
+                  )}
+                </>
+              ) : form.agentProvider === 'qwen' ? (
+                <>
+                  <Field
+                    label={t('settings.field.qwenApiKey')}
+                    hint={t('settings.field.qwenApiKeyHint')}
+                  >
+                    <div className="onboarding-secret-row">
+                      <input
+                        type={showQwenKey ? 'text' : 'password'}
+                        data-setting="qwenApiKey"
+                        value={qwenKeyInput}
+                        autoComplete="off"
+                        placeholder={
+                          snapshot.qwenApiKeyConfigured
+                            ? t('onboarding.field.apiKeyPlaceholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => setQwenKeyInput(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="onboarding-button secondary"
+                        data-action="toggle-qwen-api-key"
+                        onClick={() => setShowQwenKey((value) => !value)}
+                      >
+                        {showQwenKey ? t('common.hide') : t('common.show')}
+                      </button>
+                    </div>
+                  </Field>
+                  <Field
+                    label={t('settings.field.workspaceId')}
+                    hint={t('onboarding.field.qwenWorkspaceHint')}
+                  >
+                    <input
+                      type="text"
+                      data-setting="liveWorkspaceId"
+                      value={form.liveWorkspaceId}
+                      placeholder="ws-xxxxxxxx"
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) =>
+                        update('liveWorkspaceId', normalizeWorkspaceIdInput(event.target.value))
+                      }
+                    />
+                  </Field>
+                  <Field label={t('onboarding.field.region')}>
+                    <select
+                      data-setting="liveRegion"
+                      value={form.liveRegion}
+                      onChange={(event) => update('liveRegion', event.target.value)}
+                    >
+                      <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                      <option value="cn-singapore">{t('region.cnSingapore')}</option>
+                    </select>
+                  </Field>
+                </>
+              ) : form.agentProvider === 'deepseek' ? (
+                <>
+                  <Field
+                    label={t('settings.field.deepseekApiKey')}
+                    hint={t('settings.field.deepseekApiKeyHint')}
+                  >
+                    <div className="onboarding-secret-row">
+                      <input
+                        type={showDeepseekKey ? 'text' : 'password'}
+                        data-setting="deepseekApiKey"
+                        value={deepseekKeyInput}
+                        autoComplete="off"
+                        placeholder={
+                          snapshot.deepseekApiKeyConfigured
+                            ? t('onboarding.field.apiKeyPlaceholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => setDeepseekKeyInput(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="onboarding-button secondary"
+                        data-action="toggle-deepseek-api-key"
+                        onClick={() => setShowDeepseekKey((value) => !value)}
+                      >
+                        {showDeepseekKey ? t('common.hide') : t('common.show')}
+                      </button>
+                    </div>
+                  </Field>
+                  <Field
+                    label={t('settings.field.deepseekBaseUrl')}
+                    hint={t('settings.field.deepseekBaseUrlHint')}
+                  >
+                    <input
+                      type="text"
+                      data-setting="deepseekBaseUrl"
+                      value={form.deepseekBaseUrl}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) => update('deepseekBaseUrl', event.target.value)}
+                    />
+                  </Field>
+                </>
+              ) : (
+                <>
+                  <Field
+                    label={t('settings.field.plannerApiKey')}
+                    hint={t('settings.field.plannerApiKeyHint')}
+                  >
+                    <div className="onboarding-secret-row">
+                      <input
+                        type={showPlannerKey ? 'text' : 'password'}
+                        data-setting="plannerApiKey"
+                        value={plannerKeyInput}
+                        autoComplete="off"
+                        placeholder={
+                          snapshot.plannerApiKeyConfigured
+                            ? t('onboarding.field.apiKeyPlaceholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => setPlannerKeyInput(event.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="onboarding-button secondary"
+                        data-action="toggle-planner-api-key"
+                        onClick={() => setShowPlannerKey((value) => !value)}
+                      >
+                        {showPlannerKey ? t('common.hide') : t('common.show')}
+                      </button>
+                    </div>
+                  </Field>
+                  <Field
+                    label={t('settings.field.plannerBaseUrl')}
+                    hint={t('settings.field.plannerBaseUrlHint')}
+                  >
+                    <input
+                      type="text"
+                      data-setting="plannerBaseUrl"
+                      value={form.plannerBaseUrl}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                    />
+                  </Field>
+                </>
+              )}
             </section>
             )}
             {form.voiceMode === 'realtime' && (
@@ -868,7 +1400,7 @@ export default function OnboardingApp() {
                 <span className="onboarding-summary-label">{t('onboarding.summary.mode')}</span>
                 <span className="onboarding-summary-value">
                   {form.voiceMode === 'agent'
-                    ? t('onboarding.summary.modeAgent')
+                    ? t('onboarding.summary.modeAgent', { provider: selectedAgentProviderName })
                     : t('onboarding.summary.modeRealtime')}
                 </span>
               </div>
@@ -876,7 +1408,7 @@ export default function OnboardingApp() {
                 <span className="onboarding-summary-label">{t('onboarding.summary.model')}</span>
                 <span className="onboarding-summary-value ev-mono">
                   {form.voiceMode === 'agent'
-                    ? `${form.plannerModel || t('onboarding.summary.defaultModel')} · MiniMax STT/TTS`
+                    ? `${agentModel || t('onboarding.summary.defaultModel')} · ${t('onboarding.summary.speechStack', { provider: selectedSpeechProviderName })}`
                     : `${selectedProvider?.name ?? form.liveProvider} · ${
                         form.liveModel || t('onboarding.summary.defaultModel')
                       }`}

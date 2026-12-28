@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	Version       = "0.5.13"
+	Version       = "0.5.19"
 	BridgeAuto    = "auto"
 	BridgeMock    = "mock"
 	BridgeFixture = "fixture"
@@ -28,7 +28,64 @@ const (
 	GroundingOff     = "off"
 	GroundingPrefer  = "prefer"
 	GroundingRequire = "require"
+
+	ProviderMiniMax  = "minimax"
+	ProviderDeepSeek = "deepseek"
+	ProviderQwen     = "qwen"
+	ProviderClaude   = "claude"
 )
+
+// ParseAgentProvider normalizes an agent planner provider preset id.
+func ParseAgentProvider(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ProviderMiniMax:
+		return ProviderMiniMax, nil
+	case ProviderDeepSeek:
+		return ProviderDeepSeek, nil
+	case ProviderQwen:
+		return ProviderQwen, nil
+	case ProviderClaude:
+		return ProviderClaude, nil
+	default:
+		return "", fmt.Errorf("unknown provider %q (want minimax, deepseek, qwen, or claude)", raw)
+	}
+}
+
+// ParseSpeechProvider normalizes a speech-to-text/text-to-speech provider
+// preset id. Claude is planner-only and cannot be a speech provider.
+func ParseSpeechProvider(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", ProviderMiniMax:
+		return ProviderMiniMax, nil
+	case ProviderDeepSeek:
+		return ProviderDeepSeek, nil
+	case ProviderQwen:
+		return ProviderQwen, nil
+	default:
+		return "", fmt.Errorf("unknown speech provider %q (want minimax, deepseek, or qwen)", raw)
+	}
+}
+
+// ResolveProviders resolves the agent provider and speech provider preset.
+// An empty speech provider follows the agent provider for full-stack presets;
+// Claude is planner-only, so it requires an explicit speech provider.
+func ResolveProviders(agentRaw, speechRaw string) (string, string, error) {
+	agent, err := ParseAgentProvider(agentRaw)
+	if err != nil {
+		return "", "", fmt.Errorf("agent provider: %w", err)
+	}
+	if strings.TrimSpace(speechRaw) == "" {
+		if agent == ProviderClaude {
+			return "", "", fmt.Errorf("speech provider is required when agent provider is %s", ProviderClaude)
+		}
+		return agent, agent, nil
+	}
+	speech, err := ParseSpeechProvider(speechRaw)
+	if err != nil {
+		return "", "", fmt.Errorf("speech provider: %w", err)
+	}
+	return agent, speech, nil
+}
 
 // Features controls safety mechanisms that can be disabled for evaluation
 // ablation. Production defaults enable all of them.
@@ -114,12 +171,43 @@ type Config struct {
 	ClarifyLogprobs  bool          `json:"-"`
 	ClarifyThreshold float64       `json:"-"`
 
+	AgentProvider  string `json:"-"`
+	SpeechProvider string `json:"-"`
+
 	PlannerBaseURL             string        `json:"-"`
 	PlannerModel               string        `json:"-"`
 	PlannerReasoningEffort     string        `json:"-"`
 	PlannerMaxCompletionTokens int           `json:"-"`
 	PlannerTimeout             time.Duration `json:"-"`
 	PlannerAPIKeyEnv           string        `json:"-"`
+
+	DeepSeekBaseURL         string        `json:"-"`
+	DeepSeekModel           string        `json:"-"`
+	DeepSeekReasoningEffort string        `json:"-"`
+	DeepSeekThinking        bool          `json:"-"`
+	DeepSeekMaxTokens       int           `json:"-"`
+	DeepSeekTimeout         time.Duration `json:"-"`
+	DeepSeekAPIKeyEnv       string        `json:"-"`
+	DeepSeekTTSVoice        string        `json:"-"`
+
+	QwenWorkspaceID     string        `json:"-"`
+	QwenRegion          string        `json:"-"`
+	QwenBaseURL         string        `json:"-"`
+	QwenModel           string        `json:"-"`
+	QwenReasoningEffort string        `json:"-"`
+	QwenMaxTokens       int           `json:"-"`
+	QwenTimeout         time.Duration `json:"-"`
+	QwenAPIKeyEnv       string        `json:"-"`
+	QwenASRModel        string        `json:"-"`
+	QwenTTSModel        string        `json:"-"`
+	QwenTTSVoice        string        `json:"-"`
+
+	ClaudeBaseURL   string        `json:"-"`
+	ClaudeModel     string        `json:"-"`
+	ClaudeEffort    string        `json:"-"`
+	ClaudeMaxTokens int           `json:"-"`
+	ClaudeTimeout   time.Duration `json:"-"`
+	ClaudeAPIKeyEnv string        `json:"-"`
 
 	STTBaseURL   string        `json:"-"`
 	STTModel     string        `json:"-"`
@@ -161,12 +249,41 @@ func Default() Config {
 		ClarifyAPIKeyEnv:       "ICODE_DIVE_CLARIFY_API_KEY",
 		ClarifyTimeout:         3 * time.Second,
 
+		AgentProvider:  ProviderMiniMax,
+		SpeechProvider: "",
+
 		PlannerBaseURL:             "https://api.minimax.io/v1",
 		PlannerModel:               "MiniMax-M4",
 		PlannerReasoningEffort:     "low",
 		PlannerMaxCompletionTokens: 8192,
 		PlannerTimeout:             180 * time.Second,
 		PlannerAPIKeyEnv:           "ICODE_DIVE_PLANNER_API_KEY",
+
+		DeepSeekBaseURL:         "https://api.deepseek.com",
+		DeepSeekModel:           "deepseek-flash",
+		DeepSeekReasoningEffort: "low",
+		DeepSeekThinking:        true,
+		DeepSeekMaxTokens:       16384,
+		DeepSeekTimeout:         180 * time.Second,
+		DeepSeekAPIKeyEnv:       "ICODE_DIVE_DEEPSEEK_API_KEY",
+		DeepSeekTTSVoice:        "stella",
+
+		QwenRegion:          "cn-beijing",
+		QwenModel:           "qwen3.8-max",
+		QwenReasoningEffort: "medium",
+		QwenMaxTokens:       32768,
+		QwenTimeout:         180 * time.Second,
+		QwenAPIKeyEnv:       "ICODE_DIVE_QWEN_API_KEY",
+		QwenASRModel:        "qwen-audio-3.1-asr-flash",
+		QwenTTSModel:        "qwen-audio-3.1-tts-plus",
+		QwenTTSVoice:        "longanhuan_v3.1",
+
+		ClaudeBaseURL:   "https://api.anthropic.com",
+		ClaudeModel:     "claude-opus-5-6",
+		ClaudeEffort:    "medium",
+		ClaudeMaxTokens: 64000,
+		ClaudeTimeout:   300 * time.Second,
+		ClaudeAPIKeyEnv: "ICODE_DIVE_CLAUDE_API_KEY",
 
 		STTBaseURL:   "https://api.minimax.io/v1",
 		STTModel:     "asr-1.0",

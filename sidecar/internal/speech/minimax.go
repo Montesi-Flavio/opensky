@@ -3,7 +3,6 @@ package speech
 import (
 	"bytes"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -178,7 +177,7 @@ func miniMaxAudioPayload(clip AudioClip) ([]byte, string, string, error) {
 	format := strings.ToLower(strings.TrimSpace(clip.Format))
 	switch format {
 	case "", "pcm", "pcm16", "s16le":
-		wav, err := EncodeWAVPCM16(clip.PCM, clip.SampleRate, clip.Channels)
+		wav, err := encodeWAVPCM16(clip.PCM, clip.SampleRate, clip.Channels, maxTranscribeBytes, maxTranscribeSeconds, "minimax transcription")
 		if err != nil {
 			return nil, "", "", err
 		}
@@ -196,50 +195,6 @@ func miniMaxAudioPayload(clip AudioClip) ([]byte, string, string, error) {
 	default:
 		return nil, "", "", fmt.Errorf("minimax transcription: unsupported audio format %q", clip.Format)
 	}
-}
-
-// EncodeWAVPCM16 wraps raw PCM16 little-endian samples in a WAV container.
-func EncodeWAVPCM16(pcm []byte, sampleRate, channels int) ([]byte, error) {
-	if len(pcm) == 0 {
-		return nil, errors.New("minimax transcription: empty PCM")
-	}
-	if sampleRate <= 0 {
-		sampleRate = 16000
-	}
-	if channels <= 0 {
-		channels = 1
-	}
-	if channels > 2 {
-		return nil, fmt.Errorf("minimax transcription: unsupported channel count %d", channels)
-	}
-	blockAlign := channels * 2
-	if len(pcm)%blockAlign != 0 {
-		return nil, errors.New("minimax transcription: PCM length is not aligned to 16-bit frames")
-	}
-	if len(pcm) > maxTranscribeBytes {
-		return nil, fmt.Errorf("minimax transcription: audio is too large (max %d MB)", maxTranscribeBytes/(1024*1024))
-	}
-	seconds := float64(len(pcm)) / float64(sampleRate*blockAlign)
-	if seconds > maxTranscribeSeconds {
-		return nil, fmt.Errorf("minimax transcription: audio is too long (%.1f s; max %.0f s)", seconds, maxTranscribeSeconds)
-	}
-	byteRate := sampleRate * blockAlign
-	out := make([]byte, 44+len(pcm))
-	copy(out[0:4], "RIFF")
-	binary.LittleEndian.PutUint32(out[4:8], uint32(36+len(pcm)))
-	copy(out[8:12], "WAVE")
-	copy(out[12:16], "fmt ")
-	binary.LittleEndian.PutUint32(out[16:20], 16)
-	binary.LittleEndian.PutUint16(out[20:22], 1)
-	binary.LittleEndian.PutUint16(out[22:24], uint16(channels))
-	binary.LittleEndian.PutUint32(out[24:28], uint32(sampleRate))
-	binary.LittleEndian.PutUint32(out[28:32], uint32(byteRate))
-	binary.LittleEndian.PutUint16(out[32:34], uint16(blockAlign))
-	binary.LittleEndian.PutUint16(out[34:36], 16)
-	copy(out[36:40], "data")
-	binary.LittleEndian.PutUint32(out[40:44], uint32(len(pcm)))
-	copy(out[44:], pcm)
-	return out, nil
 }
 
 func truncateSpeechError(value string, max int) string {

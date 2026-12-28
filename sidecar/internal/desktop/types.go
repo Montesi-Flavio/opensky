@@ -13,6 +13,11 @@ var ErrNoAppWindow = errors.New("no application window is in front, only the des
 
 var ErrUnsupportedPlatform = errors.New("desktop bridge is not supported on this platform")
 
+// ErrNoActiveWindow indicates that there is currently no usable application
+// window to capture, for example after Show Desktop or while all windows are
+// minimized. Capture loops should retry instead of degrading the pipeline.
+var ErrNoActiveWindow = errors.New("desktop: no active application window")
+
 type Rect struct {
 	X      int `json:"x,omitempty"`
 	Y      int `json:"y,omitempty"`

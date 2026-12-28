@@ -75,6 +75,20 @@ function liveProviderSummary(providerId: string, t: Translate): string {
   return t('provider.summary.realtimeVoiceVision');
 }
 
+function agentProviderName(provider: AppSettings['agentProvider'], t: Translate): string {
+  if (provider === 'deepseek') return t('settings.agentProvider.deepseekName');
+  if (provider === 'qwen') return t('settings.agentProvider.qwenName');
+  if (provider === 'claude') return t('settings.agentProvider.claudeName');
+  return t('settings.agentProvider.minimaxName');
+}
+
+function agentProviderHint(provider: AppSettings['agentProvider'], t: Translate): string {
+  if (provider === 'deepseek') return t('settings.agentProvider.deepseekHint');
+  if (provider === 'qwen') return t('settings.agentProvider.qwenHint');
+  if (provider === 'claude') return t('settings.agentProvider.claudeHint');
+  return t('settings.agentProvider.minimaxHint');
+}
+
 interface SettingsFieldProps {
   label: string;
   field?: keyof AppSettings;
@@ -157,6 +171,15 @@ export default function SettingsView({
   const [plannerKeyInput, setPlannerKeyInput] = useState('');
   const [showPlannerKey, setShowPlannerKey] = useState(false);
   const [clearPlannerKey, setClearPlannerKey] = useState(false);
+  const [deepseekKeyInput, setDeepseekKeyInput] = useState('');
+  const [showDeepseekKey, setShowDeepseekKey] = useState(false);
+  const [clearDeepseekKey, setClearDeepseekKey] = useState(false);
+  const [qwenKeyInput, setQwenKeyInput] = useState('');
+  const [showQwenKey, setShowQwenKey] = useState(false);
+  const [clearQwenKey, setClearQwenKey] = useState(false);
+  const [claudeKeyInput, setClaudeKeyInput] = useState('');
+  const [showClaudeKey, setShowClaudeKey] = useState(false);
+  const [clearClaudeKey, setClearClaudeKey] = useState(false);
   const [liveProviders, setLiveProviders] = useState<LiveProviderInfo[]>([]);
   const [liveProvidersError, setLiveProvidersError] = useState<string | null>(null);
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
@@ -175,6 +198,15 @@ export default function SettingsView({
     setPlannerKeyInput('');
     setShowPlannerKey(false);
     setClearPlannerKey(false);
+    setDeepseekKeyInput('');
+    setShowDeepseekKey(false);
+    setClearDeepseekKey(false);
+    setQwenKeyInput('');
+    setShowQwenKey(false);
+    setClearQwenKey(false);
+    setClaudeKeyInput('');
+    setShowClaudeKey(false);
+    setClearClaudeKey(false);
   }, [snapshot]);
 
   async function loadAudioInputs(requestAccess = false): Promise<void> {
@@ -276,16 +308,34 @@ export default function SettingsView({
 
   const liveSecretDirty = liveKeyInput.trim() !== '' || clearLiveKey;
   const plannerSecretDirty = plannerKeyInput.trim() !== '' || clearPlannerKey;
+  const deepseekSecretDirty = deepseekKeyInput.trim() !== '' || clearDeepseekKey;
+  const qwenSecretDirty = qwenKeyInput.trim() !== '' || clearQwenKey;
+  const claudeSecretDirty = claudeKeyInput.trim() !== '' || clearClaudeKey;
   const dirtyGroupList = useMemo(() => {
     if (!form || !snapshot) {
       return [];
     }
     const groups = computeDirtyGroups(snapshot.settings, form);
-    if ((liveSecretDirty || plannerSecretDirty) && !groups.includes('model')) {
+    if (
+      (liveSecretDirty ||
+        plannerSecretDirty ||
+        deepseekSecretDirty ||
+        qwenSecretDirty ||
+        claudeSecretDirty) &&
+      !groups.includes('model')
+    ) {
       groups.push('model');
     }
     return groups;
-  }, [form, snapshot, liveSecretDirty, plannerSecretDirty]);
+  }, [
+    form,
+    snapshot,
+    liveSecretDirty,
+    plannerSecretDirty,
+    deepseekSecretDirty,
+    qwenSecretDirty,
+    claudeSecretDirty,
+  ]);
 
   useEffect(() => {
     onDirtyGroupsChange(dirtyGroupList);
@@ -406,10 +456,61 @@ export default function SettingsView({
     setPlannerKeyInput('');
     setShowPlannerKey(false);
     setClearPlannerKey(false);
+    setDeepseekKeyInput('');
+    setShowDeepseekKey(false);
+    setClearDeepseekKey(false);
+    setQwenKeyInput('');
+    setShowQwenKey(false);
+    setClearQwenKey(false);
+    setClaudeKeyInput('');
+    setShowClaudeKey(false);
+    setClearClaudeKey(false);
     setError(null);
     setSaveStage('idle');
     setSaveMessage(undefined);
     setFolderError(null);
+  }
+
+  function speechProviderConfigured(provider: AppSettings['speechProvider']): boolean {
+    switch (provider) {
+      case 'minimax':
+        return Boolean(snapshot?.plannerApiKeyConfigured) || plannerKeyInput.trim() !== '';
+      case 'deepseek':
+        return Boolean(snapshot?.deepseekApiKeyConfigured) || deepseekKeyInput.trim() !== '';
+      case 'qwen':
+        return (
+          (Boolean(snapshot?.qwenApiKeyConfigured) || qwenKeyInput.trim() !== '') &&
+          currentForm.liveWorkspaceId.trim() !== ''
+        );
+      default:
+        return false;
+    }
+  }
+
+  function selectAgentProvider(provider: AppSettings['agentProvider']) {
+    if (provider === 'claude' && currentForm.agentProvider !== 'claude') {
+      const previous = currentForm.agentProvider;
+      const candidates: AppSettings['speechProvider'][] = [];
+      if (previous === 'minimax' || previous === 'deepseek' || previous === 'qwen') {
+        candidates.push(previous);
+      }
+      candidates.push('qwen', 'minimax', 'deepseek');
+      let speechProvider: AppSettings['speechProvider'] =
+        previous === 'qwen' || previous === 'deepseek' ? previous : 'minimax';
+      for (const candidate of candidates) {
+        if (speechProviderConfigured(candidate)) {
+          speechProvider = candidate;
+          break;
+        }
+      }
+      setForm({ ...currentForm, agentProvider: 'claude', speechProvider });
+      setSaveStage('idle');
+      setSaveMessage(undefined);
+      setError(null);
+      setFolderError(null);
+      return;
+    }
+    update('agentProvider', provider);
   }
 
   async function handleSave() {
@@ -422,7 +523,13 @@ export default function SettingsView({
     setSaveMessage(undefined);
     setError(null);
     try {
-      const secret: { liveApiKey?: string | null; plannerApiKey?: string | null } = {};
+      const secret: {
+        liveApiKey?: string | null;
+        plannerApiKey?: string | null;
+        deepseekApiKey?: string | null;
+        qwenApiKey?: string | null;
+        claudeApiKey?: string | null;
+      } = {};
       const liveKey = liveKeyInput.trim();
       if (clearLiveKey) {
         secret.liveApiKey = null;
@@ -435,6 +542,24 @@ export default function SettingsView({
       } else if (plannerKey) {
         secret.plannerApiKey = plannerKey;
       }
+      const deepseekKey = deepseekKeyInput.trim();
+      if (clearDeepseekKey) {
+        secret.deepseekApiKey = null;
+      } else if (deepseekKey) {
+        secret.deepseekApiKey = deepseekKey;
+      }
+      const qwenKey = qwenKeyInput.trim();
+      if (clearQwenKey) {
+        secret.qwenApiKey = null;
+      } else if (qwenKey) {
+        secret.qwenApiKey = qwenKey;
+      }
+      const claudeKey = claudeKeyInput.trim();
+      if (clearClaudeKey) {
+        secret.claudeApiKey = null;
+      } else if (claudeKey) {
+        secret.claudeApiKey = claudeKey;
+      }
       const next = await window.dive.saveSettings(
         form,
         Object.keys(secret).length > 0 ? secret : undefined,
@@ -446,6 +571,15 @@ export default function SettingsView({
       setPlannerKeyInput('');
       setShowPlannerKey(false);
       setClearPlannerKey(false);
+      setDeepseekKeyInput('');
+      setShowDeepseekKey(false);
+      setClearDeepseekKey(false);
+      setQwenKeyInput('');
+      setShowQwenKey(false);
+      setClearQwenKey(false);
+      setClaudeKeyInput('');
+      setShowClaudeKey(false);
+      setClearClaudeKey(false);
       setSaveStage('ready');
       onSaved(next);
     } catch (err) {
@@ -513,6 +647,39 @@ export default function SettingsView({
     ? localizeErrorMessage(liveProvidersError, locale)
     : null;
   const localizedSaveMessage = saveMessage ? localizeErrorMessage(saveMessage, locale) : undefined;
+  const claudeKeyReady =
+    (Boolean(snapshot.claudeApiKeyConfigured) && !clearClaudeKey) ||
+    (claudeKeyInput.trim() !== '' && !clearClaudeKey);
+  const claudeSpeechKeyReady = (() => {
+    switch (currentForm.speechProvider) {
+      case 'minimax':
+        return (
+          (Boolean(snapshot.plannerApiKeyConfigured) && !clearPlannerKey) ||
+          (plannerKeyInput.trim() !== '' && !clearPlannerKey)
+        );
+      case 'deepseek':
+        return (
+          (Boolean(snapshot.deepseekApiKeyConfigured) && !clearDeepseekKey) ||
+          (deepseekKeyInput.trim() !== '' && !clearDeepseekKey)
+        );
+      case 'qwen':
+        return (
+          ((Boolean(snapshot.qwenApiKeyConfigured) && !clearQwenKey) ||
+            (qwenKeyInput.trim() !== '' && !clearQwenKey)) &&
+          currentForm.liveWorkspaceId.trim() !== ''
+        );
+      default:
+        return false;
+    }
+  })();
+  const claudeReadinessTone = !claudeKeyReady || !claudeSpeechKeyReady ? 'warn' : 'ready';
+  const claudeReadinessText = !claudeKeyReady
+    ? t('settings.readiness.claudeKeyMissing')
+    : currentForm.speechProvider === 'qwen' && currentForm.liveWorkspaceId.trim() === ''
+      ? t('settings.readiness.addWorkspace')
+      : !claudeSpeechKeyReady
+        ? t('settings.readiness.speechKeyMissing')
+        : t('settings.readiness.ready');
 
   return (
     <div className="settings-view" data-settings-group={activeGroup}>
@@ -573,104 +740,832 @@ export default function SettingsView({
             <section className="settings-card">
               <div className="settings-card-title">{t('settings.planner.cardTitle')}</div>
               <div className="settings-field-hint">{t('settings.planner.cardHint')}</div>
-              <div className="settings-form-grid">
-                <SettingsField
-                  label={t('settings.field.plannerBaseUrl')}
-                  field="plannerBaseUrl"
-                  hint={t('settings.field.plannerBaseUrlHint')}
-                >
-                  <input
-                    type="text"
-                    data-setting="plannerBaseUrl"
-                    value={String(currentForm.plannerBaseUrl)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => update('plannerBaseUrl', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField label={t('settings.field.plannerModel')} field="plannerModel">
-                  <input
-                    type="text"
-                    data-setting="plannerModel"
-                    value={String(currentForm.plannerModel)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => update('plannerModel', event.target.value)}
-                  />
-                </SettingsField>
-                <SettingsField label={t('settings.field.ttsVoice')} field="ttsVoice">
-                  <input
-                    type="text"
-                    data-setting="ttsVoice"
-                    value={String(currentForm.ttsVoice)}
-                    autoComplete="off"
-                    spellCheck={false}
-                    onChange={(event) => update('ttsVoice', event.target.value)}
-                  />
-                </SettingsField>
-              </div>
-              <SettingsField
-                label={t('settings.field.plannerApiKey')}
-                hint={t('settings.field.plannerApiKeyHint')}
-              >
+              <div className="live-provider-section">
+                <div className="live-step-label">{t('settings.agentProvider.choose')}</div>
                 <div
-                  className="settings-secret-status"
-                  data-planner-api-key-status={
-                    clearPlannerKey
-                      ? 'clearing'
-                      : snapshot.plannerApiKeyConfigured
-                        ? 'configured'
-                        : 'missing'
-                  }
+                  className="live-provider-grid"
+                  role="radiogroup"
+                  aria-label={t('settings.agentProvider.aria')}
                 >
-                  {clearPlannerKey
-                    ? t('settings.secret.willRemove')
-                    : plannerKeyInput.trim()
-                      ? t('settings.secret.newKey')
-                      : snapshot.plannerApiKeyConfigured
-                        ? t('settings.secret.saved')
-                        : t('settings.secret.notConfigured')}
+                  {(['minimax', 'deepseek', 'qwen', 'claude'] as const).map((provider) => {
+                    const selected = currentForm.agentProvider === provider;
+                    return (
+                      <label
+                        key={provider}
+                        className={`live-provider-card${selected ? ' is-selected' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="agentProvider"
+                          value={provider}
+                          data-setting="agentProvider"
+                          checked={selected}
+                          onChange={() => selectAgentProvider(provider)}
+                        />
+                        <span className="live-provider-card-copy">
+                          <span className="live-provider-card-name">
+                            {agentProviderName(provider, t)}
+                          </span>
+                          <span className="live-provider-card-meta">
+                            {agentProviderHint(provider, t)}
+                          </span>
+                        </span>
+                        <span className="live-provider-card-radio" aria-hidden="true" />
+                      </label>
+                    );
+                  })}
                 </div>
-                <div className="settings-secret-row">
-                  <input
-                    type={showPlannerKey ? 'text' : 'password'}
-                    data-setting="plannerApiKey"
-                    value={plannerKeyInput}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={
-                      snapshot.plannerApiKeyConfigured
-                        ? t('settings.secret.placeholderSaved')
-                        : t('onboarding.field.apiKeyPlaceholder')
-                    }
-                    onChange={(event) => {
-                      setPlannerKeyInput(event.target.value);
-                      if (event.target.value) setClearPlannerKey(false);
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="small-button"
-                    data-action="toggle-planner-api-key"
-                    onClick={() => setShowPlannerKey((value) => !value)}
+              </div>
+              {currentForm.agentProvider === 'claude' ? (
+                <>
+                  <div className="settings-field-hint" data-claude-adapter-status="not-live-verified">
+                    {t('settings.claude.notLiveVerified')}
+                  </div>
+                  <SettingsField
+                    label={t('settings.field.claudeApiKey')}
+                    hint={t('settings.field.claudeApiKeyHint')}
                   >
-                    {showPlannerKey ? t('common.hide') : t('common.show')}
-                  </button>
-                  {snapshot.plannerApiKeyConfigured && !clearPlannerKey && (
-                    <button
-                      type="button"
-                      className="small-button"
-                      data-action="clear-planner-api-key"
-                      onClick={() => {
-                        setClearPlannerKey(true);
-                        setPlannerKeyInput('');
-                      }}
+                    <div
+                      className="settings-secret-status"
+                      data-claude-api-key-status={
+                        clearClaudeKey
+                          ? 'clearing'
+                          : snapshot.claudeApiKeyConfigured
+                            ? 'configured'
+                            : 'missing'
+                      }
                     >
-                      {t('settings.secret.remove')}
-                    </button>
+                      {clearClaudeKey
+                        ? t('settings.secret.willRemove')
+                        : claudeKeyInput.trim()
+                          ? t('settings.secret.newKey')
+                          : snapshot.claudeApiKeyConfigured
+                            ? t('settings.secret.saved')
+                            : t('settings.secret.notConfigured')}
+                    </div>
+                    <div className="settings-secret-row">
+                      <input
+                        type={showClaudeKey ? 'text' : 'password'}
+                        data-setting="claudeApiKey"
+                        value={claudeKeyInput}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={
+                          snapshot.claudeApiKeyConfigured
+                            ? t('settings.secret.placeholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => {
+                          setClaudeKeyInput(event.target.value);
+                          if (event.target.value) setClearClaudeKey(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="toggle-claude-api-key"
+                        onClick={() => setShowClaudeKey((value) => !value)}
+                      >
+                        {showClaudeKey ? t('common.hide') : t('common.show')}
+                      </button>
+                      {snapshot.claudeApiKeyConfigured && !clearClaudeKey && (
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="clear-claude-api-key"
+                          onClick={() => {
+                            setClearClaudeKey(true);
+                            setClaudeKeyInput('');
+                          }}
+                        >
+                          {t('settings.secret.remove')}
+                        </button>
+                      )}
+                    </div>
+                  </SettingsField>
+                  <div className="settings-form-grid">
+                    <SettingsField
+                      label={t('settings.field.claudeModel')}
+                      field="claudeModel"
+                      hint={t('settings.field.claudeModelHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="claudeModel"
+                        value={String(currentForm.claudeModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('claudeModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.claudeEffort')}
+                      field="claudeEffort"
+                      hint={t('settings.field.claudeEffortHint')}
+                    >
+                      <select
+                        data-setting="claudeEffort"
+                        value={String(currentForm.claudeEffort)}
+                        onChange={(event) =>
+                          update(
+                            'claudeEffort',
+                            event.target.value as AppSettings['claudeEffort'],
+                          )
+                        }
+                      >
+                        <option value="low">low</option>
+                        <option value="medium">medium</option>
+                        <option value="high">high</option>
+                        <option value="xhigh">xhigh</option>
+                        <option value="max">max</option>
+                      </select>
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.claudeBaseUrl')}
+                      field="claudeBaseUrl"
+                      hint={t('settings.field.claudeBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="claudeBaseUrl"
+                        value={String(currentForm.claudeBaseUrl)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('claudeBaseUrl', event.target.value)}
+                      />
+                    </SettingsField>
+                  </div>
+                  <SettingsField
+                    label={t('settings.field.speechProvider')}
+                    field="speechProvider"
+                    hint={t('settings.field.speechProviderHint')}
+                  >
+                    <select
+                      data-setting="speechProvider"
+                      value={String(currentForm.speechProvider)}
+                      onChange={(event) =>
+                        update(
+                          'speechProvider',
+                          event.target.value as AppSettings['speechProvider'],
+                        )
+                      }
+                    >
+                      <option value="minimax">
+                        {t('settings.speechProvider.minimaxOption')}
+                      </option>
+                      <option value="qwen">{t('settings.speechProvider.qwenOption')}</option>
+                      <option value="deepseek">
+                        {t('settings.speechProvider.deepseekOption')}
+                      </option>
+                    </select>
+                  </SettingsField>
+                  {currentForm.speechProvider === 'minimax' && (
+                    <SettingsField
+                      label={t('settings.field.plannerApiKey')}
+                      hint={t('settings.field.plannerApiKeyHint')}
+                    >
+                      <div
+                        className="settings-secret-status"
+                        data-planner-api-key-status={
+                          clearPlannerKey
+                            ? 'clearing'
+                            : snapshot.plannerApiKeyConfigured
+                              ? 'configured'
+                              : 'missing'
+                        }
+                      >
+                        {clearPlannerKey
+                          ? t('settings.secret.willRemove')
+                          : plannerKeyInput.trim()
+                            ? t('settings.secret.newKey')
+                            : snapshot.plannerApiKeyConfigured
+                              ? t('settings.secret.saved')
+                              : t('settings.secret.notConfigured')}
+                      </div>
+                      <div className="settings-secret-row">
+                        <input
+                          type={showPlannerKey ? 'text' : 'password'}
+                          data-setting="plannerApiKey"
+                          value={plannerKeyInput}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={
+                            snapshot.plannerApiKeyConfigured
+                              ? t('settings.secret.placeholderSaved')
+                              : t('onboarding.field.apiKeyPlaceholder')
+                          }
+                          onChange={(event) => {
+                            setPlannerKeyInput(event.target.value);
+                            if (event.target.value) setClearPlannerKey(false);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="toggle-planner-api-key"
+                          onClick={() => setShowPlannerKey((value) => !value)}
+                        >
+                          {showPlannerKey ? t('common.hide') : t('common.show')}
+                        </button>
+                        {snapshot.plannerApiKeyConfigured && !clearPlannerKey && (
+                          <button
+                            type="button"
+                            className="small-button"
+                            data-action="clear-planner-api-key"
+                            onClick={() => {
+                              setClearPlannerKey(true);
+                              setPlannerKeyInput('');
+                            }}
+                          >
+                            {t('settings.secret.remove')}
+                          </button>
+                        )}
+                      </div>
+                    </SettingsField>
                   )}
-                </div>
-              </SettingsField>
+                  {currentForm.speechProvider === 'minimax' && (
+                    <SettingsField
+                      label={t('settings.field.plannerBaseUrl')}
+                      field="plannerBaseUrl"
+                      hint={t('settings.field.plannerBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="plannerBaseUrl"
+                        value={String(currentForm.plannerBaseUrl)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                      />
+                    </SettingsField>
+                  )}
+                  {currentForm.speechProvider === 'deepseek' && (
+                    <SettingsField
+                      label={t('settings.field.deepseekApiKey')}
+                      hint={t('settings.field.deepseekApiKeyHint')}
+                    >
+                      <div
+                        className="settings-secret-status"
+                        data-deepseek-api-key-status={
+                          clearDeepseekKey
+                            ? 'clearing'
+                            : snapshot.deepseekApiKeyConfigured
+                              ? 'configured'
+                              : 'missing'
+                        }
+                      >
+                        {clearDeepseekKey
+                          ? t('settings.secret.willRemove')
+                          : deepseekKeyInput.trim()
+                            ? t('settings.secret.newKey')
+                            : snapshot.deepseekApiKeyConfigured
+                              ? t('settings.secret.saved')
+                              : t('settings.secret.notConfigured')}
+                      </div>
+                      <div className="settings-secret-row">
+                        <input
+                          type={showDeepseekKey ? 'text' : 'password'}
+                          data-setting="deepseekApiKey"
+                          value={deepseekKeyInput}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={
+                            snapshot.deepseekApiKeyConfigured
+                              ? t('settings.secret.placeholderSaved')
+                              : t('onboarding.field.apiKeyPlaceholder')
+                          }
+                          onChange={(event) => {
+                            setDeepseekKeyInput(event.target.value);
+                            if (event.target.value) setClearDeepseekKey(false);
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="toggle-deepseek-api-key"
+                          onClick={() => setShowDeepseekKey((value) => !value)}
+                        >
+                          {showDeepseekKey ? t('common.hide') : t('common.show')}
+                        </button>
+                        {snapshot.deepseekApiKeyConfigured && !clearDeepseekKey && (
+                          <button
+                            type="button"
+                            className="small-button"
+                            data-action="clear-deepseek-api-key"
+                            onClick={() => {
+                              setClearDeepseekKey(true);
+                              setDeepseekKeyInput('');
+                            }}
+                          >
+                            {t('settings.secret.remove')}
+                          </button>
+                        )}
+                      </div>
+                    </SettingsField>
+                  )}
+                  {currentForm.speechProvider === 'deepseek' && (
+                    <SettingsField
+                      label={t('settings.field.deepseekBaseUrl')}
+                      field="deepseekBaseUrl"
+                      hint={t('settings.field.deepseekBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="deepseekBaseUrl"
+                        value={String(currentForm.deepseekBaseUrl)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('deepseekBaseUrl', event.target.value)}
+                      />
+                    </SettingsField>
+                  )}
+                  {currentForm.speechProvider === 'qwen' && (
+                    <>
+                      <SettingsField
+                        label={t('settings.field.qwenApiKey')}
+                        hint={t('settings.field.qwenApiKeyHint')}
+                      >
+                        <div
+                          className="settings-secret-status"
+                          data-qwen-api-key-status={
+                            clearQwenKey
+                              ? 'clearing'
+                              : snapshot.qwenApiKeyConfigured
+                                ? 'configured'
+                                : 'missing'
+                          }
+                        >
+                          {clearQwenKey
+                            ? t('settings.secret.willRemove')
+                            : qwenKeyInput.trim()
+                              ? t('settings.secret.newKey')
+                              : snapshot.qwenApiKeyConfigured
+                                ? t('settings.secret.saved')
+                                : t('settings.secret.notConfigured')}
+                        </div>
+                        <div className="settings-secret-row">
+                          <input
+                            type={showQwenKey ? 'text' : 'password'}
+                            data-setting="qwenApiKey"
+                            value={qwenKeyInput}
+                            autoComplete="off"
+                            spellCheck={false}
+                            placeholder={
+                              snapshot.qwenApiKeyConfigured
+                                ? t('settings.secret.placeholderSaved')
+                                : t('onboarding.field.apiKeyPlaceholder')
+                            }
+                            onChange={(event) => {
+                              setQwenKeyInput(event.target.value);
+                              if (event.target.value) setClearQwenKey(false);
+                            }}
+                          />
+                          <button
+                            type="button"
+                            className="small-button"
+                            data-action="toggle-qwen-api-key"
+                            onClick={() => setShowQwenKey((value) => !value)}
+                          >
+                            {showQwenKey ? t('common.hide') : t('common.show')}
+                          </button>
+                          {snapshot.qwenApiKeyConfigured && !clearQwenKey && (
+                            <button
+                              type="button"
+                              className="small-button"
+                              data-action="clear-qwen-api-key"
+                              onClick={() => {
+                                setClearQwenKey(true);
+                                setQwenKeyInput('');
+                              }}
+                            >
+                              {t('settings.secret.remove')}
+                            </button>
+                          )}
+                        </div>
+                      </SettingsField>
+                      <div className="settings-form-grid">
+                        <SettingsField
+                          label={t('settings.field.workspaceId')}
+                          field="liveWorkspaceId"
+                          hint={t('settings.field.qwenWorkspaceHint')}
+                        >
+                          <input
+                            type="text"
+                            data-setting="liveWorkspaceId"
+                            value={String(currentForm.liveWorkspaceId)}
+                            placeholder="ws-xxxxxxxx"
+                            autoComplete="off"
+                            spellCheck={false}
+                            onChange={(event) =>
+                              update(
+                                'liveWorkspaceId',
+                                normalizeWorkspaceIdInput(event.target.value),
+                              )
+                            }
+                          />
+                        </SettingsField>
+                        <SettingsField label={t('settings.field.region')} field="liveRegion">
+                          <select
+                            data-setting="liveRegion"
+                            value={String(currentForm.liveRegion)}
+                            onChange={(event) => update('liveRegion', event.target.value)}
+                          >
+                            <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                            <option value="cn-singapore">{t('region.cnSingapore')}</option>
+                          </select>
+                        </SettingsField>
+                      </div>
+                    </>
+                  )}
+                  <div
+                    className={`live-readiness is-${claudeReadinessTone}`}
+                    data-claude-readiness={claudeReadinessTone}
+                  >
+                    <span className="live-readiness-dot" aria-hidden="true" />
+                    <span>{claudeReadinessText}</span>
+                  </div>
+                </>
+              ) : currentForm.agentProvider === 'qwen' ? (
+                <>
+                  <div className="settings-form-grid">
+                    <SettingsField
+                      label={t('settings.field.qwenModel')}
+                      field="qwenModel"
+                      hint={t('settings.field.qwenModelHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="qwenModel"
+                        value={String(currentForm.qwenModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('qwenModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.qwenReasoningEffort')}
+                      field="qwenReasoningEffort"
+                      hint={t('settings.field.qwenReasoningEffortHint')}
+                    >
+                      <select
+                        data-setting="qwenReasoningEffort"
+                        value={String(currentForm.qwenReasoningEffort)}
+                        onChange={(event) =>
+                          update(
+                            'qwenReasoningEffort',
+                            event.target.value as AppSettings['qwenReasoningEffort'],
+                          )
+                        }
+                      >
+                        <option value="low">low</option>
+                        <option value="medium">medium</option>
+                        <option value="xhigh">xhigh</option>
+                      </select>
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.qwenAsrModel')}
+                      field="qwenAsrModel"
+                      hint={t('settings.field.qwenAsrModelHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="qwenAsrModel"
+                        value={String(currentForm.qwenAsrModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('qwenAsrModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.qwenTtsModel')}
+                      field="qwenTtsModel"
+                      hint={t('settings.field.qwenTtsModelHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="qwenTtsModel"
+                        value={String(currentForm.qwenTtsModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('qwenTtsModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.qwenTtsVoice')}
+                      field="qwenTtsVoice"
+                      hint={t('settings.field.qwenTtsVoiceHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="qwenTtsVoice"
+                        value={String(currentForm.qwenTtsVoice)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('qwenTtsVoice', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.workspaceId')}
+                      field="liveWorkspaceId"
+                      hint={t('settings.field.qwenWorkspaceHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="liveWorkspaceId"
+                        value={String(currentForm.liveWorkspaceId)}
+                        placeholder="ws-xxxxxxxx"
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) =>
+                          update('liveWorkspaceId', normalizeWorkspaceIdInput(event.target.value))
+                        }
+                      />
+                    </SettingsField>
+                    <SettingsField label={t('settings.field.region')} field="liveRegion">
+                      <select
+                        data-setting="liveRegion"
+                        value={String(currentForm.liveRegion)}
+                        onChange={(event) => update('liveRegion', event.target.value)}
+                      >
+                        <option value="cn-beijing">{t('region.cnBeijing')}</option>
+                        <option value="cn-singapore">{t('region.cnSingapore')}</option>
+                      </select>
+                    </SettingsField>
+                  </div>
+                  <SettingsField
+                    label={t('settings.field.qwenApiKey')}
+                    hint={t('settings.field.qwenApiKeyHint')}
+                  >
+                    <div
+                      className="settings-secret-status"
+                      data-qwen-api-key-status={
+                        clearQwenKey
+                          ? 'clearing'
+                          : snapshot.qwenApiKeyConfigured
+                            ? 'configured'
+                            : 'missing'
+                      }
+                    >
+                      {clearQwenKey
+                        ? t('settings.secret.willRemove')
+                        : qwenKeyInput.trim()
+                          ? t('settings.secret.newKey')
+                          : snapshot.qwenApiKeyConfigured
+                            ? t('settings.secret.saved')
+                            : t('settings.secret.notConfigured')}
+                    </div>
+                    <div className="settings-secret-row">
+                      <input
+                        type={showQwenKey ? 'text' : 'password'}
+                        data-setting="qwenApiKey"
+                        value={qwenKeyInput}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={
+                          snapshot.qwenApiKeyConfigured
+                            ? t('settings.secret.placeholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => {
+                          setQwenKeyInput(event.target.value);
+                          if (event.target.value) setClearQwenKey(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="toggle-qwen-api-key"
+                        onClick={() => setShowQwenKey((value) => !value)}
+                      >
+                        {showQwenKey ? t('common.hide') : t('common.show')}
+                      </button>
+                      {snapshot.qwenApiKeyConfigured && !clearQwenKey && (
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="clear-qwen-api-key"
+                          onClick={() => {
+                            setClearQwenKey(true);
+                            setQwenKeyInput('');
+                          }}
+                        >
+                          {t('settings.secret.remove')}
+                        </button>
+                      )}
+                    </div>
+                  </SettingsField>
+                </>
+              ) : currentForm.agentProvider === 'deepseek' ? (
+                <>
+                  <div className="settings-form-grid">
+                    <SettingsField
+                      label={t('settings.field.deepseekBaseUrl')}
+                      field="deepseekBaseUrl"
+                      hint={t('settings.field.deepseekBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="deepseekBaseUrl"
+                        value={String(currentForm.deepseekBaseUrl)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('deepseekBaseUrl', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.deepseekModel')}
+                      field="deepseekModel"
+                      hint={t('settings.field.deepseekModelHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="deepseekModel"
+                        value={String(currentForm.deepseekModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('deepseekModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField
+                      label={t('settings.field.deepseekTtsVoice')}
+                      field="deepseekTtsVoice"
+                      hint={t('settings.field.deepseekTtsVoiceHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="deepseekTtsVoice"
+                        value={String(currentForm.deepseekTtsVoice)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('deepseekTtsVoice', event.target.value)}
+                      />
+                    </SettingsField>
+                  </div>
+                  <SettingsField
+                    label={t('settings.field.deepseekApiKey')}
+                    hint={t('settings.field.deepseekApiKeyHint')}
+                  >
+                    <div
+                      className="settings-secret-status"
+                      data-deepseek-api-key-status={
+                        clearDeepseekKey
+                          ? 'clearing'
+                          : snapshot.deepseekApiKeyConfigured
+                            ? 'configured'
+                            : 'missing'
+                      }
+                    >
+                      {clearDeepseekKey
+                        ? t('settings.secret.willRemove')
+                        : deepseekKeyInput.trim()
+                          ? t('settings.secret.newKey')
+                          : snapshot.deepseekApiKeyConfigured
+                            ? t('settings.secret.saved')
+                            : t('settings.secret.notConfigured')}
+                    </div>
+                    <div className="settings-secret-row">
+                      <input
+                        type={showDeepseekKey ? 'text' : 'password'}
+                        data-setting="deepseekApiKey"
+                        value={deepseekKeyInput}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={
+                          snapshot.deepseekApiKeyConfigured
+                            ? t('settings.secret.placeholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => {
+                          setDeepseekKeyInput(event.target.value);
+                          if (event.target.value) setClearDeepseekKey(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="toggle-deepseek-api-key"
+                        onClick={() => setShowDeepseekKey((value) => !value)}
+                      >
+                        {showDeepseekKey ? t('common.hide') : t('common.show')}
+                      </button>
+                      {snapshot.deepseekApiKeyConfigured && !clearDeepseekKey && (
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="clear-deepseek-api-key"
+                          onClick={() => {
+                            setClearDeepseekKey(true);
+                            setDeepseekKeyInput('');
+                          }}
+                        >
+                          {t('settings.secret.remove')}
+                        </button>
+                      )}
+                    </div>
+                  </SettingsField>
+                </>
+              ) : (
+                <>
+                  <div className="settings-form-grid">
+                    <SettingsField
+                      label={t('settings.field.plannerBaseUrl')}
+                      field="plannerBaseUrl"
+                      hint={t('settings.field.plannerBaseUrlHint')}
+                    >
+                      <input
+                        type="text"
+                        data-setting="plannerBaseUrl"
+                        value={String(currentForm.plannerBaseUrl)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('plannerBaseUrl', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField label={t('settings.field.plannerModel')} field="plannerModel">
+                      <input
+                        type="text"
+                        data-setting="plannerModel"
+                        value={String(currentForm.plannerModel)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('plannerModel', event.target.value)}
+                      />
+                    </SettingsField>
+                    <SettingsField label={t('settings.field.ttsVoice')} field="ttsVoice">
+                      <input
+                        type="text"
+                        data-setting="ttsVoice"
+                        value={String(currentForm.ttsVoice)}
+                        autoComplete="off"
+                        spellCheck={false}
+                        onChange={(event) => update('ttsVoice', event.target.value)}
+                      />
+                    </SettingsField>
+                  </div>
+                  <SettingsField
+                    label={t('settings.field.plannerApiKey')}
+                    hint={t('settings.field.plannerApiKeyHint')}
+                  >
+                    <div
+                      className="settings-secret-status"
+                      data-planner-api-key-status={
+                        clearPlannerKey
+                          ? 'clearing'
+                          : snapshot.plannerApiKeyConfigured
+                            ? 'configured'
+                            : 'missing'
+                      }
+                    >
+                      {clearPlannerKey
+                        ? t('settings.secret.willRemove')
+                        : plannerKeyInput.trim()
+                          ? t('settings.secret.newKey')
+                          : snapshot.plannerApiKeyConfigured
+                            ? t('settings.secret.saved')
+                            : t('settings.secret.notConfigured')}
+                    </div>
+                    <div className="settings-secret-row">
+                      <input
+                        type={showPlannerKey ? 'text' : 'password'}
+                        data-setting="plannerApiKey"
+                        value={plannerKeyInput}
+                        autoComplete="off"
+                        spellCheck={false}
+                        placeholder={
+                          snapshot.plannerApiKeyConfigured
+                            ? t('settings.secret.placeholderSaved')
+                            : t('onboarding.field.apiKeyPlaceholder')
+                        }
+                        onChange={(event) => {
+                          setPlannerKeyInput(event.target.value);
+                          if (event.target.value) setClearPlannerKey(false);
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="small-button"
+                        data-action="toggle-planner-api-key"
+                        onClick={() => setShowPlannerKey((value) => !value)}
+                      >
+                        {showPlannerKey ? t('common.hide') : t('common.show')}
+                      </button>
+                      {snapshot.plannerApiKeyConfigured && !clearPlannerKey && (
+                        <button
+                          type="button"
+                          className="small-button"
+                          data-action="clear-planner-api-key"
+                          onClick={() => {
+                            setClearPlannerKey(true);
+                            setPlannerKeyInput('');
+                          }}
+                        >
+                          {t('settings.secret.remove')}
+                        </button>
+                      )}
+                    </div>
+                  </SettingsField>
+                </>
+              )}
             </section>
             )}
             {currentForm.voiceMode === 'realtime' && (
@@ -1176,7 +2071,7 @@ export default function SettingsView({
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.release')}</span>
-                  <span>v0.5.13</span>
+                  <span>v0.5.19</span>
                 </div>
                 <div>
                   <span className="task-meta-label">{t('settings.about.repository')}</span>
